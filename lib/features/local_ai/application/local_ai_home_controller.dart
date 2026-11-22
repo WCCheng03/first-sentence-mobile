@@ -1,0 +1,273 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../local_learning/data/learning_library_repository.dart';
+import '../../local_learning/domain/learning_models.dart';
+import '../data/conversation_role_repository.dart';
+import '../data/local_session_repository.dart';
+import '../data/voice_asset_repository.dart';
+import '../domain/conversation_role.dart';
+import '../domain/llm_provider_models.dart';
+import '../domain/local_ai_models.dart';
+import '../domain/space_id.dart';
+import '../domain/structured_chat.dart';
+import 'structured_chat_scene_designer.dart';
+
+/// Values chosen in the structured chat form before session creation.
+class StructuredChatDraft {
+  const StructuredChatDraft({
+    required this.languageCode,
+    required this.languageName,
+    required this.level,
+    required this.topic,
+  });
+
+  final String languageCode;
+  final String languageName;
+  final String level;
+  final String topic;
+}
+
+/// A recoverable failure while starting a structured chat. The message is
+/// user-facing and safe to show on a retry button.
+class StructuredChatStartException implements Exception {
+  const StructuredChatStartException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class LocalAiHomeState {
+  const LocalAiHomeState({
+    this.loading = true,
+    this.designingScene = false,
+    this.defaultRole,
+    this.sessions = const [],
+    this.errorMessage,
+  });
+
+  final bool loading;
+
+  /// True while the LLM scene designer is running before session creation.
+  final bool designingScene;
+  final ConversationRole? defaultRole;
+  final List<LocalSession> sessions;
+  final String? errorMessage;
+
+  LocalAiHomeState copyWith({
+    bool? loading,
+    bool? designingScene,
+    ConversationRole? defaultRole,
+    List<LocalSession>? sessions,
+    String? errorMessage,
+    bool clearDefaultRole = false,
+  }) {
+    return LocalAiHomeState(
+      loading: loading ?? this.loading,
+      designingScene: designingScene ?? this.designingScene,
+      defaultRole: clearDefaultRole ? null : (defaultRole ?? this.defaultRole),
+      sessions: sessions ?? this.sessions,
+      errorMessage: errorMessage,
+    );
+  }
+}
+
+class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
+  LocalAiHomeController({
+    required this.space,
+    required this._sessions,
+    required this._roles,
+    required this._assets,
+    this._learning,
+    this._sceneDesigner,
+  }) : super(const LocalAiHomeState());
+
+  static const _levels = {'A1', 'A2', 'B1', 'B2', 'C1'};
+  static const _optionMismatch = '选项已更新，请重新选择';
+  static const _missingTextModel = '请先在 AI 服务设置中选择并配置文本模型';
+  static const _designFailed = '场景生成失败，请重试';
+  static const _createFailed = '创建对话失败，请重试';
+
+  final SpaceId space;
+  final LocalSessionRepository _sessions;
+  final ConversationRoleRepository _roles;
+  final VoiceAssetRepository _assets;
+  final LearningLibraryRepository? _learning;
+  final StructuredChatSceneDesigner? _sceneDesigner;
+
+  Future<void> load() async {
+    state = state.copyWith(loading: true, errorMessage: null);
+    try {
+      final defaultRole = await _roles.ensureDefaultRole(space);
+      final sessions = await _sessions.listSessions(space);
+      state = state.copyWith(
+        loading: false,
+        defaultRole: defaultRole,
+        sessions: sessions,
+      );
+    } catch (_) {
+      state = state.copyWith(loading: false, errorMessage: '读取本地对话失败，请重试');
+    }
+  }
+
+  /// Reconciles cached home state after role/session data changed elsewhere.
+  ///
+  /// Unlike [load], this never enters the full-screen loading state: the AI
+  /// home tab stays alive inside an [IndexedStack], so returning from the role
+  /// library must not replace the page with a spinner.
+  Future<void> refreshFromDataChange() async {
+    if (!mounted || state.loading) {
+      return;
+    }
+    try {
+      final defaultRole = await _roles.getDefaultRole(space);
+      final sessions = await _sessions.listSessions(space);
+      if (!mounted) {
+        return;
+      }
+      state = state.copyWith(
+        defaultRole: defaultRole,
+        clearDefaultRole: defaultRole == null,
+        sessions: sessions,
+        errorMessage: null,
+      );
+    } catch (_) {
+      // Keep the last good state; pull-to-refresh can retry a failed read.
+    }
+  }
+
+  Future<String> createGeneralChat({String? roleId}) async {
+    final role = await _resolveRole(roleId);
+    final session = await _sessions.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      role: role,
+      autoPlay: true,
+    );
+    await load();
+    return session.id;
+  }
+
+  /// Creates a structured session only after the draft is re-validated
+  /// against the current learning library and the LLM designs a scene. Any
+  /// failure leaves zero session rows behind.
+  Future<String> createStructuredChat(
+    StructuredChatDraft draft, {
+    String? roleId,
+  }) async {
+    final learning = _learning;
+    if (learning == null) {
+      throw ArgumentError(_optionMismatch);
+    }
+    final languages = await learning.structuredChatLanguages();
+    LearningLanguage? language;
+    for (final candidate in languages) {
+      if (candidate.code == draft.languageCode) {
+        language = candidate;
+        break;
+      }
+    }
+    if (language == null) {
+      throw ArgumentError(_optionMismatch);
+    }
+    if (!_levels.contains(draft.level)) {
+      throw ArgumentError(_optionMismatch);
+    }
+    final designer = _sceneDesigner;
+    if (designer == null) {
+      // Production always supplies the designer; tests that skip the scene
+      // flow never reach structured creation.
+      throw const StructuredChatStartException(_designFailed);
+    }
+    final role = await _resolveRole(roleId);
+    final topic = draft.topic.trim();
+    state = state.copyWith(designingScene: true);
+    try {
+      StructuredChatScene scene;
+      try {
+        scene = await designer.design(
+          space: space,
+          role: role.snapshot,
+          languageCode: language.code,
+          // Prefer the freshly queried canonical display name over a stale
+          // draft value.
+          languageName: language.name,
+          level: draft.level,
+          topic: topic.isEmpty ? null : topic,
+        );
+      } on LlmException catch (error) {
+        // A missing configuration is the only case that names the settings
+        // destination. Every other provider failure keeps its own safe,
+        // kind-specific copy from llmSafeMessageForKind, so the retry button
+        // can say whether the key, the address, the model, the quota or the
+        // network is at fault instead of one generic sentence.
+        throw StructuredChatStartException(
+          error.kind == LlmFailureKind.configuration
+              ? _missingTextModel
+              : error.safeMessage,
+        );
+      } on StructuredChatSceneDesignException {
+        throw const StructuredChatStartException(_designFailed);
+      }
+      final session = await _sessions.createSession(
+        space: space,
+        mode: LocalChatMode.structured,
+        role: role,
+        scene: scene,
+        languageCode: language.code,
+        languageName: language.name,
+        level: draft.level,
+        topic: topic.isEmpty ? null : topic,
+        autoPlay: true,
+      );
+      state = state.copyWith(designingScene: false);
+      await load();
+      return session.id;
+    } on StructuredChatStartException {
+      state = state.copyWith(designingScene: false);
+      rethrow;
+    } catch (_) {
+      state = state.copyWith(designingScene: false);
+      throw const StructuredChatStartException(_createFailed);
+    }
+  }
+
+  Future<ConversationRoleResolution> _resolveRole(String? roleId) async {
+    final id = roleId ?? (await _roles.ensureDefaultRole(space)).id;
+    final resolution = await _roles.resolveRole(space, id);
+    if (resolution == null) {
+      throw ArgumentError.value(
+        roleId ?? id,
+        'roleId',
+        'conversation role does not belong to this space',
+      );
+    }
+    return resolution;
+  }
+
+  Future<void> renameSession(String sessionId, String title) async {
+    await _sessions.renameSession(
+      space: space,
+      sessionId: sessionId,
+      title: title,
+    );
+    await load();
+  }
+
+  Future<void> deleteSession(String sessionId) async {
+    final deletion = await _sessions.deleteSession(space, sessionId);
+    final assetId = deletion.orphanedSampleAssetId;
+    if (assetId != null) {
+      await _assets.deleteIfUnreferenced(space, assetId);
+    }
+    await load();
+  }
+
+  /// Deletes the selected sessions in one repository operation, then reloads
+  /// the cached history once.
+  Future<void> deleteSessions(Iterable<String> sessionIds) async {
+    await _sessions.deleteSessions(space, sessionIds);
+    await load();
+  }
+}

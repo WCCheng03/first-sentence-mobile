@@ -1,0 +1,587 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
+import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_audition_service.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_editor_controller.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart'
+    as role_repo;
+import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/conversation_role_audition_view.dart';
+
+import '../../../support/harness.dart';
+
+import '../../../support/local_ai_fakes.dart';
+
+void main() {
+  late Directory root;
+  late app_db.AppDatabase db;
+  late LocalAiFileStore files;
+  late role_repo.ConversationRoleRepository roles;
+  late VoiceAssetRepository assets;
+  late MimoKeyStore keyStore;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('role-editor-screen-');
+    db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
+    files = LocalAiFileStore(root);
+    roles = role_repo.ConversationRoleRepository(db);
+    assets = VoiceAssetRepository(db, files);
+    keyStore = MimoKeyStore(MemorySecureValueStore());
+    await keyStore.write(SpaceId.guest(), 'voice-key');
+  });
+
+  tearDown(() async {
+    await db.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  List<Override> baseOverrides() => [
+    appDatabaseProvider.overrideWithValue(db),
+    localAiFileStoreProvider.overrideWithValue(files),
+  ];
+
+  Widget editorApp({
+    String? templateId,
+    String? name,
+    String? brief,
+    bool audition = false,
+    String? roleId,
+    List<Override> extraOverrides = const [],
+  }) {
+    return ProviderScope(
+      overrides: [...baseOverrides(), ...extraOverrides],
+      child: MaterialApp(
+        theme: buildAppTheme(),
+        home: ConversationRoleEditorScreen(
+          space: SpaceId.guest(),
+          roleId: roleId,
+          templateId: templateId,
+          name: name,
+          brief: brief,
+          startInAudition: audition,
+        ),
+      ),
+    );
+  }
+
+  /// A launcher page so the AppBar back button is available for the
+  /// unsaved-changes confirmation test.
+  Widget launcherApp(Widget page, {List<Override> extraOverrides = const []}) {
+    return ProviderScope(
+      overrides: [...baseOverrides(), ...extraOverrides],
+      child: MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () =>
+                    Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => page)),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> generateDraft(WidgetTester tester) async {
+    await tester.enterText(find.byKey(const Key('role-brief')), '在伦敦读设计');
+    await tester.tap(find.text('生成初稿'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('template quick setup composes a draft and saves the role', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('编辑'), findsOneWidget);
+    expect(find.text('试演'), findsOneWidget);
+    expect(find.text('你想和谁聊？'), findsOneWidget);
+
+    await generateDraft(tester);
+
+    expect(find.text('声音'), findsOneWidget);
+    expect(find.text('导演设定'), findsOneWidget);
+    expect(find.text('完整提示词'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+    await tester.enterText(find.byKey(const Key('role-tagline')), '伦敦设计学生');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('editor-role-title')), findsOneWidget);
+    expect(find.text('有未保存修改'), findsOneWidget);
+    expect(find.byKey(const Key('editor-save-bottom')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('editor-save-bottom')));
+    await tester.pumpAndSettle();
+
+    final saved = await roles.listRoles(SpaceId.guest());
+    expect(saved, isNotEmpty);
+    expect(saved.first.name, 'Mia');
+    expect(saved.first.tagline, '伦敦设计学生');
+    expect(saved.first.templateId, 'peer_roommate');
+  });
+
+  testWidgets('tab=audition opens the audition tab and edit stays reachable', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'peer_roommate',
+        name: 'Mia',
+        brief: '在伦敦读设计',
+        audition: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+    expect(tabBar.controller!.index, 1);
+    // Template quick-create composes the draft before the first frame.
+    expect(find.byKey(const Key('audition-input')), findsOneWidget);
+    expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('editor-role-title'))).data,
+      'Mia',
+    );
+
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('声音'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('role-name')))
+          .initialValue,
+      'Mia',
+    );
+  });
+
+  testWidgets('named template quick-create starts directly on audition', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia', brief: '在伦敦读设计'),
+    );
+    await tester.pumpAndSettle();
+
+    final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+    expect(tabBar.controller!.index, 1);
+    expect(find.byKey(const Key('audition-input')), findsOneWidget);
+    expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
+  });
+
+  testWidgets('audition accepts a sample line and plays segments back', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final tts = FakeTtsSynthesizer([
+      Uint8List.fromList([1]),
+      Uint8List.fromList([2]),
+    ]);
+    final audio = RecordingAudioOutput();
+    final controller = ConversationRoleEditorController(
+      space: SpaceId.guest(),
+      repository: roles,
+      assets: assets,
+      auditionService: ConversationRoleAuditionService(
+        llm: RecordingLlmClient('你好呀！最近怎么样？'),
+        tts: tts,
+        assets: assets,
+        voiceKeys: keyStore,
+      ),
+      tts: tts,
+      audioOutput: audio,
+      keyStore: keyStore,
+    );
+    final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
+
+    await tester.pumpWidget(
+      editorApp(
+        roleId: role.id,
+        extraOverrides: [
+          conversationRoleEditorControllerProvider(SpaceId.guest())
+              .overrideWith((ref) => controller),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('试演'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('audition-input')), '你好');
+    await tester.pump();
+    await tester.tap(find.text('开始试演'));
+    // Real temp-file IO only progresses inside tester.runAsync windows;
+    // alternate real IO windows with fake-async pumps until the run settles.
+    for (var i = 0; i < 50; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      await tester.pump();
+      if (!controller.state.auditionRunning) {
+        break;
+      }
+    }
+
+    expect(tts.calls, 1);
+    expect(find.text('你好呀！ 最近怎么样？'), findsOneWidget);
+    expect(find.text('共 1 段'), findsOneWidget);
+
+    await tester.tap(find.text('播放').first);
+    await tester.pumpAndSettle();
+    expect(audio.paths, hasLength(1));
+    // Normal completion clears the playing marker.
+    expect(find.text('正在播放'), findsNothing);
+  });
+
+  testWidgets('guided director edits keep manual prompt until regenerate', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+    await generateDraft(tester);
+
+    final promptField = tester.widget<TextField>(
+      find.byKey(const Key('director-prompt')),
+    );
+    final before = promptField.controller!.text;
+    expect(before, contains('【角色】'));
+
+    await tester.enterText(
+      find.byKey(const Key('director-identity')),
+      '你是用户的专属配音导演。',
+    );
+    await tester.pumpAndSettle();
+
+    final afterEdit = tester.widget<TextField>(
+      find.byKey(const Key('director-prompt')),
+    );
+    expect(afterEdit.controller!.text, before);
+    expect(find.text('导演字段已修改，可重新生成完整提示词'), findsOneWidget);
+
+    await tester.tap(find.text('根据上方重新生成'));
+    await tester.pumpAndSettle();
+
+    final afterRegenerate = tester.widget<TextField>(
+      find.byKey(const Key('director-prompt')),
+    );
+    expect(afterRegenerate.controller!.text, contains('专属配音导演'));
+    expect(find.text('导演字段已修改，可重新生成完整提示词'), findsNothing);
+  });
+
+  testWidgets('voice section supports preset, design and clone sources', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+    await generateDraft(tester);
+
+    // Quick-created roles seed a text-designed voice.
+    expect(find.text('文字设计'), findsNWidgets(2));
+    expect(find.text('音色描述'), findsOneWidget);
+
+    await tester.tap(find.text('预设音色'));
+    await tester.pumpAndSettle();
+    expect(find.text('系统预设'), findsOneWidget);
+    expect(find.text('文字设计'), findsOneWidget);
+
+    await tester.tap(find.text('声音克隆'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择文件'), findsOneWidget);
+  });
+
+  testWidgets('imported playback rates outside the preset list render safely', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final role = await roles.createRole(
+      SpaceId.guest(),
+      _savedDraft('Mia', style: const VoiceStyle(playbackRate: 0.95)),
+    );
+
+    await tester.pumpWidget(editorApp(roleId: role.id));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('0.95 x'), findsOneWidget);
+    expect(find.byKey(const ValueKey('voice-rate-0.95')), findsOneWidget);
+  });
+
+  testWidgets('unsaved back shows a confirmation dialog', (tester) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      launcherApp(
+        ConversationRoleEditorScreen(
+          space: SpaceId.guest(),
+          templateId: 'peer_roommate',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await generateDraft(tester);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('离开编辑？'), findsOneWidget);
+
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('离开编辑？'), findsNothing);
+    expect(find.text('完整提示词'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃修改'));
+    await tester.pumpAndSettle();
+    expect(find.text('打开'), findsOneWidget);
+    expect(find.text('完整提示词'), findsNothing);
+  });
+
+  testWidgets('save failure shows a banner on the audition tab', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final tts = FakeTtsSynthesizer(const []);
+    final failingRoles = _FailingSaveRolesRepository(db);
+    final controller = ConversationRoleEditorController(
+      space: SpaceId.guest(),
+      repository: failingRoles,
+      assets: assets,
+      auditionService: ConversationRoleAuditionService(
+        llm: RecordingLlmClient(''),
+        tts: tts,
+        assets: assets,
+        voiceKeys: keyStore,
+      ),
+      tts: tts,
+      audioOutput: RecordingAudioOutput(),
+      keyStore: keyStore,
+    );
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'peer_roommate',
+        extraOverrides: [
+          conversationRoleEditorControllerProvider(SpaceId.guest())
+              .overrideWith((ref) => controller),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await generateDraft(tester);
+
+    // Save stays available on the audition tab and its failure is visible there.
+    await tester.tap(find.text('试演'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('保存失败，请稍后重试'), findsOneWidget);
+    expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
+  });
+
+  testWidgets('missing MiMo key preview offers a settings entry', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final emptyKeyStore = MimoKeyStore(MemorySecureValueStore());
+    final tts = FakeTtsSynthesizer(const []);
+    final controller = ConversationRoleEditorController(
+      space: SpaceId.guest(),
+      repository: roles,
+      assets: assets,
+      auditionService: ConversationRoleAuditionService(
+        llm: RecordingLlmClient(''),
+        tts: tts,
+        assets: assets,
+        voiceKeys: emptyKeyStore,
+      ),
+      tts: tts,
+      audioOutput: RecordingAudioOutput(),
+      keyStore: emptyKeyStore,
+    );
+    final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
+
+    await tester.pumpWidget(
+      editorApp(
+        roleId: role.id,
+        extraOverrides: [
+          conversationRoleEditorControllerProvider(SpaceId.guest())
+              .overrideWith((ref) => controller),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('生成试听'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('MiMo API Key'), findsOneWidget);
+    expect(find.byKey(const Key('preview-open-settings')), findsOneWidget);
+  });
+
+  testWidgets('missing text model audition offers a settings entry', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final tts = FakeTtsSynthesizer(const []);
+    final controller = ConversationRoleEditorController(
+      space: SpaceId.guest(),
+      repository: roles,
+      assets: assets,
+      auditionService: ConversationRoleAuditionService(
+        llm: ThrowingLlmClient(
+          const LlmException(LlmFailureKind.configuration),
+        ),
+        tts: tts,
+        assets: assets,
+        voiceKeys: keyStore,
+      ),
+      tts: tts,
+      audioOutput: RecordingAudioOutput(),
+      keyStore: keyStore,
+    );
+    final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
+
+    await tester.pumpWidget(
+      editorApp(
+        roleId: role.id,
+        audition: true,
+        extraOverrides: [
+          conversationRoleEditorControllerProvider(SpaceId.guest())
+              .overrideWith((ref) => controller),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('audition-input')), 'hello');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('audition-run')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(llmSafeMessageForKind(LlmFailureKind.configuration)),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('audition-open-settings')), findsOneWidget);
+  });
+
+  testWidgets('role-load failure replaces the audition placeholder', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(editorApp(roleId: 'missing-role', audition: true));
+    await tester.pumpAndSettle();
+
+    expect(find.text('未找到该对话角色'), findsOneWidget);
+    expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
+  });
+
+  testWidgets('audition content scrolls safely on a short viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: ConversationRoleAuditionView(
+            draftReady: true,
+            running: false,
+            segments: [
+              for (var i = 0; i < 8; i++)
+                RoleAuditionSegmentPlayback(
+                  displayText: '第 ${i + 1} 段',
+                  path: 'segment-$i.mp3',
+                ),
+            ],
+            playingSegmentIndex: null,
+            error: null,
+            onRun: (_) {},
+            onPlaySegment: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    await tester.drag(find.byType(ListView), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('第 8 段'), findsOneWidget);
+  });
+}
+
+final class _FailingSaveRolesRepository
+    extends role_repo.ConversationRoleRepository {
+  _FailingSaveRolesRepository(super.db);
+
+  @override
+  Future<ConversationRole> createRole(
+    SpaceId space,
+    role_repo.ConversationRoleDraft draft,
+  ) async {
+    throw StateError('database boom');
+  }
+}
+
+role_repo.ConversationRoleDraft _savedDraft(
+  String name, {
+  VoiceStyle style = const VoiceStyle(),
+}) {
+  return role_repo.ConversationRoleDraft(
+    name: name,
+    tagline: '温柔、慢一点',
+    templateId: 'peer_roommate',
+    directorPrompt: '【角色】\n$name\n你是一位同龄室友。',
+    directorFields: const DirectorFields(
+      identity: '同龄室友',
+      speechHabits: '轻松随意',
+      performance: '语速中等',
+      languagePractice: '用目标语言聊天',
+    ),
+    sourceKind: VoiceSourceKind.design,
+    designPrompt: '清晰自然的测试音色',
+    style: style,
+  );
+}

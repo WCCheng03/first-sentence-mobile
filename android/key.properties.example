@@ -1,0 +1,7 @@
+# Copy this file to android/key.properties before building a release artifact.
+# Keep the real keystore and this file outside version control.
+# On Windows, use / in absolute paths or double every backslash.
+storeFile=/absolute/path/to/langrage-upload.jks
+storePassword=replace-with-store-password
+keyAlias=replace-with-key-alias
+keyPassword=replace-with-key-password

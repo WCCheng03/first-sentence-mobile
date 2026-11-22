@@ -1,0 +1,125 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:first_sentence_mobile/core/diagnostics/app_diagnostics.dart';
+import 'package:first_sentence_mobile/core/diagnostics/diagnostics_providers.dart';
+import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
+import 'package:first_sentence_mobile/features/home/presentation/profile_screen.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/learning_reminder_providers.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/learning_reminder.dart';
+
+import '../../support/fakes.dart';
+import '../../support/harness.dart';
+
+void main() {
+  testWidgets('renders the local data hub without account actions', (
+    tester,
+  ) async {
+    useTallSurface(tester, size: const Size(1000, 1800));
+    await tester.pumpWidget(
+      wrapApp(const ProfileScreen(), overrides: [_reminderConfigOverride()]),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('我的'), findsNothing);
+    expect(find.text('本机学习资料'), findsNothing);
+    expect(find.text('学习统计'), findsOneWidget);
+    expect(find.text('学习提醒'), findsOneWidget);
+    expect(find.text('数据管理'), findsOneWidget);
+    expect(find.text('学习语言'), findsOneWidget);
+    expect(find.text('语言与领域'), findsNothing);
+    expect(find.text('对话角色'), findsOneWidget);
+    expect(find.text('AI 服务设置'), findsOneWidget);
+    expect(find.text('功能说明'), findsOneWidget);
+    expect(find.text('导出诊断信息'), findsOneWidget);
+    expect(find.text('查看本地学习进度、掌握与待复习'), findsNothing);
+    expect(find.text('学习资料库'), findsNothing);
+    expect(find.text('版本 1.0.0-rc1+2004'), findsOneWidget);
+    expect(find.text('退出登录'), findsNothing);
+    expect(find.textContaining('登录'), findsNothing);
+    expect(find.textContaining('@'), findsNothing);
+  });
+
+  testWidgets('exports diagnostics from the debug-only hub entry', (
+    tester,
+  ) async {
+    useTallSurface(tester, size: const Size(1000, 1800));
+    final gateway = QueueDeviceFileGateway();
+    final diagnostics = AppDiagnostics(store: MemoryDiagnosticLogStore());
+    await tester.pumpWidget(
+      wrapApp(
+        const ProfileScreen(),
+        overrides: [
+          _reminderConfigOverride(),
+          appDiagnosticsProvider.overrideWithValue(diagnostics),
+          deviceFileGatewayProvider.overrideWithValue(gateway),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('导出诊断信息'));
+    await tester.pumpAndSettle();
+
+    expect(gateway.shareCalls, 1);
+    expect(gateway.sharedName, startsWith('langrage-diagnostics-'));
+  });
+
+  testWidgets('opens every local hub destination', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/',
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, __) => const Scaffold(body: ProfileScreen()),
+        ),
+        for (final path in const [
+          '/stats',
+          '/learning/reminder',
+          '/learning/data',
+          '/learning/data/languages',
+          '/local-ai/settings',
+          '/local-ai/voice',
+          '/features',
+        ])
+          GoRoute(
+            path: path,
+            builder: (_, state) =>
+                Scaffold(body: Center(child: Text(state.uri.toString()))),
+          ),
+      ],
+    );
+    await pumpRouted(tester, router, overrides: [_reminderConfigOverride()]);
+
+    final orderedDestinations = const [
+      ('学习统计', '/stats'),
+      ('学习提醒', '/learning/reminder'),
+      ('对话角色', '/local-ai/voice'),
+      ('AI 服务设置', '/local-ai/settings'),
+      ('学习语言', '/learning/data/languages'),
+      ('数据管理', '/learning/data'),
+      ('功能说明', '/features'),
+    ];
+    final topOffsets = orderedDestinations
+        .map((destination) => tester.getTopLeft(find.text(destination.$1)).dy)
+        .toList(growable: false);
+    expect(topOffsets, orderedEquals(topOffsets));
+
+    for (final destination in orderedDestinations) {
+      await tester.ensureVisible(find.text(destination.$1));
+      await tester.tap(find.text(destination.$1));
+      await tester.pumpAndSettle();
+      expect(find.text(destination.$2), findsOneWidget);
+
+      router.go('/');
+      await tester.pumpAndSettle();
+    }
+  });
+}
+
+Override _reminderConfigOverride() {
+  return learningReminderConfigProvider.overrideWith(
+    (ref) => Stream.value(LearningReminderConfig.defaults),
+  );
+}

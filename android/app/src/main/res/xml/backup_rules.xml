@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="file" path="diagnostics" />
+    <exclude domain="file" path="local_ai" />
+    <exclude domain="file" path="learning_generation" />
+    <exclude domain="file" path="learning_audio" />
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+</full-backup-content>

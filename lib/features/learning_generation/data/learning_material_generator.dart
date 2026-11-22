@@ -1,0 +1,574 @@
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+
+import '../../local_ai/domain/llm_provider_models.dart';
+import '../../local_ai/domain/space_id.dart';
+import '../../local_ai/domain/structured_llm_models.dart';
+import '../../local_learning/domain/learning_errors.dart';
+import '../../local_learning/domain/learning_models.dart';
+import '../domain/chunk_draft_decoder.dart';
+import '../domain/chunk_draft_models.dart';
+import '../domain/chunk_draft_schema.dart';
+import '../domain/generation_chunk_checkpoint.dart';
+import '../domain/learning_generation_errors.dart';
+import '../domain/learning_material_chunker.dart';
+import '../domain/learning_material_prompts.dart';
+import '../domain/reviewed_chunk_draft.dart';
+import '../domain/word_extraction_decoder.dart';
+import '../domain/word_extraction_models.dart';
+import '../domain/word_extraction_schema.dart';
+
+/// User-visible phases reported while one source chunk is processed.
+enum LearningGenerationStage {
+  extracting,
+  generating,
+  repairing,
+  reviewing,
+  merging,
+  validating,
+}
+
+/// Generates, repairs and automatically reviews one source chunk.
+abstract interface class ChunkDraftGenerator {
+  Future<ReviewedChunkDraft> generate({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+  });
+}
+
+/// Runs one resumable stage of the per-chunk model workflow.
+abstract interface class CheckpointedChunkGenerator {
+  Future<ChunkDraft> generateDraft({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  });
+
+  /// Extracts the word list for one source chunk without drafting content.
+  Future<WordExtraction> extractWords({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  });
+
+  /// Generates the full v3 draft for exactly one extracted word.
+  Future<ChunkWordDraft> generateWordDraft({
+    required LearningMaterialChunk chunk,
+    required ExtractedWord word,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  });
+
+  Future<ReviewedChunkDraft> reviewDraft({
+    required LearningMaterialChunk chunk,
+    required ChunkDraft initial,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  });
+
+  Future<ChunkDraft> repairDraft({
+    required LearningMaterialChunk chunk,
+    required ChunkRepairCheckpoint repair,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  });
+
+  Future<ChunkWordDraft> reviewWord({
+    required LearningMaterialChunk chunk,
+    required ChunkWordDraft word,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  });
+}
+
+class LearningMaterialGenerator
+    implements ChunkDraftGenerator, CheckpointedChunkGenerator {
+  const LearningMaterialGenerator({
+    required this.llm,
+    required this.space,
+    required this.prompts,
+    required this.decoder,
+    this.wordDecoder = const WordExtractionDecoder(),
+  });
+
+  final StructuredLlmClient llm;
+  final SpaceId space;
+  final LearningMaterialPrompts prompts;
+  final ChunkDraftDecoder decoder;
+  final WordExtractionDecoder wordDecoder;
+
+  @override
+  Future<ReviewedChunkDraft> generate({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+  }) async {
+    final initial = await generateDraft(
+      chunk: chunk,
+      fixedLanguage: fixedLanguage,
+      generatedHeadwords: generatedHeadwords,
+      cancelToken: cancelToken,
+      onStage: onStage,
+    );
+    return reviewDraft(
+      chunk: chunk,
+      initial: initial,
+      fixedLanguage: fixedLanguage,
+      cancelToken: cancelToken,
+      onStage: onStage,
+    );
+  }
+
+  @override
+  Future<ChunkDraft> generateDraft({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  }) async {
+    _checkCancelled(cancelToken);
+    onStage?.call(LearningGenerationStage.generating);
+
+    final generation = await _complete(
+      messages: prompts.generation(
+        chunk: chunk,
+        fixedLanguage: fixedLanguage,
+        generatedHeadwords: generatedHeadwords,
+      ),
+      schemaName: 'learning_chunk_generation',
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    return _decodeWithRepair(
+      generation,
+      repairTarget: ChunkRepairTarget.generation,
+      cancelToken: cancelToken,
+      onStage: onStage,
+      chunk: chunk,
+      fixedLanguage: fixedLanguage,
+      onCall: onCall,
+      onRepairCheckpoint: onRepairCheckpoint,
+    );
+  }
+
+  /// Selection stage of the two-stage word flow: pick words, no content.
+  ///
+  /// Invalid output is repaired through [ChunkRepairTarget.extraction] with
+  /// the standalone extraction-repair prompt and [WordExtractionDecoder].
+  @override
+  Future<WordExtraction> extractWords({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  }) async {
+    _checkCancelled(cancelToken);
+    onStage?.call(LearningGenerationStage.extracting);
+    final output = await _complete(
+      messages: prompts.wordExtraction(
+        chunk: chunk,
+        fixedLanguage: fixedLanguage,
+        generatedHeadwords: generatedHeadwords,
+      ),
+      schemaName: 'learning_word_extraction',
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    try {
+      return wordDecoder.decode(output.value ?? output.rawText);
+    } on LearningFormatException catch (error) {
+      _checkCancelled(cancelToken);
+      onStage?.call(LearningGenerationStage.repairing);
+      final checkpoint = ChunkRepairCheckpoint(
+        target: ChunkRepairTarget.extraction,
+        invalidRawText: output.rawText,
+        invalidValue: output.value,
+        errors: error.errors,
+      );
+      onRepairCheckpoint?.call(checkpoint);
+      return (await _executeRepair(
+        chunk: chunk,
+        repair: checkpoint,
+        fixedLanguage: fixedLanguage,
+        cancelToken: cancelToken,
+        onCall: onCall,
+      )) as WordExtraction;
+    }
+  }
+
+  /// Per-word generation stage: full v3 draft for exactly one extracted word.
+  ///
+  /// Reuses the generation decode/repair chain with `_requireOneWord`; the
+  /// repair target stays [ChunkRepairTarget.generation] because the output is
+  /// still a v3 chunk JSON.
+  @override
+  Future<ChunkWordDraft> generateWordDraft({
+    required LearningMaterialChunk chunk,
+    required ExtractedWord word,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  }) async {
+    _checkCancelled(cancelToken);
+    onStage?.call(LearningGenerationStage.generating);
+    final output = await _complete(
+      messages: prompts.wordGeneration(
+        chunk: chunk,
+        word: word,
+        fixedLanguage: fixedLanguage,
+      ),
+      schemaName: 'learning_word_generation',
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    final draft = await _decodeWithRepair(
+      output,
+      repairTarget: ChunkRepairTarget.generation,
+      cancelToken: cancelToken,
+      onStage: onStage,
+      validate: _requireOneWord,
+      chunk: chunk,
+      fixedLanguage: fixedLanguage,
+      requireSingleWord: true,
+      onCall: onCall,
+      onRepairCheckpoint: onRepairCheckpoint,
+    );
+    return draft.words.single;
+  }
+
+  @override
+  Future<ReviewedChunkDraft> reviewDraft({
+    required LearningMaterialChunk chunk,
+    required ChunkDraft initial,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  }) async {
+    _checkCancelled(cancelToken);
+    onStage?.call(LearningGenerationStage.reviewing);
+    final review = await _complete(
+      messages: prompts.review(
+        chunk: chunk,
+        draft: initial,
+        fixedLanguage: fixedLanguage,
+      ),
+      schemaName: 'learning_chunk_review',
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    final reviewed = await _decodeWithRepair(
+      review,
+      repairTarget: ChunkRepairTarget.review,
+      cancelToken: cancelToken,
+      onStage: onStage,
+      chunk: chunk,
+      fixedLanguage: fixedLanguage,
+      onCall: onCall,
+      onRepairCheckpoint: onRepairCheckpoint,
+    );
+
+    return ReviewedChunkDraft(initial: initial, reviewed: reviewed);
+  }
+
+  @override
+  Future<ChunkDraft> repairDraft({
+    required LearningMaterialChunk chunk,
+    required ChunkRepairCheckpoint repair,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  }) async {
+    _checkCancelled(cancelToken);
+    if (repair.target == ChunkRepairTarget.extraction) {
+      // Extraction repairs are replayed inside [extractWords]; a persisted
+      // extraction-target checkpoint must never reach the draft-repair chain,
+      // where its WordExtraction result could not satisfy this signature.
+      throw LearningGenerationException(
+        LearningGenerationFailureKind.unknown,
+        issues: const [
+          LearningValidationError(
+            path: 'repair.target',
+            message: '选词修复 checkpoint 不能通过草稿修复链恢复。',
+          ),
+        ],
+      );
+    }
+    onStage?.call(LearningGenerationStage.repairing);
+    return (await _executeRepair(
+      chunk: chunk,
+      repair: repair,
+      fixedLanguage: fixedLanguage,
+      cancelToken: cancelToken,
+      onCall: onCall,
+    )) as ChunkDraft;
+  }
+
+  @override
+  Future<ChunkWordDraft> reviewWord({
+    required LearningMaterialChunk chunk,
+    required ChunkWordDraft word,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  }) async {
+    _checkCancelled(cancelToken);
+    onStage?.call(LearningGenerationStage.reviewing);
+    final output = await _complete(
+      messages: prompts.wordReview(chunk: chunk, word: word),
+      schemaName: 'learning_chunk_word_review',
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    final draft = await _decodeWithRepair(
+      output,
+      repairTarget: ChunkRepairTarget.wordReview,
+      cancelToken: cancelToken,
+      onStage: onStage,
+      validate: _requireOneWord,
+      chunk: chunk,
+      currentWord: word,
+      requireSingleWord: true,
+      onCall: onCall,
+      onRepairCheckpoint: onRepairCheckpoint,
+    );
+    return draft.words.single;
+  }
+
+  Future<StructuredLlmResult> _complete({
+    required List<LlmMessage> messages,
+    required String schemaName,
+    required CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+  }) async {
+    _checkCancelled(cancelToken);
+    try {
+      final result = await llm.completeStructured(
+        space: space,
+        messages: messages,
+        schema: LlmJsonSchema(
+          name: schemaName,
+          schema: _schemaFor(schemaName),
+          strict: true,
+        ),
+        cancelToken: cancelToken,
+        onCall: onCall,
+      );
+      _checkCancelled(cancelToken);
+      return result;
+    } on LlmException catch (error) {
+      _checkCancelled(cancelToken);
+      throw _mapLlmFailure(error);
+    }
+  }
+
+  /// Provider schema registry by schema name, mirroring the names this
+  /// generator issues to [StructuredLlmClient.completeStructured].
+  static Map<String, Object?> _schemaFor(String schemaName) =>
+      switch (schemaName) {
+        'learning_word_extraction' => wordExtractionJsonSchema(),
+        'learning_word_generation' => wordGenerationJsonSchema(),
+        'learning_word_extraction_repair' => wordExtractionJsonSchema(),
+        _ => chunkDraftJsonSchema(),
+      };
+
+  Future<ChunkDraft> _decodeWithRepair(
+    StructuredLlmResult output, {
+    required ChunkRepairTarget repairTarget,
+    required CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    ChunkDraft Function(ChunkDraft draft)? validate,
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    ChunkWordDraft? currentWord,
+    bool requireSingleWord = false,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  }) async {
+    try {
+      return _decode(output, validate);
+    } on LearningFormatException catch (error) {
+      _checkCancelled(cancelToken);
+      onStage?.call(LearningGenerationStage.repairing);
+      final checkpoint = ChunkRepairCheckpoint(
+        target: repairTarget,
+        invalidRawText: output.rawText,
+        invalidValue: output.value,
+        errors: error.errors,
+        currentWord: currentWord,
+        requireSingleWord: requireSingleWord,
+      );
+      onRepairCheckpoint?.call(checkpoint);
+      return (await _executeRepair(
+        chunk: chunk,
+        repair: checkpoint,
+        fixedLanguage: fixedLanguage,
+        cancelToken: cancelToken,
+        onCall: onCall,
+      )) as ChunkDraft;
+    }
+  }
+
+  /// Repairs invalid output for the checkpoint's repair target.
+  ///
+  /// Returns a [ChunkDraft] for draft targets and a [WordExtraction] for
+  /// [ChunkRepairTarget.extraction]; callers cast to the type matching their
+  /// target. Extraction repair uses the standalone extraction-repair prompt
+  /// and [WordExtractionDecoder]; all other targets keep the v3 repair chain.
+  Future<Object> _executeRepair({
+    required LearningMaterialChunk chunk,
+    required ChunkRepairCheckpoint repair,
+    required LearningLanguage? fixedLanguage,
+    required CancelToken? cancelToken,
+    required StructuredLlmCallObserver? onCall,
+  }) async {
+    _checkCancelled(cancelToken);
+    final isExtraction = repair.target == ChunkRepairTarget.extraction;
+    final repaired = await _complete(
+      messages: isExtraction
+          ? prompts.extractionRepair(
+              invalidOutput: _repairCheckpointInput(repair),
+              errors: repair.errors,
+              chunk: chunk,
+              fixedLanguage: fixedLanguage,
+            )
+          : prompts.repair(
+              invalidOutput: _repairCheckpointInput(repair),
+              errors: repair.errors,
+              chunk: chunk,
+              fixedLanguage: fixedLanguage,
+              currentWord: repair.currentWord,
+              requireSingleWord: repair.requireSingleWord,
+            ),
+      schemaName: _repairSchemaName(repair.target),
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+
+    try {
+      return isExtraction
+          ? wordDecoder.decode(repaired.value ?? repaired.rawText)
+          : _decode(
+              repaired,
+              repair.requireSingleWord ? _requireOneWord : null,
+            );
+    } on LearningFormatException catch (error) {
+      throw LearningGenerationException(
+        _failureKindFor(error),
+        issues: error.errors,
+      );
+    }
+  }
+
+  static String _repairSchemaName(ChunkRepairTarget target) {
+    return switch (target) {
+      ChunkRepairTarget.generation => 'learning_chunk_repair',
+      ChunkRepairTarget.review => 'learning_chunk_review_repair',
+      ChunkRepairTarget.wordReview => 'learning_chunk_word_review_repair',
+      ChunkRepairTarget.extraction => 'learning_word_extraction_repair',
+    };
+  }
+
+  ChunkDraft _decode(
+    StructuredLlmResult output,
+    ChunkDraft Function(ChunkDraft draft)? validate,
+  ) {
+    final draft = decoder.decode(output.value ?? output.rawText);
+    return validate == null ? draft : validate(draft);
+  }
+
+  static ChunkDraft _requireOneWord(ChunkDraft draft) {
+    if (draft.words.length == 1) {
+      return draft;
+    }
+    throw const LearningFormatException([
+      LearningValidationError(
+        path: 'words',
+        message: 'Must contain exactly one word (恰好一个词).',
+      ),
+    ]);
+  }
+
+  static String _repairCheckpointInput(ChunkRepairCheckpoint repair) {
+    if (repair.invalidRawText.trim().isNotEmpty) {
+      return repair.invalidRawText;
+    }
+    if (repair.invalidValue != null) {
+      return jsonEncode(repair.invalidValue);
+    }
+    return '';
+  }
+
+  static LearningGenerationFailureKind _failureKindFor(
+    LearningFormatException error,
+  ) {
+    return error is InvalidChunkJsonException ||
+            error is InvalidWordExtractionJsonException
+        ? LearningGenerationFailureKind.invalidJson
+        : LearningGenerationFailureKind.schemaInvalid;
+  }
+
+  static LearningGenerationException _mapLlmFailure(LlmException error) {
+    final kind = switch (error.kind) {
+      LlmFailureKind.configuration => LearningGenerationFailureKind.noModel,
+      LlmFailureKind.unauthorized => LearningGenerationFailureKind.unauthorized,
+      LlmFailureKind.modelOrEndpointNotFound =>
+        LearningGenerationFailureKind.modelNotFound,
+      LlmFailureKind.rateLimited => LearningGenerationFailureKind.rateLimited,
+      LlmFailureKind.server => LearningGenerationFailureKind.server,
+      LlmFailureKind.network => LearningGenerationFailureKind.network,
+      LlmFailureKind.invalidResponse =>
+        LearningGenerationFailureKind.invalidJson,
+      LlmFailureKind.cancelled => LearningGenerationFailureKind.cancelled,
+    };
+    return LearningGenerationException(
+      kind,
+      requestDefinitelyNotSent: error.requestDefinitelyNotSent,
+    );
+  }
+
+  static void _checkCancelled(CancelToken? cancelToken) {
+    if (cancelToken?.isCancelled ?? false) {
+      throw LearningGenerationException(
+        LearningGenerationFailureKind.cancelled,
+      );
+    }
+  }
+}

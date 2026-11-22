@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://langrage.app/schemas/learning-content.schema.json",
+  "title": "LangRage learning content",
+  "description": "Strict v4 content file with domain-free word identities, sense keys and surface forms. Global limits are 100 packs, 10,000 words, and 100,000 questions. Every word must contain a base form whose text matches the headword plus at least one general question, and every form must carry at least two distinct playable questions; those rules are enforced by the content codec.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "schemaVersion", "exportedAt", "packs"],
+  "properties": {
+    "format": {
+      "const": "langrage.learning-content"
+    },
+    "schemaVersion": {
+      "const": 4
+    },
+    "exportedAt": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "packs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/pack"
+      }
+    }
+  },
+  "$defs": {
+    "nonEmptyString": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "formKey": {
+      "description": "Stable form identity referenced by question formKey values: 1-32 characters starting with a lowercase letter, then lowercase letters, numbers or \"_\".",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "senseKey": {
+      "description": "Stable ASCII sense identity within the headword language: 1-64 characters of lowercase letters, numbers, \".\", \"_\" or \"-\", starting with a letter or number.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "description": "Where the pack content came from: pdf, txt or md for AI-generated packs, manual for user-authored content, and builtin for bundled sample content. Any non-empty string is accepted.",
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "fileName": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "sha256": {
+          "description": "Lowercase hexadecimal SHA-256 digest of the source file.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "pageCount": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "pack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "title", "language", "words"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "description": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "language": {
+          "$ref": "#/$defs/language"
+        },
+        "source": {
+          "description": "Optional metadata describing where this pack's content came from.",
+          "$ref": "#/$defs/source"
+        },
+        "words": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/word"
+          }
+        }
+      }
+    },
+    "language": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "name"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+        },
+        "name": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "nativeName": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "word": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "headword", "definitions", "senseKey", "forms", "questions"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "headword": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "senseKey": {
+          "description": "Stable sense identity within the headword's language.",
+          "$ref": "#/$defs/senseKey"
+        },
+        "reading": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "partOfSpeech": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "definitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "examples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/example"
+          }
+        },
+        "forms": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/form"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/$defs/question"
+          }
+        }
+      }
+    },
+    "form": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "text"],
+      "properties": {
+        "key": {
+          "description": "Stable form identity referenced by question formKey values.",
+          "$ref": "#/$defs/formKey"
+        },
+        "text": {
+          "description": "Surface form. The base form text must match the headword.",
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "label": {
+          "description": "Optional display label such as past or plural.",
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "example": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "translation": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "stem", "answers"],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "description": "Supported learning question types.",
+          "enum": ["choice", "fill_blank", "dictation"]
+        },
+        "stem": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "options": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "formKey": {
+          "description": "References a key in the word's forms. Omit for a general meaning question.",
+          "$ref": "#/$defs/formKey"
+        },
+        "explanation": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "caseSensitive": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choice"
+              }
+            },
+            "required": ["type"]
+          },
+          "then": {
+            "required": ["options"],
+            "properties": {
+              "options": {
+                "minItems": 2,
+                "maxItems": 8
+              },
+              "answers": {
+                "minItems": 1,
+                "maxItems": 1
+              }
+            },
+            "not": {
+              "required": ["caseSensitive"]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": ["fill_blank", "dictation"]
+              }
+            },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "answers": {
+                "minItems": 1,
+                "maxItems": 20
+              }
+            },
+            "not": {
+              "required": ["options"]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "fill_blank"
+              }
+            },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": {
+              "stem": {
+                "pattern": "_{3,}"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

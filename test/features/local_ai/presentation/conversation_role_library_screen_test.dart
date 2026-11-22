@@ -1,0 +1,431 @@
+import 'dart:io';
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
+import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_library_controller.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_library_screen.dart';
+
+import '../../../support/harness.dart';
+
+final class _FailingRolesRepository extends ConversationRoleRepository {
+  _FailingRolesRepository(super.db);
+
+  @override
+  Future<ConversationRole> ensureDefaultRole(SpaceId space) async {
+    throw StateError('repair boom');
+  }
+}
+
+void main() {
+  late Directory root;
+  late app_db.AppDatabase db;
+  late LocalAiFileStore files;
+  late ConversationRoleRepository roles;
+  late ConversationRole defaultRole;
+  late ConversationRole presetRole;
+  late ConversationRole cloneRole;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('role-library-screen-');
+    db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
+    files = LocalAiFileStore(root);
+    var now = DateTime.utc(2026, 10, 26, 12);
+    roles = ConversationRoleRepository(
+      db,
+      clock: () {
+        final value = now;
+        now = now.add(const Duration(seconds: 1));
+        return value;
+      },
+    );
+  });
+
+  tearDown(() async {
+    await db.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  List<Override> overrides() => [
+    appDatabaseProvider.overrideWithValue(db),
+    localAiFileStoreProvider.overrideWithValue(files),
+  ];
+
+  Widget app({GoRouter? router}) {
+    if (router == null) {
+      return ProviderScope(
+        overrides: overrides(),
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: ConversationRoleLibraryScreen(space: SpaceId.guest()),
+        ),
+      );
+    }
+    return ProviderScope(
+      overrides: overrides(),
+      child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+    );
+  }
+
+  GoRouter routerWithScreen() {
+    return GoRouter(
+      initialLocation: '/local-ai/conversation-roles',
+      routes: [
+        GoRoute(
+          path: '/local-ai/conversation-roles',
+          builder: (_, __) => const ConversationRoleLibraryScreen(),
+        ),
+        GoRoute(
+          path: '/local-ai/conversation-role-editor',
+          builder: (_, state) {
+            final query = state.uri.queryParameters;
+            return Scaffold(
+              body: Center(
+                child: Text(
+                  'tab=${query['tab'] ?? ''}'
+                  ';templateId=${query['templateId'] ?? ''}'
+                  ';name=${query['name'] ?? ''}'
+                  ';brief=${query['brief'] ?? ''}'
+                  ';roleId=${query['roleId'] ?? ''}',
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  ConversationRoleDraft draft(
+    String name, {
+    VoiceSourceKind sourceKind = VoiceSourceKind.design,
+    String? presetVoiceId,
+    String? sampleAssetId,
+  }) {
+    return ConversationRoleDraft(
+      name: name,
+      tagline: '温柔、慢一点，先接住你的意思',
+      templateId: 'patient_tutor',
+      directorPrompt: '【角色】\n$name\n你是一位耐心的语言练习伙伴。',
+      directorFields: const DirectorFields(
+        identity: '耐心的语言练习伙伴',
+        speechHabits: '先回应，再给一个短提示',
+        performance: '语速自然，停顿放松',
+        languagePractice: '用目标语言交流',
+      ),
+      sourceKind: sourceKind,
+      presetVoiceId: presetVoiceId,
+      designPrompt: sourceKind == VoiceSourceKind.design ? '清晰自然的测试音色' : null,
+      sampleAssetId: sampleAssetId,
+      style: const VoiceStyle(),
+    );
+  }
+
+  Future<void> seedRoles() async {
+    defaultRole = await roles.ensureDefaultRole(SpaceId.guest());
+    presetRole = await roles.createRole(
+      SpaceId.guest(),
+      draft(
+        '面试陪练',
+        sourceKind: VoiceSourceKind.presetCopy,
+        presetVoiceId: 'Mia',
+      ),
+    );
+    // Insert the clone asset row directly: the screen test never reads the
+    // sample, and real file IO does not complete inside a widget test's
+    // FakeAsync zone.
+    await (db
+        .into(db.voiceAssets)
+        .insert(
+          app_db.VoiceAssetsCompanion.insert(
+            id: 'asset.clone.test',
+            spaceId: SpaceId.guest().value,
+            kind: 'clone',
+            relativePath: 'spaces/guest/voices/asset.clone.test.wav',
+            mimeType: 'audio/wav',
+            sha256: 'test-sha256',
+            byteSize: 16,
+            createdAt: DateTime.utc(2026, 10, 26, 12),
+          ),
+        ));
+    cloneRole = await roles.createRole(
+      SpaceId.guest(),
+      draft(
+        '口语搭子',
+        sourceKind: VoiceSourceKind.clone,
+        sampleAssetId: 'asset.clone.test',
+      ),
+    );
+  }
+
+  // Cards are keyed by role id because role names are not unique.
+  Finder cardOf(ConversationRole role) =>
+      find.byKey(Key('conversation-role-card-${role.id}'));
+
+  String editorDestinationText(WidgetTester tester) {
+    return tester.widget<Text>(find.textContaining('tab=')).data!;
+  }
+
+  testWidgets('shows the role library, default badge, and template entry', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    expect(find.text('对话角色'), findsOneWidget);
+    expect(find.text('声音偏好'), findsNothing);
+    expect(find.text('默认角色'), findsOneWidget);
+    expect(find.text('新建对话角色'), findsOneWidget);
+
+    await tester.tap(find.text('新建对话角色'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('从模板开始'), findsOneWidget);
+    expect(find.text('耐心语伴'), findsOneWidget);
+    expect(find.text('严格面试官'), findsOneWidget);
+    expect(find.text('同龄室友'), findsOneWidget);
+    expect(find.text('故事讲述者'), findsOneWidget);
+  });
+
+  testWidgets(
+    'lists the default role first with voice-source labels and actions',
+    (tester) async {
+      useTallSurface(tester);
+      await seedRoles();
+
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+
+      final defaultCard = tester.getRect(cardOf(defaultRole));
+      final cloneCard = tester.getRect(cardOf(cloneRole));
+      final presetCard = tester.getRect(cardOf(presetRole));
+      expect(defaultCard.top, lessThan(cloneCard.top));
+      expect(cloneCard.top, lessThan(presetCard.top));
+
+      // The factory default and the seeded preset-copy role both use 预置.
+      expect(find.text('预置'), findsNWidgets(2));
+      expect(find.text('克隆'), findsOneWidget);
+      expect(find.text('编辑'), findsNWidgets(3));
+      expect(find.text('试演'), findsNWidgets(3));
+      expect(find.text('删除'), findsNothing);
+      expect(find.text('设为默认'), findsNothing);
+      expect(find.byKey(Key('role-more-${defaultRole.id}')), findsOneWidget);
+      expect(find.byKey(Key('role-more-${cloneRole.id}')), findsOneWidget);
+      expect(find.byKey(Key('role-more-${presetRole.id}')), findsOneWidget);
+    },
+  );
+
+  testWidgets('set default moves the badge to the chosen role', (tester) async {
+    useTallSurface(tester);
+    await seedRoles();
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(Key('role-more-${presetRole.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('role-set-default-${presetRole.id}')));
+    await tester.pumpAndSettle();
+
+    expect(await roles.getDefaultRole(SpaceId.guest()), isNotNull);
+    expect((await roles.getDefaultRole(SpaceId.guest()))!.name, '面试陪练');
+    expect(
+      find.descendant(of: cardOf(presetRole), matching: find.text('默认角色')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('delete asks for confirmation and removes the role', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await seedRoles();
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(Key('role-more-${cloneRole.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('role-delete-${cloneRole.id}')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('删除角色？'), findsOneWidget);
+    final tokens = tester.element(find.byType(AlertDialog)).tokens;
+    final confirm = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '删除'),
+    );
+    expect(
+      confirm.style?.backgroundColor?.resolve(<WidgetState>{}),
+      tokens.red,
+    );
+    await tester.tap(find.text('删除').last);
+    await tester.pumpAndSettle();
+
+    expect(cardOf(cloneRole), findsNothing);
+    expect(await roles.getRole(SpaceId.guest(), cloneRole.id), isNull);
+  });
+
+  testWidgets('deleting the default names the replacement role', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await seedRoles();
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(Key('role-more-${defaultRole.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('role-delete-${defaultRole.id}')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('删除后“口语搭子”将成为新的默认角色'), findsOneWidget);
+  });
+
+  testWidgets('last role delete is disabled with an explanation', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('role-delete-disabled-reason')),
+      findsOneWidget,
+    );
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
+    await tester.tap(find.byKey(Key('role-more-${role.id}')));
+    await tester.pumpAndSettle();
+    final deleteItem = tester.widget<PopupMenuItem<dynamic>>(
+      find.byKey(Key('role-delete-${role.id}')),
+    );
+    expect(deleteItem.enabled, isFalse);
+  });
+
+  testWidgets('template quick-create prefills and opens the editor route', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final router = routerWithScreen();
+
+    await tester.pumpWidget(app(router: router));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('新建对话角色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同龄室友'));
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(TextField, '角色名称'), findsOneWidget);
+    expect(find.text('你想和谁聊？'), findsOneWidget);
+
+    // The template defaults prefill both fields before the user edits them.
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('role-template-name')))
+          .controller!
+          .text,
+      '同龄室友',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('role-template-brief')))
+          .controller!
+          .text,
+      '像个刚下课的年轻人，松弛但不敷衍',
+    );
+
+    // The global role-name constraint: rune-safe 1..40, gated on 继续.
+    await tester.enterText(
+      find.byKey(const Key('role-template-name')),
+      '字' * 41,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('角色名称不能超过 40 个字'), findsOneWidget);
+    final continueButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '继续'),
+    );
+    expect(continueButton.onPressed, isNull);
+
+    await tester.enterText(find.byKey(const Key('role-template-name')), 'Mia');
+    await tester.enterText(
+      find.byKey(const Key('role-template-brief')),
+      '在伦敦读设计',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'tab=audition;templateId=peer_roommate;name=Mia;brief=在伦敦读设计;roleId=',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('audition opens the editor with the audition tab parameter', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final router = routerWithScreen();
+
+    await tester.pumpWidget(app(router: router));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('试演'));
+    await tester.pumpAndSettle();
+
+    final destination = editorDestinationText(tester);
+    expect(destination, contains('tab=audition;'));
+    expect(destination, contains('templateId=;'));
+    expect(RegExp('roleId=[0-9a-fA-F-]{20,}').hasMatch(destination), isTrue);
+  });
+
+  testWidgets(
+    'load failure shows a retryable error instead of an empty state',
+    (tester) async {
+      useTallSurface(tester);
+      final failingRoles = _FailingRolesRepository(db);
+      final failingApp = ProviderScope(
+        overrides: [
+          ...overrides(),
+          conversationRoleLibraryControllerProvider(SpaceId.guest())
+              .overrideWith(
+                (ref) => ConversationRoleLibraryController(
+                  space: SpaceId.guest(),
+                  roles: failingRoles,
+                  assets: VoiceAssetRepository(db, files),
+                ),
+              ),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: ConversationRoleLibraryScreen(space: SpaceId.guest()),
+        ),
+      );
+
+      await tester.pumpWidget(failingApp);
+      await tester.pumpAndSettle();
+
+      expect(find.text('读取对话角色失败，请重试'), findsOneWidget);
+      expect(find.text('重试'), findsOneWidget);
+    },
+  );
+}

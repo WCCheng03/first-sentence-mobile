@@ -1,0 +1,269 @@
+# 第一句 开发文档
+
+> 本文面向 fork、二次开发和日常维护者，覆盖开发环境要求、项目结构、模块职责、常见修改点、验证与发布。
+> 功能介绍与使用说明见 [../README.md](../README.md)。
+
+## 目录
+
+- [开发环境要求](#开发环境要求)
+- [快速开始](#快速开始)
+- [项目结构](#项目结构)
+- [模块职责](#模块职责)
+- [开发工作流与代码规范](#开发工作流与代码规范)
+- [常见修改点](#常见修改点)
+- [关键行为说明](#关键行为说明)
+- [数据库与数据迁移](#数据库与数据迁移)
+- [测试与 CI](#测试与-ci)
+- [打包与签名](#打包与签名)
+- [发布检查清单](#发布检查清单)
+- [贡献](#贡献)
+- [相关文档](#相关文档)
+
+## 开发环境要求
+
+| 项目          | 要求                                        | 说明                                     |
+| ----------- | ----------------------------------------- | -------------------------------------- |
+| Flutter     | 3.47.2                                    | `flutter --version` 核对                 |
+| Dart        | 3.13.2（SDK 约束 `>=3.13.0 <4.0.0`）          | 随 Flutter 提供                           |
+| Java        | 17                                        | Android Gradle 构建要求                    |
+| Android SDK | API 版本以 `android/app/build.gradle.kts` 为准 | `flutter doctor --android-licenses` 通过 |
+| 设备          | Android 真机或模拟器                            | 应用为 Android 优先                         |
+| IDE         | Android Studio / VS Code + Flutter 插件     | 可选                                     |
+
+镜像提示 `Flutter assets will be downloaded from https://storage.flutter-io.cn` 来自中国镜像，不是错误。
+
+## 快速开始
+
+```powershell
+git clone <your-repo-url>
+cd first-sentence-mobile
+flutter pub get
+flutter run
+```
+
+`lib/core/db/app_database.g.dart` 已提交，普通运行、打包**不需要** build_runner；只有修改了 Drift 表定义才需要：
+
+```powershell
+dart run build_runner build
+```
+
+## 项目结构
+
+```text
+first-sentence-mobile/
+├── lib/                          # Flutter/Dart 源码
+│   ├── main.dart                 # 入口
+│   ├── app.dart                  # 根 Widget
+│   ├── app_router.dart           # go_router 路由表
+│   ├── core/                     # 数据库、诊断、状态、主题、UI 基础组件
+│   │   ├── db/                   # Drift 表定义与生成文件（app_database.g.dart 已提交）
+│   │   ├── diagnostics/          # 脱敏诊断与有界性能追踪
+│   │   └── ui/                   # 加载/空态/错误态等共享组件
+│   └── features/
+│       ├── home/                 # 首页壳、功能引导、我的
+│       ├── local_learning/       # 学习计划、每日队列、判题、统计、资料与数据库快照迁移
+│       ├── local_ai/             # 会话、模型配置、角色、MiMo ASR/TTS
+│       └── learning_generation/  # AI 生成资料、后台任务、恢复与确认导入
+├── android/                      # Android 原生工程
+│   ├── app/build.gradle.kts      # applicationId / namespace / 签名 / R8
+│   ├── app/src/main/             # Manifest、MainActivity、备份与网络规则
+│   └── key.properties.example    # release 签名配置模板
+├── docs/                         # 本文档与 JSON Schema
+│   ├── DEVELOPMENT.md            # 本文
+│   └── schemas/                  # learning-content / learning-backup Schema
+├── test/                         # 单元测试
+├── .github/workflows/ci.yml      # CI
+└── pubspec.yaml                  # 依赖与版本号
+```
+
+## 模块职责
+
+| 路径                                  | 职责                                               |
+| ----------------------------------- | ------------------------------------------------ |
+| `lib/core/`                         | Drift 数据库（schema v16）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
+| `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
+| `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
+| `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、会话角色、MiMo ASR/TTS、语音偏好。   |
+| `lib/features/learning_generation/` | 从 PDF/TXT/Markdown 生成 v4 资料、前台服务、分块任务、加密恢复、确认导入。 |
+| `lib/app_router.dart`               | 注册所有页面路由；服务端学习与旧 AI 路由已移除。                       |
+| `android/`                          | 打包、权限、签名、备份规则、网络安全配置、R8。                         |
+| `docs/schemas/`                     | 学习资料、备份的 JSON Schema。                           |
+| `.github/workflows/ci.yml`          | 格式、分析、测试、debug 构建与 release 构建守卫。                 |
+
+## 开发工作流与代码规范
+
+1. 从最新 `main` 切分支（前缀 `codex/` 或团队约定），改动前先跑一遍基线命令确认是绿的。
+2. 提交信息用 Conventional Commits：`feat(chat): ...`、`fix(ui): ...`、`perf: ...`、`chore: ...`。
+3. Dart 代码遵守仓库根目录 `analysis_options.yaml`（flutter_lints）；提交前格式化。
+4. 新增 UI 状态尽量复用 `lib/core/ui/state_views.dart` 的加载 / 空态 / 错误态视图。
+5. 任何持久化或诊断输出不得包含 API Key、聊天内容或学习内容；新增存储要确认 Android 备份排除规则仍然覆盖。
+6. PR 描述中说明兼容性影响（改了 Drift 表、数据库快照格式、路由或构建脚本时必须写）。
+7. 开发阶段的设计、计划、临时日志、审查 diff 和非运行时脚本只保留在本地，不提交到 Git：`.superpowers/`、`docs/superpowers/`、`tool/`、本地词库转换测试入口和生成数据目录均已加入 `.gitignore`。`docs/` 只提交长期有效的用户说明、维护文档和当前支持的 JSON Schema。
+
+## 常见修改点
+
+| 想改什么               | 改哪里                                                                          | 说明                                                                             |
+| ------------------ | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| 应用显示名              | `android/app/src/main/AndroidManifest.xml`                                   | `<application android:label="第一句">`。                                         |
+| 应用图标               | `android/app/src/main/res/mipmap-*/ic_launcher.png`                          | 替换各密度图标。                                                                       |
+| 包名 / applicationId | `android/app/build.gradle.kts`                                               | 同时改 `namespace` 和 `applicationId`。                                             |
+| MainActivity 包名    | `android/app/src/main/kotlin/com/langrage/langrage_mobile/MainActivity.kt`   | 目录结构和 `package` 声明一起改。                                                         |
+| 版本号                | `pubspec.yaml`                                                               | `version: 1.0.0-rc1+2003`，`+` 后是 build number。不要手改 `android/local.properties`。 |
+| 默认模型预设             | `lib/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart`   | OpenAI / Anthropic 默认 Base URL 示例。                                             |
+| 语音后端地址             | `lib/features/local_ai/data/mimo_service_config.dart`、`mimo_tts_client.dart` | 当前固定 `https://api.xiaomimimo.com/v1`。                                          |
+| 主题与配色              | `lib/core/theme.dart`                                                        | Material 主题。                                                                   |
+| 页面与路由              | `lib/app_router.dart`、`lib/features/`                                        | 每个功能一个子目录，页面在 `presentation/`。                                                 |
+| 内置资料 / 词表          | `pubspec.yaml` + assets                                                      | 仓库不附带词表；内置资料需自行声明 assets。                                                      |
+| 网络与明文策略            | `android/app/src/main/res/xml/network_security_config.xml`                   | 当前允许明文 HTTP（供自托管网关），公开发行建议收紧。                                                  |
+| 权限、备份规则            | `AndroidManifest.xml`、`res/xml/backup_rules.xml`、`data_extraction_rules.xml` | 录音、前台服务、通知、云备份排除项。                                                             |
+| 学习提醒调度              | `lib/features/local_learning/data/android_learning_reminder_gateway.dart`、`android/app/src/main/kotlin/.../LearningReminder*.kt` | Flutter 决策与原生 AlarmManager 调度；改触发或恢复逻辑时同步更新 Kotlin 单测与 Android 策略测试。 |
+| 混淆规则               | `android/app/proguard-rules.pro`                                             | release 启用 R8；新增插件后实测 release 包。                                               |
+| CI 流程              | `.github/workflows/ci.yml`                                                   | 格式、分析、测试、构建。                                                                   |
+
+## 关键行为说明
+
+### 本地学习
+
+- 每天分「学习」和「强化」两个阶段：先学当天新词并穿插听写，再复习到期旧词。
+- 当天队列按本地日期首次加载时冻结，离开再回来可继续，完成后才结算。
+- 词条按「语言 + 归一化词头 + `senseKey`」合并；不同 `senseKey` 视为不同义项。
+- 每个词至少声明一个 form 且包含 `key: "base"`；题目可带 `formKey` 指向某个词形。
+- 判题题型只有三种：`choice`、`fill_blank`、`dictation`；`translation` 题型已移除，旧资料中的翻译题在导入 / 合并时被丢弃。
+- 单词发音走 MiMo TTS：音频按内容哈希缓存到本地，带加载中与失败重试状态；Android 系统 TTS 桥接已移除。
+- 新导入或新生成的资料不会自动加入当前计划，需要用户显式选择。
+
+### 学习提醒
+
+- 提醒设置保存在 Drift，默认关闭、默认 20:00；决策规则是「学习未完成优先，其次 AI 对话未完成，全部完成则静默」。
+- Android 原生层只保存供 BroadcastReceiver 执行的调度快照：`today` 一次性、`daily` 每日链式，最多两个待处理闹钟。
+- 使用 `AlarmManager.setAndAllowWhileIdle()`，不申请 `SCHEDULE_EXACT_ALARM`，也不使用 WorkManager 或常驻服务。
+- 通知渠道 `learning_reminders` 或应用通知权限关闭时不安排提醒；Receiver 在投递失败时取消对应槽位。
+- 开机、应用升级、系统时间/时区变化会重新计算未来触发点；今日提醒跨过本地午夜后丢弃。
+- 点击通知进入 `/home?tab=learning` 或 `/home?tab=ai`，旧 `/session`、`/local-ai` 载荷仍兼容。
+- 强制停止或卸载后系统不会恢复本地闹钟；国产 ROM 可能限制划后台后的触发，设置页提供电池优化入口。
+
+### 学习数据响应式读模型
+
+学习区采用「显式准备命令 + 作用域响应式读模型」的分层，改动前先理解这条边界：
+
+- **准备命令 vs 读模型**：写路径全部是显式命令——`LearningPreparationService.ensureBootstrap()` 只刷新语言目录，`prepareCurrentDay()` 委托 `StudyRepository.loadOrCreateDay()` 保持冻结队列语义；答题、结算由 `LearningSessionController` 完成。读路径全部是 Drift 作用域流：`watchLatestSnapshot(changes: ..., load: ...)`（`lib/core/async/watch_latest_snapshot.dart`）按 `database.tableChanges(...)` 的表集合触发、序列化加载、latest-wins 合并，不允许命令侧手动触发刷新。
+- **哪些 Provider 是流，哪些是命令状态**：目录读模型（`learningCurrentPlanProvider`、`learningCatalogLanguagesProvider`、`learningResourceMaterialsProvider`、`learningPlanContextProvider`）、进度读模型（`learningStudyDayProvider`、`learningOverviewProvider`、`learningStatsProvider`、`learningWordDetailProvider`、`learningSettlementProvider`）都是 StreamProvider；`learningHomeReadyProvider` 是 FutureProvider，只在启动追踪和需要首个就绪快照时用 `.future`。`learningSessionProvider`（`LearningSessionController`）、`contentImportProvider`、`backupRestoreProvider` 是 StateNotifier 命令状态，不订阅数据库流。
+- **Home 不得加载全量词域**：`learningHomeProvider` 只聚合 plan 上下文、当天冻结队列和 SQL 聚合 overview。全量词表查询 `matchingWordsIncludingMastered` 只允许统计页 `LearningProgressQueries.watchStats` 使用；守卫测试 `one answer does not reload the full plan word scope`（`test/features/local_learning/reactive_learning_sync_test.dart`）保证一次作答期间该调用次数为 0，同时日 / 进度快照正常重发。
+- **新增响应式读模型**：查询实现放在 `LearningCatalogQueries`（目录）、`LearningProgressQueries` / `LearningStatsRepository`（统计、详情、结算）或 `StudyRepository.watchDay`（冻结日），必须声明只包含该读模型实际依赖表的 `tableChanges` 集合；Provider 在 `local_learning_providers.dart` 组装，不新增全局 revision 信号。
+- **会话例外**：答题期间不持有任何流订阅。`LearningSessionScreen` 只观察 `learningSessionProvider`，进入页面、生命周期恢复或 `appDatabaseProvider` 变化时通过 `ensureCurrentContext()` 显式对账，库变更用 `refreshAfterLibraryChange()`；快照到 UI 的实时刷新只属于 home / 统计 / 详情 / 结算。
+- **不通过 `AppDataChangeBus` 做学习失效**：学习响应式更新只来自 Drift `tableChanges`；学习写入不得调用总线，`appDataChangeBusProvider` 只服务学习之外的区域。相关手工失效入口（`learningDataRevisionProvider`、`notifyLearningDataChanged` 等）已删除，不要重新引入。
+- **如何验证**：改学习读 / 写路径后至少跑 `flutter test test/features/local_learning/reactive_learning_sync_test.dart -r expanded` 和本地学习相关测试；性能预期是一次作答只触发日 / 进度快照的受限重读（毫秒级、行数受计划规模约束），home 永远不出现全量词域加载。
+
+### AI 生成资料
+
+- 支持 PDF、TXT、Markdown；源文件上限 25 MiB，PDF 最多 500 页 / 1,000,000 提取字符 / 50 个分块。
+- 生成前需选择已有学习语言，并显式确认当前文本模型。
+- Android 上使用 `dataSync` 前台服务，离开页面或切后台仍可继续。
+- 第 0 块串行确定标题与描述，其余最多 5 块并行；仅「请求尚未发出」的连接失败会自动重试一次。
+- 每块结果写入 AES-256-GCM 加密任务日志，源文本和草稿不进入 SQLite、备份或导出，API Key 不写入任务文件。
+- 进程被杀后可从已完成分块恢复；非活跃 / 就绪数据 30 天后过期。
+- 最终合并并校验为 v4 资料，用户在确认页编辑后单事务导入。
+
+### 本地 AI 会话
+
+- 普通会话和结构化会话共用编号；结构化会话先由 LLM 设计场景，失败则不创建会话。
+- 聊天输入为互斥的「文字 / 按住说话」模式；按住时展示全屏录音浮层，松手区域分为「发送语音气泡」「取消」「转成纯文字」。
+- 语音气泡保留原始录音并始终显示转写文本；用户录音不会送给 TTS。
+- 消息支持按需生成中文翻译，翻译写入 `chat_messages.translation` 持久保存，之后不再重复请求，可展开 / 收起。
+- 助手回复按「LLM → 文本清理 → MiMo TTS」顺序生成，本地严格有序自动播放。
+- 本地历史支持批量删除；删除会话会一并清理其本地音频缓存。
+- 会话角色包含导演字段、组合后的导演提示词，以及预设复制 / 设计 / 克隆三种音色来源。
+
+### 文本模型配置
+
+一个配置 = 协议 + Base URL + 端点路径 + 模型 ID + 可选认证头 + 可选额外头 / 查询参数。当前只能有一个「当前配置」；切换在下一次请求生效，已发出的请求保持原配置。删除当前配置会清空选择，而不是回退到其他配置，因此文本 AI 会保持阻塞直到重新选择。
+
+### 数据与隐私
+
+- 所有学习和 AI 数据都在固定 `guest` 空间；没有登录，也没有账号级隔离。
+- API Key 明文只存平台安全存储，不写 Drift 正式表、日志、诊断或聊天记录。
+- DB 快照导出的 API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
+- DB 快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；全量导入在替换数据库文件前删除该表，旧快照缺表时按无密钥处理。
+- SQLite 数据库为平台文档目录下的 `langrage.sqlite`。
+- 本地 AI 文件位于应用支持目录的 `local_ai/spaces/guest/`：`voices/`、`imports/`、`sessions/`。
+- 生成任务恢复文件位于 `learning_generation/`，加密、不含 API Key、排除 Android 云备份和设备转移。
+- Android 备份规则排除 `local_ai/`、SQLite 数据库和 SharedPreferences。
+- 诊断目录只保存时间戳、稳定错误类型、脱敏来源和栈帧，不含错误正文、聊天内容、学习内容或 API Key，最多 40 条，可从 `我的` 导出。
+- 性能追踪为有界、脱敏记录（名称、耗时、取消状态、数量 / 体积分桶），不含业务内容。
+- 临时 ASR 录音只放系统临时目录，识别后删除；被用户选择发送的语音气泡录音会持久化到 `local_ai/spaces/guest/sessions/`，但不会上传给 LLM，也不参与任何导出 / 备份。
+- 已有历史和缓存音频可离线浏览回放；生成新回复、合成未缓存音频、预览音色仍需联网。
+
+## 数据库与数据迁移
+
+- Drift / SQLite，schema 当前为 **v16**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。
+- 修改表定义的固定流程：
+  1. `dart run build_runner build` 重新生成 `app_database.g.dart`；
+  2. `schemaVersion` +1；
+  3. 在 `onUpgrade` 中为旧库补齐新结构（加列 / 建表），迁移必须**幂等、可重放**——先查表 / 列是否存在再操作；
+  4. 同步更新 `test/` 里的 schemaVersion 断言（参考 `97046cb`）。
+- 学习数据历史上经历过 v7 / v10 的不兼容重建（旧表整表重建为空规范 schema），本地 AI、语音、聊天表始终保留行。
+- 配置迁移只接受 SQLite 数据库快照；旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件。
+- DB 快照密钥信封在最终确认前解密验证，数据库恢复后才写回安全存储；错误口令或密文损坏会取消整次恢复，密钥写入失败只报告部分成功。
+- DB 快照导入在最终确认前解密验证，数据库恢复后再写回密钥；密钥写入失败时报告部分成功，不回滚已恢复的数据库。
+
+## 测试与 CI
+
+本地验证命令：
+
+```powershell
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test --concurrency=1
+flutter build apk --debug
+```
+
+CI 在 push 到 `main` 和所有 PR 上运行：
+
+- 格式检查、`flutter analyze`、`flutter test --concurrency=1`；
+- Android debug APK 构建；
+- R8 release 构建守卫：临时生成一次性签名密钥，验证 `flutter build apk --release` 和 `apksigner verify`。
+
+测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、模型切换与 Key 隔离、发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、结算、统计、导入、导出等路径的业务服务器请求数为 0。
+
+## 打包与签名
+
+Debug 包不需要签名配置：
+
+```powershell
+flutter build apk --debug
+```
+
+`flutter build apk` 默认 `--release`，且 `android/app/build.gradle.kts` 强制要求 `android/key.properties`，缺失即失败，绝不回退 debug 证书。签名配置步骤（生成 keystore → 写 `key.properties` → 构建 → `apksigner verify`）见 [../README.md](../README.md) 的「如何自己打包」一节；`key.properties`、`*.jks`、`*.keystore`、`android/local.properties` 均已 gitignore，不要提交。
+
+发布 APK 推荐执行 `flutter build apk --release --split-per-abi`：默认单包包含三套原生 ABI，体积约为分包后的三倍。Play 商店优先发布 AAB，由商店按设备架构生成安装包。
+
+## 发布检查清单
+
+- [ ] 确认未提交 `android/key.properties`、`*.jks`、`*.keystore`、`android/local.properties`、API Key、用户数据或数据库快照导出文件。
+- [ ] 离线备份自己的 upload keystore；不要使用 CI 一次性密钥发布。
+- [ ] 修改 `applicationId` / `namespace`、应用名、图标、默认版本号、`MainActivity.kt` 包路径。
+- [ ] 检查默认模型地址、MiMo 后端地址、权限、备份规则和 `network_security_config.xml`；公开发行建议 HTTPS。
+- [ ] 真机安装 release 包冒烟：学习、AI、语音、发音、导入导出、升级覆盖安装。
+- [ ] 跑完格式 / analyze / test / CI。
+
+## 贡献
+
+欢迎 Issue 和 PR。提交前至少运行：
+
+```powershell
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test --concurrency=1
+```
+
+如果改动了 Drift 表、路由、数据库快照格式或 Android 签名 / 构建脚本，请在 PR 描述里说明兼容性影响，并补充或更新对应测试。
+
+## 相关文档
+
+- [返回使用说明](../README.md)
+- 项目许可证：[MIT](../LICENSE)
+- JSON Schema：[schemas/](schemas/)
+  - [learning-content.schema.json](schemas/learning-content.schema.json)
+  - [learning-backup.schema.json](schemas/learning-backup.schema.json)
+- Android 签名示例：[android/key.properties.example](../android/key.properties.example)
+- CI：[.github/workflows/ci.yml](../.github/workflows/ci.yml)

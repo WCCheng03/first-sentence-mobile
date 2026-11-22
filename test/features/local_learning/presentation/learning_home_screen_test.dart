@@ -1,0 +1,657 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:first_sentence_mobile/core/state/app_data_change.dart';
+import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/config_transfer_providers.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/config_transfer_service.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/learning_stats_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/study_schedule.dart';
+import 'package:first_sentence_mobile/features/local_learning/presentation/learning_home_screen.dart';
+
+import 'package:drift/native.dart';
+
+import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/study_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
+
+import '../../../support/harness.dart';
+
+final DateTime _now = DateTime.utc(2026, 10, 22, 8);
+
+LearningWord _word({
+  String id = 'sample.word',
+  String headword = 'study',
+  List<LearningQuestion>? questions,
+}) {
+  return LearningWord(
+    id: id,
+    headword: headword,
+    senseKey: 'learning',
+    forms: [LearningForm(key: 'base', text: headword)],
+    definitions: const ['学习'],
+    questions:
+        questions ??
+        [
+          LearningQuestion(
+            id: '$id.question',
+            wordId: id,
+            type: LearningQuestionType.choice,
+            stem: 'Choose the meaning of $headword.',
+            options: const ['学习', '旅行'],
+            answers: const ['学习'],
+          ),
+        ],
+  );
+}
+
+LearningCard _card(LearningPlan plan, String wordKey) {
+  return LearningCard(
+    cardId: 1,
+    cardKey: cardKeyFor(plan.id, wordKey),
+    planId: plan.id,
+    wordId: wordKey,
+    stability: 0,
+    difficulty: 0,
+    due: _now,
+    elapsedDays: 0,
+    scheduledDays: 0,
+    reps: 0,
+    lapses: 0,
+    state: LearningCardState.newCard,
+    createdAt: _now,
+    updatedAt: _now,
+  );
+}
+
+ResourceMaterialSummary _material(String id, String title) {
+  return ResourceMaterialSummary(
+    id: id,
+    title: title,
+    languageCode: 'en',
+    languageName: '英语',
+    wordCount: 10,
+    questionCount: 10,
+    isBuiltin: false,
+    contentHash: 'hash-$id',
+    createdAt: _now,
+    updatedAt: _now,
+  );
+}
+
+LearningHomeData _sampleHomeData({
+  String title = '英语入门示例',
+  int completedCount = 0,
+  List<ResourceMaterialSummary>? materials,
+}) {
+  final resolvedMaterials =
+      materials ?? [_material(builtinSamplePackId, title)];
+  final plan = LearningPlan(
+    id: 'plan.sample',
+    languageCode: 'en',
+    materialIds: [for (final material in resolvedMaterials) material.id],
+    dailyNewCount: 10,
+    createdAt: _now,
+    updatedAt: _now,
+  );
+  final pack = LearningPack(
+    id: builtinSamplePackId,
+    version: 1,
+    title: title,
+    language: const LearningLanguage(
+      code: 'en',
+      name: '英语',
+      nativeName: 'English',
+    ),
+    words: [
+      _word(),
+      _word(id: 'sample.word.2', headword: 'learn'),
+    ],
+  );
+  final words = buildCanonicalWords([
+    for (final word in pack.words)
+      SourceWord(packId: pack.id, languageCode: pack.language.code, word: word),
+  ]);
+  final cards = [for (final word in words) _card(plan, word.key)];
+  final items = <DailyStudyItemView>[
+    for (var index = 0; index < words.length; index++)
+      DailyStudyItemView(
+        item: DailyItem(
+          planId: plan.id,
+          localDate: '2026-10-22',
+          wordId: words[index].key,
+          itemType: DailyItemType.newItem,
+          status: index < completedCount
+              ? DailyItemStatus.done
+              : DailyItemStatus.pending,
+          createdAt: _now,
+        ),
+        word: words[index],
+        card: cards[index],
+      ),
+  ];
+  return LearningHomeData(
+    plan: plan,
+    materials: resolvedMaterials,
+    overview: const LearningOverview(
+      totalCount: 20,
+      learnedCount: 5,
+      masteredCount: 2,
+      dueCount: 3,
+      completedDayCount: 1,
+    ),
+    today: StudyDay(
+      planId: plan.id,
+      localDate: '2026-10-22',
+      newItems: items,
+      reviewItems: const [],
+    ),
+  );
+}
+
+Widget _screenWithHome(
+  LearningHomeData? data, {
+  LearningSetupStatus? setupStatus,
+}) {
+  final router = GoRouter(
+    initialLocation: '/home',
+    routes: [
+      GoRoute(
+        path: '/home',
+        builder: (_, __) => const Scaffold(body: LearningHomeScreen()),
+      ),
+      for (final path in const [
+        '/session',
+        '/learning/data',
+        '/learning/data/languages',
+        '/learning/data/materials/import',
+        '/learning/transfer/import',
+        '/learning/generate',
+        '/stats',
+        '/plan',
+      ])
+        GoRoute(
+          path: path,
+          builder: (_, state) =>
+              Scaffold(body: Center(child: Text(state.uri.toString()))),
+        ),
+    ],
+  );
+  return ProviderScope(
+    overrides: [
+      learningHomeProvider.overrideWithValue(
+        AsyncData<LearningHomeData?>(data),
+      ),
+      learningSetupStatusProvider.overrideWithValue(
+        AsyncData(
+          setupStatus ??
+              const LearningSetupStatus(
+                hasLanguage: false,
+                hasContent: false,
+                hasPlan: false,
+              ),
+        ),
+      ),
+    ],
+    child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+  );
+}
+
+class _FakeConfigTransferService implements ConfigTransferService {
+  @override
+  Future<String> encryptApiKeysForSnapshot(
+    SpaceId space, {
+    required String password,
+  }) async => '{}';
+
+  @override
+  Future<TransferApiKeys> decryptApiKeysFromSnapshot(
+    String envelopeJson, {
+    required String password,
+  }) async => const TransferApiKeys();
+
+  @override
+  Future<void> restoreApiKeysForSnapshot(
+    SpaceId space, {
+    required TransferApiKeys keys,
+    required TransferConflictMode mode,
+  }) async {}
+
+  @override
+  Future<Set<String>> snapshotApiKeyProfileIds(SpaceId space) async =>
+      const <String>{};
+
+  @override
+  Future<void> clearApiKeysForSnapshot(
+    SpaceId space, {
+    required Set<String> profileIds,
+  }) async {}
+}
+
+class _SpyStudyRepository extends StudyRepository {
+  _SpyStudyRepository(
+    super.database, {
+    required super.clock,
+    required super.library,
+  });
+
+  int loadOrCreateDayCalls = 0;
+  int reconcileTodayCalls = 0;
+
+  @override
+  Future<StudyDay> loadOrCreateDay({
+    required LearningPlan plan,
+    required LearningClock clock,
+  }) {
+    loadOrCreateDayCalls++;
+    return super.loadOrCreateDay(plan: plan, clock: clock);
+  }
+
+  @override
+  Future<void> reconcileTodayForPlan(LearningPlan plan, DateTime now) {
+    reconcileTodayCalls++;
+    return super.reconcileTodayForPlan(plan, now);
+  }
+}
+
+void main() {
+  testWidgets('first launch shows sample plan and start button', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('学习'), findsNothing);
+    expect(find.text('英语入门示例'), findsOneWidget);
+    expect(find.text('开始今日任务'), findsOneWidget);
+  });
+
+  testWidgets('start button opens the local session route', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('开始今日任务'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('/session'), findsOneWidget);
+  });
+
+  testWidgets('a multi-material plan summarizes materials without domains', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _screenWithHome(
+        _sampleHomeData(
+          materials: [_material('pack.a', '旅行英语'), _material('pack.b', '商务英语')],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('英语 · 2 份资源素材'), findsOneWidget);
+    expect(find.text('旅行英语'), findsOneWidget);
+    expect(find.text('商务英语'), findsOneWidget);
+    expect(find.textContaining('领域'), findsNothing);
+  });
+
+  testWidgets('a plan without materials asks for reselection', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _screenWithHome(_sampleHomeData(materials: const [])),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前计划需要重新选择资源素材'), findsOneWidget);
+    expect(find.text('英语入门示例'), findsNothing);
+    final startButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '开始今日任务'),
+    );
+    expect(startButton.onPressed, isNull);
+  });
+
+  testWidgets('no language prioritizes adding a language', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _screenWithHome(
+        null,
+        setupStatus: const LearningSetupStatus(
+          hasLanguage: false,
+          hasContent: false,
+          hasPlan: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('learning-setup-card')), findsOneWidget);
+    expect(
+      find.byKey(const Key('learning-setup-add-language')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('learning-setup-plan')), findsNothing);
+    expect(
+      find.byKey(const Key('learning-setup-import-config')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('learning-setup-add-language')));
+    await tester.pumpAndSettle();
+    expect(find.text('/learning/data/languages'), findsOneWidget);
+  });
+
+  testWidgets('language without content prioritizes import', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _screenWithHome(
+        null,
+        setupStatus: const LearningSetupStatus(
+          hasLanguage: true,
+          hasContent: false,
+          hasPlan: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('learning-setup-import')), findsOneWidget);
+    expect(find.byKey(const Key('learning-setup-ai-generate')), findsOneWidget);
+    expect(
+      find.byKey(const Key('learning-setup-import-config')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('learning-setup-plan')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('learning-setup-import')));
+    await tester.pumpAndSettle();
+    expect(find.text('/learning/data/materials/import'), findsOneWidget);
+  });
+
+  testWidgets('language and content prioritize setting the plan', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _screenWithHome(
+        null,
+        setupStatus: const LearningSetupStatus(
+          hasLanguage: true,
+          hasContent: true,
+          hasPlan: false,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('learning-setup-plan')), findsOneWidget);
+    expect(find.byKey(const Key('learning-setup-add-language')), findsNothing);
+    expect(find.byKey(const Key('learning-setup-import')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('learning-setup-plan')));
+    await tester.pumpAndSettle();
+    expect(find.text('/plan'), findsOneWidget);
+  });
+
+  testWidgets('partial day shows resume progress', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _screenWithHome(_sampleHomeData(completedCount: 1)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('继续今日任务 1/2'), findsOneWidget);
+    expect(find.text('开始今日任务'), findsNothing);
+    expect(find.byKey(const Key('today-task-progress')), findsOneWidget);
+  });
+
+  testWidgets('home exposes stats and plan actions without data management', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData(title: '用户词集')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('数据管理'), findsNothing);
+    await tester.tap(find.text('查看统计'));
+    await tester.pumpAndSettle();
+    expect(find.text('/stats'), findsOneWidget);
+
+    GoRouter.of(tester.element(find.text('/stats'))).pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('调整计划'));
+    await tester.pumpAndSettle();
+    expect(find.text('/plan'), findsOneWidget);
+  });
+
+  test(
+    'home provider rejects a selected material whose language changed',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final bus = AppDataChangeBus();
+      addTearDown(bus.dispose);
+      addTearDown(db.close);
+      final clock = FixedLearningClock(_now);
+      final library = LearningLibraryRepository(db, clock: clock);
+      final pack = LearningPack(
+        id: 'pack.en',
+        version: 1,
+        title: 'English pack',
+        language: const LearningLanguage(code: 'en', name: 'English'),
+        words: [
+          _word(
+            id: 'import.word',
+            headword: 'meeting',
+            questions: [
+              LearningQuestion(
+                id: 'import.general',
+                type: LearningQuestionType.choice,
+                stem: 'Choose meeting.',
+                options: const ['会议', '旅行'],
+                answers: const ['会议'],
+              ),
+              LearningQuestion(
+                id: 'import.base',
+                type: LearningQuestionType.fillBlank,
+                formKey: 'base',
+                stem: 'Write the base form: ___',
+                answers: const ['meeting'],
+              ),
+              LearningQuestion(
+                id: 'import.base.two',
+                type: LearningQuestionType.dictation,
+                formKey: 'base',
+                stem: 'Spell the base form.',
+                answers: const ['meeting'],
+              ),
+            ],
+          ),
+        ],
+      );
+      final preview = await library.previewContentImport(
+        LearningContentFile(packs: [pack]),
+      );
+      await library.applyContentImport(ContentImportPlan.fromPreview(preview));
+      final plan = await library.savePlan(
+        languageCode: 'en',
+        materialIds: const ['pack.en'],
+        dailyNewCount: 10,
+      );
+      await db.customStatement(
+        "UPDATE learning_packs SET language_code = 'ja', "
+        "language_name = 'Japanese' WHERE id = 'pack.en'",
+      );
+      final study = _SpyStudyRepository(db, clock: clock, library: library);
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          appDataChangeBusProvider.overrideWithValue(bus),
+          libraryRepositoryProvider.overrideWithValue(library),
+          studyRepositoryProvider.overrideWithValue(study),
+          learningClockProvider.overrideWithValue(clock),
+          learningBootstrapProvider.overrideWith((ref) async {}),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final data = await container.read(learningHomeReadyProvider.future);
+
+      expect(data, isNotNull);
+      expect(data!.plan.id, plan.id);
+      expect(data.materials, isEmpty);
+      expect(data.overview.totalCount, 0);
+      expect(data.today.items, isEmpty);
+      expect(study.loadOrCreateDayCalls, 0);
+      expect(study.reconcileTodayCalls, 0);
+    },
+  );
+
+  test(
+    'home provider does not create a queue for a material-less plan',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final bus = AppDataChangeBus();
+      addTearDown(bus.dispose);
+      addTearDown(db.close);
+      final clock = FixedLearningClock(_now);
+      final library = LearningLibraryRepository(db, clock: clock);
+      await db
+          .into(db.learningPlans)
+          .insert(
+            LearningPlansCompanion.insert(
+              id: 'plan.materialless',
+              languageCode: 'en',
+              createdAt: _now,
+              updatedAt: _now,
+            ),
+          );
+      final study = _SpyStudyRepository(db, clock: clock, library: library);
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          appDataChangeBusProvider.overrideWithValue(bus),
+          libraryRepositoryProvider.overrideWithValue(library),
+          studyRepositoryProvider.overrideWithValue(study),
+          learningClockProvider.overrideWithValue(clock),
+          learningBootstrapProvider.overrideWith((ref) async {}),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final plan = await container
+          .read(libraryRepositoryProvider)
+          .currentPlan();
+      final data = await container.read(learningHomeReadyProvider.future);
+
+      expect(data, isNotNull);
+      expect(data!.plan.id, plan!.id);
+      expect(data.plan.materialIds, isEmpty);
+      expect(data.today.items, isEmpty);
+      expect(study.loadOrCreateDayCalls, 0);
+      expect(study.reconcileTodayCalls, 0);
+      expect(await db.select(db.dailyItems).get(), isEmpty);
+    },
+  );
+
+  testWidgets('config import refreshes learning setup for the home flow', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final clock = FixedLearningClock(_now);
+    final library = LearningLibraryRepository(db, clock: clock);
+    final service = _FakeConfigTransferService();
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        libraryRepositoryProvider.overrideWithValue(library),
+        learningClockProvider.overrideWithValue(clock),
+        configTransferServiceProvider.overrideWithValue(service),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const Scaffold(body: LearningHomeScreen()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('learning-setup-add-language')),
+      findsOneWidget,
+    );
+
+    final pack = LearningPack(
+      id: 'import.pack',
+      version: 1,
+      title: 'Imported pack',
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      words: [
+        _word(
+          id: 'import.word',
+          headword: 'meeting',
+          questions: [
+            LearningQuestion(
+              id: 'import.general',
+              wordId: 'import.word',
+              type: LearningQuestionType.choice,
+              stem: 'Choose meeting.',
+              options: const ['会议', '旅行'],
+              answers: const ['会议'],
+            ),
+            LearningQuestion(
+              id: 'import.base',
+              wordId: 'import.word',
+              type: LearningQuestionType.fillBlank,
+              formKey: 'base',
+              stem: 'Write the base form: ___',
+              answers: const ['meeting'],
+            ),
+            LearningQuestion(
+              id: 'import.base.two',
+              wordId: 'import.word',
+              type: LearningQuestionType.dictation,
+              formKey: 'base',
+              stem: 'Spell the base form.',
+              answers: const ['meeting'],
+            ),
+          ],
+        ),
+      ],
+    );
+    final preview = await library.previewContentImport(
+      LearningContentFile(packs: [pack]),
+    );
+    await library.applyContentImport(ContentImportPlan.fromPreview(preview));
+
+    await container.read(configTransferPostImportRefreshProvider)();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('learning-setup-plan')), findsOneWidget);
+    expect(find.text('已导入 1 套资料'), findsOneWidget);
+    expect(
+      await container.read(learningResourceMaterialsProvider.future),
+      hasLength(1),
+    );
+    // This fixture has no plan yet, so setup refreshes without inventing a
+    // word-scope load; the UI must still advance immediately.
+    expect(
+      container.read(learningSetupStatusProvider).requireValue.hasContent,
+      isTrue,
+    );
+  });
+}

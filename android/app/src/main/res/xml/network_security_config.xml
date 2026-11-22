@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Users may configure self-hosted or intranet text-model endpoints
+         over plain HTTP (for example http://192.168.x.x:8080/v1). Allow
+         cleartext; the profile editor still warns that HTTP is unencrypted.
+         API keys are sent as headers, so prefer HTTPS whenever possible. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

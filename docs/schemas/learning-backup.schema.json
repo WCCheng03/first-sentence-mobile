@@ -1,0 +1,1096 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://langrage.app/schemas/learning-backup.schema.json",
+  "title": "LangRage learning backup v8",
+  "description": "Strict v3-v8 complete backup of sources, canonical words, one optional plan, canonical-key history, global mastered-word marks, and reminder settings. Schema v6 removes the domain catalog and all domain fields and stores the plan material selection in materialIds; schema v7 adds the masteredWords marks; schema v8 adds the reminder object. v3-v7 remain readable; their legacy domain fields are ignored after strict material derivation and v4/v5 daily state uses safe defaults where appropriate. Runtime validation also enforces cross-record references, rebuilds canonical words from sources, and the 500,000 review-event plus attempt limit across the combined reviewEvents and attempts arrays.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schemaVersion",
+    "createdAt",
+    "appVersion",
+    "sources",
+    "canonicalWords",
+    "plan",
+    "reviewEvents",
+    "attempts",
+    "dailyItems",
+    "questionProgress"
+  ],
+  "properties": {
+    "format": {
+      "const": "langrage.learning-backup"
+    },
+    "schemaVersion": {
+      "enum": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    },
+    "createdAt": {
+      "$ref": "#/$defs/dateTime"
+    },
+    "appVersion": {
+      "$ref": "#/$defs/nonEmptyString"
+    },
+    "sources": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "$ref": "#/$defs/source"
+      }
+    },
+    "canonicalWords": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "$ref": "#/$defs/canonicalWord"
+      }
+    },
+    "masteredWords": {
+      "type": "array",
+      "maxItems": 100000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "canonicalWordKey",
+          "languageCode",
+          "masteredAt"
+        ],
+        "properties": {
+          "canonicalWordKey": {
+            "$ref": "#/$defs/nonEmptyString"
+          },
+          "languageCode": {
+            "$ref": "#/$defs/nonEmptyString"
+          },
+          "masteredAt": {
+            "$ref": "#/$defs/dateTime"
+          }
+        }
+      }
+    },
+    "reminder": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "minuteOfDay",
+        "updatedAt"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "minuteOfDay": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1439
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/dateTime"
+        }
+      }
+    },
+    "plan": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/plan"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "reviewEvents": {
+      "type": "array",
+      "maxItems": 500000,
+      "items": {
+        "$ref": "#/$defs/reviewEvent"
+      }
+    },
+    "attempts": {
+      "type": "array",
+      "maxItems": 500000,
+      "items": {
+        "$ref": "#/$defs/attempt"
+      }
+    },
+    "dailyItems": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dailyItem"
+      }
+    },
+    "questionProgress": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/questionProgress"
+      }
+    },
+    "languages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nativeName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "domains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "languageCode",
+          "identity",
+          "name"
+        ],
+        "properties": {
+          "languageCode": {
+            "type": "string"
+          },
+          "identity": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "enum": [
+              3,
+              4,
+              5
+            ]
+          }
+        },
+        "required": [
+          "schemaVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sources": {
+            "items": {
+              "properties": {
+                "words": {
+                  "items": {
+                    "required": [
+                      "domain"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "canonicalWords": {
+            "items": {
+              "required": [
+                "domain"
+              ]
+            }
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "domain"
+                ],
+                "properties": {
+                  "materialIds": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "enum": [
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "required": [
+          "schemaVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "dailyItems": {
+            "items": {
+              "required": [
+                "learningStage",
+                "learningCorrectCount",
+                "learningWrongStreak",
+                "learningRelearnCount",
+                "reviewDictationQuestionKey",
+                "reviewOtherQuestionKey",
+                "reviewDictationPassedAt",
+                "reviewOtherPassedAt",
+                "reviewWrongCount"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "enum": [
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "required": [
+          "schemaVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "domains": false,
+          "sources": {
+            "items": {
+              "properties": {
+                "words": {
+                  "items": {
+                    "properties": {
+                      "domain": false
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "canonicalWords": {
+            "items": {
+              "properties": {
+                "domain": false
+              }
+            }
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "materialIds"
+                ],
+                "properties": {
+                  "domain": false
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "const": 8
+          }
+        },
+        "required": [
+          "schemaVersion"
+        ]
+      },
+      "then": {
+        "required": [
+          "reminder"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "nonEmptyString": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+    },
+    "canonicalWordKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+    "dateTime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "localDate": {
+      "type": "string",
+      "format": "date",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "version",
+        "title",
+        "language",
+        "words"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "title": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "description": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "language": {
+          "$ref": "#/$defs/language"
+        },
+        "source": {
+          "description": "Optional metadata describing where this pack content came from.",
+          "$ref": "#/$defs/importOrigin"
+        },
+        "words": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/word"
+          }
+        }
+      }
+    },
+    "language": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "name"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+        },
+        "name": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "nativeName": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "importOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "fileName": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "pageCount": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "formKey": {
+      "description": "Stable form identity referenced by question formKey values: 1-32 characters starting with a lowercase letter, then lowercase letters, numbers or \"_\".",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "senseKey": {
+      "description": "Stable ASCII sense identity within the headword language: 1-64 characters of lowercase letters, numbers, \".\", \"_\" or \"-\", starting with a letter or number.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "form": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "text"
+      ],
+      "properties": {
+        "key": {
+          "description": "Stable form identity referenced by question formKey values.",
+          "$ref": "#/$defs/formKey"
+        },
+        "text": {
+          "description": "Surface form. The base form text must match the headword.",
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "label": {
+          "description": "Optional display label such as past or plural.",
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "word": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "headword",
+        "definitions",
+        "senseKey",
+        "forms",
+        "questions"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "headword": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "senseKey": {
+          "description": "Stable sense identity within the headword language.",
+          "$ref": "#/$defs/senseKey"
+        },
+        "domain": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "reading": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "partOfSpeech": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "definitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "examples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/example"
+          }
+        },
+        "forms": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/form"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/$defs/question"
+          }
+        }
+      }
+    },
+    "canonicalWord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "languageCode",
+        "headword",
+        "definitions",
+        "senseKey",
+        "forms",
+        "questions"
+      ],
+      "properties": {
+        "key": {
+          "$ref": "#/$defs/canonicalWordKey"
+        },
+        "languageCode": {
+          "type": "string",
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+        },
+        "senseKey": {
+          "description": "Stable sense identity within the headword language.",
+          "$ref": "#/$defs/senseKey"
+        },
+        "domain": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "headword": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "reading": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "partOfSpeech": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "definitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "examples": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/example"
+          }
+        },
+        "forms": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/form"
+          }
+        },
+        "questions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100000,
+          "items": {
+            "$ref": "#/$defs/question"
+          }
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "languageCode",
+        "dailyNewCount",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "languageCode": {
+          "type": "string",
+          "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$"
+        },
+        "domain": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "dailyNewCount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "createdAt": {
+          "$ref": "#/$defs/dateTime"
+        },
+        "updatedAt": {
+          "$ref": "#/$defs/dateTime"
+        },
+        "materialIds": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/id"
+          }
+        }
+      }
+    },
+    "example": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "text": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "translation": {
+          "$ref": "#/$defs/nonEmptyString"
+        }
+      }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "type",
+        "stem",
+        "answers"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "type": {
+          "enum": [
+            "choice",
+            "fill_blank",
+            "dictation"
+          ]
+        },
+        "stem": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "options": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "answers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
+        "formKey": {
+          "description": "References a key in the word forms. Omit for a general meaning question.",
+          "$ref": "#/$defs/formKey"
+        },
+        "explanation": {
+          "$ref": "#/$defs/nonEmptyString"
+        },
+        "caseSensitive": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "choice"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "options"
+            ],
+            "properties": {
+              "options": {
+                "minItems": 2,
+                "maxItems": 8
+              },
+              "answers": {
+                "minItems": 1,
+                "maxItems": 1
+              }
+            },
+            "not": {
+              "required": [
+                "caseSensitive"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "enum": [
+                  "fill_blank",
+                  "dictation"
+                ]
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "options"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "fill_blank"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "properties": {
+              "stem": {
+                "pattern": "_{3,}"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "reviewEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "planId",
+        "canonicalWordKey",
+        "rating",
+        "reviewedAt",
+        "algorithmVersion",
+        "elapsedDays",
+        "scheduledDays",
+        "stability",
+        "difficulty",
+        "cardPhase",
+        "reps",
+        "lapses",
+        "totalReviews"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "planId": {
+          "$ref": "#/$defs/id"
+        },
+        "canonicalWordKey": {
+          "$ref": "#/$defs/canonicalWordKey"
+        },
+        "rating": {
+          "enum": [
+            "Again",
+            "Hard",
+            "Good"
+          ]
+        },
+        "reviewedAt": {
+          "$ref": "#/$defs/dateTime"
+        },
+        "algorithmVersion": {
+          "const": "fsrs-2.0.1"
+        },
+        "elapsedDays": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scheduledDays": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stability": {
+          "type": "number",
+          "minimum": 0
+        },
+        "difficulty": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cardPhase": {
+          "enum": [
+            "newCard",
+            "learning",
+            "review",
+            "relearning"
+          ]
+        },
+        "learningStepIndex": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "reps": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "lapses": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "totalReviews": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "planId",
+        "canonicalWordKey",
+        "canonicalQuestionKey",
+        "answeredAt",
+        "answer",
+        "correct"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "planId": {
+          "$ref": "#/$defs/id"
+        },
+        "canonicalWordKey": {
+          "$ref": "#/$defs/canonicalWordKey"
+        },
+        "canonicalQuestionKey": {
+          "$ref": "#/$defs/id"
+        },
+        "answeredAt": {
+          "$ref": "#/$defs/dateTime"
+        },
+        "answer": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "text"
+              ],
+              "properties": {
+                "text": {
+                  "$ref": "#/$defs/nonEmptyString"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "optionIndex"
+              ],
+              "properties": {
+                "optionIndex": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          ]
+        },
+        "correct": {
+          "type": "boolean"
+        }
+      }
+    },
+    "dailyItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "planId",
+        "localDate",
+        "canonicalWordKey",
+        "itemType",
+        "status",
+        "ratedAt",
+        "createdAt"
+      ],
+      "properties": {
+        "planId": {
+          "$ref": "#/$defs/id"
+        },
+        "localDate": {
+          "$ref": "#/$defs/localDate"
+        },
+        "canonicalWordKey": {
+          "$ref": "#/$defs/canonicalWordKey"
+        },
+        "itemType": {
+          "enum": [
+            "new",
+            "review"
+          ]
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "done"
+          ]
+        },
+        "ratedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/dateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "learningStage": {
+          "enum": [
+            "card",
+            "initial_check",
+            "after_initial_check",
+            "practice",
+            "relearn"
+          ]
+        },
+        "learningCorrectCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "learningWrongStreak": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "learningRelearnCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reviewDictationQuestionKey": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewOtherQuestionKey": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewDictationPassedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/dateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewOtherPassedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/dateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reviewWrongCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "createdAt": {
+          "$ref": "#/$defs/dateTime"
+        }
+      }
+    },
+    "questionProgress": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "planId",
+        "localDate",
+        "canonicalWordKey",
+        "canonicalQuestionKey",
+        "passedAt"
+      ],
+      "properties": {
+        "planId": {
+          "$ref": "#/$defs/id"
+        },
+        "localDate": {
+          "$ref": "#/$defs/localDate"
+        },
+        "canonicalWordKey": {
+          "$ref": "#/$defs/canonicalWordKey"
+        },
+        "canonicalQuestionKey": {
+          "$ref": "#/$defs/id"
+        },
+        "passedAt": {
+          "$ref": "#/$defs/dateTime"
+        }
+      }
+    }
+  }
+}

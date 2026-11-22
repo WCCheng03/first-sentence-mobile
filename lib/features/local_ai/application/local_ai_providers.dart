@@ -1,0 +1,442 @@
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/db/app_database_provider.dart';
+import '../../../core/diagnostics/diagnostics_providers.dart';
+import '../../../core/state/app_data_change.dart';
+import '../data/context_summary_repository.dart';
+import '../data/conversation_role_migration_service.dart';
+import 'conversation_role_audition_service.dart';
+import 'conversation_role_editor_controller.dart';
+import 'conversation_role_library_controller.dart';
+import '../data/conversation_role_repository.dart';
+import '../data/local_ai_file_store.dart';
+import '../data/legacy_local_space_migration.dart';
+import '../data/local_session_repository.dart';
+import '../data/local_voice_repository.dart';
+import '../data/voice_asset_repository.dart';
+import '../data/mimo_asr_client.dart';
+import '../data/mimo_key_store.dart';
+import '../data/mimo_tts_client.dart';
+import '../data/voice_recorder.dart';
+import '../domain/local_ai_models.dart';
+import '../domain/space_id.dart';
+import '../../local_learning/application/local_learning_providers.dart';
+import 'audio_pipeline.dart';
+import 'context_summary_service.dart';
+import 'local_ai_home_controller.dart';
+import 'structured_chat_scene_designer.dart';
+import 'llm_model_catalog_service.dart';
+import 'local_chat_controller.dart';
+import 'voice_input_controller.dart';
+import 'local_ai_bootstrap.dart';
+import '../data/anthropic_messages_adapter.dart';
+import '../data/llm_client.dart';
+import '../data/llm_model_catalog.dart';
+import '../data/llm_protocol_adapter.dart';
+import '../data/llm_provider_key_store.dart';
+import '../data/llm_provider_migration.dart';
+import '../data/llm_provider_repository.dart';
+import '../data/mimo_service_config.dart';
+import '../data/openai_chat_completions_adapter.dart';
+import '../domain/llm_provider_models.dart';
+import '../domain/structured_llm_models.dart';
+import 'llm_connection_tester.dart';
+import 'llm_settings_controller.dart';
+
+final secureValueStoreProvider = Provider<SecureValueStore>(
+  (ref) => FlutterSecureValueStore(),
+);
+
+final mimoKeyStoreProvider = Provider<MimoKeyStore>(
+  (ref) => MimoKeyStore(ref.watch(secureValueStoreProvider)),
+);
+
+final mimoDioProvider = Provider<Dio>((ref) {
+  return Dio(
+    BaseOptions(
+      baseUrl: mimoServiceBaseUrl,
+      connectTimeout: const Duration(seconds: 20),
+      sendTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 60),
+    ),
+  );
+});
+
+final mimoTtsClientProvider = Provider<TtsSynthesizer>(
+  (ref) => MimoTtsClient(ref.watch(mimoDioProvider)),
+);
+
+final mimoAsrClientProvider = Provider<SpeechTranscriber>(
+  (ref) => MimoAsrClient(ref.watch(mimoDioProvider)),
+);
+
+final voiceRecorderProvider = Provider.autoDispose<VoiceRecorder>((ref) {
+  final recorder = DeviceVoiceRecorder();
+  ref.onDispose(() {
+    unawaited(recorder.dispose());
+  });
+  return recorder;
+});
+final localVoiceRepositoryProvider = Provider<LocalVoiceRepository>(
+  (ref) => LocalVoiceRepository(ref.watch(appDatabaseProvider)),
+);
+final conversationRoleRepositoryProvider = Provider<ConversationRoleRepository>(
+  (ref) => ConversationRoleRepository(
+    ref.watch(appDatabaseProvider),
+    bus: ref.watch(appDataChangeBusProvider),
+  ),
+);
+final conversationRoleMigrationServiceProvider =
+    Provider<ConversationRoleMigrationService>((ref) {
+      final database = ref.watch(appDatabaseProvider);
+      return ConversationRoleMigrationService(
+        database: database,
+        roles: ref.watch(conversationRoleRepositoryProvider),
+        voices: ref.watch(localVoiceRepositoryProvider),
+      );
+    });
+final localAiFileStoreProvider = Provider<LocalAiFileStore>(
+  (ref) => LocalAiFileStore.forAppSupport(),
+);
+
+final voiceAssetRepositoryProvider = Provider<VoiceAssetRepository>(
+  (ref) => VoiceAssetRepository(
+    ref.watch(appDatabaseProvider),
+    ref.watch(localAiFileStoreProvider),
+  ),
+);
+final audioOutputProvider = Provider<AudioOutput>((ref) {
+  final output = JustAudioOutput();
+  ref.onDispose(output.dispose);
+  return output;
+});
+
+final audioPlaybackQueueProvider =
+    StateNotifierProvider.autoDispose<AudioPlaybackQueue, AudioPlaybackState>((
+      ref,
+    ) {
+      return AudioPlaybackQueue(ref.watch(audioOutputProvider));
+    });
+
+final incrementalPlaybackQueueProvider =
+    StateNotifierProvider.autoDispose<
+      IncrementalPlaybackQueue,
+      AudioPlaybackState
+    >((ref) {
+      return IncrementalPlaybackQueue(ref.watch(audioOutputProvider));
+    });
+
+typedef LocalChatArgs = ({SpaceId space, String sessionId});
+
+final localChatControllerProvider = StateNotifierProvider.autoDispose
+    .family<LocalChatController, LocalChatState, LocalChatArgs>((ref, args) {
+      return LocalChatController(
+        space: args.space,
+        sessionId: args.sessionId,
+        sessions: ref.watch(localSessionRepositoryProvider),
+        llm: ref.watch(llmClientProvider),
+        audioService: ref.watch(segmentAudioServiceProvider(args.space)),
+        files: ref.watch(localAiFileStoreProvider),
+        incrementalPlayback: ref.watch(
+          incrementalPlaybackQueueProvider.notifier,
+        ),
+        playbackQueue: ref.watch(audioPlaybackQueueProvider.notifier),
+        summaries: ref.watch(contextSummaryRepositoryProvider),
+        summaryService: ref.watch(contextSummaryServiceProvider),
+        onTrace: (name, context) => ref
+            .read(performanceTrackerProvider)
+            .startTrace(name, context: context),
+      );
+    });
+typedef VoiceInputArgs = ({SpaceId space, String? languageCode});
+
+final voiceInputControllerProvider = StateNotifierProvider.autoDispose
+    .family<VoiceInputController, VoiceInputState, VoiceInputArgs>((ref, args) {
+      return VoiceInputController(
+        space: args.space,
+        languageCode: args.languageCode,
+        keyStore: ref.watch(mimoKeyStoreProvider),
+        recorder: ref.watch(voiceRecorderProvider),
+        transcriber: ref.watch(mimoAsrClientProvider),
+      );
+    });
+final segmentAudioServiceProvider =
+    Provider.family<SegmentAudioService, SpaceId>(
+      (ref, space) => SegmentAudioService(
+        space: space,
+        tts: ref.watch(mimoTtsClientProvider),
+        assets: ref.watch(voiceAssetRepositoryProvider),
+        files: ref.watch(localAiFileStoreProvider),
+        voiceKeys: ref.watch(mimoKeyStoreProvider),
+      ),
+    );
+final localSessionRepositoryProvider = Provider<LocalSessionRepository>(
+  (ref) => LocalSessionRepository(
+    ref.watch(appDatabaseProvider),
+    ref.watch(localAiFileStoreProvider),
+    ref.watch(voiceAssetRepositoryProvider),
+    localDate: ref.watch(learningClockProvider).localDate,
+  ),
+);
+
+final contextSummaryRepositoryProvider = Provider<ContextSummaryRepository>(
+  (ref) => ContextSummaryRepository(ref.watch(appDatabaseProvider)),
+);
+
+final contextSummaryServiceProvider = Provider<LocalAiContextSummaryService>(
+  (ref) => LocalAiContextSummaryService(
+    sessions: ref.watch(localSessionRepositoryProvider),
+    summaries: ref.watch(contextSummaryRepositoryProvider),
+    llm: ref.watch(llmClientProvider),
+  ),
+);
+
+final localAiBootstrapProvider = FutureProvider<LocalRecoveryReport>((
+  ref,
+) async {
+  final database = ref.watch(appDatabaseProvider);
+  final files = ref.watch(localAiFileStoreProvider);
+
+  // Migration is best effort: a damaged legacy source must never prevent the
+  // already usable guest library from opening.
+  try {
+    await LegacyLocalSpaceMigration(db: database, files: files).run();
+  } catch (error, stackTrace) {
+    // Recovery and normal guest reads continue below.
+    ref
+        .read(appDiagnosticsProvider)
+        .record(error, stackTrace, source: 'legacy-space-migration');
+  }
+
+  // The legacy MiMo key becomes a provider profile plus a separate voice key.
+  // Also best effort: a secure storage failure must not keep local AI closed,
+  // and the next start retries the same migration.
+  try {
+    await LlmProviderMigration(
+      db: database,
+      repository: ref.watch(llmProviderRepositoryProvider),
+      llmKeys: ref.watch(llmProviderKeyStoreProvider),
+      voiceKeys: ref.watch(mimoKeyStoreProvider),
+      secure: ref.watch(secureValueStoreProvider),
+    ).run(ref.watch(spaceIdProvider));
+  } catch (error, stackTrace) {
+    // Local AI opens without the migrated profile.
+    ref
+        .read(appDiagnosticsProvider)
+        .record(error, stackTrace, source: 'llm-provider-migration');
+  }
+
+  final bootstrap = LocalAiBootstrap(
+    database: database,
+    sessions: ref.watch(localSessionRepositoryProvider),
+    files: files,
+    migration: ref.watch(conversationRoleMigrationServiceProvider),
+    onError: (error, stackTrace, source) => ref
+        .read(appDiagnosticsProvider)
+        .record(error, stackTrace, source: source),
+  );
+  try {
+    return await bootstrap.run();
+  } catch (error, stackTrace) {
+    ref
+        .read(appDiagnosticsProvider)
+        .record(error, stackTrace, source: 'local-ai-bootstrap');
+    rethrow;
+  }
+});
+
+/// Runs Local AI recovery after the learning home has settled.
+///
+/// Recovery is not required to render the learning home. Deferring it keeps a
+/// large local library from competing with the startup aggregate queries. A
+/// failed learning read must not strand recovery, so that branch is best effort.
+final localAiStartupRecoveryProvider = FutureProvider<LocalRecoveryReport>((
+  ref,
+) async {
+  try {
+    // This is a one-shot ordering barrier, not a dependency on every later
+    // home refresh.
+    await ref.read(learningHomeReadyProvider.future);
+  } on Object {
+    // Recovery still runs when the learning home cannot load.
+  }
+  return ref.watch(localAiBootstrapProvider.future);
+});
+
+final conversationRoleAuditionServiceProvider =
+    Provider<ConversationRoleAuditionService>((ref) {
+      return ConversationRoleAuditionService(
+        llm: ref.watch(llmClientProvider),
+        tts: ref.watch(mimoTtsClientProvider),
+        assets: ref.watch(voiceAssetRepositoryProvider),
+        voiceKeys: ref.watch(mimoKeyStoreProvider),
+      );
+    });
+
+final conversationRoleLibraryControllerProvider = StateNotifierProvider
+    .autoDispose
+    .family<
+      ConversationRoleLibraryController,
+      ConversationRoleLibraryState,
+      SpaceId
+    >((ref, space) {
+      return ConversationRoleLibraryController(
+        space: space,
+        roles: ref.watch(conversationRoleRepositoryProvider),
+        assets: ref.watch(voiceAssetRepositoryProvider),
+      );
+    });
+
+final conversationRoleEditorControllerProvider = StateNotifierProvider
+    .autoDispose
+    .family<
+      ConversationRoleEditorController,
+      ConversationRoleEditorState,
+      SpaceId
+    >((ref, space) {
+      return ConversationRoleEditorController(
+        space: space,
+        repository: ref.watch(conversationRoleRepositoryProvider),
+        assets: ref.watch(voiceAssetRepositoryProvider),
+        auditionService: ref.watch(conversationRoleAuditionServiceProvider),
+        tts: ref.watch(mimoTtsClientProvider),
+        audioOutput: ref.watch(audioOutputProvider),
+        keyStore: ref.watch(mimoKeyStoreProvider),
+      );
+    });
+
+/// Local AI always uses the single guest space, regardless of old auth data.
+final spaceIdProvider = Provider<SpaceId>((ref) => SpaceId.guest());
+
+final localAiHomeControllerProvider = StateNotifierProvider.autoDispose
+    .family<LocalAiHomeController, LocalAiHomeState, SpaceId>((ref, space) {
+      return LocalAiHomeController(
+        space: space,
+        sessions: ref.watch(localSessionRepositoryProvider),
+        roles: ref.watch(conversationRoleRepositoryProvider),
+        assets: ref.watch(voiceAssetRepositoryProvider),
+        learning: ref.watch(libraryRepositoryProvider),
+        sceneDesigner: StructuredChatSceneDesigner(
+          llm: ref.watch(llmClientProvider),
+        ),
+      );
+    });
+final llmProviderRepositoryProvider = Provider<LlmProviderRepository>(
+  (ref) => LlmProviderRepository(ref.watch(appDatabaseProvider)),
+);
+
+final llmProviderKeyStoreProvider = Provider<LlmProviderKeyStore>(
+  (ref) => LlmProviderKeyStore(ref.watch(secureValueStoreProvider)),
+);
+
+enum LlmTextReadiness { loading, ready, missingProfile, missingKey, unreadable }
+
+/// Read-only preflight for text chat; never reads or exposes the key value.
+final llmTextReadinessProvider = FutureProvider.autoDispose
+    .family<LlmTextReadiness, SpaceId>((ref, space) async {
+      final profile = await ref
+          .watch(llmProviderRepositoryProvider)
+          .activeProfile(space);
+      if (profile == null) {
+        return LlmTextReadiness.missingProfile;
+      }
+      try {
+        final hasKey = await ref
+            .watch(llmProviderKeyStoreProvider)
+            .hasKey(space, profile.id);
+        return hasKey ? LlmTextReadiness.ready : LlmTextReadiness.missingKey;
+      } catch (_) {
+        return LlmTextReadiness.unreadable;
+      }
+    });
+
+/// Text model transport.
+///
+/// Long streamed replies need a long receive window, and nothing is retried
+/// automatically: a retry could duplicate a paid or half-consumed stream. The
+/// base URL comes from the active profile, so this client never pins a vendor.
+final llmDioProvider = Provider<Dio>((ref) {
+  return Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 20),
+      sendTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(minutes: 10),
+    ),
+  );
+});
+
+final openAiChatCompletionsAdapterProvider = Provider<LlmProtocolAdapter>(
+  (ref) => OpenAiChatCompletionsAdapter(ref.watch(llmDioProvider)),
+);
+
+final anthropicMessagesAdapterProvider = Provider<LlmProtocolAdapter>(
+  (ref) => AnthropicMessagesAdapter(ref.watch(llmDioProvider)),
+);
+
+/// One adapter per wire protocol; an unknown protocol is a configuration
+/// error instead of a silent fallback to another protocol.
+final llmProtocolAdaptersProvider =
+    Provider<Map<LlmProtocol, LlmProtocolAdapter>>((ref) {
+      return {
+        LlmProtocol.openAiChatCompletions: ref.watch(
+          openAiChatCompletionsAdapterProvider,
+        ),
+        LlmProtocol.anthropicMessages: ref.watch(
+          anthropicMessagesAdapterProvider,
+        ),
+      };
+    });
+
+final llmClientProvider = Provider<LlmClient>(
+  (ref) => DefaultLlmClient(
+    ref.watch(llmProviderRepositoryProvider),
+    ref.watch(llmProviderKeyStoreProvider),
+    ref.watch(llmProtocolAdaptersProvider),
+  ),
+);
+
+/// Structured capability projected from the existing text client provider.
+///
+/// The source provider intentionally remains typed as [LlmClient] so existing
+/// text-only overrides keep working. Overrides that do not implement
+/// [StructuredLlmClient] fail explicitly here instead of at the call site.
+final structuredLlmClientProvider = Provider<StructuredLlmClient>((ref) {
+  final client = ref.watch(llmClientProvider);
+  if (client is StructuredLlmClient) {
+    return client as StructuredLlmClient;
+  }
+  throw StateError('llmClientProvider does not support structured completions');
+});
+
+final llmConnectionTesterProvider = Provider<LlmConnectionTester>(
+  (ref) => LlmConnectionTester(ref.watch(llmProtocolAdaptersProvider)),
+);
+
+final llmModelCatalogProvider = Provider<LlmModelCatalog>(
+  (ref) => HttpLlmModelCatalog(ref.watch(llmDioProvider)),
+);
+
+final llmModelCatalogServiceProvider = Provider<LlmModelCatalogService>(
+  (ref) => LlmModelCatalogService(
+    catalog: ref.watch(llmModelCatalogProvider),
+    keyStore: ref.watch(llmProviderKeyStoreProvider),
+  ),
+);
+
+final llmSettingsControllerProvider = StateNotifierProvider.autoDispose
+    .family<LlmSettingsController, LlmSettingsState, SpaceId>((ref, space) {
+      return LlmSettingsController(
+        repository: ref.watch(llmProviderRepositoryProvider),
+        keyStore: ref.watch(llmProviderKeyStoreProvider),
+        voiceKeyStore: ref.watch(mimoKeyStoreProvider),
+        connectionTester: ref.watch(llmConnectionTesterProvider),
+        space: space,
+        onDataChanged: () {
+          ref.notifyAppDataChanged();
+          ref.invalidate(llmTextReadinessProvider);
+        },
+      );
+    });

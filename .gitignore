@@ -1,0 +1,38 @@
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+build/
+android/.gradle/
+android/local.properties
+android/app/build/
+android/app/.cxx/
+android/key.properties
+*.jks
+*.keystore
+**/GeneratedPluginRegistrant.java
+devtools_options.yaml
+# Widget Preview related
+.widget_preview/
+
+# Code graph index
+.codegraph/
+.superpowers/
+
+# Development-time design and plan documents
+docs/superpowers/
+
+# Local-only development tooling
+tool/
+test/build_dictionary_sqlite_test.dart
+integration_test/
+
+# Validation script output
+validation.log
+
+# Generated lean library conversion output
+docs/sqlite-lean/
+
+# Generated dictionary data snapshots and smoke output
+docs/dictionary/
+docs/sqlite/

@@ -1,0 +1,151 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
+import 'package:first_sentence_mobile/features/local_ai/application/context_summary_service.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/context_summary_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+
+class _StaticLlm implements LlmClient {
+  _StaticLlm(this.reply, {this.failure});
+
+  final String reply;
+  final Object? failure;
+  int calls = 0;
+  List<LlmMessage> lastMessages = const [];
+
+  @override
+  Stream<String> streamReply({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async* {
+    calls++;
+    lastMessages = messages;
+    if (failure != null) {
+      throw failure!;
+    }
+    yield reply;
+  }
+
+  @override
+  Future<String> completeReply({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async {
+    throw failure ?? StateError('completeReply is unused');
+  }
+}
+
+void main() {
+  late Directory root;
+  late app_db.AppDatabase db;
+  late LocalSessionRepository sessions;
+  late ConversationRoleRepository roles;
+  late ContextSummaryRepository summaries;
+
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('context-summary-service-');
+    db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
+    final files = LocalAiFileStore(root);
+    final assets = VoiceAssetRepository(db, files);
+    roles = ConversationRoleRepository(db);
+    sessions = LocalSessionRepository(db, files, assets);
+    summaries = ContextSummaryRepository(db);
+  });
+
+  tearDown(() async {
+    await db.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  });
+
+  Future<LocalSession> sessionWithMessages(int pairs) async {
+    final space = SpaceId.guest();
+    final defaultRole = await roles.ensureDefaultRole(space);
+    final resolution = await roles.resolveRole(space, defaultRole.id);
+    final session = await sessions.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      role: resolution!,
+      autoPlay: true,
+    );
+    for (var i = 0; i < pairs; i++) {
+      await sessions.appendUserMessage(space, session.id, 'user $i');
+      final assistant = await sessions.startAssistantMessage(space, session.id);
+      await sessions.updateAssistantMessage(
+        space: space,
+        messageId: assistant.id,
+        text: 'assistant $i',
+        status: LocalMessageStatus.complete,
+      );
+    }
+    return session;
+  }
+
+  test('does not summarize before the trigger', () async {
+    final session = await sessionWithMessages(1);
+    final llm = _StaticLlm('summary');
+    final service = LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: llm,
+    );
+
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+
+    expect(llm.calls, 0);
+    expect(await summaries.get(SpaceId.guest(), session.id), isNull);
+  });
+
+  test('summarizes older messages and stores the through cursor', () async {
+    final session = await sessionWithMessages(7);
+    final llm = _StaticLlm('用户想继续练习旅行英语。');
+    final service = LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: llm,
+    );
+
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+
+    final stored = await summaries.get(SpaceId.guest(), session.id);
+    expect(llm.calls, 1);
+    expect(stored!.throughSeq, 2);
+    expect(stored.summary, '用户想继续练习旅行英语。');
+    expect(llm.lastMessages.first.role, LlmRole.system);
+    expect(llm.lastMessages.first.content, contains('上下文压缩器'));
+  });
+
+  test('summary failure leaves the old summary intact', () async {
+    final session = await sessionWithMessages(7);
+    await summaries.upsert(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      throughSeq: 0,
+      summary: 'old summary',
+    );
+    final service = LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: _StaticLlm('unused', failure: StateError('provider down')),
+    );
+
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+
+    final stored = await summaries.get(SpaceId.guest(), session.id);
+    expect(stored!.summary, 'old summary');
+    expect(stored.throughSeq, 0);
+  });
+}

@@ -1,0 +1,410 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/mimo_tts_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/mimo_word_pronouncer.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/word_pronouncer.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/pronunciation_audio_file_store.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/pronunciation_audio_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/pronunciation_audio.dart';
+
+final DateTime _now = DateTime.utc(2026, 11, 7, 8);
+
+void main() {
+  test('cache hit plays without MiMo key', () async {
+    final fixture = await _fixture(withKey: false, withCachedAudio: true);
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.speak('study', languageCode: 'en');
+
+    expect(result.status, WordPronunciationStatus.played);
+    expect(fixture.tts.calls, 0);
+    expect(fixture.player.paths, hasLength(1));
+  });
+
+  test(
+    'cache miss without key reports missingKey and does not call TTS',
+    () async {
+      final fixture = await _fixture(withKey: false, withCachedAudio: false);
+      addTearDown(fixture.close);
+
+      final result = await fixture.pronouncer.speak(
+        'study',
+        languageCode: 'en',
+      );
+
+      expect(result.status, WordPronunciationStatus.missingKey);
+      expect(result.message, '请先在 AI 语音设置中配置 MiMo API Key。');
+      expect(fixture.tts.calls, 0);
+    },
+  );
+
+  test('cache miss synthesizes once, stores and plays', () async {
+    final fixture = await _fixture(withKey: true, withCachedAudio: false);
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.speak('study', languageCode: 'en');
+
+    expect(result.status, WordPronunciationStatus.played);
+    expect(fixture.tts.calls, 1);
+    final key = fixture.cacheKeyFor('study');
+    final record = await fixture.repository.find(key);
+    expect(record, isNotNull);
+    expect(record!.byteSize, 3);
+    expect(await fixture.files.exists(record.relativePath), isTrue);
+    expect(fixture.tts.lastVoice!.presetVoiceId, 'Mia');
+    expect(fixture.tts.lastText, 'study');
+    expect(fixture.tts.lastDirectorPrompt, pronunciationDirectorPrompt);
+  });
+
+  test('superseded request does not play but keeps cache', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: false,
+      gateFirstTts: true,
+    );
+    addTearDown(fixture.close);
+
+    final first = fixture.pronouncer.speak('study', languageCode: 'en');
+    await fixture.pronouncer.speak('travel', languageCode: 'en');
+    fixture.releaseTts();
+    final result = await first;
+
+    expect(result.status, WordPronunciationStatus.superseded);
+    expect(
+      await fixture.repository.find(fixture.cacheKeyFor('study')),
+      isNotNull,
+    );
+    expect(fixture.player.paths, hasLength(1));
+    expect(
+      fixture.player.paths.single,
+      endsWith('${fixture.cacheKeyFor('travel')}.mp3'),
+    );
+  });
+
+  test('playback failure removes the cache row and file', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: false,
+      playerFails: true,
+    );
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.speak('study', languageCode: 'en');
+
+    final key = fixture.cacheKeyFor('study');
+    expect(result.status, WordPronunciationStatus.failed);
+    expect(result.message, '发音加载失败，请稍后重试');
+    expect(await fixture.repository.find(key), isNull);
+    expect(
+      await fixture.files.exists(
+        'pronunciation/${key.substring(0, 2)}/$key.mp3',
+      ),
+      isFalse,
+    );
+  });
+
+  test('401 is not retried', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: false,
+      ttsFailures: const [
+        MimoException(MimoFailureKind.unauthorized, statusCode: 401),
+      ],
+    );
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.speak('study', languageCode: 'en');
+
+    expect(result.status, WordPronunciationStatus.failed);
+    expect(
+      result.message,
+      mimoSafeMessageForKind(MimoFailureKind.unauthorized),
+    );
+    expect(fixture.tts.calls, 1);
+  });
+
+  test('network, 429 and 5xx retry at most twice', () async {
+    for (final failure in [
+      const MimoException(MimoFailureKind.network),
+      const MimoException(MimoFailureKind.rateLimited, statusCode: 429),
+      const MimoException(MimoFailureKind.server, statusCode: 503),
+    ]) {
+      final fixture = await _fixture(
+        withKey: true,
+        withCachedAudio: false,
+        ttsFailures: [failure, failure, failure],
+      );
+      addTearDown(fixture.close);
+
+      final result = await fixture.pronouncer.speak(
+        'study',
+        languageCode: 'en',
+      );
+
+      expect(result.status, WordPronunciationStatus.failed);
+      expect(fixture.tts.calls, 3);
+      expect(fixture.delayCalls(), 2);
+    }
+  });
+
+  test('same cache key concurrent requests synthesize once', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: false,
+      gateFirstTts: true,
+    );
+    addTearDown(fixture.close);
+
+    final first = fixture.pronouncer.speak('study', languageCode: 'en');
+    final second = fixture.pronouncer.speak('study', languageCode: 'en');
+    fixture.releaseTts();
+    final results = await Future.wait([first, second]);
+
+    expect(results.map((result) => result.status), [
+      WordPronunciationStatus.superseded,
+      WordPronunciationStatus.played,
+    ]);
+    expect(fixture.tts.calls, 1);
+  });
+
+  test('byte-size mismatch removes the stale row and regenerates', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: true,
+      cachedByteSize: 99,
+    );
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.speak('study', languageCode: 'en');
+
+    final key = fixture.cacheKeyFor('study');
+    final record = await fixture.repository.find(key);
+    expect(result.status, WordPronunciationStatus.played);
+    expect(fixture.tts.calls, 1);
+    expect(record, isNotNull);
+    expect(record!.byteSize, 3);
+  });
+
+  test('empty text is a no-op', () async {
+    final fixture = await _fixture(withKey: true, withCachedAudio: false);
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.speak('   ', languageCode: 'en');
+
+    expect(result.status, WordPronunciationStatus.superseded);
+    expect(fixture.tts.calls, 0);
+  });
+}
+
+Future<_Fixture> _fixture({
+  required bool withKey,
+  required bool withCachedAudio,
+  bool gateFirstTts = false,
+  bool playerFails = false,
+  List<Object> ttsFailures = const [],
+  int? cachedByteSize,
+}) async {
+  final root = await Directory.systemTemp.createTemp('pronunciation-service-');
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  final files = PronunciationAudioFileStore(root);
+  final repository = PronunciationAudioRepository(database: db, files: files);
+  final tts = _FakeTts(gateFirst: gateFirstTts, failures: ttsFailures);
+  final keyStore = MimoKeyStore(_FakeSecureStore(withKey ? 'test-key' : null));
+  final player = _RecordingPlayer(fails: playerFails);
+  var delayCalls = 0;
+  final pronouncer = MimoWordPronouncer(
+    tts: tts,
+    keyStore: keyStore,
+    repository: repository,
+    files: files,
+    player: player,
+    space: SpaceId.guest(),
+    clock: () => _now,
+    delay: (_) async {
+      delayCalls++;
+    },
+  );
+  final fixture = _Fixture(
+    root: root,
+    db: db,
+    files: files,
+    repository: repository,
+    tts: tts,
+    player: player,
+    pronouncer: pronouncer,
+    delayCalls: () => delayCalls,
+  );
+  if (withCachedAudio) {
+    await fixture.cacheAudio(
+      text: 'study',
+      languageCode: 'en',
+      byteSize: cachedByteSize,
+    );
+  }
+  return fixture;
+}
+
+class _Fixture {
+  _Fixture({
+    required this.root,
+    required this.db,
+    required this.files,
+    required this.repository,
+    required this.tts,
+    required this.player,
+    required this.pronouncer,
+    required this.delayCalls,
+  });
+
+  final Directory root;
+  final AppDatabase db;
+  final PronunciationAudioFileStore files;
+  final PronunciationAudioRepository repository;
+  final _FakeTts tts;
+  final _RecordingPlayer player;
+  final MimoWordPronouncer pronouncer;
+  final int Function() delayCalls;
+
+  String cacheKeyFor(String text) {
+    final voiceId = pronunciationVoiceIdFor('en');
+    return pronunciationCacheKey(
+      text: text,
+      languageCode: 'en',
+      voiceId: voiceId,
+    );
+  }
+
+  Future<void> cacheAudio({
+    required String text,
+    required String languageCode,
+    int? byteSize,
+  }) async {
+    final voiceId = pronunciationVoiceIdFor(languageCode);
+    final key = pronunciationCacheKey(
+      text: text,
+      languageCode: languageCode,
+      voiceId: voiceId,
+    );
+    final relativePath = await files.write(
+      cacheKey: key,
+      bytes: Uint8List.fromList([1, 2, 3]),
+    );
+    await repository.upsertReady(
+      PronunciationAudioRecord(
+        cacheKey: key,
+        text: text,
+        languageCode: languageCode,
+        voiceId: voiceId,
+        voiceFingerprint: pronunciationVoiceFingerprint(voiceId: voiceId),
+        relativePath: relativePath,
+        byteSize: byteSize ?? 3,
+        sha256: 'sha',
+        createdAt: _now,
+        lastUsedAt: _now,
+      ),
+    );
+  }
+
+  void releaseTts() => tts.release();
+
+  Future<void> close() async {
+    await db.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  }
+}
+
+class _FakeTts implements TtsSynthesizer {
+  _FakeTts({required this.gateFirst, List<Object> failures = const []})
+    : _failures = List<Object>.of(failures);
+
+  final bool gateFirst;
+  final List<Object> _failures;
+  final Completer<void> _gate = Completer<void>();
+  int calls = 0;
+  String? lastText;
+  VoiceSnapshot? lastVoice;
+  String? lastDirectorPrompt;
+
+  @override
+  Future<Uint8List> synthesize({
+    required String apiKey,
+    required VoiceSnapshot voice,
+    required String text,
+    required String directorPrompt,
+    String? cloneSampleBase64,
+    CancelToken? cancelToken,
+  }) async {
+    calls++;
+    lastText = text;
+    lastVoice = voice;
+    lastDirectorPrompt = directorPrompt;
+    if (gateFirst && calls == 1) {
+      await _gate.future;
+    }
+    if (_failures.isNotEmpty) {
+      throw _failures.removeAt(0);
+    }
+    return Uint8List.fromList([1, 2, 3]);
+  }
+
+  void release() {
+    if (!_gate.isCompleted) {
+      _gate.complete();
+    }
+  }
+}
+
+class _FakeSecureStore implements SecureValueStore {
+  _FakeSecureStore(this.value);
+
+  String? value;
+
+  @override
+  Future<void> delete(String key) async {
+    value = null;
+  }
+
+  @override
+  Future<String?> read(String key) async => value;
+
+  @override
+  Future<void> write(String key, String value) async {
+    this.value = value;
+  }
+}
+
+class _RecordingPlayer implements WordAudioPlayer {
+  _RecordingPlayer({required this.fails});
+
+  final bool fails;
+  final List<String> paths = <String>[];
+  int stops = 0;
+
+  @override
+  Future<void> playFile(String path) async {
+    if (fails) {
+      throw StateError('playback failed');
+    }
+    paths.add(path);
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+  }
+
+  @override
+  Future<void> dispose() async {}
+}

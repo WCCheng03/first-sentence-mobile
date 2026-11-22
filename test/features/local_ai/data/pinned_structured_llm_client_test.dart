@@ -1,0 +1,150 @@
+import 'package:dio/dio.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/llm_protocol_adapter.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/pinned_structured_llm_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/structured_llm_protocol_adapter.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
+
+void main() {
+  final profile = LlmProfile(
+    id: 'profile-1',
+    spaceId: SpaceId.guest(),
+    displayName: '测试模型',
+    protocol: LlmProtocol.openAiChatCompletions,
+    baseUrl: 'http://127.0.0.1:8080',
+    endpointPath: '/v1/chat/completions',
+    modelId: 'test-model',
+    authHeaderName: 'Authorization',
+    authValueTemplate: 'Bearer {{apiKey}}',
+    createdAt: DateTime.utc(2026, 10, 28),
+    updatedAt: DateTime.utc(2026, 10, 28),
+  );
+
+  test(
+    'uses the pinned profile and api key without repository lookup',
+    () async {
+      final adapter = _FakeAdapter();
+      final client = PinnedStructuredLlmClient(
+        profile: profile,
+        apiKey: 'secret',
+        adapters: {profile.protocol: adapter},
+      );
+
+      await client.completeStructured(
+        space: SpaceId.guest(),
+        messages: const [LlmMessage(LlmRole.user, 'hello')],
+        schema: const LlmJsonSchema(name: 'test', schema: {'type': 'object'}),
+      );
+
+      expect(adapter.profile?.modelId, 'test-model');
+      expect(adapter.apiKey, 'secret');
+    },
+  );
+
+  test('falls back to JSON-only on unsupported structured responses', () async {
+    final adapter = _FakeAdapter(
+      structuredError: const LlmException(
+        LlmFailureKind.invalidResponse,
+        statusCode: 400,
+      ),
+      fallbackText: '{"title":"fallback"}',
+    );
+    final client = PinnedStructuredLlmClient(
+      profile: profile,
+      apiKey: null,
+      adapters: {profile.protocol: adapter},
+    );
+
+    final result = await client.completeStructured(
+      space: SpaceId.guest(),
+      messages: const [LlmMessage(LlmRole.user, 'hello')],
+      schema: const LlmJsonSchema(name: 'test', schema: {'type': 'object'}),
+    );
+
+    expect(result.value, {'title': 'fallback'});
+    expect(adapter.completeCalls, 1);
+    expect(adapter.lastCompleteMessages.last.content, contains('JSON object'));
+  });
+
+  test('does not fallback on non-400 failures', () async {
+    final adapter = _FakeAdapter(
+      structuredError: const LlmException(LlmFailureKind.unauthorized),
+    );
+    final client = PinnedStructuredLlmClient(
+      profile: profile,
+      apiKey: 'secret',
+      adapters: {profile.protocol: adapter},
+    );
+
+    await expectLater(
+      client.completeStructured(
+        space: SpaceId.guest(),
+        messages: const [LlmMessage(LlmRole.user, 'hello')],
+        schema: const LlmJsonSchema(name: 'test', schema: {'type': 'object'}),
+      ),
+      throwsA(
+        isA<LlmException>().having(
+          (error) => error.kind,
+          'kind',
+          LlmFailureKind.unauthorized,
+        ),
+      ),
+    );
+    expect(adapter.completeCalls, 0);
+  });
+}
+
+class _FakeAdapter implements LlmProtocolAdapter, StructuredLlmProtocolAdapter {
+  _FakeAdapter({this.structuredError, this.fallbackText = '{}'});
+
+  final LlmException? structuredError;
+  final String fallbackText;
+  LlmProfile? profile;
+  String? apiKey;
+  int completeCalls = 0;
+  List<LlmMessage> lastCompleteMessages = const [];
+
+  @override
+  Future<StructuredLlmResult> completeStructured({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    required LlmJsonSchema schema,
+    CancelToken? cancelToken,
+  }) async {
+    this.profile = profile;
+    this.apiKey = apiKey;
+    final error = structuredError;
+    if (error != null) {
+      throw error;
+    }
+    return const StructuredLlmResult(
+      value: {'title': 'structured'},
+      rawText: '{"title":"structured"}',
+    );
+  }
+
+  @override
+  Future<String> complete({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async {
+    this.profile = profile;
+    this.apiKey = apiKey;
+    completeCalls++;
+    lastCompleteMessages = messages;
+    return fallbackText;
+  }
+
+  @override
+  Stream<String> stream({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) => const Stream.empty();
+}

@@ -1,0 +1,462 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/core/db/database_snapshot_service.dart';
+import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
+import 'package:first_sentence_mobile/core/io/snapshot_file_gateway.dart';
+import 'package:sqlite3/sqlite3.dart';
+
+final DateTime _now = DateTime.utc(2026, 11, 5, 10);
+
+final class _CapturingGateway implements SnapshotFileGateway {
+  Uint8List? sharedBytes;
+
+  @override
+  Future<PickedDeviceFile?> pickSqliteFile() async => null;
+
+  @override
+  Future<void> shareSqliteFile({
+    required String fileName,
+    required Uint8List bytes,
+  }) async {
+    sharedBytes = bytes;
+  }
+}
+
+AppDatabase _openFile(File file) {
+  return AppDatabase.forTesting(NativeDatabase(file));
+}
+
+Future<void> _seedLanguage(AppDatabase db, String code, String name) async {
+  await db
+      .into(db.learningLanguages)
+      .insert(
+        LearningLanguagesCompanion.insert(
+          code: code,
+          name: name,
+          nativeName: Value(name),
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+}
+
+Future<void> _resetLiveFile() async {
+  final liveFile = await resolveDatabaseFile();
+  for (final path in [liveFile.path, '-wal', '-shm']) {
+    final file = File(path);
+    if (file.existsSync()) {
+      file.deleteSync();
+    }
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late AppDatabase db;
+  late _CapturingGateway gateway;
+  late DatabaseSnapshotService service;
+
+  setUp(() async {
+    await _resetLiveFile();
+
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    gateway = _CapturingGateway();
+    service = DatabaseSnapshotService(
+      database: db,
+      gateway: gateway,
+      clock: () => _now,
+    );
+  });
+
+  test('partial export copies only the selected categories', () async {
+    await _seedLanguage(db, 'en', 'English');
+    await service.exportPartialSnapshot({SnapshotSection.languageCatalog});
+    final tempDir = await Directory.systemTemp.createTemp('partial-test-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final snapshotFile = File('${tempDir.path}/partial.sqlite')
+      ..writeAsBytesSync(gateway.sharedBytes!);
+    final restored = _openFile(snapshotFile);
+    addTearDown(restored.close);
+
+    expect(
+      await restored.select(restored.learningLanguages).get(),
+      hasLength(1),
+    );
+    // Untouched categories stay empty.
+    expect(await restored.select(restored.learningPacks).get(), isEmpty);
+    expect(await restored.select(restored.chatSessions).get(), isEmpty);
+  });
+
+  test('partial export can embed an encrypted key envelope', () async {
+    const envelope = '{"mode":"encrypted"}';
+    await service.exportPartialSnapshot(
+      {SnapshotSection.aiServices},
+      encryptedApiKeyEnvelopeJson: envelope,
+    );
+
+    final preview = await service.inspectSnapshot(
+      gateway.sharedBytes!,
+      currentSchemaVersion: db.schemaVersion,
+    );
+
+    expect(preview.hasEncryptedApiKeys, isTrue);
+    expect(preview.encryptedApiKeyEnvelopeJson, envelope);
+    expect(
+      preview.availableSections,
+      SnapshotSection.values.toSet(),
+      reason: 'Partial snapshots keep the full schema; metadata adds no section.',
+    );
+  });
+
+  test('partial import replaces the selected category only', () async {
+    final liveFile = await resolveDatabaseFile();
+    final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+    addTearDown(live.close);
+
+    // Snapshot contains only the language domain category with 'en'.
+    await _seedLanguage(db, 'en', 'English');
+    await service.exportPartialSnapshot({SnapshotSection.languageCatalog});
+    final bytes = gateway.sharedBytes!;
+
+    // Live data has a different catalog plus learning content that must
+    // survive the partial import.
+    await _seedLanguage(live, 'fr', 'French');
+    await live
+        .into(live.learningPacks)
+        .insert(
+          LearningPacksCompanion.insert(
+            id: 'pack.local',
+            version: 1,
+            title: 'Local pack',
+            description: const Value('desc'),
+            languageCode: 'fr',
+            languageName: 'French',
+            languageNativeName: const Value('French'),
+            contentHash: 'hash',
+            isBuiltin: const Value(false),
+            sourceKind: const Value(null),
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+        );
+
+    await DatabaseSnapshotService(
+      database: live,
+      gateway: gateway,
+    ).importPartialSnapshot(bytes, {SnapshotSection.languageCatalog});
+
+    final codes = await live
+        .select(live.learningLanguages)
+        .get()
+        .then((rows) => rows.map((row) => row.code).toSet());
+    expect(codes, {'en'});
+    final packIds = await live
+        .select(live.learningPacks)
+        .get()
+        .then((rows) => rows.map((row) => row.id).toSet());
+    expect(packIds, {'pack.local'});
+  });
+
+  test('partial snapshot carries reminder settings and AI activity', () async {
+    await db
+        .into(db.learningReminderSettings)
+        .insert(
+          LearningReminderSettingsCompanion.insert(
+            id: 'current',
+            enabled: const Value(true),
+            minuteOfDay: const Value(435),
+            updatedAt: Value(_now),
+          ),
+        );
+    await db
+        .into(db.localAiActivityDays)
+        .insert(
+          LocalAiActivityDaysCompanion.insert(
+            localDate: '2026-11-05',
+            firstUserMessageAt: _now,
+          ),
+        );
+    await service.exportPartialSnapshot({
+      SnapshotSection.learningMaterials,
+      SnapshotSection.chatRecords,
+    });
+    final bytes = gateway.sharedBytes!;
+
+    final liveFile = await resolveDatabaseFile();
+    final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+    addTearDown(live.close);
+    await live
+        .into(live.learningReminderSettings)
+        .insert(
+          LearningReminderSettingsCompanion.insert(
+            id: 'current',
+            enabled: const Value(false),
+            minuteOfDay: const Value(1200),
+            updatedAt: Value(_now),
+          ),
+        );
+    await live
+        .into(live.localAiActivityDays)
+        .insert(
+          LocalAiActivityDaysCompanion.insert(
+            localDate: '2026-11-04',
+            firstUserMessageAt: _now,
+          ),
+        );
+
+    await DatabaseSnapshotService(
+      database: live,
+      gateway: gateway,
+    ).importPartialSnapshot(bytes, {
+      SnapshotSection.learningMaterials,
+      SnapshotSection.chatRecords,
+    });
+
+    final reminder =
+        (await live.select(live.learningReminderSettings).get()).single;
+    expect(reminder.enabled, isTrue);
+    expect(reminder.minuteOfDay, 435);
+    expect(
+      (await live.select(live.localAiActivityDays).get()).single.localDate,
+      '2026-11-05',
+    );
+  });
+
+  test(
+    'v19 partial snapshot without new tables preserves local rows',
+    () async {
+      await service.exportPartialSnapshot({
+        SnapshotSection.learningMaterials,
+        SnapshotSection.chatRecords,
+      });
+      final tempDir = await Directory.systemTemp.createTemp('partial-v19-');
+      addTearDown(() => tempDir.delete(recursive: true));
+      final oldFile = File('${tempDir.path}/v19.sqlite')
+        ..writeAsBytesSync(gateway.sharedBytes!);
+      final raw = sqlite3.open(oldFile.path);
+      raw.execute('DROP TABLE IF EXISTS learning_reminder_settings');
+      raw.execute('DROP TABLE IF EXISTS local_ai_activity_days');
+      raw.execute('PRAGMA user_version = 19');
+      raw.close();
+
+      final liveFile = await resolveDatabaseFile();
+      final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+      addTearDown(live.close);
+      await live
+          .into(live.learningReminderSettings)
+          .insert(
+            LearningReminderSettingsCompanion.insert(
+              id: 'current',
+              enabled: const Value(true),
+              minuteOfDay: const Value(390),
+              updatedAt: Value(_now),
+            ),
+          );
+      await live
+          .into(live.localAiActivityDays)
+          .insert(
+            LocalAiActivityDaysCompanion.insert(
+              localDate: '2026-11-05',
+              firstUserMessageAt: _now,
+            ),
+          );
+
+      await DatabaseSnapshotService(
+        database: live,
+        gateway: gateway,
+      ).importPartialSnapshot(oldFile.readAsBytesSync(), {
+        SnapshotSection.learningMaterials,
+        SnapshotSection.chatRecords,
+      });
+
+      expect(
+        (await live.select(live.learningReminderSettings).get()).single.enabled,
+        isTrue,
+      );
+      expect(
+        (await live.select(live.localAiActivityDays).get()).single.localDate,
+        '2026-11-05',
+      );
+    },
+  );
+
+  test(
+    'partial import restores FK-linked rows and fires table updates',
+    () async {
+      final liveFile = await resolveDatabaseFile();
+      final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+      addTearDown(live.close);
+
+      final updates = <Set<TableUpdate>>[];
+      final subscription = live
+          .tableUpdates(
+            TableUpdateQuery.onAllTables({
+              live.learningPacks,
+              live.sourceWords,
+              live.learningPlans,
+              live.reviewEvents,
+            }),
+          )
+          .listen(updates.add);
+      addTearDown(subscription.cancel);
+
+      // Incoming snapshot carries an FK chain: pack -> word -> plan -> event.
+      await seedPackChain(db, 'pack.en');
+      await service.exportPartialSnapshot({SnapshotSection.learningMaterials});
+      final bytes = gateway.sharedBytes!;
+
+      // Live data holds a different chain that must be fully replaced.
+      await seedPackChain(live, 'pack.fr');
+
+      await DatabaseSnapshotService(
+        database: live,
+        gateway: gateway,
+      ).importPartialSnapshot(bytes, {SnapshotSection.learningMaterials});
+
+      expect(
+        await live
+            .select(live.learningPacks)
+            .get()
+            .then((rows) => rows.map((row) => row.id).toSet()),
+        {'pack.en'},
+      );
+      expect(
+        await live
+            .select(live.sourceWords)
+            .get()
+            .then((rows) => rows.map((row) => row.packId).toSet()),
+        {'pack.en'},
+      );
+      expect(
+        await live
+            .select(live.reviewEvents)
+            .get()
+            .then((rows) => rows.map((row) => row.planId).toSet()),
+        {'plan.pack.en'},
+      );
+
+      // customUpdate(updates:) must notify drift listeners.
+      final notified = updates
+          .expand((batch) => batch)
+          .map((update) => update.table)
+          .toSet();
+      expect(
+        notified,
+        containsAll(['learning_packs', 'source_words', 'review_events']),
+      );
+    },
+  );
+
+  test(
+    'learning materials snapshot excludes pronunciation cache metadata',
+    () async {
+      final liveFile = await resolveDatabaseFile();
+      final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+      addTearDown(live.close);
+
+      await seedPackChain(db, 'pack.en');
+      await db
+          .into(db.pronunciationAudio)
+          .insert(
+            PronunciationAudioCompanion.insert(
+              cacheKey: 'a' * 64,
+              spokenText: 'study',
+              languageCode: const Value('en'),
+              voiceId: 'Mia',
+              voiceFingerprint: 'fingerprint',
+              relativePath: 'pronunciation/aa/${'a' * 64}.mp3',
+              byteSize: 128,
+              sha256: 'b' * 64,
+              createdAt: _now,
+              lastUsedAt: _now,
+            ),
+          );
+      await service.exportPartialSnapshot({SnapshotSection.learningMaterials});
+
+      await DatabaseSnapshotService(
+        database: live,
+        gateway: gateway,
+      ).importPartialSnapshot(gateway.sharedBytes!, {
+        SnapshotSection.learningMaterials,
+      });
+
+      expect(await live.select(live.pronunciationAudio).get(), isEmpty);
+      expect(
+        await live
+            .select(live.learningPacks)
+            .get()
+            .then((rows) => rows.map((row) => row.id).toSet()),
+        {'pack.en'},
+      );
+    },
+  );
+}
+
+Future<void> seedPackChain(AppDatabase database, String packId) async {
+  await database
+      .into(database.learningPacks)
+      .insert(
+        LearningPacksCompanion.insert(
+          id: packId,
+          version: 1,
+          title: packId,
+          languageCode: 'en',
+          languageName: 'English',
+          contentHash: 'hash-$packId',
+          createdAt: _now,
+          updatedAt: _now,
+          description: const Value('d'),
+          languageNativeName: const Value('English'),
+          isBuiltin: const Value(false),
+          sourceKind: const Value(null),
+        ),
+      );
+  await database
+      .into(database.sourceWords)
+      .insert(
+        SourceWordsCompanion.insert(
+          packId: packId,
+          id: '$packId.word',
+          sortIndex: 0,
+          headword: 'study',
+          senseKey: 'learning',
+          definitionsJson: '["学习"]',
+        ),
+      );
+  await database
+      .into(database.learningPlans)
+      .insert(
+        LearningPlansCompanion.insert(
+          id: 'plan.$packId',
+          languageCode: 'en',
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+  await database
+      .into(database.reviewEvents)
+      .insert(
+        ReviewEventsCompanion.insert(
+          id: 'event.$packId',
+          planId: 'plan.$packId',
+          canonicalWordKey: 'k.$packId',
+          rating: 'good',
+          reviewedAt: _now,
+          algorithmVersion: 'fsrs-2.0.1',
+          elapsedDays: 0,
+          scheduledDays: 1,
+          stability: 1.2,
+          difficulty: 5.1,
+          cardPhase: 'learning',
+          reps: 1,
+          lapses: 0,
+          totalReviews: 1,
+        ),
+      );
+}

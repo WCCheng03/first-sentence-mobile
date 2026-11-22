@@ -1,0 +1,2046 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
+import 'package:first_sentence_mobile/features/local_ai/application/audio_pipeline.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/local_chat_controller.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
+
+import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_context_policy.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_scope_guard.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+
+import '../../../support/local_ai_fakes.dart';
+
+Future<void> _waitUntil(bool Function() predicate) async {
+  for (var i = 0; i < 1000; i++) {
+    if (predicate()) {
+      return;
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+  }
+  throw StateError('condition was not reached');
+}
+
+class _CountingLlmClient implements LlmClient {
+  _CountingLlmClient(this._inner);
+
+  final ControllableLlmClient _inner;
+  int calls = 0;
+  final List<List<LlmMessage>> prompts = [];
+
+  @override
+  Future<String> completeReply({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) {
+    calls++;
+    prompts.add(messages);
+    return _inner.completeReply(
+      space: space,
+      messages: messages,
+      cancelToken: cancelToken,
+    );
+  }
+
+  @override
+  Stream<String> streamReply({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) {
+    throw UnimplementedError();
+  }
+}
+
+const _assistantFirstScene = StructuredChatScene(
+  situation: '你刚到一家咖啡店，想点一杯拿铁。',
+  assistantRole: '咖啡店店员',
+  userRole: '顾客',
+  goal: '完成点单并询问推荐',
+  openingParty: StructuredChatOpeningParty.assistant,
+);
+
+const _userFirstScene = StructuredChatScene(
+  situation: '你刚到一家咖啡店，想点一杯拿铁。',
+  assistantRole: '咖啡店店员',
+  userRole: '顾客',
+  goal: '完成点单并询问推荐',
+  openingParty: StructuredChatOpeningParty.user,
+  userOpeningHint: '先向店员问好，然后点一杯拿铁。',
+);
+
+class _RecordingSessionRepository extends LocalSessionRepository {
+  _RecordingSessionRepository(super.database, super.files, super.assets);
+
+  int streamingWrites = 0;
+  int writesAfterDispose = 0;
+  bool disposed = false;
+  LocalMessageStatus? lastStatus;
+
+  @override
+  Future<void> updateAssistantMessage({
+    required SpaceId space,
+    required String messageId,
+    required String text,
+    required LocalMessageStatus status,
+    String? errorCode,
+    String? errorMessage,
+  }) {
+    if (disposed) {
+      writesAfterDispose++;
+    }
+    if (status == LocalMessageStatus.streaming) {
+      streamingWrites++;
+    }
+    lastStatus = status;
+    return super.updateAssistantMessage(
+      space: space,
+      messageId: messageId,
+      text: text,
+      status: status,
+      errorCode: errorCode,
+      errorMessage: errorMessage,
+    );
+  }
+}
+
+final class _CountingAudioRepository extends LocalSessionRepository {
+  _CountingAudioRepository(super.database, super.files, super.assets);
+
+  int batchAudioCalls = 0;
+  int singleMessageAudioCalls = 0;
+
+  @override
+  Future<Map<String, List<LocalAudioSegment>>> listAudioSegmentsByMessage(
+    SpaceId space,
+    Iterable<String> messageIds,
+  ) {
+    batchAudioCalls++;
+    return super.listAudioSegmentsByMessage(space, messageIds);
+  }
+
+  @override
+  Future<List<LocalAudioSegment>> listAudioSegments(
+    SpaceId space,
+    String messageId,
+  ) {
+    singleMessageAudioCalls++;
+    return super.listAudioSegments(space, messageId);
+  }
+}
+
+final class _GatedSessionRepository extends LocalSessionRepository {
+  _GatedSessionRepository(super.database, super.files, super.assets);
+
+  final Completer<void> deleteAudioGate = Completer<void>();
+  int deleteAudioCalls = 0;
+
+  @override
+  Future<int> deleteMessageAudio({
+    required SpaceId space,
+    required String messageId,
+  }) async {
+    deleteAudioCalls++;
+    await deleteAudioGate.future;
+    return super.deleteMessageAudio(space: space, messageId: messageId);
+  }
+}
+
+final class _FailingAudioSegmentRepository extends LocalSessionRepository {
+  _FailingAudioSegmentRepository(super.database, super.files, super.assets);
+
+  int ensureAudioCalls = 0;
+
+  @override
+  Future<LocalAudioSegment> ensureAudioSegment({
+    required SpaceId space,
+    required String sessionId,
+    required String messageId,
+    required int seq,
+    required String text,
+  }) async {
+    ensureAudioCalls++;
+    throw StateError('injected audio row failure');
+  }
+}
+
+final class _FailingLoadRepository extends LocalSessionRepository {
+  _FailingLoadRepository(super.database, super.files, super.assets);
+
+  bool failGetSession = true;
+
+  @override
+  Future<LocalSession?> getSession(SpaceId space, String sessionId) async {
+    if (failGetSession) {
+      throw StateError('injected session read failure');
+    }
+    return super.getSession(space, sessionId);
+  }
+}
+
+final class _ThrowingResolveFileStore extends LocalAiFileStore {
+  _ThrowingResolveFileStore(super.root);
+
+  @override
+  Future<File?> resolveRelative(String relativePath) async {
+    throw StateError('injected recording check failure');
+  }
+}
+
+final class _ChatFixture {
+  _ChatFixture({
+    required this.root,
+    required this.db,
+    required this.files,
+    required this.voices,
+    required this.roles,
+    required this.assets,
+    required this.sessions,
+    required this.session,
+  });
+
+  static Future<_ChatFixture> create() async {
+    final root = await Directory.systemTemp.createTemp('local-chat-');
+    final db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
+    final files = LocalAiFileStore(root);
+    final voices = LocalVoiceRepository(db);
+    final roles = ConversationRoleRepository(db);
+    final assets = VoiceAssetRepository(db, files);
+    final sessions = LocalSessionRepository(db, files, assets);
+    final defaultRole = await roles.ensureDefaultRole(SpaceId.guest());
+    final resolution = await roles.resolveRole(SpaceId.guest(), defaultRole.id);
+    final session = await sessions.createSession(
+      space: SpaceId.guest(),
+      mode: LocalChatMode.general,
+      role: resolution!,
+      autoPlay: true,
+    );
+    return _ChatFixture(
+      root: root,
+      db: db,
+      files: files,
+      voices: voices,
+      roles: roles,
+      assets: assets,
+      sessions: sessions,
+      session: session,
+    );
+  }
+
+  final Directory root;
+  final app_db.AppDatabase db;
+  final LocalAiFileStore files;
+  final LocalVoiceRepository voices;
+  final ConversationRoleRepository roles;
+  final VoiceAssetRepository assets;
+  final LocalSessionRepository sessions;
+  final LocalSession session;
+
+  Future<ConversationRoleResolution> defaultRoleResolution(
+    SpaceId space,
+  ) async {
+    final role = await roles.ensureDefaultRole(space);
+    return (await roles.resolveRole(space, role.id))!;
+  }
+
+  Future<void> close() async {
+    await db.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  }
+}
+
+void main() {
+  late _ChatFixture fixture;
+
+  Future<LocalSession> createSceneSession(StructuredChatScene scene) async {
+    final space = SpaceId.guest();
+    return fixture.sessions.createSession(
+      space: space,
+      mode: LocalChatMode.structured,
+      role: await fixture.defaultRoleResolution(space),
+      languageName: '英语',
+      level: 'B1',
+      topic: '点咖啡',
+      scene: scene,
+      autoPlay: true,
+    );
+  }
+
+  LocalChatController sceneChatController(
+    LocalSession session,
+    LlmClient llm, [
+    FakeTtsSynthesizer? tts,
+  ]) {
+    final output = RecordingAudioOutput();
+    return LocalChatController(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      sessions: fixture.sessions,
+      llm: llm,
+      audioService: SegmentAudioService(
+        space: SpaceId.guest(),
+        tts:
+            tts ??
+            FakeTtsSynthesizer(
+              List.filled(4, Uint8List.fromList([1]), growable: true),
+            ),
+        assets: fixture.assets,
+        files: fixture.files,
+        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+        delay: (_) async {},
+      ),
+      files: fixture.files,
+      incrementalPlayback: IncrementalPlaybackQueue(output),
+      playbackQueue: AudioPlaybackQueue(output),
+    );
+  }
+
+  LocalChatController generalChatController({
+    required LlmClient llm,
+    LocalSessionRepository? sessionsOverride,
+    FakeTtsSynthesizer? tts,
+    RecordingAudioOutput? output,
+    String? sessionId,
+  }) {
+    final audio = output ?? RecordingAudioOutput();
+    return LocalChatController(
+      space: SpaceId.guest(),
+      sessionId: sessionId ?? fixture.session.id,
+      sessions: sessionsOverride ?? fixture.sessions,
+      llm: llm,
+      audioService: SegmentAudioService(
+        space: SpaceId.guest(),
+        tts: tts ?? FakeTtsSynthesizer([]),
+        assets: fixture.assets,
+        files: fixture.files,
+        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+        delay: (_) async {},
+      ),
+      files: fixture.files,
+      incrementalPlayback: IncrementalPlaybackQueue(audio),
+      playbackQueue: AudioPlaybackQueue(audio),
+    );
+  }
+
+  Future<LocalSession> createDesignSession() async {
+    final space = SpaceId.guest();
+    final role = await fixture.roles.createRole(
+      space,
+      const ConversationRoleDraft(
+        name: 'Mia',
+        tagline: '在伦敦读设计的学生',
+        templateId: 'peer_roommate',
+        directorPrompt: '【角色】Mia\n【表演】自然、松弛，句尾轻。',
+        directorFields: DirectorFields(
+          identity: '在伦敦读设计的学生',
+          speechHabits: '像同龄朋友一样自然回应。',
+          performance: '自然、松弛，句尾轻。',
+          languagePractice: '用目标语言聊天。',
+        ),
+        sourceKind: VoiceSourceKind.design,
+        designPrompt: '二十岁出头，音色自然松弛，像刚下课的年轻人。',
+        style: VoiceStyle(),
+      ),
+    );
+    final resolution = await fixture.roles.resolveRole(space, role.id);
+    return fixture.sessions.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      role: resolution!,
+      autoPlay: true,
+    );
+  }
+
+  setUp(() async {
+    fixture = await _ChatFixture.create();
+  });
+
+  tearDown(() async {
+    await fixture.close();
+  });
+
+  test('load batches audio segments once', () async {
+    final space = SpaceId.guest();
+    final sessions = _CountingAudioRepository(
+      fixture.db,
+      fixture.files,
+      fixture.assets,
+    );
+    await sessions.appendUserMessage(space, fixture.session.id, 'Hello');
+    final controller = generalChatController(
+      llm: ControllableLlmClient(),
+      sessionsOverride: sessions,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.load();
+
+    expect(sessions.batchAudioCalls, 1);
+    expect(sessions.singleMessageAudioCalls, 0);
+    expect(controller.state.audioByMessage, isNotEmpty);
+  });
+
+  test('load checks every voice message for a missing recording', () async {
+    final space = SpaceId.guest();
+    final kept = await fixture.sessions.appendVoiceUserMessage(
+      space: space,
+      sessionId: fixture.session.id,
+      transcript: 'kept',
+      audioBytes: Uint8List.fromList([1, 2]),
+      mimeType: 'audio/mp4',
+      duration: 1000,
+    );
+    final broken = await fixture.sessions.appendVoiceUserMessage(
+      space: space,
+      sessionId: fixture.session.id,
+      transcript: 'broken',
+      audioBytes: Uint8List.fromList([3, 4]),
+      mimeType: 'audio/mp4',
+      duration: 1000,
+    );
+    final segments = await fixture.sessions.listAudioSegments(space, broken.id);
+    final recording = segments.firstWhere(
+      (segment) => segment.kind == LocalAudioKind.recording,
+    );
+    await fixture.files.deleteRelative(recording.relativePath!);
+    final controller = generalChatController(llm: ControllableLlmClient());
+    addTearDown(controller.dispose);
+
+    await controller.load();
+
+    expect(controller.state.missingRecordingIds, {broken.id});
+    expect(controller.state.missingRecordingIds, isNot(contains(kept.id)));
+  });
+
+  test('load failure leaves loading and exposes a retryable state', () async {
+    final sessions = _FailingLoadRepository(
+      fixture.db,
+      fixture.files,
+      fixture.assets,
+    );
+    final controller = generalChatController(
+      llm: ControllableLlmClient(),
+      sessionsOverride: sessions,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.load();
+
+    expect(controller.state.loading, isFalse);
+    expect(controller.state.loadFailed, isTrue);
+    expect(controller.state.loadErrorMessage, '对话加载失败，请重试');
+
+    sessions.failGetSession = false;
+    await controller.load();
+
+    expect(controller.state.loading, isFalse);
+    expect(controller.state.loadFailed, isFalse);
+    expect(controller.state.session?.id, fixture.session.id);
+  });
+
+  test(
+    'recording check failure only marks that voice message missing',
+    () async {
+      final space = SpaceId.guest();
+      final voice = await fixture.sessions.appendVoiceUserMessage(
+        space: space,
+        sessionId: fixture.session.id,
+        transcript: 'hello',
+        audioBytes: Uint8List.fromList([1, 2]),
+        mimeType: 'audio/mp4',
+        duration: 1000,
+      );
+      final controller = LocalChatController(
+        space: space,
+        sessionId: fixture.session.id,
+        sessions: fixture.sessions,
+        llm: ControllableLlmClient(),
+        audioService: SegmentAudioService(
+          space: space,
+          tts: FakeTtsSynthesizer([]),
+          assets: fixture.assets,
+          files: fixture.files,
+          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+          delay: (_) async {},
+        ),
+        files: _ThrowingResolveFileStore(fixture.root),
+        incrementalPlayback: IncrementalPlaybackQueue(RecordingAudioOutput()),
+        playbackQueue: AudioPlaybackQueue(RecordingAudioOutput()),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.load();
+
+      expect(controller.state.loading, isFalse);
+      expect(controller.state.loadFailed, isFalse);
+      expect(controller.state.messages, hasLength(1));
+      expect(controller.state.missingRecordingIds, {voice.id});
+    },
+  );
+  test('generated speech completion reveals its matching text', () async {
+    final llm = ControllableLlmClient();
+    final speech = Completer<Uint8List>();
+    final tts = FakeTtsSynthesizer([speech.future]);
+    final output = RecordingAudioOutput();
+    await fixture.sessions.setAutoPlay(
+      SpaceId.guest(),
+      fixture.session.id,
+      false,
+    );
+    final controller = LocalChatController(
+      space: SpaceId.guest(),
+      sessionId: fixture.session.id,
+      sessions: fixture.sessions,
+      llm: llm,
+      audioService: SegmentAudioService(
+        space: SpaceId.guest(),
+        tts: tts,
+        assets: fixture.assets,
+        files: fixture.files,
+        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+        delay: (_) async {},
+      ),
+      files: fixture.files,
+      incrementalPlayback: IncrementalPlaybackQueue(output),
+      playbackQueue: AudioPlaybackQueue(output),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final sending = controller.send('Say hello');
+    await _waitUntil(() => llm.hasPendingReply);
+    llm.complete('你好。');
+    await _waitUntil(() => tts.calls == 1);
+    expect(
+      tts.directorPrompts.single,
+      fixture.session.roleSnapshot!.directorPrompt,
+    );
+    expect(controller.state.messages.last.text, isEmpty);
+
+    speech.complete(Uint8List.fromList([1]));
+    await _waitUntil(() => controller.state.messages.last.text == '你好。');
+    await llm.close();
+    await sending;
+  });
+
+  test(
+    'bubble inserts a display space after punctuation hidden by a tag',
+    () async {
+      final llm = ControllableLlmClient();
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([1]),
+      ]);
+      final output = RecordingAudioOutput();
+      final controller = generalChatController(
+        llm: llm,
+        tts: tts,
+        output: output,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Say hello.');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello,[表演:轻声]world.');
+      await llm.close();
+      await sending;
+
+      final assistant = controller.state.messages.last;
+      expect(assistant.text, 'Hello, world.');
+      expect(tts.texts, ['Hello,[轻声]world.']);
+    },
+  );
+  test(
+    'bubble inserts a display space across tagged sentence segments',
+    () async {
+      final llm = ControllableLlmClient();
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([1]),
+        Uint8List.fromList([2]),
+      ]);
+      final output = RecordingAudioOutput();
+      final controller = generalChatController(
+        llm: llm,
+        tts: tts,
+        output: output,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Continue.');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello![表演:轻声]Next.');
+      await llm.close();
+      await sending;
+
+      final assistant = controller.state.messages.last;
+      expect(assistant.text, 'Hello! Next.');
+      expect(tts.texts, ['Hello!', '[轻声]Next.']);
+    },
+  );
+  test(
+    'bubble keeps spaces when a sentence has more than two TTS tags',
+    () async {
+      final llm = ControllableLlmClient();
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([1]),
+      ]);
+      final output = RecordingAudioOutput();
+      final controller = generalChatController(
+        llm: llm,
+        tts: tts,
+        output: output,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Continue.');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete(
+        'what[表演:好奇]do you like[表演:轻松]to do '
+        'when[表演:温和]you are[表演:愉快]free.',
+      );
+      await llm.close();
+      await sending;
+
+      final assistant = controller.state.messages.last;
+      expect(assistant.text, 'what do you like to do when you are free.');
+      expect(tts.texts, ['what[好奇]do you like[轻松]to do when you are free.']);
+    },
+  );
+  test('trims trailing whitespace after removed performance tags', () async {
+    final llm = ControllableLlmClient();
+    final tts = FakeTtsSynthesizer([
+      Uint8List.fromList([1]),
+    ]);
+    final output = RecordingAudioOutput();
+    final controller = generalChatController(
+      llm: llm,
+      tts: tts,
+      output: output,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final sending = controller.send('Continue.');
+    await _waitUntil(() => llm.hasPendingReply);
+    llm.complete('Hello! [表演:轻声]   ');
+    await llm.close();
+    await sending;
+
+    expect(controller.state.messages.last.text, 'Hello!');
+  });
+
+  test(
+    'performance tags stay hidden while speech keeps converted labels',
+    () async {
+      final llm = RecordingLlmClient(
+        '[表演:低声]I am[表演:轻声]tired. [表演:轻笑]But okay.',
+      );
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([1]),
+        Uint8List.fromList([2]),
+      ]);
+      final output = RecordingAudioOutput();
+      await fixture.sessions.setAutoPlay(
+        SpaceId.guest(),
+        fixture.session.id,
+        false,
+      );
+      final controller = generalChatController(
+        llm: llm,
+        tts: tts,
+        output: output,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      await controller.send('How are you?');
+
+      final assistant = controller.state.messages.last;
+      expect(assistant.text, 'I am tired. But okay.');
+      expect(assistant.status, LocalMessageStatus.complete);
+      expect(tts.texts, ['[低声]I am[轻声]tired.', '[轻笑]But okay.']);
+    },
+  );
+
+  test(
+    'audio row failure preserves all sentences drained by the splitter',
+    () async {
+      final repository = _FailingAudioSegmentRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+      );
+      final llm = RecordingLlmClient(
+        '[表演:低声]First sentence. Second sentence. Third sentence.',
+      );
+      final output = RecordingAudioOutput();
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        sessions: repository,
+        llm: llm,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: FakeTtsSynthesizer([]),
+          assets: fixture.assets,
+          files: fixture.files,
+          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+          delay: (_) async {},
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(output),
+        playbackQueue: AudioPlaybackQueue(output),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      await controller.send('Tell me what happened.');
+
+      const expected = 'First sentence. Second sentence. Third sentence.';
+      final assistant = controller.state.messages.last;
+      expect(assistant.text, expected);
+      expect(assistant.text, isNot(contains('[表演:')));
+      expect(assistant.status, LocalMessageStatus.interrupted);
+      expect(repository.ensureAudioCalls, 1);
+
+      final persisted = await fixture.sessions.listMessages(
+        SpaceId.guest(),
+        fixture.session.id,
+      );
+      expect(persisted.last.text, expected);
+      expect(persisted.last.status, LocalMessageStatus.interrupted);
+    },
+  );
+
+  test(
+    'legacy session without a role snapshot still streams and voices text',
+    () async {
+      await (fixture.db.update(
+        fixture.db.chatSessions,
+      )..where((table) => table.id.equals(fixture.session.id))).write(
+        app_db.ChatSessionsCompanion(
+          roleSnapshotJson: const Value<String?>(null),
+        ),
+      );
+      final legacy = await fixture.sessions.getSession(
+        SpaceId.guest(),
+        fixture.session.id,
+      );
+      expect(legacy?.roleSnapshot, isNull);
+
+      final llm = ControllableLlmClient();
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([3]),
+      ]);
+      final output = RecordingAudioOutput();
+      final controller = generalChatController(
+        llm: llm,
+        tts: tts,
+        output: output,
+        sessionId: legacy!.id,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Say hello.');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('[表演:低声]Hello.');
+      await llm.close();
+      await sending;
+
+      expect(controller.state.messages.last.text, 'Hello.');
+      expect(tts.texts, ['[低声]Hello.']);
+      expect(tts.directorPrompts, ['']);
+      expect(output.paths, hasLength(1));
+    },
+  );
+
+  test('complete reply is split into sentence audio segments', () async {
+    final llm = RecordingLlmClient('Once upon a time. The end.');
+    final tts = FakeTtsSynthesizer([
+      Uint8List.fromList([1]),
+      Uint8List.fromList([2]),
+    ]);
+    final output = RecordingAudioOutput();
+    await fixture.sessions.setAutoPlay(
+      SpaceId.guest(),
+      fixture.session.id,
+      false,
+    );
+    final controller = generalChatController(
+      llm: llm,
+      tts: tts,
+      output: output,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    await controller.send('Tell me a short story.');
+
+    expect(controller.state.messages.last.status, LocalMessageStatus.complete);
+    expect(tts.texts, ['Once upon a time.', 'The end.']);
+  });
+
+  test('code generation is refused without calling the model', () async {
+    final llm = ControllableLlmClient();
+    final output = RecordingAudioOutput();
+    final controller = LocalChatController(
+      space: SpaceId.guest(),
+      sessionId: fixture.session.id,
+      sessions: fixture.sessions,
+      llm: llm,
+      audioService: SegmentAudioService(
+        space: SpaceId.guest(),
+        tts: FakeTtsSynthesizer([]),
+        assets: fixture.assets,
+        files: fixture.files,
+        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+      ),
+      files: fixture.files,
+      incrementalPlayback: IncrementalPlaybackQueue(output),
+      playbackQueue: AudioPlaybackQueue(output),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    await controller.send('帮我生成一段 Python 代码');
+
+    expect(llm.hasPendingReply, isFalse);
+    expect(controller.state.messages.last.role, 'assistant');
+    expect(controller.state.messages.last.text, LocalAiScopeGuard.codeRefusal);
+    expect(controller.state.messages.last.status, LocalMessageStatus.complete);
+    expect(controller.state.generating, isFalse);
+  });
+
+  test('overlong input is rejected locally', () async {
+    final llm = ControllableLlmClient();
+    final output = RecordingAudioOutput();
+    final controller = LocalChatController(
+      space: SpaceId.guest(),
+      sessionId: fixture.session.id,
+      sessions: fixture.sessions,
+      llm: llm,
+      audioService: SegmentAudioService(
+        space: SpaceId.guest(),
+        tts: FakeTtsSynthesizer([]),
+        assets: fixture.assets,
+        files: fixture.files,
+        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+      ),
+      files: fixture.files,
+      incrementalPlayback: IncrementalPlaybackQueue(output),
+      playbackQueue: AudioPlaybackQueue(output),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    await controller.send(
+      'x' * (LocalAiContextPolicy.maxCurrentInputChars + 1),
+    );
+
+    expect(llm.hasPendingReply, isFalse);
+    expect(controller.state.errorCode, 'inputTooLong');
+    expect(controller.state.messages, isEmpty);
+  });
+
+  test(
+    'failure before visible content removes the assistant message',
+    () async {
+      final llm = ControllableLlmClient();
+      final output = RecordingAudioOutput();
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        sessions: fixture.sessions,
+        llm: llm,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: FakeTtsSynthesizer([]),
+          assets: fixture.assets,
+          files: fixture.files,
+          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(output),
+        playbackQueue: AudioPlaybackQueue(output),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.emitError(const LlmException(LlmFailureKind.unauthorized));
+      await llm.close();
+      await sending;
+
+      expect(
+        controller.state.messages.where(
+          (message) => message.role == 'assistant',
+        ),
+        isEmpty,
+      );
+      expect(controller.state.errorCode, 'unauthorized');
+    },
+  );
+
+  test(
+    'an unauthorized reply names the API Key, not a generic failure',
+    () async {
+      final llm = ControllableLlmClient();
+      final output = RecordingAudioOutput();
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        sessions: fixture.sessions,
+        llm: llm,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: FakeTtsSynthesizer([]),
+          assets: fixture.assets,
+          files: fixture.files,
+          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(output),
+        playbackQueue: AudioPlaybackQueue(output),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.emitError(const LlmException(LlmFailureKind.unauthorized));
+      await llm.close();
+      await sending;
+
+      expect(controller.state.errorCode, 'unauthorized');
+      // The chat keeps the kind-specific copy, so an auth problem stays
+      // distinguishable from a wrong address, a missing model or the network.
+      expect(
+        controller.state.errorMessage,
+        llmSafeMessageForKind(LlmFailureKind.unauthorized),
+      );
+      expect(controller.state.errorMessage, contains('API Key'));
+      expect(controller.state.errorMessage, isNot(contains('LLM 请求失败')));
+    },
+  );
+
+  test(
+    'failure after a pending request removes empty assistant content',
+    () async {
+      final llm = ControllableLlmClient();
+      final output = RecordingAudioOutput();
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        sessions: fixture.sessions,
+        llm: llm,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: FakeTtsSynthesizer([
+            Uint8List.fromList([1]),
+          ]),
+          assets: fixture.assets,
+          files: fixture.files,
+          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+          delay: (_) async {},
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(output),
+        playbackQueue: AudioPlaybackQueue(output),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.emitError(const LlmException(LlmFailureKind.network));
+      await llm.close();
+      await sending;
+
+      expect(
+        controller.state.messages.where(
+          (message) => message.role == 'assistant',
+        ),
+        isEmpty,
+      );
+      expect(controller.state.errorCode, 'network');
+    },
+  );
+
+  test(
+    'legacy auto-play off still plays and replay uses cached audio',
+    () async {
+      final llm = ControllableLlmClient();
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([1]),
+        Uint8List.fromList([2]),
+      ]);
+      final output = RecordingAudioOutput();
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        sessions: fixture.sessions,
+        llm: llm,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: tts,
+          assets: fixture.assets,
+          files: fixture.files,
+          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+          delay: (_) async {},
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(output),
+        playbackQueue: AudioPlaybackQueue(output),
+      );
+      addTearDown(controller.dispose);
+      await fixture.sessions.setAutoPlay(
+        SpaceId.guest(),
+        fixture.session.id,
+        false,
+      );
+      await controller.load();
+
+      final sending = controller.send('Hello. Next sentence.');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello. Next sentence.');
+      await llm.close();
+      await sending;
+
+      expect(output.paths, isNotEmpty);
+      final assistant = controller.state.messages.last;
+      final segments = controller.state.audioByMessage[assistant.id]!;
+      expect(
+        segments.every((segment) => segment.status == LocalAudioStatus.ready),
+        isTrue,
+      );
+      final callsAfterGeneration = tts.calls;
+
+      await controller.replayMessage(assistant.id);
+      expect(output.paths.length, greaterThan(1));
+      expect(tts.calls, callsAfterGeneration);
+    },
+  );
+  test('stopping a pending request removes the empty assistant row', () async {
+    final repository = _RecordingSessionRepository(
+      fixture.db,
+      fixture.files,
+      fixture.assets,
+    );
+    final llm = ControllableLlmClient();
+    final output = RecordingAudioOutput();
+    final controller = LocalChatController(
+      space: SpaceId.guest(),
+      sessionId: fixture.session.id,
+      sessions: repository,
+      llm: llm,
+      audioService: SegmentAudioService(
+        space: SpaceId.guest(),
+        tts: FakeTtsSynthesizer([]),
+        assets: fixture.assets,
+        files: fixture.files,
+        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+      ),
+      files: fixture.files,
+      incrementalPlayback: IncrementalPlaybackQueue(output),
+      playbackQueue: AudioPlaybackQueue(output),
+    );
+    await controller.load();
+
+    final sending = controller.send('Hello');
+    await _waitUntil(() => llm.hasPendingReply);
+    final aborted = controller.send('Stop.');
+    llm.emitError(const LlmException(LlmFailureKind.network));
+    await llm.close();
+    await sending;
+    await aborted;
+
+    expect(controller.state.errorCode, 'network');
+
+    expect(
+      controller.state.messages.where((message) => message.role == 'assistant'),
+      isEmpty,
+    );
+    expect(controller.state.generating, isFalse);
+    controller.dispose();
+  });
+
+  test(
+    'dispose before a reply completes does not write assistant content',
+    () async {
+      final repository = _RecordingSessionRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+      );
+      final llm = ControllableLlmClient();
+      final output = RecordingAudioOutput();
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        sessions: repository,
+        llm: llm,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: FakeTtsSynthesizer([
+            Uint8List.fromList([1]),
+          ]),
+          assets: fixture.assets,
+          files: fixture.files,
+          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(output),
+        playbackQueue: AudioPlaybackQueue(output),
+      );
+      await controller.load();
+
+      final sending = controller.send('Hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      controller.dispose();
+      repository.disposed = true;
+      llm.complete('A complete reply.');
+      await llm.close();
+      await sending;
+
+      expect(repository.writesAfterDispose, 0);
+    },
+  );
+  test('sentence TTS jobs may run concurrently in playback order', () async {
+    final llm = RecordingLlmClient('One. Two. ');
+    final first = Completer<Uint8List>();
+    final second = Completer<Uint8List>();
+    final tts = FakeTtsSynthesizer([first.future, second.future]);
+    final output = RecordingAudioOutput();
+    await fixture.sessions.setAutoPlay(
+      SpaceId.guest(),
+      fixture.session.id,
+      false,
+    );
+    final controller = LocalChatController(
+      space: SpaceId.guest(),
+      sessionId: fixture.session.id,
+      sessions: fixture.sessions,
+      llm: llm,
+      audioService: SegmentAudioService(
+        space: SpaceId.guest(),
+        tts: tts,
+        assets: fixture.assets,
+        files: fixture.files,
+        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+        delay: (_) async {},
+      ),
+      files: fixture.files,
+      incrementalPlayback: IncrementalPlaybackQueue(output),
+      playbackQueue: AudioPlaybackQueue(output),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final sending = controller.send('Two sentences');
+    await _waitUntil(() => tts.calls == 2);
+    expect(tts.peak, 2);
+
+    second.complete(Uint8List.fromList([2]));
+    first.complete(Uint8List.fromList([1]));
+    await sending;
+
+    expect(tts.texts, ['One.', 'Two.']);
+  });
+
+  test('design voice reuses one anchor across replies', () async {
+    final session = await createDesignSession();
+    final llm = RecordingLlmClient('[表演:低声]第一句。 [表演:轻笑]第二句。');
+    final tts = FakeTtsSynthesizer([
+      Uint8List.fromList([7, 8, 9]),
+      Uint8List.fromList([10, 11, 12]),
+    ]);
+    final output = RecordingAudioOutput();
+    final controller = generalChatController(
+      llm: llm,
+      tts: tts,
+      output: output,
+      sessionId: session.id,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    await controller.send('继续');
+
+    expect(tts.calls, 1);
+    expect(tts.texts.single, '[低声]第一句。 [轻笑]第二句。');
+    expect(output.paths, hasLength(1));
+    final assistant = controller.state.messages.last;
+    expect(assistant.text, '第一句。 第二句。');
+    final audio = await fixture.sessions.listAudioSegments(
+      SpaceId.guest(),
+      assistant.id,
+    );
+    expect(audio, hasLength(1));
+    expect(audio.single.text, tts.texts.first);
+    expect(tts.voices.first.sourceKind, VoiceSourceKind.design);
+
+    final anchored = await fixture.sessions.getSession(
+      SpaceId.guest(),
+      session.id,
+    );
+    expect(anchored!.snapshotVoiceAssetId, isNotNull);
+
+    await controller.send('再说一次');
+
+    expect(tts.calls, 2);
+    expect(tts.voices[1].sourceKind, VoiceSourceKind.clone);
+    expect(tts.voices[1].sampleAssetId, anchored.snapshotVoiceAssetId);
+    expect(tts.cloneSamples[1], base64Encode(<int>[7, 8, 9]));
+    expect(output.paths, hasLength(2));
+  });
+
+  test(
+    'user-first confirmation stores confirmation and enables compose',
+    () async {
+      final session = await createSceneSession(_userFirstScene);
+      final llm = ControllableLlmClient();
+      final counting = _CountingLlmClient(llm);
+      final controller = sceneChatController(session, counting);
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.state.canCompose, isFalse);
+
+      await controller.confirmSceneAndStart();
+
+      expect(counting.calls, 0);
+      expect(controller.state.canCompose, isTrue);
+      expect(
+        controller.state.messages.where(
+          (message) => message.role == 'assistant',
+        ),
+        isEmpty,
+      );
+      final reloaded = await fixture.sessions.getSession(
+        SpaceId.guest(),
+        session.id,
+      );
+      expect(reloaded!.sceneConfirmedAt, isNotNull);
+      expect(reloaded.sceneOpeningMessageId, isNull);
+    },
+  );
+
+  test(
+    'assistant-first confirmation generates exactly one claimed opening',
+    () async {
+      final session = await createSceneSession(_assistantFirstScene);
+      final llm = ControllableLlmClient();
+      final counting = _CountingLlmClient(llm);
+      final controller = sceneChatController(session, counting);
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.state.canCompose, isFalse);
+
+      final confirming = controller.confirmSceneAndStart();
+      await _waitUntil(() => llm.hasPendingReply);
+      expect(counting.calls, 1);
+      expect(controller.state.canCompose, isFalse);
+      final prompt = counting.prompts.single;
+      expect(prompt.any((message) => message.role == LlmRole.user), isFalse);
+      expect(prompt.last.role, LlmRole.system);
+      expect(prompt.last.content, contains('先开口'));
+
+      llm.complete('Hello there.');
+      await confirming;
+
+      expect(counting.calls, 1);
+      final openings = controller.state.messages
+          .where((message) => message.role == 'assistant')
+          .toList();
+      expect(openings, hasLength(1));
+      expect(openings.single.status, LocalMessageStatus.complete);
+      final reloaded = await fixture.sessions.getSession(
+        SpaceId.guest(),
+        session.id,
+      );
+      expect(reloaded!.sceneOpeningMessageId, openings.single.id);
+      expect(controller.state.canCompose, isTrue);
+    },
+  );
+
+  test('double confirmation does not call the LLM twice', () async {
+    final session = await createSceneSession(_assistantFirstScene);
+    final llm = ControllableLlmClient();
+    final counting = _CountingLlmClient(llm);
+    final controller = sceneChatController(session, counting);
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final confirming = controller.confirmSceneAndStart();
+    await _waitUntil(() => llm.hasPendingReply);
+    await controller.confirmSceneAndStart();
+    llm.complete('Hello there. ');
+    await llm.close();
+    await confirming;
+
+    expect(counting.calls, 1);
+    expect(
+      controller.state.messages.where((message) => message.role == 'assistant'),
+      hasLength(1),
+    );
+  });
+
+  test(
+    're-entry after a completed opening never calls the LLM again',
+    () async {
+      final session = await createSceneSession(_assistantFirstScene);
+      final llm = ControllableLlmClient();
+      final counting = _CountingLlmClient(llm);
+      final first = sceneChatController(session, counting);
+      await first.load();
+      final confirming = first.confirmSceneAndStart();
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello there.');
+      await confirming;
+      first.dispose();
+
+      final second = sceneChatController(session, counting);
+      addTearDown(second.dispose);
+      await second.load();
+      expect(second.state.canCompose, isTrue);
+      expect(counting.calls, 1);
+
+      await second.confirmSceneAndStart();
+
+      expect(counting.calls, 1);
+    },
+  );
+
+  test(
+    'reopened confirmed scene without an opening exposes retry only',
+    () async {
+      final session = await createSceneSession(_assistantFirstScene);
+      await fixture.sessions.confirmScene(
+        space: SpaceId.guest(),
+        sessionId: session.id,
+        confirmedAt: DateTime.utc(2026, 1, 1),
+      );
+      final llm = ControllableLlmClient();
+      final counting = _CountingLlmClient(llm);
+      final controller = sceneChatController(session, counting);
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.state.canCompose, isFalse);
+      expect(counting.calls, 0);
+      expect(llm.hasPendingReply, isFalse);
+
+      final retrying = controller.retryAssistantOpening();
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello there. ');
+      await llm.close();
+      await retrying;
+
+      expect(counting.calls, 1);
+      final openings = controller.state.messages
+          .where((message) => message.role == 'assistant')
+          .toList();
+      expect(openings, hasLength(1));
+      final reloaded = await fixture.sessions.getSession(
+        SpaceId.guest(),
+        session.id,
+      );
+      expect(reloaded!.sceneOpeningMessageId, openings.single.id);
+      expect(controller.state.canCompose, isTrue);
+    },
+  );
+
+  test('interrupted opening retries the same message id', () async {
+    final session = await createSceneSession(_assistantFirstScene);
+    await fixture.sessions.confirmScene(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      confirmedAt: DateTime.utc(2026, 1, 1),
+    );
+    final opening = await fixture.sessions.startAssistantMessage(
+      SpaceId.guest(),
+      session.id,
+    );
+    await fixture.sessions.setSceneOpeningMessageId(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      messageId: opening.id,
+    );
+    await fixture.sessions.updateAssistantMessage(
+      space: SpaceId.guest(),
+      messageId: opening.id,
+      text: 'Wel',
+      status: LocalMessageStatus.interrupted,
+    );
+
+    final llm = ControllableLlmClient();
+    final counting = _CountingLlmClient(llm);
+    final controller = sceneChatController(session, counting);
+    addTearDown(controller.dispose);
+    await controller.load();
+    expect(controller.state.canCompose, isFalse);
+    expect(
+      controller.state.messages
+          .where((message) => message.role == 'assistant')
+          .single
+          .id,
+      opening.id,
+    );
+
+    final retrying = controller.retryAssistantOpening();
+    await _waitUntil(() => llm.hasPendingReply);
+    llm.complete('Hello there.');
+    await retrying;
+
+    final openings = controller.state.messages
+        .where((message) => message.role == 'assistant')
+        .toList();
+    expect(openings, hasLength(1));
+    expect(openings.single.id, opening.id);
+    expect(openings.single.status, LocalMessageStatus.complete);
+    expect(controller.state.canCompose, isTrue);
+  });
+
+  test('retry refuses to take over a live streaming opening', () async {
+    final session = await createSceneSession(_assistantFirstScene);
+    await fixture.sessions.confirmScene(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      confirmedAt: DateTime.utc(2026, 1, 1),
+    );
+    final opening = await fixture.sessions.startAssistantMessage(
+      SpaceId.guest(),
+      session.id,
+    );
+    await fixture.sessions.setSceneOpeningMessageId(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      messageId: opening.id,
+    );
+    await fixture.sessions.updateAssistantMessage(
+      space: SpaceId.guest(),
+      messageId: opening.id,
+      text: 'Wel',
+      status: LocalMessageStatus.streaming,
+    );
+
+    final llm = ControllableLlmClient();
+    final counting = _CountingLlmClient(llm);
+    final controller = sceneChatController(session, counting);
+    addTearDown(controller.dispose);
+    await controller.load();
+    expect(controller.state.canCompose, isFalse);
+
+    await controller.retryAssistantOpening();
+
+    expect(counting.calls, 0);
+    final openings = controller.state.messages
+        .where((message) => message.role == 'assistant')
+        .toList();
+    expect(openings, hasLength(1));
+    expect(openings.single.id, opening.id);
+    expect(openings.single.status, LocalMessageStatus.streaming);
+    expect(openings.single.text, 'Wel');
+  });
+
+  test('regenerated opening text never replays stale audio', () async {
+    final session = await createSceneSession(_assistantFirstScene);
+    await fixture.sessions.confirmScene(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      confirmedAt: DateTime.utc(2026, 1, 1),
+    );
+    final opening = await fixture.sessions.startAssistantMessage(
+      SpaceId.guest(),
+      session.id,
+    );
+    await fixture.sessions.setSceneOpeningMessageId(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      messageId: opening.id,
+    );
+    await fixture.sessions.updateAssistantMessage(
+      space: SpaceId.guest(),
+      messageId: opening.id,
+      text: 'Old opening.',
+      status: LocalMessageStatus.interrupted,
+    );
+    final staleSegment = await fixture.sessions.ensureAudioSegment(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      messageId: opening.id,
+      seq: 1,
+      text: 'Old opening.',
+    );
+    final stalePath = await fixture.files.writeAudioSegment(
+      space: SpaceId.guest(),
+      sessionId: session.id,
+      messageId: opening.id,
+      seq: 1,
+      bytes: Uint8List.fromList([9]),
+    );
+    await fixture.sessions.updateAudioSegment(
+      space: SpaceId.guest(),
+      segmentId: staleSegment.id,
+      status: LocalAudioStatus.ready,
+      relativePath: stalePath,
+    );
+
+    final llm = ControllableLlmClient();
+    final counting = _CountingLlmClient(llm);
+    final tts = FakeTtsSynthesizer(
+      List.filled(4, Uint8List.fromList([1]), growable: true),
+    );
+    final controller = sceneChatController(session, counting, tts);
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final retrying = controller.retryAssistantOpening();
+    await _waitUntil(() => llm.hasPendingReply);
+    llm.complete('Fresh opening.');
+    await retrying;
+
+    expect(tts.texts, isNot(contains('Old opening.')));
+    expect(tts.texts, contains('Fresh opening.'));
+    final stored = await fixture.sessions.listAudioSegments(
+      SpaceId.guest(),
+      opening.id,
+    );
+    expect(stored, hasLength(1));
+    expect(stored.single.text, 'Fresh opening.');
+    expect(stored.single.status, LocalAudioStatus.ready);
+  });
+
+  test(
+    'composing stays blocked before confirmation and before the opening',
+    () async {
+      final session = await createSceneSession(_assistantFirstScene);
+      final llm = ControllableLlmClient();
+      final counting = _CountingLlmClient(llm);
+      final controller = sceneChatController(session, counting);
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.state.canCompose, isFalse);
+
+      await controller.send('Hello');
+
+      expect(controller.state.messages, isEmpty);
+      expect(counting.calls, 0);
+
+      await fixture.sessions.confirmScene(
+        space: SpaceId.guest(),
+        sessionId: session.id,
+        confirmedAt: DateTime.utc(2026, 1, 1),
+      );
+      await controller.load();
+      expect(controller.state.canCompose, isFalse);
+
+      await controller.send('Hello again');
+
+      expect(controller.state.messages, isEmpty);
+      expect(counting.calls, 0);
+    },
+  );
+
+  test('legacy structured sessions without a scene keep composing', () async {
+    final space = SpaceId.guest();
+    final session = await fixture.sessions.createSession(
+      space: space,
+      mode: LocalChatMode.structured,
+      role: await fixture.defaultRoleResolution(space),
+      topic: 'Guest topic',
+      autoPlay: true,
+    );
+    final controller = sceneChatController(
+      session,
+      _CountingLlmClient(ControllableLlmClient()),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    expect(controller.state.canCompose, isTrue);
+  });
+
+  group('voice messages', () {
+    test(
+      'sendVoice stores one voice message and starts exactly one reply',
+      () async {
+        final llm = ControllableLlmClient();
+        final tts = FakeTtsSynthesizer([
+          Uint8List.fromList([1]),
+        ]);
+        final output = RecordingAudioOutput();
+        final controller = generalChatController(
+          llm: llm,
+          tts: tts,
+          output: output,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+
+        final sending = controller.sendVoice(
+          transcript: '你好，我想练习点咖啡。',
+          audioBytes: Uint8List.fromList([1, 2, 3]),
+          mimeType: 'audio/wav',
+          duration: 3200,
+        );
+        await _waitUntil(() => llm.hasPendingReply);
+
+        expect(controller.state.messages, hasLength(2));
+        final user = controller.state.messages.first;
+        expect(user.role, 'user');
+        expect(user.text, '你好，我想练习点咖啡。');
+        expect(user.inputMode, LocalMessageInputMode.voice);
+        expect(user.voiceDurationMs, 3200);
+        expect(controller.state.messages.last.role, 'assistant');
+        expect(
+          controller.state.messages.last.status,
+          LocalMessageStatus.streaming,
+        );
+
+        llm.complete('好的。');
+        await llm.close();
+        await sending;
+
+        expect(tts.calls, 1);
+        expect(controller.state.messages, hasLength(2));
+        expect(
+          controller.state.messages.last.status,
+          LocalMessageStatus.complete,
+        );
+
+        final segments = await fixture.sessions.listAudioSegments(
+          SpaceId.guest(),
+          user.id,
+        );
+        expect(segments, hasLength(1));
+        expect(segments.single.kind, LocalAudioKind.recording);
+        expect(segments.single.mimeType, 'audio/wav');
+        expect(
+          await fixture.files.resolveRelative(segments.single.relativePath!),
+          isNotNull,
+        );
+      },
+    );
+
+    test(
+      'user recording replay uses the recording file and never calls TTS',
+      () async {
+        final llm = ControllableLlmClient();
+        final tts = FakeTtsSynthesizer([
+          Uint8List.fromList([1]),
+        ]);
+        final output = RecordingAudioOutput();
+        final controller = generalChatController(
+          llm: llm,
+          tts: tts,
+          output: output,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+
+        final sending = controller.sendVoice(
+          transcript: '你好',
+          audioBytes: Uint8List.fromList([1, 2, 3]),
+          mimeType: 'audio/wav',
+          duration: 3200,
+        );
+        await _waitUntil(() => llm.hasPendingReply);
+        llm.complete('好的。');
+        await llm.close();
+        await sending;
+
+        final user = controller.state.messages.first;
+        final segment = (await fixture.sessions.listAudioSegments(
+          SpaceId.guest(),
+          user.id,
+        )).single;
+        final recordingFile = await fixture.files.resolveRelative(
+          segment.relativePath!,
+        );
+        expect(recordingFile, isNotNull);
+        final ttsCallsBefore = tts.calls;
+        output.paths.clear();
+
+        await controller.toggleUserRecording(user.id);
+
+        expect(output.paths, [recordingFile!.path]);
+        expect(tts.calls, ttsCallsBefore);
+      },
+    );
+
+    test('missing recording file surfaces a non-fatal error', () async {
+      final llm = ControllableLlmClient();
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([1]),
+      ]);
+      final output = RecordingAudioOutput();
+      final controller = generalChatController(
+        llm: llm,
+        tts: tts,
+        output: output,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.sendVoice(
+        transcript: '你好',
+        audioBytes: Uint8List.fromList([1, 2, 3]),
+        mimeType: 'audio/wav',
+        duration: 3200,
+      );
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('好的。');
+      await llm.close();
+      await sending;
+
+      final user = controller.state.messages.first;
+      final segment = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        user.id,
+      )).single;
+      await fixture.files.deleteRelative(segment.relativePath!);
+      output.paths.clear();
+
+      await controller.toggleUserRecording(user.id);
+
+      expect(controller.state.errorCode, 'recordingMissing');
+      expect(controller.state.errorMessage, isNotNull);
+      expect(controller.state.generating, isFalse);
+      expect(controller.state.messages, hasLength(2));
+      expect(controller.state.messages.first.text, '你好');
+      expect(controller.state.messages.first.voiceDurationMs, 3200);
+      expect(output.paths, isEmpty);
+    });
+
+    test('starting user replay stops incremental playback', () async {
+      final llm = ControllableLlmClient();
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([1]),
+      ]);
+      final output = RecordingAudioOutput(gateFirst: true);
+      final controller = generalChatController(
+        llm: llm,
+        tts: tts,
+        output: output,
+      );
+      addTearDown(output.releaseFirst);
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final voice = await fixture.sessions.appendVoiceUserMessage(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        transcript: '用语音提问',
+        audioBytes: Uint8List.fromList([1, 2, 3]),
+        mimeType: 'audio/wav',
+        duration: 3200,
+      );
+      await controller.load();
+
+      final sending = controller.send('Say hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('你好。');
+      await _waitUntil(() => output.firstStarted.isCompleted);
+      await llm.close();
+      await sending;
+
+      expect(output.paths, hasLength(1));
+
+      await controller.toggleUserRecording(voice.id);
+
+      expect(output.stopCount, greaterThanOrEqualTo(1));
+      expect(output.paths, hasLength(2));
+      final recordingSegment = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        voice.id,
+      )).single;
+      final recordingFile = await fixture.files.resolveRelative(
+        recordingSegment.relativePath!,
+      );
+      expect(output.paths.last, recordingFile!.path);
+    });
+
+    test(
+      'voice save failure restores composing and allows another attempt',
+      () async {
+        final llm = ControllableLlmClient();
+        final tts = FakeTtsSynthesizer([
+          Uint8List.fromList([1]),
+        ]);
+        final output = RecordingAudioOutput();
+        final controller = generalChatController(
+          llm: llm,
+          tts: tts,
+          output: output,
+        );
+        addTearDown(controller.dispose);
+        await controller.load();
+
+        await fixture.db.customStatement(
+          "CREATE TRIGGER fail_voice_message BEFORE INSERT ON chat_messages "
+          "WHEN NEW.input_mode = 'voice' "
+          "BEGIN SELECT RAISE(ABORT, 'injected voice save failure'); END",
+        );
+
+        await controller.sendVoice(
+          transcript: '你好',
+          audioBytes: Uint8List.fromList([1]),
+          mimeType: 'audio/wav',
+          duration: 1000,
+        );
+
+        expect(controller.state.errorCode, 'voiceSaveFailed');
+        expect(controller.state.generating, isFalse);
+        expect(controller.state.canCompose, isTrue);
+        expect(controller.state.messages, isEmpty);
+        expect(output.paths, isEmpty);
+
+        await fixture.db.customStatement('DROP TRIGGER fail_voice_message');
+
+        final sending = controller.sendVoice(
+          transcript: '你好',
+          audioBytes: Uint8List.fromList([1, 2, 3]),
+          mimeType: 'audio/wav',
+          duration: 3200,
+        );
+        await _waitUntil(() => llm.hasPendingReply);
+        llm.complete('好的。');
+        await llm.close();
+        await sending;
+
+        expect(controller.state.messages, hasLength(2));
+        expect(controller.state.messages.first.text, '你好');
+        expect(
+          controller.state.messages.first.inputMode,
+          LocalMessageInputMode.voice,
+        );
+        expect(controller.state.messages.first.voiceDurationMs, 3200);
+        expect(
+          controller.state.messages.last.status,
+          LocalMessageStatus.complete,
+        );
+        expect(controller.state.generating, isFalse);
+      },
+    );
+
+    test('corrupted recording playback marks that bubble unplayable', () async {
+      final llm = ControllableLlmClient();
+      final tts = FakeTtsSynthesizer([
+        Uint8List.fromList([1]),
+      ]);
+      final failing = <String>{};
+      final output = RecordingAudioOutput(failingPaths: failing);
+      final controller = generalChatController(
+        llm: llm,
+        tts: tts,
+        output: output,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.sendVoice(
+        transcript: '你好',
+        audioBytes: Uint8List.fromList([1, 2, 3]),
+        mimeType: 'audio/wav',
+        duration: 3200,
+      );
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('好的。');
+      await llm.close();
+      await sending;
+
+      final user = controller.state.messages.first;
+      final segment = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        user.id,
+      )).single;
+      final recordingFile = await fixture.files.resolveRelative(
+        segment.relativePath!,
+      );
+      expect(recordingFile, isNotNull);
+      // The file exists but cannot be decoded by the player.
+      failing.add(recordingFile!.path);
+      final ttsCallsBefore = tts.calls;
+
+      await controller.toggleUserRecording(user.id);
+
+      expect(controller.state.unplayableRecordingIds, contains(user.id));
+      expect(controller.state.errorCode, 'recordingUnplayable');
+      expect(controller.state.errorMessage, '录音文件已损坏，无法播放');
+      expect(controller.state.generating, isFalse);
+      expect(
+        tts.calls,
+        ttsCallsBefore,
+        reason: 'corrupt user recordings must never fall back to TTS',
+      );
+    });
+  });
+
+  group('opening retry lifecycle', () {
+    Future<LocalSession> confirmedOpeningSession() async {
+      final session = await createSceneSession(_assistantFirstScene);
+      await fixture.sessions.confirmScene(
+        space: SpaceId.guest(),
+        sessionId: session.id,
+        confirmedAt: DateTime.utc(2026, 1, 1),
+      );
+      final opening = await fixture.sessions.startAssistantMessage(
+        SpaceId.guest(),
+        session.id,
+      );
+      await fixture.sessions.setSceneOpeningMessageId(
+        space: SpaceId.guest(),
+        sessionId: session.id,
+        messageId: opening.id,
+      );
+      await fixture.sessions.updateAssistantMessage(
+        space: SpaceId.guest(),
+        messageId: opening.id,
+        text: 'Wel',
+        status: LocalMessageStatus.interrupted,
+      );
+      return session;
+    }
+
+    test('stop during audio cleanup aborts the stale opening retry', () async {
+      final session = await confirmedOpeningSession();
+      final llm = ControllableLlmClient();
+      final counting = _CountingLlmClient(llm);
+      final gated = _GatedSessionRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+      );
+      final output = RecordingAudioOutput();
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: session.id,
+        sessions: gated,
+        llm: counting,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: FakeTtsSynthesizer([]),
+          assets: fixture.assets,
+          files: fixture.files,
+          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+          delay: (_) async {},
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(output),
+        playbackQueue: AudioPlaybackQueue(output),
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+      expect(controller.state.canCompose, isFalse);
+
+      final retrying = controller.retryAssistantOpening();
+      await _waitUntil(() => gated.deleteAudioCalls == 1);
+
+      // The retry is stuck inside the awaited audio cleanup when the user
+      // stops the generation.
+      await controller.stopGeneration();
+      gated.deleteAudioGate.complete();
+      await retrying;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(
+        counting.calls,
+        0,
+        reason: 'a stale operation must never start the opening stream',
+      );
+      expect(llm.hasPendingReply, isFalse);
+      expect(controller.state.generating, isFalse);
+      expect(
+        controller.state.messages.where(
+          (message) => message.role == 'assistant',
+        ),
+        isEmpty,
+      );
+      // The stale audio was still cleaned up for the interrupted row.
+      final stored = await fixture.sessions.getSession(
+        SpaceId.guest(),
+        session.id,
+      );
+      expect(
+        await fixture.sessions.listAudioSegments(
+          SpaceId.guest(),
+          stored!.sceneOpeningMessageId!,
+        ),
+        isEmpty,
+      );
+    });
+
+    group('text ai switch', () {
+      LocalChatController controllerWith(LlmClient llm) {
+        final output = RecordingAudioOutput();
+        return LocalChatController(
+          space: SpaceId.guest(),
+          sessionId: fixture.session.id,
+          sessions: fixture.sessions,
+          llm: llm,
+          audioService: SegmentAudioService(
+            space: SpaceId.guest(),
+            tts: FakeTtsSynthesizer([]),
+            assets: fixture.assets,
+            files: fixture.files,
+            voiceKeys: MimoKeyStore(MemorySecureValueStore()),
+          ),
+          files: fixture.files,
+          incrementalPlayback: IncrementalPlaybackQueue(output),
+          playbackQueue: AudioPlaybackQueue(output),
+        );
+      }
+
+      test('chat uses current llm client without reading mimo key', () async {
+        final llm = ControllableLlmClient();
+        final chat = controllerWith(llm);
+        addTearDown(chat.dispose);
+        await chat.load();
+
+        final sending = chat.send('hello');
+        await _waitUntil(() => llm.hasPendingReply);
+        llm.complete('Hello.');
+        await sending;
+
+        expect(llm.lastSpace, SpaceId.guest());
+        expect(llm.lastMessages.last.content, 'hello');
+        expect(llm.lastMessages.last.role, LlmRole.user);
+      });
+
+      test('missing text model blocks send with setup guidance', () async {
+        final chat = controllerWith(
+          ThrowingLlmClient(const LlmException(LlmFailureKind.configuration)),
+        );
+        addTearDown(chat.dispose);
+        await chat.load();
+
+        await chat.send('hello');
+
+        expect(chat.state.errorMessage, contains('AI 服务设置'));
+      });
+    });
+  });
+}
