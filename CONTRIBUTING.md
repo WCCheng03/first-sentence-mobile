@@ -20,6 +20,6 @@ PR 请说明改动动机、验证方式和兼容性影响。涉及以下内容�
 
 不要提交 API Key、用户数据、数据库快照、keystore、`android/key.properties` 或 `android/local.properties`。诊断输出、日志和导出文件必须继续保持脱敏。
 
-## 安全与品牌
+## 安全
 
-安全漏洞不要通过公开 Issue 披露，参见 [SECURITY.md](SECURITY.md)。品牌名称、Logo 和字标的使用规范见 [品牌规范](docs/branding/logo-concepts/final-kit/brand-guidelines.md)。
+安全漏洞不要通过公开 Issue 披露，参见 [SECURITY.md](SECURITY.md)。
