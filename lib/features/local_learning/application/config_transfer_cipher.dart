@@ -17,13 +17,6 @@ class ConfigTransferCipher {
   static const int saltLength = 16;
   static const int nonceLength = 12;
 
-  /// Fixed application-level key material for passwordless API-key transfer.
-  ///
-  /// This is deliberately NOT a user secret: the same constant ships with the
-  /// app so any device can decrypt a config file without prompting. It
-  /// protects the keys from casual file inspection only (obfuscation grade).
-  static const String appKeyMaterial = 'langrage.config-transfer.api-keys.v1';
-
   final AesGcm _algorithm = AesGcm.with256bits();
   final Random _random = Random.secure();
 
@@ -158,16 +151,6 @@ class ConfigTransferCipher {
         'The API keys could not be decrypted.',
       );
     }
-  }
-
-  /// Encrypts [keys] with the built-in application key (no user input).
-  Future<TransferEncryptedApiKeys> encryptWithAppKey(TransferApiKeys keys) {
-    return encrypt(keys, password: appKeyMaterial);
-  }
-
-  /// Decrypts an envelope that was produced by [encryptWithAppKey].
-  Future<TransferApiKeys> decryptWithAppKey(TransferEncryptedApiKeys envelope) {
-    return decrypt(envelope, password: appKeyMaterial);
   }
 
   Future<SecretKey> _deriveKey(

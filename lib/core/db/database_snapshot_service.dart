@@ -217,10 +217,30 @@ class DatabaseSnapshotService {
           );
         }
         final version = db.select('PRAGMA user_version').first.values.first;
-        if (version is int && version > currentSchemaVersion) {
+        if (version is! int || version <= 0) {
+          throw const SnapshotFormatException(
+            SnapshotFormatException.notAppSnapshotCode,
+            '所选文件不是本应用的数据快照。',
+          );
+        }
+        if (version > currentSchemaVersion) {
           throw SnapshotFormatException(
             SnapshotFormatException.newerSchemaCode,
             '快照来自更新版本的应用（schema v$version），请先升级应用再导入。',
+          );
+        }
+        final unsupportedSchemaObjects = db
+            .select(
+              "SELECT type, name FROM sqlite_master "
+              "WHERE type IN ('trigger', 'view') "
+              "OR (type = 'table' AND lower(trim(sql)) LIKE "
+              "'create virtual table%')",
+            )
+            .toList();
+        if (unsupportedSchemaObjects.isNotEmpty) {
+          throw const SnapshotFormatException(
+            SnapshotFormatException.notAppSnapshotCode,
+            '快照包含不受支持的数据库对象，无法导入。',
           );
         }
         final tableNames = db
@@ -258,7 +278,7 @@ class DatabaseSnapshotService {
           for (final section in SnapshotSection.values)
             for (final table in _tablesFor(section)) table.actualTableName,
         };
-        if (version is int && version < currentSchemaVersion) {
+        if (version < currentSchemaVersion) {
           expectedTables.removeAll(_optionalTablesForOlderSnapshots);
         }
         final missingTables = expectedTables.difference(tableNames);
@@ -267,6 +287,9 @@ class DatabaseSnapshotService {
             SnapshotFormatException.notAppSnapshotCode,
             '所选文件不是本应用的数据快照。',
           );
+        }
+        if (version == currentSchemaVersion) {
+          _validateCurrentSnapshotColumns(db);
         }
         final availableSections = <SnapshotSection>{
           for (final section in SnapshotSection.values)
@@ -281,7 +304,7 @@ class DatabaseSnapshotService {
           );
         }
         return SnapshotPreview(
-          schemaVersion: version is int ? version : 0,
+          schemaVersion: version,
           availableSections: Set<SnapshotSection>.unmodifiable(
             availableSections,
           ),
@@ -412,18 +435,12 @@ class DatabaseSnapshotService {
               if (!await _snapshotHasTable(name)) {
                 continue;
               }
-              await _database.customUpdate(
-                'INSERT INTO main."$name" '
-                'SELECT * FROM snapshot_restore."$name"',
-                updates: {table},
-              );
+              await _copySnapshotTable(table);
             }
             if (section == SnapshotSection.learningMaterials) {
-              await _database.customUpdate(
-                "INSERT INTO main.sync_state SELECT * FROM "
-                "snapshot_restore.sync_state WHERE key LIKE "
-                "'local_learning.daily_queue_generated.%'",
-                updates: {_database.syncState},
+              await _copySnapshotTable(
+                _database.syncState,
+                where: "key LIKE 'local_learning.daily_queue_generated.%'",
               );
             }
           }
@@ -454,6 +471,51 @@ class DatabaseSnapshotService {
     await File(fromPath).rename(toPath);
   }
 
+  /// Copies only columns understood by both the live schema and the snapshot.
+  ///
+  /// Older snapshots legitimately miss columns added by later migrations.
+  /// `SELECT *` would fail on those files, while this projection lets SQLite
+  /// apply the live column defaults and keeps current snapshots lossless.
+  Future<void> _copySnapshotTable(
+    TableInfo<Table, dynamic> table, {
+    String? where,
+  }) async {
+    final name = table.actualTableName;
+    final snapshotColumns = await _snapshotColumns(name);
+    final liveColumns = table.$columns
+        .map((column) => column.name)
+        .where(snapshotColumns.contains)
+        .toList(growable: false);
+    if (liveColumns.isEmpty) {
+      throw const SnapshotFormatException(
+        SnapshotFormatException.notAppSnapshotCode,
+        '快照的表结构与当前版本不兼容。',
+      );
+    }
+
+    final quotedColumns = liveColumns.map(_quoteIdentifier).join(', ');
+    final whereClause = where == null ? '' : ' WHERE $where';
+    await _database.customUpdate(
+      'INSERT INTO main.${_quoteIdentifier(name)} ($quotedColumns) '
+      'SELECT $quotedColumns FROM '
+      'snapshot_restore.${_quoteIdentifier(name)}$whereClause',
+      updates: {table},
+    );
+  }
+
+  Future<Set<String>> _snapshotColumns(String tableName) async {
+    final rows = await _database
+        .customSelect(
+          'PRAGMA snapshot_restore.table_info('
+          '${_quoteIdentifier(tableName)})',
+        )
+        .get();
+    return {
+      for (final row in rows)
+        if (row.read<String>('name') case final String name) name,
+    };
+  }
+
   Future<bool> _snapshotHasTable(String name) async {
     final rows = await _database
         .customSelect(
@@ -463,6 +525,33 @@ class DatabaseSnapshotService {
         )
         .get();
     return rows.isNotEmpty;
+  }
+
+  void _validateCurrentSnapshotColumns(Database snapshot) {
+    for (final table in _allSnapshotTables()) {
+      final tableName = table.actualTableName;
+      final actualColumns = snapshot
+          .select('PRAGMA table_info(${_quoteIdentifier(tableName)})')
+          .map((row) => row['name'])
+          .whereType<String>()
+          .toSet();
+      final expectedColumns = table.$columns
+          .map((column) => column.name)
+          .toSet();
+      if (!actualColumns.containsAll(expectedColumns)) {
+        throw const SnapshotFormatException(
+          SnapshotFormatException.notAppSnapshotCode,
+          '快照的表结构与当前版本不匹配。',
+        );
+      }
+    }
+  }
+
+  Iterable<TableInfo<Table, dynamic>> _allSnapshotTables() sync* {
+    yield _database.syncState;
+    for (final section in SnapshotSection.values) {
+      yield* _tablesFor(section);
+    }
   }
 
   /// Tables of one category in FK-safe order (parents before children).
@@ -524,6 +613,8 @@ class DatabaseSnapshotService {
       );
     }
   }
+
+  String _quoteIdentifier(String name) => '"${name.replaceAll('"', '""')}"';
 
   Future<File> _writeTempCopy(Uint8List bytes, String suffix) async {
     final liveFile = await resolveDatabaseFile();

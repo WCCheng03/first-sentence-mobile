@@ -53,6 +53,14 @@ const _messages = [
 void main() {
   final space = SpaceId.guest();
 
+  test('AI HTTP clients never follow redirects with credentials', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+
+    expect(container.read(llmDioProvider).options.followRedirects, isFalse);
+    expect(container.read(mimoDioProvider).options.followRedirects, isFalse);
+  });
+
   group('text key secrecy', () {
     late app_db.AppDatabase db;
     late LlmProviderRepository repo;

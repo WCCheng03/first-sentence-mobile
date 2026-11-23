@@ -61,6 +61,7 @@ final mimoDioProvider = Provider<Dio>((ref) {
       connectTimeout: const Duration(seconds: 20),
       sendTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(seconds: 60),
+      followRedirects: false,
     ),
   );
 });
@@ -364,6 +365,10 @@ final llmDioProvider = Provider<Dio>((ref) {
       connectTimeout: const Duration(seconds: 20),
       sendTimeout: const Duration(seconds: 20),
       receiveTimeout: const Duration(minutes: 10),
+      // Custom authentication headers such as x-api-key are not covered by
+      // HttpClient's cross-origin redirect stripping rules. Never let a
+      // provider redirect carry credentials to another origin.
+      followRedirects: false,
     ),
   );
 });

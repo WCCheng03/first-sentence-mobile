@@ -137,6 +137,114 @@ void main() {
     },
   );
 
+  test('inspectSnapshot rejects an invalid schema version', () async {
+    final bytes = await exportBytesFrom(db);
+    final tempDir = await Directory.systemTemp.createTemp('snapshot-v0-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File('${tempDir.path}/v0.sqlite')..writeAsBytesSync(bytes);
+    final raw = sqlite3.open(file.path);
+    raw.execute('PRAGMA user_version = 0');
+    raw.close();
+
+    await expectLater(
+      service.inspectSnapshot(
+        file.readAsBytesSync(),
+        currentSchemaVersion: db.schemaVersion,
+      ),
+      throwsA(
+        isA<SnapshotFormatException>().having(
+          (error) => error.code,
+          'code',
+          SnapshotFormatException.notAppSnapshotCode,
+        ),
+      ),
+    );
+  });
+
+  test('inspectSnapshot rejects triggers', () async {
+    final bytes = await exportBytesFrom(db);
+    final tempDir = await Directory.systemTemp.createTemp('snapshot-trigger-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File('${tempDir.path}/trigger.sqlite')
+      ..writeAsBytesSync(bytes);
+    final raw = sqlite3.open(file.path);
+    raw.execute(
+      'CREATE TRIGGER snapshot_test_trigger AFTER INSERT ON learning_languages '
+      'BEGIN SELECT 1; END',
+    );
+    raw.close();
+
+    await expectLater(
+      service.inspectSnapshot(
+        file.readAsBytesSync(),
+        currentSchemaVersion: db.schemaVersion,
+      ),
+      throwsA(
+        isA<SnapshotFormatException>().having(
+          (error) => error.code,
+          'code',
+          SnapshotFormatException.notAppSnapshotCode,
+        ),
+      ),
+    );
+  });
+
+  test('inspectSnapshot rejects views', () async {
+    final bytes = await exportBytesFrom(db);
+    final tempDir = await Directory.systemTemp.createTemp('snapshot-view-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File('${tempDir.path}/view.sqlite')..writeAsBytesSync(bytes);
+    final raw = sqlite3.open(file.path);
+    raw.execute(
+      'CREATE VIEW snapshot_test_view AS SELECT code FROM learning_languages',
+    );
+    raw.close();
+
+    await expectLater(
+      service.inspectSnapshot(
+        file.readAsBytesSync(),
+        currentSchemaVersion: db.schemaVersion,
+      ),
+      throwsA(
+        isA<SnapshotFormatException>().having(
+          (error) => error.code,
+          'code',
+          SnapshotFormatException.notAppSnapshotCode,
+        ),
+      ),
+    );
+  });
+
+  test(
+    'inspectSnapshot rejects a current-schema table with missing columns',
+    () async {
+      final bytes = await exportBytesFrom(db);
+      final tempDir = await Directory.systemTemp.createTemp(
+        'snapshot-columns-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final file = File('${tempDir.path}/columns.sqlite')
+        ..writeAsBytesSync(bytes);
+      final raw = sqlite3.open(file.path);
+      raw.execute('ALTER TABLE learning_packs DROP COLUMN relative_path');
+      raw.close();
+
+      await expectLater(
+        service.inspectSnapshot(
+          file.readAsBytesSync(),
+          currentSchemaVersion: db.schemaVersion,
+        ),
+        throwsA(
+          isA<SnapshotFormatException>().having(
+            (error) => error.code,
+            'code',
+            SnapshotFormatException.notAppSnapshotCode,
+          ),
+        ),
+      );
+    },
+  );
+
   test('validateSnapshot rejects non-sqlite payloads', () async {
     await expectLater(
       service.validateSnapshot(

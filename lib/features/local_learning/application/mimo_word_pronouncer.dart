@@ -41,7 +41,7 @@ class JustAudioWordPlayer implements WordAudioPlayer {
     await _player.setFilePath(path);
     unawaited(
       _player.play().catchError((Object error) {
-        debugPrint('Word pronunciation playback failed: $error');
+        _debugFailure('Word pronunciation playback failed', error);
       }),
     );
   }
@@ -147,7 +147,7 @@ class MimoWordPronouncer implements WordPronouncer {
         await _removeStaleEntry(cacheKey, cached.relativePath);
       }
     } catch (error) {
-      debugPrint('Word pronunciation cache lookup failed: $error');
+      _debugFailure('Word pronunciation cache lookup failed', error);
     }
 
     final String? apiKey;
@@ -185,7 +185,7 @@ class MimoWordPronouncer implements WordPronouncer {
         message: mimoSafeMessageForKind(error.kind),
       );
     } catch (error) {
-      debugPrint('Word pronunciation synthesis failed: $error');
+      _debugFailure('Word pronunciation synthesis failed', error);
       return const WordPronunciationResult(
         status: WordPronunciationStatus.failed,
         message: _playbackFailureMessage,
@@ -345,7 +345,7 @@ class MimoWordPronouncer implements WordPronouncer {
         status: WordPronunciationStatus.played,
       );
     } catch (error) {
-      debugPrint('Word pronunciation playback failed: $error');
+      _debugFailure('Word pronunciation playback failed', error);
       await _deleteCacheEntryBestEffort(cacheKey, relativePath);
       return const WordPronunciationResult(
         status: WordPronunciationStatus.failed,
@@ -358,7 +358,7 @@ class MimoWordPronouncer implements WordPronouncer {
     try {
       await _repository.delete(cacheKey);
     } catch (error) {
-      debugPrint('Word pronunciation stale row cleanup failed: $error');
+      _debugFailure('Word pronunciation stale row cleanup failed', error);
     }
     await _deleteFileBestEffort(relativePath);
   }
@@ -370,7 +370,7 @@ class MimoWordPronouncer implements WordPronouncer {
     try {
       await _repository.delete(cacheKey);
     } catch (error) {
-      debugPrint('Word pronunciation cache cleanup failed: $error');
+      _debugFailure('Word pronunciation cache cleanup failed', error);
     }
     await _deleteFileBestEffort(relativePath);
   }
@@ -379,7 +379,7 @@ class MimoWordPronouncer implements WordPronouncer {
     try {
       await _files.delete(relativePath);
     } catch (error) {
-      debugPrint('Word pronunciation file cleanup failed: $error');
+      _debugFailure('Word pronunciation file cleanup failed', error);
     }
   }
 
@@ -387,7 +387,7 @@ class MimoWordPronouncer implements WordPronouncer {
     try {
       await _repository.prune(maxCount: 2000, maxBytes: 64 * 1024 * 1024);
     } catch (error) {
-      debugPrint('Word pronunciation cache prune failed: $error');
+      _debugFailure('Word pronunciation cache prune failed', error);
     }
   }
 
@@ -395,7 +395,7 @@ class MimoWordPronouncer implements WordPronouncer {
     try {
       await _player.stop();
     } catch (error) {
-      debugPrint('Word pronunciation stop failed: $error');
+      _debugFailure('Word pronunciation stop failed', error);
     }
   }
 
@@ -407,3 +407,9 @@ class MimoWordPronouncer implements WordPronouncer {
 }
 
 Future<void> _defaultDelay(Duration duration) => Future<void>.delayed(duration);
+
+void _debugFailure(String message, Object error) {
+  if (kDebugMode) {
+    debugPrint('$message (${error.runtimeType})');
+  }
+}

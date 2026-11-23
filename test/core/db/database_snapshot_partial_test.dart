@@ -287,6 +287,40 @@ void main() {
   );
 
   test(
+    'partial import accepts older tables missing newly added columns',
+    () async {
+      await seedPackChain(db, 'pack.en');
+      await service.exportPartialSnapshot({SnapshotSection.learningMaterials});
+      final tempDir = await Directory.systemTemp.createTemp(
+        'partial-old-columns-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final oldFile = File('${tempDir.path}/v19.sqlite')
+        ..writeAsBytesSync(gateway.sharedBytes!);
+      final raw = sqlite3.open(oldFile.path);
+      raw.execute('ALTER TABLE learning_packs DROP COLUMN relative_path');
+      raw.execute('PRAGMA user_version = 19');
+      raw.close();
+
+      final liveFile = await resolveDatabaseFile();
+      final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+      addTearDown(live.close);
+      await seedPackChain(live, 'pack.fr');
+
+      await DatabaseSnapshotService(
+        database: live,
+        gateway: gateway,
+      ).importPartialSnapshot(oldFile.readAsBytesSync(), {
+        SnapshotSection.learningMaterials,
+      });
+
+      final packs = await live.select(live.learningPacks).get();
+      expect(packs.map((pack) => pack.id), {'pack.en'});
+      expect(packs.single.relativePath == null, isTrue);
+    },
+  );
+
+  test(
     'partial import restores FK-linked rows and fires table updates',
     () async {
       final liveFile = await resolveDatabaseFile();
