@@ -20,6 +20,8 @@
 - 开箱即用的官方课程：首次安装时学习库是空的。
 
 > 项目结构、开发环境要求、模块职责、常见修改点、迁移规范、CI 与贡献指南见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
+>
+> 可直接导入的学习资料与 SQLite 词库见 [sqlite-lean 资源仓库](https://github.com/WCCheng03/sqlite-lean)。
 
 ## 目录
 
@@ -133,7 +135,7 @@ AI 服务是**运行时配置**，不是编译期写死在 APK 里的。
 - 配置唯一的学习计划，选择语言和资料范围，设置每日新词数；
 - 用 `导出配置` / `导入配置` 通过数据库快照迁移资料、进度、AI 配置、角色、语音偏好等。
 
-仓库不再附带第三方词表。首次使用请导入自己的 `langrage.learning-content` JSON / SQLite 资料文件，或在应用内用 AI 生成资料。
+仓库不再附带第三方词表。可以直接从 [sqlite-lean 资源仓库](https://github.com/WCCheng03/sqlite-lean) 下载分类词库或单个 `.db` 文件，再导入“第一句”；也可以导入自己的 `langrage.learning-content` JSON / SQLite 资料文件，或在应用内用 AI 生成资料。
 
 配置迁移只使用数据库快照（`.sqlite` / `.db`），支持整库导出/恢复或部分类别导出/恢复。导出内容与导入范围共用同一套类别：学习资料与进度、语言目录、AI 服务设置、对话角色、音色参数、聊天记录。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码已移除；学习资料页仍可导入 `langrage.learning-content` JSON / SQLite 资料文件。
 
@@ -300,6 +302,7 @@ $apksigner = (Get-ChildItem "$env:ANDROID_HOME\build-tools" -Recurse -Filter apk
 
 ## 文档
 
+- [sqlite-lean 资源仓库](https://github.com/WCCheng03/sqlite-lean)：可直接下载并导入“第一句”的 558 个 SQLite 学习资料包。
 - [开发文档](docs/DEVELOPMENT.md)：开发环境要求、项目结构、模块职责、常见修改点、数据库迁移规范、测试与 CI、打包与发布检查。
 - [贡献指南](CONTRIBUTING.md)：分支、提交、测试和 PR 要求。
 - [安全政策](SECURITY.md)：漏洞报告方式与项目安全边界。
