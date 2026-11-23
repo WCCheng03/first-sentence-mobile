@@ -4,7 +4,9 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/home/presentation/feature_guide_screen.dart';
 
 void main() {
-  testWidgets('feature guide describes DB-only config migration', (tester) async {
+  testWidgets('feature guide describes DB-only config migration', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(1000, 4000);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -12,10 +14,7 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(),
-        home: const FeatureGuideScreen(),
-      ),
+      MaterialApp(theme: buildAppTheme(), home: const FeatureGuideScreen()),
     );
     await tester.pump();
 

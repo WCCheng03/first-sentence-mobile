@@ -80,7 +80,7 @@ first-sentence-mobile/
 
 | 路径                                  | 职责                                               |
 | ----------------------------------- | ------------------------------------------------ |
-| `lib/core/`                         | Drift 数据库（schema v16）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
+| `lib/core/`                         | Drift 数据库（schema v20）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
 | `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
 | `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
 | `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、会话角色、MiMo ASR/TTS、语音偏好。   |
@@ -108,7 +108,7 @@ first-sentence-mobile/
 | 应用图标               | `android/app/src/main/res/mipmap-*/ic_launcher.png`                          | 替换各密度图标。                                                                       |
 | 包名 / applicationId | `android/app/build.gradle.kts`                                               | 同时改 `namespace` 和 `applicationId`。                                             |
 | MainActivity 包名    | `android/app/src/main/kotlin/com/langrage/langrage_mobile/MainActivity.kt`   | 目录结构和 `package` 声明一起改。                                                         |
-| 版本号                | `pubspec.yaml`                                                               | `version: 1.0.0-rc1+2003`，`+` 后是 build number。不要手改 `android/local.properties`。 |
+| 版本号                | `pubspec.yaml`                                                               | `version: 1.0.0-rc1+2004`，`+` 后是 build number。不要手改 `android/local.properties`。 |
 | 默认模型预设             | `lib/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart`   | OpenAI / Anthropic 默认 Base URL 示例。                                             |
 | 语音后端地址             | `lib/features/local_ai/data/mimo_service_config.dart`、`mimo_tts_client.dart` | 当前固定 `https://api.xiaomimimo.com/v1`。                                          |
 | 主题与配色              | `lib/core/theme.dart`                                                        | Material 主题。                                                                   |
@@ -195,12 +195,12 @@ first-sentence-mobile/
 
 ## 数据库与数据迁移
 
-- Drift / SQLite，schema 当前为 **v16**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。
+- Drift / SQLite，schema 当前为 **v20**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。
 - 修改表定义的固定流程：
   1. `dart run build_runner build` 重新生成 `app_database.g.dart`；
   2. `schemaVersion` +1；
   3. 在 `onUpgrade` 中为旧库补齐新结构（加列 / 建表），迁移必须**幂等、可重放**——先查表 / 列是否存在再操作；
-  4. 同步更新 `test/` 里的 schemaVersion 断言（参考 `97046cb`）。
+  4. 同步更新 `test/` 里的 schemaVersion 断言和迁移用例。
 - 学习数据历史上经历过 v7 / v10 的不兼容重建（旧表整表重建为空规范 schema），本地 AI、语音、聊天表始终保留行。
 - 配置迁移只接受 SQLite 数据库快照；旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件。
 - DB 快照密钥信封在最终确认前解密验证，数据库恢复后才写回安全存储；错误口令或密文损坏会取消整次恢复，密钥写入失败只报告部分成功。
@@ -248,7 +248,7 @@ flutter build apk --debug
 
 ## 贡献
 
-欢迎 Issue 和 PR。提交前至少运行：
+欢迎 Issue 和 PR；提交与审查约定见 [../CONTRIBUTING.md](../CONTRIBUTING.md)。提交前至少运行：
 
 ```powershell
 dart format --output=none --set-exit-if-changed lib test

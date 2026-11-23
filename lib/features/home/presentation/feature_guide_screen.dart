@@ -65,7 +65,10 @@ class FeatureGuideScreen extends StatelessWidget {
               summary: '学习资料、进度、角色和设置都保存在本机。',
               items: [
                 _GuideItem(title: '本地优先', body: '学习、复习、统计和备份不需要账号或业务服务器。'),
-                _GuideItem(title: '统一迁移', body: '数据库快照可携带资料、进度、AI 设置、角色、音色、语言和聊天记录。'),
+                _GuideItem(
+                  title: '统一迁移',
+                  body: '数据库快照可携带资料、进度、AI 设置、角色、音色、语言和聊天记录。',
+                ),
                 _GuideItem(title: '主动联网', body: 'AI 对话、生成资料和语音只在你发起时访问外部服务。'),
               ],
             ),

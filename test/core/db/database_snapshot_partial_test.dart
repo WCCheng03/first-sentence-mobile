@@ -95,10 +95,9 @@ void main() {
 
   test('partial export can embed an encrypted key envelope', () async {
     const envelope = '{"mode":"encrypted"}';
-    await service.exportPartialSnapshot(
-      {SnapshotSection.aiServices},
-      encryptedApiKeyEnvelopeJson: envelope,
-    );
+    await service.exportPartialSnapshot({
+      SnapshotSection.aiServices,
+    }, encryptedApiKeyEnvelopeJson: envelope);
 
     final preview = await service.inspectSnapshot(
       gateway.sharedBytes!,
@@ -110,7 +109,8 @@ void main() {
     expect(
       preview.availableSections,
       SnapshotSection.values.toSet(),
-      reason: 'Partial snapshots keep the full schema; metadata adds no section.',
+      reason:
+          'Partial snapshots keep the full schema; metadata adds no section.',
     );
   });
 

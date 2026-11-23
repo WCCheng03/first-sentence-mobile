@@ -289,4 +289,3 @@ LearningContentFile validateLearningContentFile(
 
 /// `learning_packs.storage_kind` value for external-library packs.
 const String externalPackStorageKind = 'external_db';
-

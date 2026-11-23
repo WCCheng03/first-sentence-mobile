@@ -149,9 +149,7 @@ class _Harness {
 PickedDeviceFile _jsonFile() {
   return PickedDeviceFile(
     fileName: 'config.json',
-    bytes: Uint8List.fromList(
-      '{"format":"langrage.all-config"}'.codeUnits,
-    ),
+    bytes: Uint8List.fromList('{"format":"langrage.all-config"}'.codeUnits),
   );
 }
 
@@ -159,8 +157,22 @@ PickedDeviceFile _sqliteFile() {
   return PickedDeviceFile(
     fileName: 'backup.sqlite',
     bytes: Uint8List.fromList(<int>[
-      0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66,
-      0x6f, 0x72, 0x6d, 0x61, 0x74, 0x20, 0x33, 0x00,
+      0x53,
+      0x51,
+      0x4c,
+      0x69,
+      0x74,
+      0x65,
+      0x20,
+      0x66,
+      0x6f,
+      0x72,
+      0x6d,
+      0x61,
+      0x74,
+      0x20,
+      0x33,
+      0x00,
     ]),
   );
 }
@@ -261,10 +273,7 @@ void main() {
 
     await _pickFile(tester);
 
-    expect(
-      find.text('配置迁移仅支持数据库快照文件。'),
-      findsOneWidget,
-    );
+    expect(find.text('配置迁移仅支持数据库快照文件。'), findsOneWidget);
     expect(harness.snapshotController.previewCalls, 0);
     expect(_key('import-snapshot-submit'), findsNothing);
   });
@@ -321,7 +330,10 @@ void main() {
       service: service,
     );
     await _pickFile(tester);
-    await tester.enterText(_key('import-config-api-key-password'), 'wrong value');
+    await tester.enterText(
+      _key('import-config-api-key-password'),
+      'wrong value',
+    );
     await tester.pump();
 
     await _tapVisible(tester, _key('import-snapshot-submit'));
@@ -416,7 +428,10 @@ void main() {
       service: service,
     );
     await _pickFile(tester);
-    await tester.enterText(_key('import-config-api-key-password'), 'wrong value');
+    await tester.enterText(
+      _key('import-config-api-key-password'),
+      'wrong value',
+    );
     await tester.pump();
     await _tapVisible(tester, _key('import-snapshot-submit'));
     expect(find.text('API Key 解密失败，请检查口令或文件是否损坏。'), findsOneWidget);

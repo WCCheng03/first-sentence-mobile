@@ -301,6 +301,9 @@ $apksigner = (Get-ChildItem "$env:ANDROID_HOME\build-tools" -Recurse -Filter apk
 ## 文档
 
 - [开发文档](docs/DEVELOPMENT.md)：开发环境要求、项目结构、模块职责、常见修改点、数据库迁移规范、测试与 CI、打包与发布检查。
+- [贡献指南](CONTRIBUTING.md)：分支、提交、测试和 PR 要求。
+- [安全政策](SECURITY.md)：漏洞报告方式与项目安全边界。
+- [第三方声明](THIRD_PARTY_NOTICES.md)：依赖许可证与品牌字体说明。
 - JSON Schema：`docs/schemas/`
   - `learning-content.schema.json`
   - `learning-backup.schema.json`
@@ -311,4 +314,4 @@ $apksigner = (Get-ChildItem "$env:ANDROID_HOME\build-tools" -Recurse -Filter apk
 
 本项目采用 [MIT](LICENSE) 协议开源。
 
-第三方依赖见 `pubspec.yaml`，各自遵循其原始许可证。如果你自行生成或重新分发第三方词表，请另行核对来源项目的授权条件。
+第三方依赖及品牌字体说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，各自遵循其原始许可证。如果你自行生成或重新分发第三方词表，请另行核对来源项目的授权条件。

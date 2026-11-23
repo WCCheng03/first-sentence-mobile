@@ -191,10 +191,7 @@ class AiSettingsTransferStore {
   }
 
   /// Clears secure-storage keys for previously known profile ids and voice.
-  Future<void> clearApiKeys(
-    SpaceId space,
-    Iterable<String> profileIds,
-  ) async {
+  Future<void> clearApiKeys(SpaceId space, Iterable<String> profileIds) async {
     await _llmKeys.clearAll(space, profileIds);
     await _voiceKeys.clear(space);
   }

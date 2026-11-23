@@ -115,7 +115,7 @@ class _ConfigTransferImportScreenState
                 metaLines: [
                   '格式：数据库快照（.sqlite）',
                   '${_formatBytes(preview.byteLength)} · schema v'
-                  '${preview.schemaVersion}',
+                      '${preview.schemaVersion}',
                   if (preview.hasEncryptedApiKeys) 'API Key 受口令保护',
                 ],
                 sections: preview.availableSections
@@ -189,7 +189,9 @@ class _ConfigTransferImportScreenState
   Future<void> _pickSnapshotFile() async {
     setState(() => _pickError = null);
     try {
-      final picked = await ref.read(transferFilePickerProvider).pickTransferFile();
+      final picked = await ref
+          .read(transferFilePickerProvider)
+          .pickTransferFile();
       if (picked == null || !mounted) return;
 
       ref.read(databaseSnapshotControllerProvider.notifier).reset();

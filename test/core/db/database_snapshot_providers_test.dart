@@ -231,14 +231,16 @@ void main() {
     expect(state.successMessage, '部分快照已恢复。');
   });
 
-  test('full restore strips transfer metadata before replacing the file',
-      () async {
-    final controller = container.read(
-      databaseSnapshotControllerProvider.notifier,
-    );
-    await controller.previewSnapshot(pickedFile());
+  test(
+    'full restore strips transfer metadata before replacing the file',
+    () async {
+      final controller = container.read(
+        databaseSnapshotControllerProvider.notifier,
+      );
+      await controller.previewSnapshot(pickedFile());
 
-    expect(await controller.restorePreviewedFullSnapshot(), isTrue);
-    expect(service.callOrder, ['strip', 'replace']);
-  });
+      expect(await controller.restorePreviewedFullSnapshot(), isTrue);
+      expect(service.callOrder, ['strip', 'replace']);
+    },
+  );
 }

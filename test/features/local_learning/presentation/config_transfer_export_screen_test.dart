@@ -185,7 +185,10 @@ Future<void> _selectPartial(WidgetTester tester) async {
   );
 }
 
-Future<void> _waitForExport(WidgetTester tester, ProviderContainer container) async {
+Future<void> _waitForExport(
+  WidgetTester tester,
+  ProviderContainer container,
+) async {
   await tester.runAsync(() async {
     await tester.tap(_key('export-submit'));
     while (container.read(databaseSnapshotControllerProvider).busy) {
@@ -253,7 +256,10 @@ void main() {
       'short',
     );
     await tester.pump();
-    expect(tester.widget<FilledButton>(_key('export-submit')).onPressed, isNull);
+    expect(
+      tester.widget<FilledButton>(_key('export-submit')).onPressed,
+      isNull,
+    );
 
     await tester.enterText(
       _key('export-config-api-key-password'),
@@ -271,16 +277,16 @@ void main() {
 
     await _waitForExport(tester, harness.container);
 
-    expect(
-      harness.service.snapshotPassword,
-      'correct horse battery staple',
-    );
+    expect(harness.service.snapshotPassword, 'correct horse battery staple');
     expect(
       harness.snapshotService.envelopeJson,
       harness.service.snapshotEnvelopeJson,
     );
     expect(
-      tester.widget<TextField>(_key('export-config-api-key-password')).controller!.text,
+      tester
+          .widget<TextField>(_key('export-config-api-key-password'))
+          .controller!
+          .text,
       isEmpty,
     );
     expect(

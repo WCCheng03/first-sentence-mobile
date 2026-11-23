@@ -36,10 +36,15 @@ void main() {
     expect(pubspec, isNot(contains('timezone:')));
     expect(pubspec, isNot(contains('flutter_timezone:')));
     expect(manifest, contains('android.permission.RECEIVE_BOOT_COMPLETED'));
-    expect(manifest, isNot(contains('android.permission.SCHEDULE_EXACT_ALARM')));
     expect(
       manifest,
-      isNot(contains('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS')),
+      isNot(contains('android.permission.SCHEDULE_EXACT_ALARM')),
+    );
+    expect(
+      manifest,
+      isNot(
+        contains('android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS'),
+      ),
     );
     expect(manifest, contains('.LearningReminderReceiver'));
     expect(manifest, isNot(contains('dexterous.flutterlocalnotifications')));

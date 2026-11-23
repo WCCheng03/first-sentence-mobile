@@ -37,8 +37,16 @@ Matcher _serviceException(String code) {
   );
 }
 
-Future<({AppDatabase db, ConfigTransferService service, LlmProviderRepository profiles, LlmProviderKeyStore llmKeys, MimoKeyStore voiceKeys})>
-    _createService() async {
+Future<
+  ({
+    AppDatabase db,
+    ConfigTransferService service,
+    LlmProviderRepository profiles,
+    LlmProviderKeyStore llmKeys,
+    MimoKeyStore voiceKeys,
+  })
+>
+_createService() async {
   final db = AppDatabase.forTesting(NativeDatabase.memory());
   final secure = _MemorySecureStore();
   final profiles = LlmProviderRepository(db, now: () => _clockTime);

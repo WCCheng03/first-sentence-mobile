@@ -147,12 +147,10 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
     state = state.copyWith(busy: true, clearError: true, clearSuccess: true);
     try {
       final service = _ref.read(databaseSnapshotServiceProvider);
-      final envelope = encryptedApiKeyEnvelopeJson ??
-          await prepareEncryptedApiKeys?.call();
+      final envelope =
+          encryptedApiKeyEnvelopeJson ?? await prepareEncryptedApiKeys?.call();
       if (sections == null) {
-        await service.exportSnapshot(
-          encryptedApiKeyEnvelopeJson: envelope,
-        );
+        await service.exportSnapshot(encryptedApiKeyEnvelopeJson: envelope);
       } else {
         await service.exportPartialSnapshot(
           sections,

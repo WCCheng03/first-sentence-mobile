@@ -26,11 +26,10 @@ abstract interface class TransferFilePicker {
   Future<PickedDeviceFile?> pickTransferFile();
 }
 
-typedef TransferPlatformFilePicker =
-    Future<PlatformFile?> Function({
-      required FileType type,
-      List<String>? allowedExtensions,
-    });
+typedef TransferPlatformFilePicker = Future<PlatformFile?> Function({
+  required FileType type,
+  List<String>? allowedExtensions,
+});
 
 Future<PlatformFile?> _pickTransferPlatformFile({
   required FileType type,

@@ -63,8 +63,7 @@ class _ConfigTransferExportScreenState
     final confirmation = _apiKeyPasswordConfirmationController.text.trim();
     final passwordRequired = _includeApiKeysForActiveScope;
     final passwordValid =
-        !passwordRequired ||
-        (password.length >= 8 && password == confirmation);
+        !passwordRequired || (password.length >= 8 && password == confirmation);
     final canSubmit =
         !state.busy &&
         (!_exportPartial || _snapshotSections.isNotEmpty) &&
@@ -201,7 +200,9 @@ class _ConfigTransferExportScreenState
             visualDensity: VisualDensity.compact,
             controlAffinity: ListTileControlAffinity.leading,
             value: _includeApiKeys,
-            onChanged: activeBusy ? null : (value) => _setIncludeApiKeys(value ?? false),
+            onChanged: activeBusy
+                ? null
+                : (value) => _setIncludeApiKeys(value ?? false),
             title: const Text('包含 API Key'),
             subtitle: const Text('默认不包含；导出时使用你设置的口令加密。'),
           ),
@@ -216,7 +217,11 @@ class _ConfigTransferExportScreenState
       key: const Key('export-partial-content'),
       child: Column(
         children: [
-          for (var index = 0; index < SnapshotSection.values.length; index++) ...[
+          for (
+            var index = 0;
+            index < SnapshotSection.values.length;
+            index++
+          ) ...[
             _buildSnapshotCategoryRow(
               SnapshotSection.values[index],
               activeBusy,
@@ -363,18 +368,22 @@ class _ConfigTransferExportScreenState
       throw const FormatException('export password is invalid');
     }
     _clearApiKeyPassword();
-    await ref.read(databaseSnapshotControllerProvider.notifier).exportSnapshot(
-      sections: _exportPartial
-          ? Set<SnapshotSection>.unmodifiable(_snapshotSections)
-          : null,
-      prepareEncryptedApiKeys: () async {
-        if (!includeApiKeys) return null;
-        return ref.read(configTransferServiceProvider).encryptApiKeysForSnapshot(
-          ref.read(spaceIdProvider),
-          password: password,
+    await ref
+        .read(databaseSnapshotControllerProvider.notifier)
+        .exportSnapshot(
+          sections: _exportPartial
+              ? Set<SnapshotSection>.unmodifiable(_snapshotSections)
+              : null,
+          prepareEncryptedApiKeys: () async {
+            if (!includeApiKeys) return null;
+            return ref
+                .read(configTransferServiceProvider)
+                .encryptApiKeysForSnapshot(
+                  ref.read(spaceIdProvider),
+                  password: password,
+                );
+          },
         );
-      },
-    );
   }
 }
 

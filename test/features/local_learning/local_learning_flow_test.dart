@@ -73,10 +73,7 @@ final class _RecordingSnapshotService extends DatabaseSnapshotService {
   Future<void> exportSnapshot({String? encryptedApiKeyEnvelopeJson}) async {
     await output.shareSqliteFile(
       fileName: 'langrage-snapshot-test.sqlite',
-      bytes: Uint8List.fromList(<int>[
-        ...'SQLite format 3'.codeUnits,
-        0x00,
-      ]),
+      bytes: Uint8List.fromList(<int>[...'SQLite format 3'.codeUnits, 0x00]),
     );
   }
 
@@ -84,7 +81,8 @@ final class _RecordingSnapshotService extends DatabaseSnapshotService {
   Future<void> exportPartialSnapshot(
     Set<SnapshotSection> sections, {
     String? encryptedApiKeyEnvelopeJson,
-  }) => exportSnapshot(encryptedApiKeyEnvelopeJson: encryptedApiKeyEnvelopeJson);
+  }) =>
+      exportSnapshot(encryptedApiKeyEnvelopeJson: encryptedApiKeyEnvelopeJson);
 }
 
 final DateTime _now = DateTime.utc(2026, 10, 22, 8);

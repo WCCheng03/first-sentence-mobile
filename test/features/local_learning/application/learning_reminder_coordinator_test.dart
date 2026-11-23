@@ -6,25 +6,28 @@ import 'package:first_sentence_mobile/features/local_learning/domain/learning_re
 import '../../../support/learning_reminder_fakes.dart';
 
 void main() {
-  test('applies both reminder slots and deduplicates the same decision', () async {
-    final gateway = FakeLearningReminderGateway();
-    addTearDown(gateway.close);
-    final coordinator = LearningReminderCoordinator(gateway);
-    final decision = _decision(today: _aiToday, daily: _learningDaily);
+  test(
+    'applies both reminder slots and deduplicates the same decision',
+    () async {
+      final gateway = FakeLearningReminderGateway();
+      addTearDown(gateway.close);
+      final coordinator = LearningReminderCoordinator(gateway);
+      final decision = _decision(today: _aiToday, daily: _learningDaily);
 
-    await coordinator.apply(decision);
-    await coordinator.apply(decision);
+      await coordinator.apply(decision);
+      await coordinator.apply(decision);
 
-    expect(gateway.scheduleCalls, 2);
-    expect(gateway.scheduledSlots, {
-      LearningReminderSlot.today,
-      LearningReminderSlot.daily,
-    });
-    expect(
-      coordinator.status.value.phase,
-      LearningReminderRuntimePhase.scheduled,
-    );
-  });
+      expect(gateway.scheduleCalls, 2);
+      expect(gateway.scheduledSlots, {
+        LearningReminderSlot.today,
+        LearningReminderSlot.daily,
+      });
+      expect(
+        coordinator.status.value.phase,
+        LearningReminderRuntimePhase.scheduled,
+      );
+    },
+  );
 
   test('force reapply rebuilds schedules after resume', () async {
     final gateway = FakeLearningReminderGateway();

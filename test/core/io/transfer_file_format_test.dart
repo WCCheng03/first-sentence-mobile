@@ -36,9 +36,12 @@ void main() {
   });
 
   test('detects JSON files with a UTF-8 BOM', () {
-    final bytes = Uint8List.fromList(
-      <int>[0xef, 0xbb, 0xbf, ...'{"format":"x"}'.codeUnits],
-    );
+    final bytes = Uint8List.fromList(<int>[
+      0xef,
+      0xbb,
+      0xbf,
+      ...'{"format":"x"}'.codeUnits,
+    ]);
 
     expect(detectTransferFileFormat(bytes), TransferFileFormat.json);
   });
