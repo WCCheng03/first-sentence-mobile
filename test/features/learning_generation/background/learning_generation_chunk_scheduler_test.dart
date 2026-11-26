@@ -64,14 +64,8 @@ void main() {
     expect(result.chunkCheckpoints[0].wordStates.single.failure, isNull);
     expect(result.chunkCheckpoints[0].failure, isNull);
     expect(result.callCounts.countFor(GenerationCallCategory.extraction), 1);
-    expect(
-      result.callCounts.countFor(GenerationCallCategory.wordGeneration),
-      3,
-    );
-    expect(
-      result.callCounts.countFor(GenerationCallCategory.manualWordReview),
-      1,
-    );
+    expect(result.callCounts.countFor(GenerationCallCategory.wordCore), 2);
+    expect(result.callCounts.countFor(GenerationCallCategory.wordReview), 1);
     expect(result.callCounts.countFor(GenerationCallCategory.networkRetry), 1);
     expect(
       result.callCounts.countFor(GenerationCallCategory.compatibilityFallback),
@@ -882,14 +876,12 @@ void main() {
       );
 
       expect(result.callCounts.countFor(GenerationCallCategory.extraction), 1);
+      expect(result.callCounts.countFor(GenerationCallCategory.wordCore), 1);
       expect(
-        result.callCounts.countFor(GenerationCallCategory.wordGeneration),
-        2,
-      );
-      expect(
-        result.callCounts.countFor(GenerationCallCategory.manualWordReview),
+        result.callCounts.countFor(GenerationCallCategory.wordQuestions),
         1,
       );
+      expect(result.callCounts.countFor(GenerationCallCategory.wordReview), 1);
       expect(
         result.callCounts.countFor(
           GenerationCallCategory.compatibilityFallback,
@@ -899,10 +891,12 @@ void main() {
       expect(
         store.writes.any(
           (snapshot) =>
+              snapshot.callCounts.countFor(GenerationCallCategory.wordCore) ==
+                  1 &&
               snapshot.callCounts.countFor(
-                    GenerationCallCategory.wordGeneration,
+                    GenerationCallCategory.wordQuestions,
                   ) ==
-                  2 &&
+                  1 &&
               snapshot.chunkCheckpoints[0].wordStates.single.initial != null,
         ),
         isTrue,
@@ -1999,6 +1993,236 @@ void main() {
     },
   );
 
+  test('successful targeted repair increments only repair recovery', () async {
+    final generator = _TestGenerator(
+      coreFailures: const [LearningGenerationFailureKind.invalidJson],
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.skippedWords, isEmpty);
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordCoreRepair),
+      1,
+    );
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordCoreFreshRetry),
+      0,
+    );
+    expect(result.repairRecoveredCount, 1);
+    expect(result.freshRetryRecoveredCount, 0);
+  });
+
+  test(
+    'component call sites record exact first repair and fresh categories',
+    () async {
+      final generator = _TestGenerator(
+        coreFailures: const [
+          LearningGenerationFailureKind.invalidJson,
+          LearningGenerationFailureKind.schemaInvalid,
+        ],
+        emitCompatibilityFallback: true,
+      );
+
+      final result = await scheduler.run(
+        snapshot: _snapshot(total: 1),
+        generator: generator,
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: CancelToken(),
+      );
+
+      expect(result.callCounts.countFor(GenerationCallCategory.wordCore), 1);
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.wordCoreRepair),
+        1,
+      );
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.wordCoreFreshRetry),
+        1,
+      );
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.wordQuestions),
+        1,
+      );
+      expect(result.callCounts.countFor(GenerationCallCategory.wordReview), 1);
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.wordGeneration),
+        0,
+      );
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.wordGenerationRepair),
+        0,
+      );
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.manualWordReview),
+        0,
+      );
+      expect(
+        result.callCounts.countFor(
+          GenerationCallCategory.compatibilityFallback,
+        ),
+        greaterThan(0),
+      );
+      expect(result.repairRecoveredCount, 0);
+      expect(result.freshRetryRecoveredCount, 1);
+      expect(result.outputTruncatedCount, 0);
+    },
+  );
+
+  test(
+    'question repair and fresh retry use exact component categories',
+    () async {
+      final generator = _TestGenerator(
+        questionFailures: const [
+          LearningGenerationFailureKind.invalidJson,
+          LearningGenerationFailureKind.schemaInvalid,
+        ],
+      );
+
+      final result = await scheduler.run(
+        snapshot: _snapshot(total: 1),
+        generator: generator,
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: CancelToken(),
+      );
+
+      expect(result.skippedWords, isEmpty);
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.wordQuestions),
+        1,
+      );
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.wordQuestionsRepair),
+        1,
+      );
+      expect(
+        result.callCounts.countFor(
+          GenerationCallCategory.wordQuestionsFreshRetry,
+        ),
+        1,
+      );
+      expect(result.repairRecoveredCount, 0);
+      expect(result.freshRetryRecoveredCount, 1);
+    },
+  );
+
+  test(
+    'review-driven correction is counted separately from recovery',
+    () async {
+      final generator = _TestGenerator()
+        ..reviewVerdict = WordReviewVerdict.fixable
+        ..coreDefinitions = ['old definition', 'corrected definition'];
+
+      final result = await scheduler.run(
+        snapshot: _snapshot(total: 1),
+        generator: generator,
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: CancelToken(),
+      );
+
+      expect(result.callCounts.countFor(GenerationCallCategory.wordReview), 2);
+      expect(
+        result.callCounts.countFor(GenerationCallCategory.wordReviewCorrection),
+        1,
+      );
+      expect(result.repairRecoveredCount, 0);
+      expect(result.freshRetryRecoveredCount, 0);
+    },
+  );
+
+  test('exhausted recovery attempts do not count as recoveries', () async {
+    final generator = _TestGenerator()..alwaysFailCoreFor = 'alpha';
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1, extractedWords: ['alpha', 'beta']),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.skippedWords.single.headword, 'alpha');
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordCoreRepair),
+      1,
+    );
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordCoreFreshRetry),
+      1,
+    );
+    expect(result.repairRecoveredCount, 0);
+    expect(result.freshRetryRecoveredCount, 0);
+  });
+
+  test(
+    'resumed snapshot keeps diagnostic counters until repair succeeds',
+    () async {
+      const repair = WordComponentRepair(
+        component: WordGenerationComponent.core,
+        invalidRawText: 'not json',
+      );
+      final initial = _snapshot(
+        total: 1,
+        checkpoints: [
+          GenerationChunkCheckpoint(
+            index: 0,
+            extraction: _extractionWith(['word0']),
+            wordStates: [
+              const GenerationWordCheckpoint(
+                word: ExtractedWord(headword: 'word0'),
+                repairContexts: [repair],
+              ),
+            ],
+          ),
+        ],
+        outputTruncatedCount: 1,
+        freshRetryRecoveredCount: 3,
+      );
+
+      final paused = await scheduler.run(
+        snapshot: initial,
+        generator: _TestGenerator(
+          coreFailures: [LearningGenerationFailureKind.server],
+        ),
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: CancelToken(),
+      );
+
+      expect(paused.phase, LearningGenerationTaskPhase.paused);
+      expect(paused.repairRecoveredCount, 0);
+
+      final resumed = await scheduler.run(
+        snapshot: LearningGenerationTaskSnapshot.fromJson(paused.toJson()),
+        generator: _TestGenerator(),
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: CancelToken(),
+      );
+
+      expect(resumed.phase, LearningGenerationTaskPhase.awaitingMerge);
+      expect(resumed.outputTruncatedCount, 1);
+      expect(resumed.repairRecoveredCount, 1);
+      expect(resumed.freshRetryRecoveredCount, 3);
+    },
+  );
+
   test(
     'exhausted core recovery skips one word and continues the chunk',
     () async {
@@ -2219,6 +2443,9 @@ void main() {
     expect(generator.coreRepairCalls, 0);
     expect(generator.coreAttempts, 2);
     expect(result.skippedWords, isEmpty);
+    expect(result.outputTruncatedCount, 1);
+    expect(result.repairRecoveredCount, 0);
+    expect(result.freshRetryRecoveredCount, 1);
   });
 
   test('review correction preserves initial/reviewed diff metadata', () async {
@@ -2291,6 +2518,9 @@ LearningGenerationTaskSnapshot _snapshot({
   LearningLanguage? language,
   GenerationRetryPolicy retryPolicy = const GenerationRetryPolicy(),
   List<GenerationChunkCheckpoint>? checkpoints,
+  int outputTruncatedCount = 0,
+  int repairRecoveredCount = 0,
+  int freshRetryRecoveredCount = 0,
 }) {
   final now = DateTime.utc(2026, 10, 28);
   final completed = <GenerationChunkCheckpoint>[
@@ -2310,6 +2540,9 @@ LearningGenerationTaskSnapshot _snapshot({
     exportedAt: now,
     language: language,
     retryPolicy: retryPolicy,
+    outputTruncatedCount: outputTruncatedCount,
+    repairRecoveredCount: repairRecoveredCount,
+    freshRetryRecoveredCount: freshRetryRecoveredCount,
     model: LearningGenerationTaskModelSnapshot(
       profileId: 'profile-1',
       spaceId: SpaceId.guest(),
@@ -2536,6 +2769,7 @@ class _TestGenerator implements ComponentChunkGenerator {
     Map<int, Completer<void>> generateGates = const {},
     List<LearningGenerationFailureKind> coreFailures = const [],
     List<StructuredLlmFinishReason> coreFinishReasons = const [],
+    List<LearningGenerationFailureKind> questionFailures = const [],
     List<String>? coreDefinitions,
     List<QuestionBatchDecodeResult> questionBatches = const [],
     this.generateDelay = Duration.zero,
@@ -2551,6 +2785,9 @@ class _TestGenerator implements ComponentChunkGenerator {
        coreFailures = List<LearningGenerationFailureKind>.of(coreFailures),
        coreFinishReasons = List<StructuredLlmFinishReason>.of(
          coreFinishReasons,
+       ),
+       questionFailures = List<LearningGenerationFailureKind>.of(
+         questionFailures,
        ),
        coreDefinitions = coreDefinitions == null
            ? null
@@ -2578,6 +2815,7 @@ class _TestGenerator implements ComponentChunkGenerator {
   final Map<int, Completer<void>> generateGates;
   final List<LearningGenerationFailureKind> coreFailures;
   List<StructuredLlmFinishReason> coreFinishReasons;
+  final List<LearningGenerationFailureKind> questionFailures;
   List<String>? coreDefinitions;
   List<QuestionBatchDecodeResult> questionBatches;
   WordReviewVerdict reviewVerdict = WordReviewVerdict.ok;
@@ -2758,6 +2996,21 @@ class _TestGenerator implements ComponentChunkGenerator {
           ? GenerationCallCategory.wordGeneration
           : GenerationCallCategory.wordGenerationRepair,
     );
+    if (questionFailures.isNotEmpty) {
+      onResult?.call(
+        const StructuredLlmResult(
+          value: {'questions': 0},
+          rawText: '{"questions":[]}',
+          finishReason: StructuredLlmFinishReason.stop,
+        ),
+      );
+      throw LearningGenerationException(
+        questionFailures.removeAt(0),
+        issues: const [
+          LearningValidationError(path: 'questions', message: 'Invalid batch.'),
+        ],
+      );
+    }
     final batch = questionBatches.isEmpty
         ? _questionsFor(
             core,

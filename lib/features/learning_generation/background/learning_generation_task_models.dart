@@ -428,6 +428,9 @@ class LearningGenerationTaskSnapshot {
     List<CompletedLearningChunk>? completedChunks,
     this.callCounts = const GenerationCallCounts(),
     this.validationIssueCounts = const ValidationIssueCounts(),
+    this.outputTruncatedCount = 0,
+    this.repairRecoveredCount = 0,
+    this.freshRetryRecoveredCount = 0,
     this.draftFileId,
     this.language,
     this.source,
@@ -483,6 +486,19 @@ class LearningGenerationTaskSnapshot {
 
   /// Redacted validation-error tally accumulated across repair attempts.
   final ValidationIssueCounts validationIssueCounts;
+
+  /// Number of component attempts whose real provider finish reason was
+  /// `length`. This is the persisted source for the redacted
+  /// `outputTruncated` diagnostic flag.
+  final int outputTruncatedCount;
+
+  /// Successful targeted repairs, counted only when the repaired component is
+  /// accepted. Review-driven corrections are excluded.
+  final int repairRecoveredCount;
+
+  /// Successful clean regenerations, counted only when the fresh component is
+  /// accepted. Review-driven corrections are excluded.
+  final int freshRetryRecoveredCount;
   final String? draftFileId;
 
   /// Catalog language explicitly selected by the user for this task.
@@ -568,6 +584,9 @@ class LearningGenerationTaskSnapshot {
     List<CompletedLearningChunk>? completedChunks,
     GenerationCallCounts? callCounts,
     ValidationIssueCounts? validationIssueCounts,
+    int? outputTruncatedCount,
+    int? repairRecoveredCount,
+    int? freshRetryRecoveredCount,
     String? draftFileId,
     bool clearDraftFileId = false,
     LearningGenerationTaskModelSnapshot? model,
@@ -615,6 +634,10 @@ class LearningGenerationTaskSnapshot {
       callCounts: callCounts ?? this.callCounts,
       validationIssueCounts:
           validationIssueCounts ?? this.validationIssueCounts,
+      outputTruncatedCount: outputTruncatedCount ?? this.outputTruncatedCount,
+      repairRecoveredCount: repairRecoveredCount ?? this.repairRecoveredCount,
+      freshRetryRecoveredCount:
+          freshRetryRecoveredCount ?? this.freshRetryRecoveredCount,
       draftFileId: clearDraftFileId ? null : (draftFileId ?? this.draftFileId),
       language: language ?? this.language,
       source: clearSource ? null : (source ?? this.source),
@@ -706,6 +729,9 @@ class LearningGenerationTaskSnapshot {
     'retryPolicy': retryPolicy.toJson(),
     'callCounts': callCounts.toJson(),
     'validationIssueCounts': validationIssueCounts.toJson(),
+    'outputTruncatedCount': outputTruncatedCount,
+    'repairRecoveredCount': repairRecoveredCount,
+    'freshRetryRecoveredCount': freshRetryRecoveredCount,
     'draftFileId': draftFileId,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
@@ -848,6 +874,9 @@ class LearningGenerationTaskSnapshot {
               (json['validationIssueCounts'] as Map).cast<String, Object?>(),
             )
           : const ValidationIssueCounts(),
+      outputTruncatedCount: json['outputTruncatedCount'] as int? ?? 0,
+      repairRecoveredCount: json['repairRecoveredCount'] as int? ?? 0,
+      freshRetryRecoveredCount: json['freshRetryRecoveredCount'] as int? ?? 0,
       draftFileId: json['draftFileId'] as String?,
       language: json['language'] == null
           ? null

@@ -232,6 +232,9 @@ LearningGenerationTaskSnapshot _diagnosticSnapshot(String taskId) {
   return _retryScheduledSnapshot(taskId).copyWith(
     phase: LearningGenerationTaskPhase.paused,
     callCounts: counts,
+    outputTruncatedCount: 1,
+    repairRecoveredCount: 2,
+    freshRetryRecoveredCount: 2,
     structuredOutputModes: const {
       'learning_word_core': StructuredOutputMode.toolCall,
     },
@@ -393,6 +396,86 @@ void main() {
     expect(bundle, contains('"wordQuestionsFreshRetryCalls": 1'));
     expect(bundle, isNot(contains('private skipped alpha')));
     expect(bundle, isNot(contains('private source text')));
+  });
+
+  test('fresh retry calls alone do not imply truncation or recovery', () async {
+    final start = await controller.start(
+      file: _file('private source text'),
+      profile: _profile(),
+    );
+    expect(start, LearningGenerationStartResult.started);
+
+    final snapshot = _diagnosticSnapshot(store.snapshot!.taskId).copyWith(
+      outputTruncatedCount: 0,
+      repairRecoveredCount: 0,
+      freshRetryRecoveredCount: 0,
+    );
+    store.snapshot = snapshot;
+    controller.state = controller.state.copyWith(snapshot: snapshot);
+    background.emitPhase(LearningGenerationTaskPhase.paused);
+    await pumpEventQueue();
+
+    final bundle = utf8.decode(
+      await diagnostics.exportBundle(appVersion: 'test'),
+    );
+    expect(bundle, contains('"wordCoreFreshRetryCalls": 1'));
+    expect(bundle, contains('"outputTruncated": false'));
+    expect(bundle, contains('"repairRecoveredCount": 0'));
+    expect(bundle, contains('"freshRetryRecoveredCount": 0'));
+  });
+
+  test(
+    'mode summary is deterministic when no priority schema is cached',
+    () async {
+      final start = await controller.start(
+        file: _file('private source text'),
+        profile: _profile(),
+      );
+      expect(start, LearningGenerationStartResult.started);
+
+      final snapshot = _retryScheduledSnapshot(store.snapshot!.taskId).copyWith(
+        structuredOutputModes: const {
+          'learning_zeta': StructuredOutputMode.jsonSchema,
+          'learning_alpha': StructuredOutputMode.toolCall,
+        },
+      );
+      store.snapshot = snapshot;
+      controller.state = controller.state.copyWith(snapshot: snapshot);
+      background.emitPhase(LearningGenerationTaskPhase.paused);
+      await pumpEventQueue();
+
+      final bundle = utf8.decode(
+        await diagnostics.exportBundle(appVersion: 'test'),
+      );
+      expect(bundle, contains('"structuredOutputMode": "toolCall"'));
+      expect(bundle, contains('"structuredOutputFallbackFrom": "jsonSchema"'));
+      expect(bundle, contains('"structuredOutputFallbackTo": "toolCall"'));
+    },
+  );
+
+  test('native cached mode has no task-level fallback summary', () async {
+    final start = await controller.start(
+      file: _file('private source text'),
+      profile: _profile(),
+    );
+    expect(start, LearningGenerationStartResult.started);
+
+    final snapshot = _retryScheduledSnapshot(store.snapshot!.taskId).copyWith(
+      structuredOutputModes: const {
+        'learning_word_core': StructuredOutputMode.jsonSchema,
+      },
+    );
+    store.snapshot = snapshot;
+    controller.state = controller.state.copyWith(snapshot: snapshot);
+    background.emitPhase(LearningGenerationTaskPhase.paused);
+    await pumpEventQueue();
+
+    final bundle = utf8.decode(
+      await diagnostics.exportBundle(appVersion: 'test'),
+    );
+    expect(bundle, contains('"structuredOutputMode": "jsonSchema"'));
+    expect(bundle, isNot(contains('structuredOutputFallbackFrom')));
+    expect(bundle, isNot(contains('structuredOutputFallbackTo')));
   });
 
   test('records phase, retry and terminal events without content', () async {

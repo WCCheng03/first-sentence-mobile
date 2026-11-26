@@ -46,9 +46,17 @@ class GenerationDiagnosticContext {
   final ValidationIssueCounts? validationIssues;
   final int? elapsedMs;
   final int? reviewChangedCount;
+
+  /// Task-level summaries, not per-event mode measurements. The controller
+  /// derives them deterministically from the snapshot's successful-mode map
+  /// and the model's native protocol mode.
   final String? structuredOutputMode;
   final String? structuredOutputFallbackFrom;
   final String? structuredOutputFallbackTo;
+
+  /// Real, persisted task counters: [outputTruncated] comes from provider
+  /// `length` finish reasons, and the recovery counts from accepted repairs or
+  /// fresh regenerations only.
   final bool? outputTruncated;
   final int? wordCompletedCount;
   final int? wordSkippedCount;

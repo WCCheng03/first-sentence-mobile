@@ -822,7 +822,12 @@ class _SchedulerRun {
         component: WordGenerationComponent.core,
         initialRepair: _repairFor(state, WordGenerationComponent.core),
         repairTargetKeys: const {},
-        call: (repair) async {
+        categories: const _ComponentCallCategories(
+          initial: GenerationCallCategory.wordCore,
+          repair: GenerationCallCategory.wordCoreRepair,
+          freshRetry: GenerationCallCategory.wordCoreFreshRetry,
+        ),
+        call: (repair, category) async {
           _bumpGenerationAttempt(index, wordIndex);
           await _persist();
           return _runComponentAttempt<WordCoreDraft>(
@@ -831,9 +836,7 @@ class _SchedulerRun {
             initialStage: repair == null
                 ? LearningGenerationStage.generating
                 : LearningGenerationStage.repairing,
-            primaryCategory: repair == null
-                ? GenerationCallCategory.wordGeneration
-                : GenerationCallCategory.wordGenerationRepair,
+            category: category,
             call: (onCall, onResult) => generator.generateWordCore(
               chunk: chunk,
               word: extracted,
@@ -856,19 +859,27 @@ class _SchedulerRun {
           await _persist();
         },
       );
-      if (recovered == null) {
+      final recoveredCore = recovered.value;
+      if (recoveredCore == null) {
         return _skipWord(index, wordIndex, WordSkipReason.coreInvalid);
       }
-      core = recovered;
-      _setWordState(index, wordIndex, (state) => state.copyWith(core: core));
+      _recordSuccessfulRecovery(recovered.kind);
+      core = recoveredCore;
+      _setWordState(
+        index,
+        wordIndex,
+        (state) => state.copyWith(core: recoveredCore),
+      );
       await _persist();
     }
+
+    final activeCore = core;
 
     final questionFailure = await _fillQuestionGaps(
       index: index,
       chunk: chunk,
       wordIndex: wordIndex,
-      core: core,
+      core: activeCore,
     );
     if (questionFailure != null) {
       return _skipWord(index, wordIndex, questionFailure);
@@ -876,7 +887,7 @@ class _SchedulerRun {
 
     final assembledState = _checkpoints[index]!.wordStates[wordIndex];
     final assembly = assembleWordDraft(
-      core: core,
+      core: activeCore,
       questions: assembledState.questions,
     );
     final assembled = assembly.word;
@@ -913,7 +924,7 @@ class _SchedulerRun {
           index: index,
           chunk: chunk,
           wordIndex: wordIndex,
-          core: core,
+          core: activeCore,
         );
         if (correction == null) {
           // Regeneration may have advanced the core before question recovery
@@ -922,8 +933,10 @@ class _SchedulerRun {
           _setWordState(
             index,
             wordIndex,
-            (state) =>
-                state.copyWith(core: core, questions: assembled.questions),
+            (state) => state.copyWith(
+              core: activeCore,
+              questions: assembled.questions,
+            ),
           );
           await _persist();
           _recordReviewWarning();
@@ -970,7 +983,12 @@ class _SchedulerRun {
       component: WordGenerationComponent.core,
       initialRepair: _repairFor(state, WordGenerationComponent.core),
       repairTargetKeys: const {},
-      call: (repair) async {
+      categories: const _ComponentCallCategories(
+        initial: GenerationCallCategory.wordReviewCorrection,
+        repair: GenerationCallCategory.wordCoreRepair,
+        freshRetry: GenerationCallCategory.wordCoreFreshRetry,
+      ),
+      call: (repair, category) async {
         _bumpGenerationAttempt(index, wordIndex);
         await _persist();
         return _runComponentAttempt<WordCoreDraft>(
@@ -979,9 +997,7 @@ class _SchedulerRun {
           initialStage: repair == null
               ? LearningGenerationStage.generating
               : LearningGenerationStage.repairing,
-          primaryCategory: repair == null
-              ? GenerationCallCategory.wordGeneration
-              : GenerationCallCategory.wordGenerationRepair,
+          category: category,
           call: (onCall, onResult) => generator.generateWordCore(
             chunk: chunk,
             word: extracted,
@@ -1004,7 +1020,8 @@ class _SchedulerRun {
         await _persist();
       },
     );
-    if (corrected == null) {
+    final correctedCore = corrected.value;
+    if (correctedCore == null) {
       return null;
     }
     // A changed headword, form set or senseKey invalidates every earlier
@@ -1012,21 +1029,21 @@ class _SchedulerRun {
     _setWordState(
       index,
       wordIndex,
-      (state) => state.copyWith(core: corrected, questions: const []),
+      (state) => state.copyWith(core: correctedCore, questions: const []),
     );
     await _persist();
     final questionFailure = await _fillQuestionGaps(
       index: index,
       chunk: chunk,
       wordIndex: wordIndex,
-      core: corrected,
+      core: correctedCore,
       replaceQuestions: true,
     );
     if (questionFailure != null) {
       return null;
     }
     final assembly = assembleWordDraft(
-      core: corrected,
+      core: correctedCore,
       questions: _checkpoints[index]!.wordStates[wordIndex].questions,
     );
     final correctedWord = assembly.word;
@@ -1076,7 +1093,12 @@ class _SchedulerRun {
         component: WordGenerationComponent.questions,
         initialRepair: _repairFor(state, WordGenerationComponent.questions),
         repairTargetKeys: const {},
-        call: (repair) async {
+        categories: const _ComponentCallCategories(
+          initial: GenerationCallCategory.wordQuestions,
+          repair: GenerationCallCategory.wordQuestionsRepair,
+          freshRetry: GenerationCallCategory.wordQuestionsFreshRetry,
+        ),
+        call: (repair, category) async {
           _bumpGenerationAttempt(index, wordIndex);
           await _persist();
           return _runComponentAttempt<QuestionBatchDecodeResult>(
@@ -1085,9 +1107,7 @@ class _SchedulerRun {
             initialStage: repair == null
                 ? LearningGenerationStage.generating
                 : LearningGenerationStage.repairing,
-            primaryCategory: repair == null
-                ? GenerationCallCategory.wordGeneration
-                : GenerationCallCategory.wordGenerationRepair,
+            category: category,
             call: (onCall, onResult) => generator.generateQuestions(
               chunk: chunk,
               core: core,
@@ -1111,10 +1131,12 @@ class _SchedulerRun {
           await _persist();
         },
       );
-      if (initial == null) {
+      final initialQuestions = initial.value;
+      if (initialQuestions == null) {
         return WordSkipReason.questionCoverageInvalid;
       }
-      questions = deduplicateQuestions(initial.questions);
+      _recordSuccessfulRecovery(initial.kind);
+      questions = deduplicateQuestions(initialQuestions.questions);
       _setWordState(
         index,
         wordIndex,
@@ -1166,16 +1188,19 @@ class _SchedulerRun {
         component: WordGenerationComponent.questions,
         initialRepair: _repairFor(state, WordGenerationComponent.questions),
         repairTargetKeys: targetFormKeys,
-        call: (repair) async {
+        categories: const _ComponentCallCategories(
+          initial: GenerationCallCategory.wordQuestions,
+          repair: GenerationCallCategory.wordQuestionsRepair,
+          freshRetry: GenerationCallCategory.wordQuestionsFreshRetry,
+        ),
+        call: (repair, category) async {
           _bumpGenerationAttempt(index, wordIndex);
           await _persist();
           return _runComponentAttempt<QuestionBatchDecodeResult>(
             index: index,
             wordIndex: wordIndex,
             initialStage: LearningGenerationStage.generating,
-            primaryCategory: repair == null
-                ? GenerationCallCategory.wordGeneration
-                : GenerationCallCategory.wordGenerationRepair,
+            category: category,
             call: (onCall, onResult) => generator.generateQuestions(
               chunk: chunk,
               core: core,
@@ -1199,12 +1224,14 @@ class _SchedulerRun {
           await _persist();
         },
       );
-      if (batch == null) {
+      final recoveredBatch = batch.value;
+      if (recoveredBatch == null) {
         return WordSkipReason.questionCoverageInvalid;
       }
+      _recordSuccessfulRecovery(batch.kind);
       questions = deduplicateQuestions([
         ...existingQuestions,
-        ...batch.questions,
+        ...recoveredBatch.questions,
       ]);
       _setWordState(
         index,
@@ -1228,6 +1255,7 @@ class _SchedulerRun {
       index: index,
       wordIndex: wordIndex,
       initialStage: LearningGenerationStage.reviewing,
+      category: GenerationCallCategory.wordReview,
       call: (onCall, onResult) => generator.reviewAssembledWord(
         chunk: chunk,
         word: word,
@@ -1249,13 +1277,17 @@ class _SchedulerRun {
   /// Initial -> targeted repair -> clean regeneration for one component.
   /// Provider availability failures escape as [_StageFailure]; format failures
   /// are confined to the component and end in a skipped word.
-  Future<T?> _recoverComponent<T>({
+  Future<_RecoveredComponent<T>> _recoverComponent<T>({
     required int index,
     required int wordIndex,
     required WordGenerationComponent component,
     required WordComponentRepair? initialRepair,
     required Set<String> repairTargetKeys,
-    required Future<_ComponentAttempt<T>> Function(WordComponentRepair? repair)
+    required _ComponentCallCategories categories,
+    required Future<_ComponentAttempt<T>> Function(
+      WordComponentRepair? repair,
+      GenerationCallCategory category,
+    )
     call,
     required Future<void> Function(WordComponentRepair? repair, int resumeCount)
     persistRepair,
@@ -1263,6 +1295,9 @@ class _SchedulerRun {
     var repair = initialRepair;
     var repairUsed = repair != null;
     var freshUsed = false;
+    var attemptKind = repairUsed
+        ? _ComponentAttemptKind.repair
+        : _ComponentAttemptKind.initial;
     var resumeCount =
         _checkpoints[index]!
             .wordStates[wordIndex]
@@ -1277,17 +1312,18 @@ class _SchedulerRun {
       await persistRepair(null, 0);
       repair = null;
       freshUsed = true;
+      attemptKind = _ComponentAttemptKind.freshRetry;
     } else {
       resumeCount++;
       await persistRepair(repair, resumeCount);
     }
     while (true) {
-      final attempt = await call(repair);
+      final attempt = await call(repair, categories.forKind(attemptKind));
       if (attempt.failure == null) {
         if (repair != null) {
           await persistRepair(null, 0);
         }
-        return attempt.value;
+        return _RecoveredComponent(attempt.value, attemptKind);
       }
       final error = attempt.failure!.error;
       if (!_isFormatFailure(error)) {
@@ -1298,9 +1334,10 @@ class _SchedulerRun {
         await persistRepair(null, 0);
         repair = null;
         if (freshUsed) {
-          return null;
+          return const _RecoveredComponent(null, _ComponentAttemptKind.initial);
         }
         freshUsed = true;
+        attemptKind = _ComponentAttemptKind.freshRetry;
         continue;
       }
       if (!repairUsed &&
@@ -1314,13 +1351,15 @@ class _SchedulerRun {
           targetFormKeys: Set<String>.of(repairTargetKeys),
         );
         await persistRepair(repair, 0);
+        attemptKind = _ComponentAttemptKind.repair;
         continue;
       }
       if (freshUsed) {
-        return null;
+        return const _RecoveredComponent(null, _ComponentAttemptKind.initial);
       }
       repairUsed = true;
       freshUsed = true;
+      attemptKind = _ComponentAttemptKind.freshRetry;
     }
   }
 
@@ -1328,7 +1367,7 @@ class _SchedulerRun {
     required int index,
     required int? wordIndex,
     required LearningGenerationStage initialStage,
-    GenerationCallCategory? primaryCategory,
+    required GenerationCallCategory category,
     required Future<T> Function(
       StructuredLlmCallObserver onCall,
       void Function(StructuredLlmResult result) onResult,
@@ -1336,22 +1375,30 @@ class _SchedulerRun {
     call,
   }) async {
     var result = const StructuredLlmResult(value: null, rawText: '');
+    _StageFailure? stageFailure;
+    T? value;
     try {
-      final value = await _runGeneratorCall(
+      value = await _runGeneratorCall(
         index: index,
         wordIndex: wordIndex,
         initialStage: initialStage,
-        call: (stage) => call(
-          _observer(
-            primaryCategory: primaryCategory ?? _categoryForStage(initialStage),
-          ),
-          (next) => result = next,
-        ),
+        call: (stage) =>
+            call(_observer(primaryCategory: category), (next) => result = next),
       );
-      return _ComponentAttempt(value: value, result: result);
     } on _StageFailure catch (failure) {
-      return _ComponentAttempt(failure: failure, result: result);
+      stageFailure = failure;
     }
+    if (result.finishReason == StructuredLlmFinishReason.length) {
+      _current = _current.copyWith(
+        outputTruncatedCount: _current.outputTruncatedCount + 1,
+      );
+      await _persist();
+    }
+    return _ComponentAttempt(
+      value: value,
+      failure: stageFailure,
+      result: result,
+    );
   }
 
   Future<_WordPipelineResult> _skipWord(
@@ -1544,19 +1591,6 @@ class _SchedulerRun {
         error.kind == LearningGenerationFailureKind.schemaInvalid;
   }
 
-  static GenerationCallCategory _categoryForStage(
-    LearningGenerationStage stage,
-  ) {
-    return switch (stage) {
-      LearningGenerationStage.reviewing ||
-      LearningGenerationStage.merging ||
-      LearningGenerationStage.validating =>
-        GenerationCallCategory.manualWordReview,
-      LearningGenerationStage.extracting => GenerationCallCategory.extraction,
-      _ => GenerationCallCategory.wordGeneration,
-    };
-  }
-
   Future<_ChunkFailure> _failStage(
     int index,
     _StageFailure stageFailure,
@@ -1745,6 +1779,24 @@ class _SchedulerRun {
     _current = _current.copyWith(
       callCounts: _current.callCounts.increment(category),
     );
+  }
+
+  /// Counts only accepted recoveries. Review-driven corrections call the
+  /// recovery ladder too, but their call sites deliberately do not call this
+  /// method.
+  void _recordSuccessfulRecovery(_ComponentAttemptKind kind) {
+    switch (kind) {
+      case _ComponentAttemptKind.repair:
+        _current = _current.copyWith(
+          repairRecoveredCount: _current.repairRecoveredCount + 1,
+        );
+      case _ComponentAttemptKind.freshRetry:
+        _current = _current.copyWith(
+          freshRetryRecoveredCount: _current.freshRetryRecoveredCount + 1,
+        );
+      case _ComponentAttemptKind.initial:
+        break;
+    }
   }
 
   Future<void> _handleFailure(int index, _ChunkFailure failure) async {
@@ -2391,6 +2443,33 @@ class _ComponentAttempt<T> {
   final T? value;
   final _StageFailure? failure;
   final StructuredLlmResult result;
+}
+
+enum _ComponentAttemptKind { initial, repair, freshRetry }
+
+class _ComponentCallCategories {
+  const _ComponentCallCategories({
+    required this.initial,
+    required this.repair,
+    required this.freshRetry,
+  });
+
+  final GenerationCallCategory initial;
+  final GenerationCallCategory repair;
+  final GenerationCallCategory freshRetry;
+
+  GenerationCallCategory forKind(_ComponentAttemptKind kind) => switch (kind) {
+    _ComponentAttemptKind.initial => initial,
+    _ComponentAttemptKind.repair => repair,
+    _ComponentAttemptKind.freshRetry => freshRetry,
+  };
+}
+
+class _RecoveredComponent<T> {
+  const _RecoveredComponent(this.value, this.kind);
+
+  final T? value;
+  final _ComponentAttemptKind kind;
 }
 
 class _ReviewAttempt {

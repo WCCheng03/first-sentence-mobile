@@ -819,6 +819,67 @@ void main() {
     });
   });
 
+  test('diagnostic counters survive JSON round trip with legacy defaults', () {
+    final snapshot = testTaskSnapshot().copyWith(
+      outputTruncatedCount: 2,
+      repairRecoveredCount: 3,
+      freshRetryRecoveredCount: 4,
+    );
+
+    final json = snapshot.toJson();
+    expect(json['outputTruncatedCount'], 2);
+    expect(json['repairRecoveredCount'], 3);
+    expect(json['freshRetryRecoveredCount'], 4);
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+    expect(restored.outputTruncatedCount, 2);
+    expect(restored.repairRecoveredCount, 3);
+    expect(restored.freshRetryRecoveredCount, 4);
+
+    for (final key in const [
+      'outputTruncatedCount',
+      'repairRecoveredCount',
+      'freshRetryRecoveredCount',
+    ]) {
+      json.remove(key);
+    }
+    final legacy = LearningGenerationTaskSnapshot.fromJson(json);
+    expect(legacy.outputTruncatedCount, 0);
+    expect(legacy.repairRecoveredCount, 0);
+    expect(legacy.freshRetryRecoveredCount, 0);
+  });
+
+  test('resetting skipped units preserves diagnostic counters', () {
+    final snapshot = testTaskSnapshot().copyWith(
+      outputTruncatedCount: 2,
+      repairRecoveredCount: 3,
+      freshRetryRecoveredCount: 4,
+      skippedWords: const [
+        SkippedGeneratedWord(
+          headword: 'commute',
+          chunkIndex: 0,
+          stage: LearningGenerationStage.generating,
+          reason: WordSkipReason.coreInvalid,
+        ),
+      ],
+      skippedChunks: const [
+        SkippedGeneratedChunk(
+          chunkIndex: 1,
+          stage: LearningGenerationStage.extracting,
+          reason: defaultSkippedChunkReason,
+        ),
+      ],
+    );
+
+    final reset = snapshot.resetSkippedUnits(DateTime.utc(2026, 11, 1));
+
+    expect(reset.skippedWords, isEmpty);
+    expect(reset.skippedChunks, isEmpty);
+    expect(reset.outputTruncatedCount, 2);
+    expect(reset.repairRecoveredCount, 3);
+    expect(reset.freshRetryRecoveredCount, 4);
+  });
+
   test('unknown structured output modes are discarded on load', () {
     final json = testTaskSnapshot().toJson();
     json['structuredOutputModes'] = <String, Object?>{
