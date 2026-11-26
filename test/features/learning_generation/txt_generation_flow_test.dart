@@ -73,17 +73,44 @@ Map<String, Object?> _extractionMap() {
   };
 }
 
+Map<String, Object?> _wordCoreMap() {
+  return <String, Object?>{
+    'headword': 'commute',
+    'reading': '/kəˈmjuːt/',
+    'partOfSpeech': 'verb',
+    'definitions': const ['通勤；往返于工作地点'],
+    'examples': const [
+      {'text': 'She commutes by train.', 'translation': '她乘火车通勤。'},
+    ],
+    'senseKey': 'commute-sense',
+    'baseForm': {'text': 'commute', 'label': '原形'},
+    'alternateForms': [
+      {'key': 'alternate', 'text': 'commutes', 'label': '其他形式'},
+    ],
+  };
+}
+
+Map<String, Object?> _questionsMap() {
+  final word = (oneWordChunkMap()['words']! as List).single as Map;
+  return <String, Object?>{'questions': word['questions']};
+}
+
+Map<String, Object?> _reviewMap() {
+  return <String, Object?>{'verdict': 'ok', 'findings': const []};
+}
+
 void main() {
   testWidgets('selecting TXT reaches the confirmation route', (tester) async {
     useTallSurface(tester);
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
     final library = LearningLibraryRepository(db);
-    // Two-stage flow for the single chunk: extract, generate one word, review.
+    // Component flow for the single word: extract, core, questions, review.
     final llm = ScriptedStructuredLlmClient([
       StructuredLlmResult(value: _extractionMap(), rawText: '{}'),
-      StructuredLlmResult(value: oneWordChunkMap(), rawText: '{}'),
-      StructuredLlmResult(value: oneWordChunkMap(), rawText: '{}'),
+      StructuredLlmResult(value: _wordCoreMap(), rawText: '{}'),
+      StructuredLlmResult(value: _questionsMap(), rawText: '{}'),
+      StructuredLlmResult(value: _reviewMap(), rawText: '{}'),
     ]);
     final file = PickedDeviceFile(
       fileName: 'notes.txt',
@@ -150,12 +177,14 @@ void main() {
             executor: ScriptedTaskRunnerExecutor(
               store: taskStore,
               reader: DefaultLearningMaterialReader(),
-              generatorFactory: (model, apiKey) => LearningMaterialGenerator(
-                llm: llm,
-                space: SpaceId.guest(),
-                prompts: const LearningMaterialPrompts(),
-                decoder: const ChunkDraftDecoder(),
-              ),
+              generatorFactory: (model, apiKey, outputModes) =>
+                  LearningMaterialGenerator(
+                    llm: llm,
+                    space: SpaceId.guest(),
+                    prompts: const LearningMaterialPrompts(),
+                    decoder: const ChunkDraftDecoder(),
+                    outputModes: outputModes,
+                  ),
             ),
             taskStore: taskStore,
           ),
@@ -181,7 +210,7 @@ void main() {
     }
 
     expect(find.text('确认学习资料'), findsOneWidget);
-    expect(llm.calls, 3);
+    expect(llm.calls, 4);
 
     // Flush the debounced ready-draft autosave before the widget tree and
     // provider container are torn down.

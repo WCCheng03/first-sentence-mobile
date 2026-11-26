@@ -529,8 +529,42 @@ class FakeLearningMaterialGenerator implements LearningMaterialGenerator {
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
-    throw UnimplementedError();
+    if (cancelToken?.isCancelled ?? false) {
+      throw LearningGenerationException(
+        LearningGenerationFailureKind.cancelled,
+      );
+    }
+    onCall?.call(StructuredLlmCallKind.primary);
+    final handler = onGenerateWordDraft;
+    final draft = handler == null
+        ? _decodedDraft().words.firstWhere(
+            (candidate) => candidate.headword == word.headword,
+            orElse: () => _decodedDraft().words.first,
+          )
+        : handler(chunk, word);
+    _questionsByHeadword[draft.headword] = draft.questions;
+    onResult?.call(
+      const StructuredLlmResult(
+        value: {'headword': 'component'},
+        rawText: '{"headword":"component"}',
+      ),
+    );
+    return WordCoreDraft(
+      headword: draft.headword,
+      reading: draft.reading,
+      partOfSpeech: draft.partOfSpeech,
+      definitions: draft.definitions,
+      examples: draft.examples,
+      senseKey: draft.senseKey,
+      baseForm: draft.forms.isEmpty
+          ? LearningForm(key: 'base', text: draft.headword)
+          : draft.forms.first,
+      alternateForms: draft.forms.length <= 1
+          ? const []
+          : draft.forms.skip(1).toList(growable: false),
+    );
   }
 
   @override
@@ -542,8 +576,30 @@ class FakeLearningMaterialGenerator implements LearningMaterialGenerator {
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
-    throw UnimplementedError();
+    if (cancelToken?.isCancelled ?? false) {
+      throw LearningGenerationException(
+        LearningGenerationFailureKind.cancelled,
+      );
+    }
+    onCall?.call(StructuredLlmCallKind.primary);
+    final all = _questionsByHeadword[core.headword] ?? const [];
+    final questions = targetFormKeys.isEmpty
+        ? all
+        : [
+            for (final question in all)
+              if (question.formKey != null &&
+                  targetFormKeys.contains(question.formKey))
+                question,
+          ];
+    onResult?.call(
+      const StructuredLlmResult(
+        value: {'questions': []},
+        rawText: '{"questions":[]}',
+      ),
+    );
+    return QuestionBatchDecodeResult(questions: questions, rejected: const []);
   }
 
   @override
@@ -552,9 +608,24 @@ class FakeLearningMaterialGenerator implements LearningMaterialGenerator {
     required ChunkWordDraft word,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
-    throw UnimplementedError();
+    if (cancelToken?.isCancelled ?? false) {
+      throw LearningGenerationException(
+        LearningGenerationFailureKind.cancelled,
+      );
+    }
+    onCall?.call(StructuredLlmCallKind.primary);
+    onResult?.call(
+      const StructuredLlmResult(
+        value: {'verdict': 'ok'},
+        rawText: '{"verdict":"ok","findings":[]}',
+      ),
+    );
+    return const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []);
   }
+
+  final Map<String, List<ChunkQuestionDraft>> _questionsByHeadword = {};
 
   ChunkDraft _decodedDraft() {
     return const ChunkDraftDecoder().decode(chunkMap);

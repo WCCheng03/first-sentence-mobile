@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../../../core/diagnostics/app_diagnostics.dart';
 import '../../../core/io/device_file_gateway.dart';
 import '../../local_ai/domain/llm_provider_models.dart';
+import '../../local_ai/domain/structured_llm_models.dart';
 import '../../local_learning/data/learning_library_repository.dart';
 import '../../local_learning/domain/content_codec.dart';
 import '../../local_learning/domain/learning_clock.dart';
@@ -85,7 +86,9 @@ class LearningGenerationTaskController
     this.merger,
     this.restoreDraft,
     this.diagnostics,
-  }) : super(const LearningGenerationTaskState()) {
+    StructuredOutputModeCache? outputModes,
+  }) : _outputModes = outputModes ?? StructuredOutputModeCache(),
+       super(const LearningGenerationTaskState()) {
     _draftStore = draftStore ?? const _NoopGeneratedDraftStore();
     _draftAutosaveDebounce = draftAutosaveDebounce;
     _resetDraftAutosave();
@@ -100,6 +103,25 @@ class LearningGenerationTaskController
   }
 
   final LearningGenerationTaskStore store;
+  final StructuredOutputModeCache _outputModes;
+
+  Map<String, StructuredOutputMode> _outputModesSnapshot() {
+    final result = <String, StructuredOutputMode>{};
+    for (final entry in _outputModes.toJson().entries) {
+      final name = entry.value;
+      if (name is! String) {
+        continue;
+      }
+      for (final mode in StructuredOutputMode.values) {
+        if (mode.name == name) {
+          result[entry.key] = mode;
+          break;
+        }
+      }
+    }
+    return result;
+  }
+
   late final GeneratedDraftStore _draftStore;
   late final Duration _draftAutosaveDebounce;
   late GeneratedDraftAutosave _draftAutosave;
@@ -185,6 +207,7 @@ class LearningGenerationTaskController
       language: language,
       retryPolicy: retryPolicy,
       sourceFileName: file.fileName,
+      structuredOutputModes: _outputModesSnapshot(),
       progress: const LearningGenerationTaskProgress(
         completedChunks: 0,
         totalChunks: 0,

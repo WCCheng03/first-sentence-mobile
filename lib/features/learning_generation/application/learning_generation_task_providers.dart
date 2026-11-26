@@ -109,6 +109,7 @@ learningGenerationTaskControllerProvider =
         merger: GeneratedPackMerger(
           library: ref.watch(libraryRepositoryProvider),
         ),
+        outputModes: ref.watch(learningGenerationOutputModesProvider),
         diagnostics: ref.watch(appDiagnosticsProvider),
         restoreDraft:
             (draft, conflictChoices, {draftRestoredFromBackup = false}) {

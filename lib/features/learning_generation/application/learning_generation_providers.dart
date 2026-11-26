@@ -11,6 +11,7 @@ import '../../local_ai/application/local_ai_providers.dart';
 import '../../local_ai/data/mimo_key_store.dart';
 import '../../local_ai/domain/llm_provider_models.dart';
 import '../../local_ai/domain/space_id.dart';
+import '../../local_ai/domain/structured_llm_models.dart';
 import '../../local_learning/application/local_learning_providers.dart';
 import '../background/generated_draft_store.dart';
 import '../background/learning_generation_task_store.dart';
@@ -63,12 +64,18 @@ final learningMaterialPromptsProvider = Provider<LearningMaterialPrompts>(
   (ref) => const LearningMaterialPrompts(),
 );
 
+/// Task-scoped structured-output cache shared by the foreground generator and
+/// the persisted generation task snapshot.
+final learningGenerationOutputModesProvider =
+    Provider<StructuredOutputModeCache>((ref) => StructuredOutputModeCache());
+
 final learningMaterialGeneratorProvider = Provider<LearningMaterialGenerator>(
   (ref) => LearningMaterialGenerator(
     llm: ref.watch(structuredLlmClientProvider),
     space: SpaceId.guest(),
     prompts: ref.watch(learningMaterialPromptsProvider),
     decoder: const ChunkDraftDecoder(),
+    outputModes: ref.watch(learningGenerationOutputModesProvider),
   ),
 );
 

@@ -20,6 +20,7 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/genera
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_retry_policy.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
@@ -380,6 +381,7 @@ class ScriptedTaskRunnerExecutor
   final LearningMaterialGenerator Function(
     LearningGenerationTaskModelSnapshot model,
     String? apiKey,
+    StructuredOutputModeCache outputModes,
   )
   generatorFactory;
   final LearningMaterialChunker chunker;

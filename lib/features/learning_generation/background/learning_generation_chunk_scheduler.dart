@@ -10,23 +10,27 @@ import '../data/learning_material_generator.dart';
 import '../domain/chunk_draft_models.dart';
 import '../domain/generation_call_counts.dart';
 import '../domain/generation_chunk_checkpoint.dart';
+import '../domain/generation_gap_models.dart';
 import '../domain/generation_failure.dart';
 import '../domain/word_extraction_models.dart';
 
 import '../domain/learning_generation_errors.dart';
 import '../domain/learning_material_chunker.dart';
 import '../domain/reviewed_chunk_draft.dart';
+import '../domain/word_component_repair.dart';
+import '../domain/word_draft_assembler.dart';
+import '../domain/word_generation_contracts.dart';
 import 'learning_generation_task_models.dart';
 import 'learning_generation_task_store.dart';
 
-/// Runs checkpointed chunk generation with the product retry policy.
+/// Runs decomposed component generation with the product retry policy.
 ///
-/// Each chunk runs the two-stage word pipeline: extract the word list, then
-/// generate and review every word sequentially, assembling the chunk draft
-/// locally. The scheduler never retries rate limits, server faults, uncertain
-/// network outcomes, configuration errors, or malformed output. Only a network
-/// failure proven to happen before send is retried, once per word (segment
-/// level for the extraction call), after the persisted policy delay.
+/// Each chunk extracts its word list, then runs `core -> questions ->
+/// assembly -> review` for every word. Format failures are recovered inside
+/// one component (targeted repair, then clean regeneration, then a per-word
+/// skip); provider availability failures still pause the whole task. Only a
+/// network failure proven to happen before send is retried, once per word
+/// (segment level for extraction), after the persisted policy delay.
 ///
 /// A persisted repair checkpoint is resumed at most [maxResumeRepairAttempts]
 /// times. After that its context is discarded and the failed stage runs fresh,
@@ -47,7 +51,7 @@ class LearningGenerationChunkScheduler {
 
   Future<LearningGenerationTaskSnapshot> run({
     required LearningGenerationTaskSnapshot snapshot,
-    required CheckpointedChunkGenerator generator,
+    required ComponentChunkGenerator generator,
     required LearningGenerationTaskStore store,
     required LearningGenerationTaskControl control,
     required void Function(LearningGenerationTaskProgress) onProgress,
@@ -83,7 +87,7 @@ class _SchedulerRun {
        _maxResumeRepairAttempts = math.max(0, maxResumeRepairAttempts);
 
   final LearningGenerationTaskSnapshot snapshot;
-  final CheckpointedChunkGenerator generator;
+  final ComponentChunkGenerator generator;
   final LearningGenerationTaskStore store;
   final LearningGenerationTaskControl control;
   final void Function(LearningGenerationTaskProgress) onProgress;
@@ -376,7 +380,7 @@ class _SchedulerRun {
     try {
       await _ensureExtraction(index, chunk);
       await _ensureWordDrafts(index, chunk);
-      await _assembleChunkDraft(index);
+      await _assembleChunkDraftV2(index);
     } on _StageFailure catch (stageFailure) {
       throw await _failStage(index, stageFailure);
     }
@@ -481,15 +485,18 @@ class _SchedulerRun {
   Future<void> _ensureWordDrafts(int index, LearningMaterialChunk chunk) async {
     while (true) {
       final wordIndex = _checkpoints[index]!.wordStates.indexWhere(
-        (state) => state.reviewed == null,
+        (state) =>
+            state.status == GenerationWordStatus.pending &&
+            state.reviewed == null,
       );
       if (wordIndex < 0) {
         return;
       }
-      await _processWord(index, chunk, wordIndex);
+      await _processWordV2(index, chunk, wordIndex);
     }
   }
 
+  // ignore: unused_element
   Future<void> _processWord(
     int index,
     LearningMaterialChunk chunk,
@@ -714,6 +721,7 @@ class _SchedulerRun {
   /// Assembly stage: build the chunk draft locally from the per-word states,
   /// in extraction order, and store it as the segment-completion marker
   /// (unchanged `reviewedDraft != null` predicate).
+  // ignore: unused_element
   Future<void> _assembleChunkDraft(int index) async {
     final checkpoint = _checkpoints[index]!;
     final extraction = checkpoint.extraction;
@@ -775,6 +783,726 @@ class _SchedulerRun {
   /// Persists a failed generator call on the right checkpoint (the word for
   /// word-level failures, the chunk for extraction-stage ones) and returns
   /// the failure the retry machinery acts on.
+  Future<_WordPipelineResult> _processWordV2(
+    int index,
+    LearningMaterialChunk chunk,
+    int wordIndex,
+  ) async {
+    final extracted = _checkpoints[index]!.wordStates[wordIndex].word;
+    final ct = cancelToken;
+    var core = _checkpoints[index]!.wordStates[wordIndex].core;
+    if (core == null) {
+      final state = _checkpoints[index]!.wordStates[wordIndex];
+      final recovered = await _recoverComponent<WordCoreDraft>(
+        index: index,
+        wordIndex: wordIndex,
+        component: WordGenerationComponent.core,
+        initialRepair: _repairFor(state, WordGenerationComponent.core),
+        repairTargetKeys: const {},
+        call: (repair) async {
+          _bumpGenerationAttempt(index, wordIndex);
+          await _persist();
+          return _runComponentAttempt<WordCoreDraft>(
+            index: index,
+            wordIndex: wordIndex,
+            initialStage: repair == null
+                ? LearningGenerationStage.generating
+                : LearningGenerationStage.repairing,
+            primaryCategory: repair == null
+                ? GenerationCallCategory.wordGeneration
+                : GenerationCallCategory.wordGenerationRepair,
+            call: (onCall, onResult) => generator.generateWordCore(
+              chunk: chunk,
+              word: extracted,
+              fixedLanguage: _fixedLanguage,
+              cancelToken: ct,
+              onCall: onCall,
+              onResult: onResult,
+              repair: repair,
+            ),
+          );
+        },
+        persistRepair: (repair) async {
+          _setComponentRepair(
+            index,
+            wordIndex,
+            WordGenerationComponent.core,
+            repair,
+          );
+          await _persist();
+        },
+      );
+      if (recovered == null) {
+        return _skipWord(index, wordIndex, WordSkipReason.coreInvalid);
+      }
+      core = recovered;
+      _setWordState(index, wordIndex, (state) => state.copyWith(core: core));
+      await _persist();
+    }
+
+    final questionFailure = await _fillQuestionGaps(
+      index: index,
+      chunk: chunk,
+      wordIndex: wordIndex,
+      core: core,
+    );
+    if (questionFailure != null) {
+      return _skipWord(index, wordIndex, questionFailure);
+    }
+
+    final assembledState = _checkpoints[index]!.wordStates[wordIndex];
+    final assembly = assembleWordDraft(
+      core: core,
+      questions: assembledState.questions,
+    );
+    final assembled = assembly.word;
+    if (assembled == null) {
+      return _skipWord(index, wordIndex, WordSkipReason.assemblyInvalid);
+    }
+    // Persist the pre-correction word before the non-blocking review call.
+    _setWordState(
+      index,
+      wordIndex,
+      (state) => state.copyWith(
+        questions: assembled.questions,
+        initial: assembled,
+        clearFailure: true,
+        clearNextAutoRetryAt: true,
+      ),
+    );
+    await _persist();
+
+    var reviewedWord = assembled;
+    WordReviewResult? reviewResult;
+    final reviewAttempt = await _reviewComponent(
+      index: index,
+      wordIndex: wordIndex,
+      chunk: chunk,
+      word: assembled,
+    );
+    if (reviewAttempt.formatFailure) {
+      _recordReviewWarning();
+    } else {
+      reviewResult = reviewAttempt.value;
+      if (reviewResult?.verdict == WordReviewVerdict.fixable) {
+        final correction = await _regenerateAfterReview(
+          index: index,
+          chunk: chunk,
+          wordIndex: wordIndex,
+          core: core,
+        );
+        if (correction == null) {
+          // Regeneration may have advanced the core before question recovery
+          // failed. Restore the still-valid pre-correction components so the
+          // completed word and its checkpoint cannot diverge.
+          _setWordState(
+            index,
+            wordIndex,
+            (state) =>
+                state.copyWith(core: core, questions: assembled.questions),
+          );
+          await _persist();
+          _recordReviewWarning();
+        } else {
+          reviewedWord = correction.word;
+          reviewResult = correction.review;
+          if (reviewResult?.verdict == WordReviewVerdict.fixable) {
+            _recordReviewWarning();
+          }
+        }
+      }
+    }
+
+    _setWordState(
+      index,
+      wordIndex,
+      (state) => state.copyWith(
+        reviewed: reviewedWord,
+        review: reviewResult,
+        clearReview: reviewResult == null,
+        status: GenerationWordStatus.completed,
+        clearFailure: true,
+        clearNextAutoRetryAt: true,
+      ),
+    );
+    await _persist();
+    return _WordPipelineResult.completed(reviewedWord);
+  }
+
+  /// Regenerates the core and its questions for a fixable review, then runs
+  /// one non-blocking confirmation review. Availability failures escape.
+  Future<_ReviewedCorrection?> _regenerateAfterReview({
+    required int index,
+    required LearningMaterialChunk chunk,
+    required int wordIndex,
+    required WordCoreDraft core,
+  }) async {
+    final extracted = _checkpoints[index]!.wordStates[wordIndex].word;
+    final ct = cancelToken;
+    final state = _checkpoints[index]!.wordStates[wordIndex];
+    final corrected = await _recoverComponent<WordCoreDraft>(
+      index: index,
+      wordIndex: wordIndex,
+      component: WordGenerationComponent.core,
+      initialRepair: _repairFor(state, WordGenerationComponent.core),
+      repairTargetKeys: const {},
+      call: (repair) async {
+        _bumpGenerationAttempt(index, wordIndex);
+        await _persist();
+        return _runComponentAttempt<WordCoreDraft>(
+          index: index,
+          wordIndex: wordIndex,
+          initialStage: repair == null
+              ? LearningGenerationStage.generating
+              : LearningGenerationStage.repairing,
+          primaryCategory: repair == null
+              ? GenerationCallCategory.wordGeneration
+              : GenerationCallCategory.wordGenerationRepair,
+          call: (onCall, onResult) => generator.generateWordCore(
+            chunk: chunk,
+            word: extracted,
+            fixedLanguage: _fixedLanguage,
+            cancelToken: ct,
+            onCall: onCall,
+            onResult: onResult,
+            repair: repair,
+          ),
+        );
+      },
+      persistRepair: (repair) async {
+        _setComponentRepair(
+          index,
+          wordIndex,
+          WordGenerationComponent.core,
+          repair,
+        );
+        await _persist();
+      },
+    );
+    if (corrected == null) {
+      return null;
+    }
+    // A changed headword, form set or senseKey invalidates every earlier
+    // question, so the whole question batch is regenerated locally.
+    _setWordState(
+      index,
+      wordIndex,
+      (state) => state.copyWith(core: corrected, questions: const []),
+    );
+    await _persist();
+    final questionFailure = await _fillQuestionGaps(
+      index: index,
+      chunk: chunk,
+      wordIndex: wordIndex,
+      core: corrected,
+      replaceQuestions: true,
+    );
+    if (questionFailure != null) {
+      return null;
+    }
+    final assembly = assembleWordDraft(
+      core: corrected,
+      questions: _checkpoints[index]!.wordStates[wordIndex].questions,
+    );
+    final correctedWord = assembly.word;
+    if (correctedWord == null) {
+      return null;
+    }
+    final confirmation = await _reviewComponent(
+      index: index,
+      wordIndex: wordIndex,
+      chunk: chunk,
+      word: correctedWord,
+    );
+    return _ReviewedCorrection(
+      word: correctedWord,
+      review: confirmation.formatFailure ? null : confirmation.value,
+    );
+  }
+
+  /// Adds locally valid questions until coverage is complete. A general gap
+  /// triggers a full batch regeneration with every form key; the empty gap
+  /// sentinel is never passed back to the generator.
+  Future<WordSkipReason?> _fillQuestionGaps({
+    required int index,
+    required LearningMaterialChunk chunk,
+    required int wordIndex,
+    required WordCoreDraft core,
+    bool replaceQuestions = false,
+  }) async {
+    final ct = cancelToken;
+    var questions = _checkpoints[index]!.wordStates[wordIndex].questions;
+    if (replaceQuestions) {
+      _setWordState(
+        index,
+        wordIndex,
+        (state) => state.copyWith(questions: const []),
+      );
+      await _persist();
+    }
+    if (!replaceQuestions &&
+        _checkpoints[index]!.wordStates[wordIndex].questions.isEmpty) {
+      // The first request always asks for a complete batch; only later
+      // requests are narrowed to locally computed gaps.
+      final state = _checkpoints[index]!.wordStates[wordIndex];
+      final initial = await _recoverComponent<QuestionBatchDecodeResult>(
+        index: index,
+        wordIndex: wordIndex,
+        component: WordGenerationComponent.questions,
+        initialRepair: _repairFor(state, WordGenerationComponent.questions),
+        repairTargetKeys: const {},
+        call: (repair) async {
+          _bumpGenerationAttempt(index, wordIndex);
+          await _persist();
+          return _runComponentAttempt<QuestionBatchDecodeResult>(
+            index: index,
+            wordIndex: wordIndex,
+            initialStage: repair == null
+                ? LearningGenerationStage.generating
+                : LearningGenerationStage.repairing,
+            primaryCategory: repair == null
+                ? GenerationCallCategory.wordGeneration
+                : GenerationCallCategory.wordGenerationRepair,
+            call: (onCall, onResult) => generator.generateQuestions(
+              chunk: chunk,
+              core: core,
+              targetFormKeys: const {},
+              existingQuestions: const [],
+              cancelToken: ct,
+              onCall: onCall,
+              onResult: onResult,
+              repair: repair,
+            ),
+          );
+        },
+        persistRepair: (repair) async {
+          _setComponentRepair(
+            index,
+            wordIndex,
+            WordGenerationComponent.questions,
+            repair,
+          );
+          await _persist();
+        },
+      );
+      if (initial == null) {
+        return WordSkipReason.questionCoverageInvalid;
+      }
+      questions = deduplicateQuestions(initial.questions);
+      _setWordState(
+        index,
+        wordIndex,
+        (state) => state.copyWith(questions: questions),
+      );
+      await _persist();
+    }
+    final forms = <LearningForm>[core.baseForm, ...core.alternateForms];
+    final maxGapCalls = forms.length + 2;
+    var gapCalls = 0;
+    while (true) {
+      final assembly = assembleWordDraft(core: core, questions: questions);
+      final assembled = assembly.word;
+      if (assembled == null) {
+        return WordSkipReason.assemblyInvalid;
+      }
+      questions = assembled.questions;
+      if (assembly.gaps.isEmpty && assembly.issues.isEmpty) {
+        _setWordState(
+          index,
+          wordIndex,
+          (state) => state.copyWith(questions: questions),
+        );
+        await _persist();
+        return null;
+      }
+      if (assembly.gaps.isEmpty || gapCalls >= maxGapCalls) {
+        return WordSkipReason.questionCoverageInvalid;
+      }
+
+      // A general shortfall invalidates the whole batch; handle it before
+      // individual forms so its recovery never uses the empty gap sentinel.
+      final gap = assembly.gaps.firstWhere(
+        (candidate) => candidate.isGeneralGap,
+        orElse: () => assembly.gaps.first,
+      );
+      final fullBatch = gap.isGeneralGap;
+      final targetFormKeys = fullBatch
+          ? forms.map((form) => form.key).toSet()
+          : <String>{gap.formKey};
+      final existingQuestions = fullBatch
+          ? const <ChunkQuestionDraft>[]
+          : questions;
+      gapCalls++;
+      final state = _checkpoints[index]!.wordStates[wordIndex];
+      final batch = await _recoverComponent<QuestionBatchDecodeResult>(
+        index: index,
+        wordIndex: wordIndex,
+        component: WordGenerationComponent.questions,
+        initialRepair: _repairFor(state, WordGenerationComponent.questions),
+        repairTargetKeys: targetFormKeys,
+        call: (repair) async {
+          _bumpGenerationAttempt(index, wordIndex);
+          await _persist();
+          return _runComponentAttempt<QuestionBatchDecodeResult>(
+            index: index,
+            wordIndex: wordIndex,
+            initialStage: LearningGenerationStage.generating,
+            primaryCategory: repair == null
+                ? GenerationCallCategory.wordGeneration
+                : GenerationCallCategory.wordGenerationRepair,
+            call: (onCall, onResult) => generator.generateQuestions(
+              chunk: chunk,
+              core: core,
+              targetFormKeys: targetFormKeys,
+              existingQuestions: existingQuestions,
+              cancelToken: ct,
+              onCall: onCall,
+              onResult: onResult,
+              repair: repair,
+            ),
+          );
+        },
+        persistRepair: (repair) async {
+          _setComponentRepair(
+            index,
+            wordIndex,
+            WordGenerationComponent.questions,
+            repair,
+          );
+          await _persist();
+        },
+      );
+      if (batch == null) {
+        return WordSkipReason.questionCoverageInvalid;
+      }
+      questions = deduplicateQuestions([
+        ...existingQuestions,
+        ...batch.questions,
+      ]);
+      _setWordState(
+        index,
+        wordIndex,
+        (state) => state.copyWith(questions: questions),
+      );
+      await _persist();
+    }
+  }
+
+  Future<_ReviewAttempt> _reviewComponent({
+    required int index,
+    required int wordIndex,
+    required LearningMaterialChunk chunk,
+    required ChunkWordDraft word,
+  }) async {
+    final ct = cancelToken;
+    _bumpReviewAttempt(index, wordIndex);
+    await _persist();
+    final attempt = await _runComponentAttempt<WordReviewResult>(
+      index: index,
+      wordIndex: wordIndex,
+      initialStage: LearningGenerationStage.reviewing,
+      call: (onCall, onResult) => generator.reviewAssembledWord(
+        chunk: chunk,
+        word: word,
+        cancelToken: ct,
+        onCall: onCall,
+        onResult: onResult,
+      ),
+    );
+    if (attempt.failure != null) {
+      if (!_isFormatFailure(attempt.failure!.error)) {
+        throw attempt.failure!;
+      }
+      _accumulateValidationIssues(attempt.failure!.error.issues);
+      return const _ReviewAttempt(value: null, formatFailure: true);
+    }
+    return _ReviewAttempt(value: attempt.value, formatFailure: false);
+  }
+
+  /// Initial -> targeted repair -> clean regeneration for one component.
+  /// Provider availability failures escape as [_StageFailure]; format failures
+  /// are confined to the component and end in a skipped word.
+  Future<T?> _recoverComponent<T>({
+    required int index,
+    required int wordIndex,
+    required WordGenerationComponent component,
+    required WordComponentRepair? initialRepair,
+    required Set<String> repairTargetKeys,
+    required Future<_ComponentAttempt<T>> Function(WordComponentRepair? repair)
+    call,
+    required Future<void> Function(WordComponentRepair? repair) persistRepair,
+  }) async {
+    var repair = initialRepair;
+    var repairUsed = repair != null;
+    var freshUsed = false;
+    while (true) {
+      final attempt = await call(repair);
+      if (attempt.failure == null) {
+        if (repair != null) {
+          await persistRepair(null);
+        }
+        return attempt.value;
+      }
+      final error = attempt.failure!.error;
+      if (!_isFormatFailure(error)) {
+        throw attempt.failure!;
+      }
+      _accumulateValidationIssues(error.issues);
+      if (repair != null) {
+        await persistRepair(null);
+        repair = null;
+        if (freshUsed) {
+          return null;
+        }
+        freshUsed = true;
+        continue;
+      }
+      if (!repairUsed &&
+          attempt.result.finishReason != StructuredLlmFinishReason.length) {
+        repairUsed = true;
+        repair = WordComponentRepair(
+          component: component,
+          invalidRawText: attempt.result.rawText,
+          invalidValue: attempt.result.value,
+          errors: error.issues,
+          targetFormKeys: Set<String>.of(repairTargetKeys),
+        );
+        await persistRepair(repair);
+        continue;
+      }
+      if (freshUsed) {
+        return null;
+      }
+      repairUsed = true;
+      freshUsed = true;
+    }
+  }
+
+  Future<_ComponentAttempt<T>> _runComponentAttempt<T>({
+    required int index,
+    required int? wordIndex,
+    required LearningGenerationStage initialStage,
+    GenerationCallCategory? primaryCategory,
+    required Future<T> Function(
+      StructuredLlmCallObserver onCall,
+      void Function(StructuredLlmResult result) onResult,
+    )
+    call,
+  }) async {
+    var result = const StructuredLlmResult(value: null, rawText: '');
+    try {
+      final value = await _runGeneratorCall(
+        index: index,
+        wordIndex: wordIndex,
+        initialStage: initialStage,
+        call: (stage) => call(
+          _observer(
+            primaryCategory: primaryCategory ?? _categoryForStage(initialStage),
+          ),
+          (next) => result = next,
+        ),
+      );
+      return _ComponentAttempt(value: value, result: result);
+    } on _StageFailure catch (failure) {
+      return _ComponentAttempt(failure: failure, result: result);
+    }
+  }
+
+  Future<_WordPipelineResult> _skipWord(
+    int index,
+    int wordIndex,
+    WordSkipReason reason,
+  ) async {
+    final state = _checkpoints[index]!.wordStates[wordIndex];
+    _setWordState(
+      index,
+      wordIndex,
+      (state) => state.copyWith(
+        status: GenerationWordStatus.skipped,
+        skipReason: reason,
+        clearFailure: true,
+        clearNextAutoRetryAt: true,
+      ),
+    );
+    final skipped = SkippedGeneratedWord(
+      headword: state.word.headword,
+      chunkIndex: index,
+      stage: reason == WordSkipReason.questionCoverageInvalid
+          ? LearningGenerationStage.reviewing
+          : LearningGenerationStage.generating,
+      reason: reason,
+    );
+    if (!_current.skippedWords.contains(skipped)) {
+      _current = _current.copyWith(
+        skippedWords: [..._current.skippedWords, skipped],
+      );
+    }
+    await _persist();
+    return _WordPipelineResult.skipped(reason);
+  }
+
+  /// Builds the chunk draft locally from completed words and records an
+  /// all-skipped chunk as a safe gap instead of throwing out of the worker.
+  Future<void> _assembleChunkDraftV2(int index) async {
+    final checkpoint = _checkpoints[index]!;
+    final extraction = checkpoint.extraction;
+    if (extraction == null) {
+      throw _StageFailure(
+        error: LearningGenerationException(
+          LearningGenerationFailureKind.unknown,
+        ),
+        stage: LearningGenerationStage.generating,
+      );
+    }
+    final reviewedWords = <ChunkWordDraft>[];
+    final initialWords = <ChunkWordDraft>[];
+    for (final state in checkpoint.wordStates) {
+      final reviewed = state.reviewed;
+      if (reviewed == null) {
+        continue;
+      }
+      reviewedWords.add(reviewed);
+      initialWords.add(state.initial ?? reviewed);
+    }
+    if (checkpoint.wordStates.isNotEmpty && reviewedWords.isEmpty) {
+      final firstSkip = checkpoint.wordStates.firstWhere(
+        (state) => state.status == GenerationWordStatus.skipped,
+        orElse: () => checkpoint.wordStates.first,
+      );
+      final skippedChunk = SkippedGeneratedChunk(
+        chunkIndex: index,
+        stage: LearningGenerationStage.generating,
+        reason: firstSkip.skipReason?.name ?? defaultSkippedChunkReason,
+      );
+      if (!_current.skippedChunks.contains(skippedChunk)) {
+        _current = _current.copyWith(
+          skippedChunks: [..._current.skippedChunks, skippedChunk],
+        );
+      }
+    }
+    final reviewed = ChunkDraft(
+      title: extraction.title,
+      description: extraction.description,
+      language: extraction.language,
+      words: reviewedWords,
+    );
+    final initial = ChunkDraft(
+      title: extraction.title,
+      description: extraction.description,
+      language: extraction.language,
+      words: initialWords,
+    );
+    _replaceCheckpoint(
+      index,
+      _copyCheckpoint(
+        checkpoint,
+        reviewedDraft: ReviewedChunkDraft(initial: initial, reviewed: reviewed),
+        wordStates: [
+          for (final state in checkpoint.wordStates)
+            state.copyWith(clearFailure: true, clearNextAutoRetryAt: true),
+        ],
+        clearFailure: true,
+        clearNextAutoRetryAt: true,
+      ),
+    );
+    await _persist();
+    _stage = LearningGenerationStage.generating;
+    _emit();
+  }
+
+  WordComponentRepair? _repairFor(
+    GenerationWordCheckpoint state,
+    WordGenerationComponent component,
+  ) {
+    for (final repair in state.repairContexts.reversed) {
+      if (repair.component == component) {
+        return repair;
+      }
+    }
+    return null;
+  }
+
+  void _setComponentRepair(
+    int index,
+    int wordIndex,
+    WordGenerationComponent component,
+    WordComponentRepair? repair,
+  ) {
+    _setWordState(
+      index,
+      wordIndex,
+      (state) => state.copyWith(
+        repairContexts: [
+          for (final existing in state.repairContexts)
+            if (existing.component != component) existing,
+          if (repair != null) repair,
+        ],
+      ),
+    );
+  }
+
+  void _bumpGenerationAttempt(int index, int wordIndex) {
+    final checkpoint = _checkpoints[index]!;
+    _replaceCheckpoint(
+      index,
+      _copyCheckpoint(
+        checkpoint,
+        generationAttempts: checkpoint.generationAttempts + 1,
+        wordStates: [
+          for (var i = 0; i < checkpoint.wordStates.length; i++)
+            i == wordIndex
+                ? checkpoint.wordStates[i].copyWith(
+                    attempts: checkpoint.wordStates[i].attempts + 1,
+                  )
+                : checkpoint.wordStates[i],
+        ],
+      ),
+    );
+  }
+
+  void _bumpReviewAttempt(int index, int wordIndex) {
+    final checkpoint = _checkpoints[index]!;
+    _replaceCheckpoint(
+      index,
+      _copyCheckpoint(
+        checkpoint,
+        reviewAttempts: checkpoint.reviewAttempts + 1,
+        wordStates: [
+          for (var i = 0; i < checkpoint.wordStates.length; i++)
+            i == wordIndex
+                ? checkpoint.wordStates[i].copyWith(
+                    attempts: checkpoint.wordStates[i].attempts + 1,
+                  )
+                : checkpoint.wordStates[i],
+        ],
+      ),
+    );
+  }
+
+  void _recordReviewWarning() {
+    _accumulateValidationIssues(const [
+      LearningValidationError(path: 'review', message: 'Review unavailable.'),
+    ]);
+  }
+
+  static bool _isFormatFailure(LearningGenerationException error) {
+    return error.kind == LearningGenerationFailureKind.invalidJson ||
+        error.kind == LearningGenerationFailureKind.schemaInvalid;
+  }
+
+  static GenerationCallCategory _categoryForStage(
+    LearningGenerationStage stage,
+  ) {
+    return switch (stage) {
+      LearningGenerationStage.reviewing ||
+      LearningGenerationStage.merging ||
+      LearningGenerationStage.validating =>
+        GenerationCallCategory.manualWordReview,
+      LearningGenerationStage.extracting => GenerationCallCategory.extraction,
+      _ => GenerationCallCategory.wordGeneration,
+    };
+  }
+
   Future<_ChunkFailure> _failStage(
     int index,
     _StageFailure stageFailure,
@@ -946,7 +1674,7 @@ class _SchedulerRun {
   }) {
     var primaryCalls = 0;
     return (kind) {
-      if (kind == StructuredLlmCallKind.jsonOnlyFallback) {
+      if (kind != StructuredLlmCallKind.primary) {
         _incrementCall(GenerationCallCategory.compatibilityFallback);
         return;
       }
@@ -1553,7 +2281,23 @@ class _SchedulerRun {
   }
 
   Future<void> _persist() {
-    final value = _current;
+    // The task-scoped cache is the only source of truth for successful
+    // structured-output modes; every persisted checkpoint carries it forward.
+    final modes = <String, StructuredOutputMode>{};
+    for (final entry in generator.outputModes.toJson().entries) {
+      final name = entry.value;
+      if (name is! String) {
+        continue;
+      }
+      for (final mode in StructuredOutputMode.values) {
+        if (mode.name == name) {
+          modes[entry.key] = mode;
+          break;
+        }
+      }
+    }
+    final value = _current.copyWith(structuredOutputModes: modes);
+    _current = value;
     _writeChain = _writeChain.then((_) => store.writeSnapshot(value));
     return _writeChain;
   }
@@ -1564,6 +2308,49 @@ class _SchedulerRun {
     }
     return current;
   }
+}
+
+/// Private outcome of one word's component pipeline.
+sealed class _WordPipelineResult {
+  const _WordPipelineResult();
+
+  factory _WordPipelineResult.completed(ChunkWordDraft word) =>
+      _WordPipelineCompleted(word);
+
+  factory _WordPipelineResult.skipped(WordSkipReason reason) =>
+      _WordPipelineSkipped(reason);
+}
+
+final class _WordPipelineCompleted extends _WordPipelineResult {
+  const _WordPipelineCompleted(this.word) : super();
+  final ChunkWordDraft word;
+}
+
+final class _WordPipelineSkipped extends _WordPipelineResult {
+  const _WordPipelineSkipped(this.reason) : super();
+  final WordSkipReason reason;
+}
+
+class _ComponentAttempt<T> {
+  const _ComponentAttempt({this.value, this.failure, required this.result});
+
+  final T? value;
+  final _StageFailure? failure;
+  final StructuredLlmResult result;
+}
+
+class _ReviewAttempt {
+  const _ReviewAttempt({required this.value, required this.formatFailure});
+
+  final WordReviewResult? value;
+  final bool formatFailure;
+}
+
+class _ReviewedCorrection {
+  const _ReviewedCorrection({required this.word, required this.review});
+
+  final ChunkWordDraft word;
+  final WordReviewResult? review;
 }
 
 enum _RetryWaitResult { retried, stopped, cancelled }

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import '../../../core/io/device_file_gateway.dart';
+import '../../local_ai/domain/structured_llm_models.dart';
 import '../data/learning_material_generator.dart';
 import '../data/learning_material_reader.dart';
 import '../domain/learning_generation_errors.dart';
@@ -30,6 +31,7 @@ class LearningGenerationTaskRunner {
   final LearningMaterialGenerator Function(
     LearningGenerationTaskModelSnapshot model,
     String? apiKey,
+    StructuredOutputModeCache outputModes,
   )
   generatorFactory;
   final Future<String?> Function(LearningGenerationTaskModelSnapshot model)
@@ -125,7 +127,11 @@ class LearningGenerationTaskRunner {
         );
       }
 
-      final generator = generatorFactory(current.model, apiKey);
+      final outputModes = StructuredOutputModeCache.fromJson({
+        for (final entry in current.structuredOutputModes.entries)
+          entry.key: entry.value.name,
+      });
+      final generator = generatorFactory(current.model, apiKey, outputModes);
       if (cancelToken.isCancelled) {
         return await _cancelOutcome(
           current,

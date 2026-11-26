@@ -146,7 +146,8 @@ void main() {
     final handler = LearningGenerationTaskHandler(
       executor: ScriptedTaskRunnerExecutor(
         store: store,
-        generatorFactory: (model, apiKey) => _FailingBeforeSendGenerator(),
+        generatorFactory: (model, apiKey, outputModes) =>
+            _FailingBeforeSendGenerator(),
       ),
       taskIdReader: () async => 'learning.test',
       messageSender: messages.add,
@@ -771,8 +772,12 @@ class _FailingBeforeSendGenerator implements LearningMaterialGenerator {
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
-    throw UnimplementedError();
+    throw LearningGenerationException(
+      LearningGenerationFailureKind.network,
+      requestDefinitelyNotSent: true,
+    );
   }
 
   @override
@@ -784,6 +789,7 @@ class _FailingBeforeSendGenerator implements LearningMaterialGenerator {
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
     throw UnimplementedError();
   }
@@ -794,6 +800,7 @@ class _FailingBeforeSendGenerator implements LearningMaterialGenerator {
     required ChunkWordDraft word,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
     throw UnimplementedError();
   }

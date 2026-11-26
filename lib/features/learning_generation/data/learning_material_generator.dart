@@ -126,6 +126,7 @@ abstract interface class ComponentChunkGenerator
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
   });
 
   Future<QuestionBatchDecodeResult> generateQuestions({
@@ -136,6 +137,7 @@ abstract interface class ComponentChunkGenerator
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
   });
 
   Future<WordReviewResult> reviewAssembledWord({
@@ -143,6 +145,7 @@ abstract interface class ComponentChunkGenerator
     required ChunkWordDraft word,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    void Function(StructuredLlmResult result)? onResult,
   });
 }
 
@@ -645,6 +648,7 @@ class LearningMaterialGenerator
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
     _requireRepairComponent(repair, WordGenerationComponent.core);
     final output = await _completeComponent(
@@ -667,6 +671,7 @@ class LearningMaterialGenerator
       cancelToken: cancelToken,
       onCall: onCall,
     );
+    onResult?.call(output);
     try {
       return const WordCoreDecoder().decode(output.value ?? output.rawText);
     } on LearningFormatException catch (error) {
@@ -684,6 +689,7 @@ class LearningMaterialGenerator
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
     _requireRepairComponent(repair, WordGenerationComponent.questions);
     final messages = repair != null
@@ -715,6 +721,7 @@ class LearningMaterialGenerator
       cancelToken: cancelToken,
       onCall: onCall,
     );
+    onResult?.call(output);
     try {
       return const QuestionBatchDecoder().decode(
         output.value ?? output.rawText,
@@ -737,6 +744,7 @@ class LearningMaterialGenerator
     required ChunkWordDraft word,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    void Function(StructuredLlmResult result)? onResult,
   }) async {
     final output = await _completeComponent(
       this,
@@ -746,6 +754,7 @@ class LearningMaterialGenerator
       cancelToken: cancelToken,
       onCall: onCall,
     );
+    onResult?.call(output);
     try {
       return const WordReviewDecoder().decode(output.value ?? output.rawText);
     } on LearningFormatException catch (error) {

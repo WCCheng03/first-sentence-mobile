@@ -180,6 +180,35 @@ void main() {
     expect(store.snapshot!.phase, LearningGenerationTaskPhase.paused);
     expect(store.snapshot!.chunks, hasLength(2));
   });
+
+  test('factory receives the persisted structured-output cache', () async {
+    final keys = _KeyCapture();
+    final snapshot = _snapshot(
+      chunks: _chunks(),
+      structuredOutputModes: {
+        'learning_word_core': StructuredOutputMode.toolCall,
+      },
+    );
+    final store = _MemoryTaskStore(snapshot: snapshot);
+
+    await _runner(
+      store: store,
+      scheduler: _FakeScheduler(),
+      keys: keys,
+      chunker: chunker,
+    ).run(
+      snapshot: snapshot,
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(
+      keys.outputModes?.modeFor('learning_word_core'),
+      StructuredOutputMode.toolCall,
+    );
+  });
+
   test('forwards the in-memory stop control to the scheduler', () async {
     final scheduler = _FakeScheduler();
     final control = LearningGenerationTaskControl();
@@ -238,10 +267,11 @@ LearningGenerationTaskRunner _runner({
     reader: DefaultLearningMaterialReader(),
     chunker: chunker,
     scheduler: scheduler,
-    generatorFactory: (model, apiKey) {
+    generatorFactory: (model, apiKey, outputModes) {
       keys.factoryCalls++;
       keys.modelProfileId = model.profileId;
       keys.apiKey = apiKey;
+      keys.outputModes = outputModes;
       return LearningMaterialGenerator(
         llm: const _UnusedStructuredLlmClient(),
         space: SpaceId.guest(),
@@ -260,6 +290,7 @@ LearningGenerationTaskRunner _runner({
 LearningGenerationTaskSnapshot _snapshot({
   List<LearningMaterialChunk> chunks = const [],
   List<CompletedLearningChunk> completedChunks = const [],
+  Map<String, StructuredOutputMode> structuredOutputModes = const {},
 }) {
   final now = DateTime.utc(2026, 10, 28);
   return LearningGenerationTaskSnapshot(
@@ -289,6 +320,7 @@ LearningGenerationTaskSnapshot _snapshot({
     sourceFileName: 'notes.txt',
     chunks: chunks,
     completedChunks: completedChunks,
+    structuredOutputModes: structuredOutputModes,
   );
 }
 
@@ -337,6 +369,7 @@ class _KeyCapture {
   int factoryCalls = 0;
   String? modelProfileId;
   String? apiKey;
+  StructuredOutputModeCache? outputModes;
 }
 
 class _FakeScheduler extends LearningGenerationChunkScheduler {

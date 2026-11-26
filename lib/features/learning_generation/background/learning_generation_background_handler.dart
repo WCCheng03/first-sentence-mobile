@@ -383,7 +383,7 @@ class EncryptedLearningGenerationBackgroundExecutor
       reader: DefaultLearningMaterialReader(),
       chunker: const LearningMaterialChunker(),
       scheduler: const LearningGenerationChunkScheduler(),
-      generatorFactory: (model, apiKey) {
+      generatorFactory: (model, apiKey, outputModes) {
         return LearningMaterialGenerator(
           llm: PinnedStructuredLlmClient(
             profile: model.toProfile(),
@@ -392,6 +392,7 @@ class EncryptedLearningGenerationBackgroundExecutor
           space: model.spaceId,
           prompts: const LearningMaterialPrompts(),
           decoder: const ChunkDraftDecoder(),
+          outputModes: outputModes,
         );
       },
       apiKeyReader: (model) => keyStore.read(model.spaceId, model.profileId),

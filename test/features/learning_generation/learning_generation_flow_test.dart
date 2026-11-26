@@ -371,7 +371,7 @@ void main() {
                 ),
               ),
               chunker: const LearningMaterialChunker(targetChars: 20),
-              generatorFactory: (model, apiKey) {
+              generatorFactory: (model, apiKey, outputModes) {
                 final draft = const ChunkDraftDecoder().decode(
                   _singleWordChunkMap(),
                 );
