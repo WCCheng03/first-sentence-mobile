@@ -16,33 +16,35 @@ class LlmJsonObjectParser {
   /// Returns a JSON object, or null for arrays, scalars and invalid JSON.
   ///
   /// Tolerated shapes, in order:
-  /// 1. A bare JSON object, optionally wrapped in a single Markdown code
+  /// 1. A leading BOM and surrounding whitespace are ignored.
+  /// 2. A bare JSON object, optionally wrapped in a single Markdown code
   ///    fence, with no other non-whitespace text around it.
-  /// 2. The same shape after removing `<think>...</think>` blocks.
-  /// 3. When `<think>` tags are present but the above still fails, the first
-  ///    balanced JSON object found anywhere in the raw text (for example the
-  ///    answer embedded inside a think block or fenced after stray prose).
+  /// 3. The same shape after removing `<think>...</think>` blocks.
+  /// 4. The highest-scoring balanced JSON object found anywhere else in the
+  ///    text, using [expectedRootKeys]. Equal scores select the later object.
   ///
-  /// Prose-wrapped JSON without any `<think>` tag is still rejected.
-  Map<String, Object?>? parse(String raw) {
-    final trimmed = raw.trim();
-    final direct = _decodeObject(_stripMarkdownFence(trimmed));
+  Map<String, Object?>? parse(
+    String raw, {
+    Set<String> expectedRootKeys = const {},
+  }) {
+    var cleaned = raw.trim();
+    if (cleaned.startsWith('\uFEFF')) {
+      cleaned = cleaned.substring(1).trim();
+    }
+    final direct = _decodeObject(_stripMarkdownFence(cleaned));
     if (direct != null) {
       return direct;
     }
-    if (!RegExp('<think>', caseSensitive: false).hasMatch(trimmed)) {
-      return null;
+
+    final stripped = cleaned.replaceAll(_thinkBlock, '').trim();
+    if (stripped != cleaned) {
+      final fromStripped = _decodeObject(_stripMarkdownFence(stripped));
+      if (fromStripped != null) {
+        return fromStripped;
+      }
     }
 
-    final stripped = trimmed.replaceAll(_thinkBlock, '').trim();
-    final fromStripped = _decodeObject(_stripMarkdownFence(stripped));
-    if (fromStripped != null) {
-      return fromStripped;
-    }
-
-    // The model kept its answer inside a think block (or interleaved it with
-    // reasoning), so scan the original text for the first complete object.
-    return _firstEmbeddedObject(trimmed);
+    return _bestEmbeddedObject(cleaned, expectedRootKeys);
   }
 
   Map<String, Object?>? _decodeObject(String? candidate) {
@@ -90,10 +92,15 @@ class LlmJsonObjectParser {
     return raw.substring(openingEnd + 1, closingStart).trim();
   }
 
-  /// Scans [raw] for the first balanced `{...}` object, ignoring braces and
-  /// quotes inside JSON strings, and returns it decoded. Candidates that fail
-  /// to decode are skipped so scanning can continue past them.
-  Map<String, Object?>? _firstEmbeddedObject(String raw) {
+  /// Scans [raw] for balanced `{...}` objects, ignoring braces and quotes
+  /// inside JSON strings. Candidates that fail to decode are skipped so
+  /// scanning can continue past them.
+  Map<String, Object?>? _bestEmbeddedObject(
+    String raw,
+    Set<String> expectedRootKeys,
+  ) {
+    Map<String, Object?>? best;
+    var bestScore = -1;
     var depth = 0;
     var inString = false;
     var escaped = false;
@@ -123,14 +130,31 @@ class LlmJsonObjectParser {
         }
         depth--;
         if (depth == 0 && start >= 0) {
-          final value = _decodeObject(raw.substring(start, i + 1));
-          if (value != null) {
-            return value;
+          final candidate = _decodeObject(raw.substring(start, i + 1));
+          if (candidate != null) {
+            final score = _expectedKeyScore(candidate, expectedRootKeys);
+            if (score >= bestScore) {
+              best = candidate;
+              bestScore = score;
+            }
           }
           start = -1;
         }
       }
     }
-    return null;
+    return best;
+  }
+
+  int _expectedKeyScore(
+    Map<String, Object?> candidate,
+    Set<String> expectedRootKeys,
+  ) {
+    var score = 0;
+    for (final key in expectedRootKeys) {
+      if (candidate.containsKey(key)) {
+        score++;
+      }
+    }
+    return score;
   }
 }

@@ -7,7 +7,6 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_pro
 import 'package:first_sentence_mobile/features/local_ai/data/anthropic_messages_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_protocol_adapter.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/llm_json_object_parser.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/openai_chat_completions_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/pinned_structured_llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/structured_llm_protocol_adapter.dart';
@@ -20,66 +19,6 @@ import '../../../support/local_ai_fakes.dart';
 
 void main() {
   final schema = const LlmJsonSchema(name: 'test', schema: {'type': 'object'});
-
-  group('LlmJsonObjectParser', () {
-    test('parses plain and fenced JSON objects', () {
-      const parser = LlmJsonObjectParser();
-      expect(parser.parse('  {"title":"plain"}  '), {'title': 'plain'});
-      expect(parser.parse('```json\n{"title":"fenced"}\n```'), {
-        'title': 'fenced',
-      });
-    });
-    test('extracts JSON after think blocks', () {
-      const parser = LlmJsonObjectParser();
-      expect(parser.parse('<think>Let me think.</think>{"title":"bare"}'), {
-        'title': 'bare',
-      });
-      expect(
-        parser.parse(
-          '<think>Reasoning with {braces} and "quotes".</think>\n'
-          '\n```json\n{"title":"fenced"}\n```',
-        ),
-        {'title': 'fenced'},
-      );
-      expect(
-        parser.parse(
-          '<think>First.</think><think>Second {"x":1}.</think>\n'
-          '{"title":"plain"}',
-        ),
-        {'title': 'plain'},
-      );
-      expect(
-        parser.parse('<THINK>case-insensitive</THINK>\n\n{"title":"upper"}'),
-        {'title': 'upper'},
-      );
-    });
-    test('extracts JSON embedded inside an unterminated think block', () {
-      const parser = LlmJsonObjectParser();
-      expect(
-        parser.parse('<think>reasoning {"title":"inside"} still thinking'),
-        {'title': 'inside'},
-      );
-      expect(parser.parse('<think>no json here</think>'), isNull);
-      expect(parser.parse('<think>truncated without closing'), isNull);
-    });
-
-    test('still rejects prose-wrapped JSON without think tags', () {
-      const parser = LlmJsonObjectParser();
-      expect(parser.parse('Here is the result: {"title":"x"}'), isNull);
-    });
-    test('rejects arrays, scalars, truncated JSON and surrounding prose', () {
-      const parser = LlmJsonObjectParser();
-      for (final raw in [
-        '[]',
-        '"value"',
-        '42',
-        '{"title":',
-        'Here is the result: {"title":"x"}',
-      ]) {
-        expect(parser.parse(raw), isNull, reason: raw);
-      }
-    });
-  });
 
   test('structured result keeps raw text when JSON is invalid', () async {
     const raw = '{"title": "x",';

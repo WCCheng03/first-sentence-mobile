@@ -16,15 +16,28 @@ class LlmJsonSchema {
   final bool strict;
 }
 
+/// The mechanism that produced a structured completion.
+enum StructuredOutputMode { jsonSchema, toolCall, jsonObject, textJson }
+
+/// The provider-reported reason a structured completion stopped.
+enum StructuredLlmFinishReason { stop, length, contentFilter, unknown }
+
 /// Structured completion content plus the unmodified provider text.
 ///
-/// [value] is null when [rawText] is not a JSON object. Callers can retain the
-/// raw text for diagnostics even when parsing fails.
+/// [value] is null when [rawText] cannot be decoded as a JSON object. [rawText]
+/// is retained for parsing and retry only; it must never enter diagnostics.
 class StructuredLlmResult {
-  const StructuredLlmResult({required this.value, required this.rawText});
+  const StructuredLlmResult({
+    required this.value,
+    required this.rawText,
+    this.outputMode = StructuredOutputMode.textJson,
+    this.finishReason = StructuredLlmFinishReason.unknown,
+  });
 
   final Map<String, Object?>? value;
   final String rawText;
+  final StructuredOutputMode outputMode;
+  final StructuredLlmFinishReason finishReason;
 }
 
 /// The model request a structured completion is about to issue.
