@@ -1422,6 +1422,54 @@ void main() {
           expect(llm.schemas.single.name, 'learning_word_core');
         },
       );
+
+      test(
+        'component API dispatches through ComponentChunkGenerator',
+        () async {
+          final llm = ScriptedStructuredLlmClient([
+            StructuredLlmResult(value: wordCoreMap(), rawText: '{}'),
+            StructuredLlmResult(value: questionBatchMap(), rawText: '{}'),
+            StructuredLlmResult(value: reviewMap(), rawText: '{}'),
+          ]);
+          final cache = StructuredOutputModeCache();
+          cache.remember('learning_word_core', StructuredOutputMode.toolCall);
+          final ComponentChunkGenerator componentGenerator = generator(
+            llm,
+            outputModes: cache,
+          );
+          final core = wordCore();
+          final assembledWord = const ChunkDraftDecoder()
+              .decode(oneWordChunkMap())
+              .words
+              .single;
+
+          final generatedCore = await componentGenerator.generateWordCore(
+            chunk: chunk,
+            word: const ExtractedWord(headword: 'commute'),
+          );
+          final questions = await componentGenerator.generateQuestions(
+            chunk: chunk,
+            core: core,
+            targetFormKeys: const {},
+            existingQuestions: const [],
+          );
+          final review = await componentGenerator.reviewAssembledWord(
+            chunk: chunk,
+            word: assembledWord,
+          );
+
+          expect(componentGenerator.outputModes, same(cache));
+          expect(generatedCore.headword, 'commute');
+          expect(questions.questions.single.formKey, 'past');
+          expect(review.verdict, WordReviewVerdict.ok);
+          expect(llm.schemas.map((schema) => schema.name), [
+            'learning_word_core',
+            'learning_word_questions',
+            'learning_word_review',
+          ]);
+          expect(llm.calls, 3);
+        },
+      );
     });
   });
 }

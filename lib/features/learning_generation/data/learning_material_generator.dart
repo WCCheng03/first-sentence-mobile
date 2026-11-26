@@ -112,16 +112,50 @@ abstract interface class CheckpointedChunkGenerator {
   });
 }
 
+/// Component-level generation contract for callers that run the decomposed
+/// word pipeline. It deliberately extends, rather than widens, the legacy
+/// [CheckpointedChunkGenerator] interface.
+abstract interface class ComponentChunkGenerator
+    implements CheckpointedChunkGenerator {
+  StructuredOutputModeCache get outputModes;
+
+  Future<WordCoreDraft> generateWordCore({
+    required LearningMaterialChunk chunk,
+    required ExtractedWord word,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+  });
+
+  Future<QuestionBatchDecodeResult> generateQuestions({
+    required LearningMaterialChunk chunk,
+    required WordCoreDraft core,
+    required Set<String> targetFormKeys,
+    required List<ChunkQuestionDraft> existingQuestions,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+  });
+
+  Future<WordReviewResult> reviewAssembledWord({
+    required LearningMaterialChunk chunk,
+    required ChunkWordDraft word,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+  });
+}
+
 /// Task-scoped structured-output mode cache attached to each generator.
 ///
-/// An expando keeps the cache out of the public instance interface, so
-/// existing implementers remain valid while callers can still read one
-/// stable cache per real generator.
+/// An expando stores the cache without adding a public field, while
+/// [ComponentChunkGenerator.outputModes] exposes one stable cache per real
+/// generator.
 final Expando<StructuredOutputModeCache> _generatorOutputModes =
     Expando<StructuredOutputModeCache>();
 
 class LearningMaterialGenerator
-    implements ChunkDraftGenerator, CheckpointedChunkGenerator {
+    implements ChunkDraftGenerator, ComponentChunkGenerator {
   LearningMaterialGenerator({
     required this.llm,
     required this.space,
@@ -590,12 +624,8 @@ class LearningMaterialGenerator
       );
     }
   }
-}
 
-/// Decomposed word component calls added without widening the legacy
-/// [CheckpointedChunkGenerator] interface or its existing implementers.
-extension LearningMaterialGeneratorComponentCalls on LearningMaterialGenerator {
-  /// The one mode cache shared by this task's component calls.
+  @override
   StructuredOutputModeCache get outputModes {
     final cache = _generatorOutputModes[this];
     if (cache != null) {
@@ -607,6 +637,7 @@ extension LearningMaterialGeneratorComponentCalls on LearningMaterialGenerator {
   }
 
   /// Generates or repairs one word core with exactly one model call.
+  @override
   Future<WordCoreDraft> generateWordCore({
     required LearningMaterialChunk chunk,
     required ExtractedWord word,
@@ -644,6 +675,7 @@ extension LearningMaterialGeneratorComponentCalls on LearningMaterialGenerator {
   }
 
   /// Generates, fills or repairs one question batch with exactly one call.
+  @override
   Future<QuestionBatchDecodeResult> generateQuestions({
     required LearningMaterialChunk chunk,
     required WordCoreDraft core,
@@ -699,6 +731,7 @@ extension LearningMaterialGeneratorComponentCalls on LearningMaterialGenerator {
   /// Reviews one assembled word with exactly one model call.
   ///
   /// The result only carries findings; it can never replace [word].
+  @override
   Future<WordReviewResult> reviewAssembledWord({
     required LearningMaterialChunk chunk,
     required ChunkWordDraft word,

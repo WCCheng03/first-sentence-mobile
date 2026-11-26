@@ -17,8 +17,10 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/genera
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/reviewed_chunk_draft.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_decoder.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
@@ -660,6 +662,9 @@ class _FailingBeforeSendGenerator implements LearningMaterialGenerator {
   WordExtractionDecoder get wordDecoder => throw UnimplementedError();
 
   @override
+  StructuredOutputModeCache get outputModes => StructuredOutputModeCache();
+
+  @override
   Future<ReviewedChunkDraft> generate({
     required LearningMaterialChunk chunk,
     LearningLanguage? fixedLanguage,
@@ -756,5 +761,40 @@ class _FailingBeforeSendGenerator implements LearningMaterialGenerator {
       LearningGenerationFailureKind.network,
       requestDefinitelyNotSent: true,
     );
+  }
+
+  @override
+  Future<WordCoreDraft> generateWordCore({
+    required LearningMaterialChunk chunk,
+    required ExtractedWord word,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<QuestionBatchDecodeResult> generateQuestions({
+    required LearningMaterialChunk chunk,
+    required WordCoreDraft core,
+    required Set<String> targetFormKeys,
+    required List<ChunkQuestionDraft> existingQuestions,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+  }) async {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<WordReviewResult> reviewAssembledWord({
+    required LearningMaterialChunk chunk,
+    required ChunkWordDraft word,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+  }) async {
+    throw UnimplementedError();
   }
 }
