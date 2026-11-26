@@ -46,9 +46,10 @@
 
 ### 口径定义
 
-- **首次解码通过率**（按组件族分别计算）：`1 − (repairCalls + freshRetryCalls) / primaryCalls`。组件族为 core 与 questions，分别使用 `wordCoreCalls` / `wordCoreRepairCalls` / `wordCoreFreshRetryCalls` 和 `wordQuestionsCalls` / `wordQuestionsRepairCalls` / `wordQuestionsFreshRetryCalls`。分母为 0 时不求该比率。`wordReviewCalls` 与 `wordReviewCorrectionCalls` 不并入该指标，避免把内容校对误记为格式恢复。
-- **定向修复成功率**：`repairRecoveredCount / (wordCoreRepairCalls + wordQuestionsRepairCalls)`。分子只计被接受的修复尝试；失败的修复、干净重试和 review 驱动的重生成都不计入。分母为 0 时不求该比率。
-- **干净重试成功率**：`freshRetryRecoveredCount / (wordCoreFreshRetryCalls + wordQuestionsFreshRetryCalls)`。分子只计被接受的干净重试；三次格式尝试均失败而跳过的词不计入。分母为 0 时不求该比率。
+- **首次解码通过率**：`firstPassDecodeRate = cleanPrimaryComponentCalls / primaryComponentCalls`。`primaryComponentCalls` 是初始组件调用数，由已导出的 `wordCoreCalls + wordQuestionsCalls` 得到。`cleanPrimaryComponentCalls` 是其中初次调用即在本地通过、没有进入 repair 或 fresh retry 的调用数；它**尚未作为标量导出**，必须从任务/组件结果中派生：一次初始调用只有直接得到被接受的 core 或 question 结果才计入。不能写成 `1 − (repairCalls + freshRetryCalls) / primaryCalls`：该式可能为负，而且会把一次失败产生的多次修复尝试与 review 驱动的重生成混入首次通过率。`wordReviewCalls`、`wordReviewCorrectionCalls`、`wordCoreRepairCalls`、`wordCoreFreshRetryCalls`、`wordQuestionsRepairCalls`、`wordQuestionsFreshRetryCalls` 均单独保留，不并入首次通过率。分母为 0 时不求该比率。
+- **定向修复成功率**：`repairRecoveryRate = repairRecoveredCount / repairAttempts`，其中 `repairAttempts = wordCoreRepairCalls + wordQuestionsRepairCalls`。分子 `repairRecoveredCount` 已由诊断导出，只计被接受的定向修复；分母已由组件调用分类导出，包含失败的修复尝试。干净重试、跳过的词和 review 驱动的重生成都不计入。分母为 0 时不求该比率。
+- **干净重试成功率**：`freshRetryRecoveryRate = freshRetryRecoveredCount / freshRetryAttempts`，其中 `freshRetryAttempts = wordCoreFreshRetryCalls + wordQuestionsFreshRetryCalls`。分子 `freshRetryRecoveredCount` 已由诊断导出，只计被接受的干净重试；分母已由组件调用分类导出，包含失败的干净重试。三次格式尝试均失败而跳过的词不计入分子，但仍计入分母。分母为 0 时不求该比率。
+- **分子来源速查**：`repairRecoveredCount` 与 `freshRetryRecoveredCount` 是已导出的成功恢复分子；`wordCompletedCount`、`wordSkippedCount` 和各类调用计数也是已导出的分子/分母；`cleanPrimaryComponentCalls` 是唯一需要从任务/组件结果派生的分子，当前没有独立诊断键。派生时必须按组件结果判断初次调用是否直接通过，不能用调用计数相减代替。
 - **最终可用率**：`wordCompletedCount / (wordCompletedCount + wordSkippedCount)`；50% 门槛另有实现口径 `completedWords * 2 >= scheduledWords`，在全部 run unit 结束后判定，低于门槛的 run 暂停且不生成稀疏资料包。两个分母含义不同，不可混用。
 - **截断率**：`outputTruncated` 是任务级布尔量，来自实际观察到的 `StructuredLlmResult.finishReason == length` 持久化计数 `outputTruncatedCount`；不能由 fresh-retry 调用数反推。
 - **跳过分布**：`wordSkippedCount` 与 `skipReasonTop`（`WordSkipReason` 固定类别，平局按枚举声明顺序）；`reviewUnavailableCount / wordCompletedCount` 表示已完成词中校对不可用的比例。
@@ -66,7 +67,7 @@
 
 ### 改后
 
-- 实测值：**仍未采集**。仓库内没有真实 provider 凭据或真实生成日志，脚本化端到端回归中的失败次数是人为编排的输入，不能当作成功率、恢复率或跳过率的实测值。请在一次真实生成后按上面口径记录 `wordCore*` / `wordQuestions*` / `wordReview*` / `wordCoreRepair*` / `wordQuestionsRepair*` / `extraction*` 各分类计数、`repairRecoveredCount` / `freshRetryRecoveredCount`、`outputTruncated`、`wordCompletedCount` / `wordSkippedCount` / `skipReasonTop` 和 `validationIssueBreakdown`，再写入此处。
+- 实测值：**仍未采集**。仓库内没有真实 provider 凭据或真实生成日志，脚本化端到端回归中的失败次数是人为编排的输入，不能当作成功率、恢复率或跳过率的实测值。请在一次真实生成后按上面口径记录 `wordCore*` / `wordQuestions*` / `wordReview*` / `wordCoreRepair*` / `wordQuestionsRepair*` / `extraction*` 各分类计数、从任务/组件结果派生的 `cleanPrimaryComponentCalls`、已导出的 `repairRecoveredCount` / `freshRetryRecoveredCount`、`outputTruncated`、`wordCompletedCount` / `wordSkippedCount` / `skipReasonTop` 和 `validationIssueBreakdown`，再写入此处。
 - 已验证：`test/features/learning_generation` 全套通过；生成器零退出；12 个 System 块与源码展开结果逐字一致；脚本化端到端测试覆盖 `invalidJson` / `schemaInvalid` 的修复与干净重试、单坏词跳过、v2 完成态续跑和跳过词补生成。
 
 > 度量 caveat：以上确定性测试证明的是分支可达与状态正确，不是真实模型行为。真实 provider 的输入长度、截断概率、结构化输出支持与校验错误分布都可能不同；任何「改后提升」结论必须等待真实测量，不得从脚本计数外推。

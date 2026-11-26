@@ -41,9 +41,9 @@
 | 11 | 旧路径 `generateDraft` | `generation()` | `learning_chunk_generation` | `ChunkDraftDecoder` |
 | 12 | 旧路径 `reviewDraft` | `review()` | `learning_chunk_review` | `ChunkDraftDecoder` |
 
-`_schemaFor()` 映射：选词相关用 `wordExtractionJsonSchema()`；`learning_word_generation` 用 `wordGenerationJsonSchema()`（等价于 `chunkDraftJsonSchema()`）；其余全部用 `chunkDraftJsonSchema()`。
+`_schemaFor()` 只供旧的一次性 generator 调用使用：选词相关用 `wordExtractionJsonSchema()`；`learning_word_generation` 用 `wordGenerationJsonSchema()`（等价于 `chunkDraftJsonSchema()`）；其余旧路径用 `chunkDraftJsonSchema()`。组件路径不经过 `_schemaFor()`：`generateWordCore` / `wordCoreRepair` 直接传 `wordCoreJsonSchema()`，`generateQuestions` / `questionRepair` 直接传 `wordQuestionsJsonSchema()`，`reviewAssembledWord` 直接传 `wordReviewJsonSchema()`。
 
-**不调 LLM 的环节**：文件/PDF 抽取、分块、preflight、四个解码器与 schema 校验、本地组装与题目覆盖清点、合并去重、ID/hash 生成、编解码、冲突检测、导入落库、加密草稿、重试调度、进度上报，以及校验错误的脱敏聚合与诊断导出。
+**不调 LLM 的环节**：文件/PDF 抽取、分块、preflight、五个解码器与 schema 校验、本地组装与题目覆盖清点、合并去重、ID/hash 生成、编解码、冲突检测、导入落库、加密草稿、重试调度、进度上报，以及校验错误的脱敏聚合与诊断导出。
 
 **可观测性**：`ValidationIssueCounts` 把解码器错误按固定类别累计进 task snapshot；`GenerationDiagnosticContext` 导出校验问题计数、组件调用分类、`repairRecoveredCount` / `freshRetryRecoveredCount`、`outputTruncated`、`wordSkippedCount` 等白名单标量键。只输出类别与计数，不输出错误文案、路径、源文本或模型输出。指标口径见 followups。
 
