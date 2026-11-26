@@ -273,8 +273,11 @@ class WordReReviewService {
           targetFormKeys.add(formKey);
         case WordReviewFindingCode.answerMismatch ||
             WordReviewFindingCode.contextMismatch:
-          final indexed = _indexedQuestionTarget(word, finding);
-          if (indexed != null) {
+          if (finding.questionIndex != null) {
+            final indexed = _indexedQuestionTarget(word, finding);
+            if (indexed == null) {
+              return const _QuestionPlan.fullBatch();
+            }
             if (!validFormKeys.contains(indexed.formKey)) {
               return const _QuestionPlan.fullBatch();
             }

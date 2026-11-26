@@ -125,6 +125,50 @@ void main() {
     },
   );
 
+  test('unresolvable supplied index forces full batch without removing a form match', () async {
+    final original = _fixtureWord();
+    final general = original.questions[0];
+    final unrelatedBase = original.questions[1];
+    final word = _copyWord(
+      original,
+      questions: [general, unrelatedBase, ...original.questions.skip(3)],
+    );
+    final generator = _ReReviewGenerator(
+      reviewResponses: [
+        const WordReviewResult(
+          verdict: WordReviewVerdict.fixable,
+          findings: [
+            WordReviewFinding(
+              code: WordReviewFindingCode.answerMismatch,
+              formKey: 'base',
+              questionIndex: 0,
+            ),
+          ],
+        ),
+        const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
+      ],
+      core: _coreFrom(word),
+      fullBatchQuestions: original.questions,
+      repairQuestions: [unrelatedBase],
+    );
+    final service = WordReReviewService(generator: generator);
+
+    final outcome = await service.reReview(chunk: chunk, word: word);
+
+    final call = generator.questionCalls.single;
+    expect(general.formKey, isNull);
+    expect(call.mode, _QuestionMode.fullBatch);
+    expect(call.repair, isNull);
+    expect(call.existingQuestions, isEmpty);
+    expect(
+      outcome.word.questions.where(
+        (question) =>
+            question.formKey == 'base' && question.stem == unrelatedBase.stem,
+      ),
+      hasLength(1),
+    );
+  });
+
   test(
     'answer mismatch without a safe index uses full-batch regeneration',
     () async {
