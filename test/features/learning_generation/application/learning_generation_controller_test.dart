@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
@@ -12,13 +13,16 @@ import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_controller.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_providers.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_task_providers.dart';
+import 'package:first_sentence_mobile/features/learning_generation/application/word_re_review_service.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_task_controller.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/learning_generation_task_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/learning_generation_task_store.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_generation_service.dart';
+import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_reader.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_call_counts.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_merger.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_import_summary.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_draft.dart';
@@ -28,7 +32,11 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/chunk_
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/reviewed_chunk_draft.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/study_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/study_schedule.dart';
@@ -58,7 +66,7 @@ LearningQuestion generalQuestion(int wordIndex) => LearningQuestion(
 void main() {
   late AppDatabase db;
   late FakeLearningLibraryRepository library;
-  late FakeLearningMaterialGenerator generator;
+  late _ManualReReviewGenerator generator;
   late LearningGenerationController controller;
 
   setUp(() {
@@ -79,8 +87,9 @@ void main() {
     Future<void> Function()? flushDraftBeforeDiscard,
     Future<bool> Function()? prepareImportPersistence,
     Future<void> Function()? cleanupImportedTask,
+    WordReReviewService? reReviewService,
   }) {
-    generator = FakeLearningMaterialGenerator(failures: failures);
+    generator = _ManualReReviewGenerator(failures: failures);
     final service = LearningGenerationService(
       reader: FakeLearningMaterialReader(
         extracted: fakeExtractedMaterial(twoChunkText),
@@ -98,6 +107,8 @@ void main() {
       flushDraftBeforeDiscard: flushDraftBeforeDiscard,
       prepareImportPersistence: prepareImportPersistence,
       cleanupImportedTask: cleanupImportedTask,
+      reReviewService:
+          reReviewService ?? WordReReviewService(generator: generator),
       onTrace: onTrace,
       onLibraryChanged: () {},
     );
@@ -427,31 +438,39 @@ void main() {
       final otherWord = draft.file.packs.single.words[1];
       final chunkIndex = draft.wordChunkIndex[word.id]!;
 
-      generator.onReviewWord = (chunk, input) {
-        expect(chunk.index, chunkIndex);
-        expect(chunk.text, controller.sourceExcerptForWord(word.id));
+      generator.onInitialReview = (reviewChunk, input) {
+        expect(reviewChunk.index, chunkIndex);
+        expect(reviewChunk.text, controller.sourceExcerptForWord(word.id));
         expect(input.headword, word.headword);
         expect(input.definitions, word.definitions);
-        return ChunkWordDraft(
-          headword: input.headword,
-          definitions: const ['reviewed 通勤'],
-          senseKey: input.senseKey,
-          forms: input.forms,
-          questions: [
-            ...input.questions,
-            const ChunkQuestionDraft(
-              type: LearningQuestionType.choice,
-              stem: '重新校对新增题',
-              options: ['通勤', '不相关'],
-              answers: ['通勤'],
-              explanation: '重新校对补充。',
-            ),
+        return const WordReviewResult(
+          verdict: WordReviewVerdict.fixable,
+          findings: [
+            WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+            WordReviewFinding(code: WordReviewFindingCode.questionCoverage),
           ],
-          reading: input.reading,
-          partOfSpeech: input.partOfSpeech,
-          examples: input.examples,
         );
       };
+      final draftWord = _chunkDraftFromWord(word);
+      generator.correctedWord = ChunkWordDraft(
+        headword: draftWord.headword,
+        definitions: const ['reviewed 通勤'],
+        senseKey: draftWord.senseKey,
+        forms: draftWord.forms,
+        questions: [
+          ...draftWord.questions,
+          const ChunkQuestionDraft(
+            type: LearningQuestionType.choice,
+            stem: '重新校对新增题',
+            options: ['通勤', '不相关'],
+            answers: ['通勤'],
+            explanation: '重新校对补充。',
+          ),
+        ],
+        reading: draftWord.reading,
+        partOfSpeech: draftWord.partOfSpeech,
+        examples: draftWord.examples,
+      );
 
       await controller.reReviewWord(0);
 
@@ -467,8 +486,67 @@ void main() {
       expect(words[1].headword, otherWord.headword);
       expect(controller.state.validationIssues, isEmpty);
       expect(controller.state.canImport, isTrue);
-      expect(generator.reviewCalls, 1);
+      expect(generator.componentReviewCalls, 2);
+      expect(generator.coreCalls, 1);
+      expect(generator.questionCalls, 1);
+      expect(generator.fullWordReviewCalls, 0);
       expect(generator.generateCalls, 2);
+    },
+  );
+
+  test(
+    'manual re-review updates review diff without replacing the whole draft',
+    () async {
+      buildController();
+      await controller.start(materialFile());
+      final draft = controller.state.draft!;
+      final word = draft.file.packs.single.words[0];
+      final otherWord = draft.file.packs.single.words[1];
+      final otherDefinitions = otherWord.definitions;
+      expect(controller.state.reviewChangedCount, 0);
+
+      generator.onInitialReview = (_, __) => const WordReviewResult(
+        verdict: WordReviewVerdict.fixable,
+        findings: [
+          WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+        ],
+      );
+      generator.correctedWord = _copyChunkWord(
+        _chunkDraftFromWord(word),
+        const ['manually corrected'],
+      );
+
+      await controller.reReviewWord(0);
+
+      final updated = controller.state.draft!;
+      expect(updated.file.packs.single.words, hasLength(2));
+      expect(updated.file.packs.single.words[0].id, word.id);
+      expect(updated.file.packs.single.words[1].id, otherWord.id);
+      expect(updated.file.packs.single.words[1].definitions, otherDefinitions);
+      expect(controller.state.reviewChangedCount, 1);
+      expect(controller.state.reviewDiffs.single.wordId, word.id);
+      expect(updated.reviewChangedCount, 1);
+    },
+  );
+
+  test(
+    'invalid re-review output keeps the draft and clears no failure',
+    () async {
+      buildController();
+      await controller.start(materialFile());
+      final draft = controller.state.draft!;
+
+      generator.reviewError = LearningGenerationException(
+        LearningGenerationFailureKind.invalidJson,
+      );
+
+      await controller.reReviewWord(0);
+
+      expect(controller.state.draft!.file, same(draft.file));
+      expect(controller.state.reviewChangedCount, 0);
+      expect(controller.state.draftFailure, isNull);
+      expect(controller.state.failure, isNull);
+      expect(controller.state.phase, LearningGenerationPhase.ready);
     },
   );
 
@@ -526,9 +604,9 @@ void main() {
   test('reReviewWord failure keeps the draft editable', () async {
     buildController();
     await controller.start(materialFile());
-    generator.onReviewWord = (chunk, input) {
-      throw LearningGenerationException(LearningGenerationFailureKind.network);
-    };
+    generator.reviewError = LearningGenerationException(
+      LearningGenerationFailureKind.network,
+    );
 
     await controller.reReviewWord(1);
 
@@ -541,7 +619,7 @@ void main() {
     expect(state.canImport, isTrue);
     expect(state.draftFailure, LearningGenerationFailureKind.network);
 
-    generator.onReviewWord = (chunk, input) => input;
+    generator.reviewError = null;
     await controller.reReviewWord(1);
     expect(controller.state.draftFailure, isNull);
   });
@@ -1214,6 +1292,150 @@ final class _RecordingTraceHandle implements PerformanceTraceHandle {
   @override
   void cancel({Map<String, Object?> context = const {}}) {
     cancelCalls++;
+  }
+}
+
+ChunkWordDraft _copyChunkWord(ChunkWordDraft word, List<String> definitions) {
+  return ChunkWordDraft(
+    headword: word.headword,
+    definitions: definitions,
+    senseKey: word.senseKey,
+    forms: word.forms,
+    questions: word.questions,
+    reading: word.reading,
+    partOfSpeech: word.partOfSpeech,
+    examples: word.examples,
+  );
+}
+
+ChunkWordDraft _chunkDraftFromWord(LearningWord word) {
+  return ChunkWordDraft(
+    headword: word.headword,
+    definitions: word.definitions,
+    senseKey: word.senseKey,
+    forms: word.forms,
+    questions: [
+      for (final question in word.questions)
+        ChunkQuestionDraft(
+          type: question.type,
+          stem: question.stem,
+          answers: question.answers,
+          options: question.options,
+          explanation: question.explanation,
+          caseSensitive: question.caseSensitive,
+          formKey: question.formKey,
+        ),
+    ],
+    reading: word.reading,
+    partOfSpeech: word.partOfSpeech,
+    examples: word.examples,
+  );
+}
+
+class _ManualReReviewGenerator extends FakeLearningMaterialGenerator {
+  _ManualReReviewGenerator({super.failures});
+
+  WordReviewResult Function(LearningMaterialChunk chunk, ChunkWordDraft word)?
+  onInitialReview;
+  WordReviewResult Function(LearningMaterialChunk chunk, ChunkWordDraft word)?
+  onVerificationReview;
+  Object? reviewError;
+  ChunkWordDraft? correctedWord;
+
+  int componentReviewCalls = 0;
+  int coreCalls = 0;
+  int questionCalls = 0;
+  int fullWordReviewCalls = 0;
+  ChunkWordDraft? lastReviewedWord;
+
+  @override
+  Future<WordReviewResult> reviewAssembledWord({
+    required LearningMaterialChunk chunk,
+    required ChunkWordDraft word,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    void Function(StructuredLlmResult result)? onResult,
+  }) async {
+    componentReviewCalls++;
+    lastReviewedWord = word;
+    onCall?.call(StructuredLlmCallKind.primary);
+    final error = reviewError;
+    if (error != null) {
+      reviewError = null;
+      throw error;
+    }
+    final handler = componentReviewCalls == 1
+        ? onInitialReview
+        : onVerificationReview;
+    return handler?.call(chunk, word) ??
+        const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []);
+  }
+
+  @override
+  Future<WordCoreDraft> generateWordCore({
+    required LearningMaterialChunk chunk,
+    required ExtractedWord word,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
+  }) async {
+    coreCalls++;
+    onCall?.call(StructuredLlmCallKind.primary);
+    final source = correctedWord ?? lastReviewedWord;
+    if (source == null) {
+      throw StateError('No word available for core regeneration.');
+    }
+    return WordCoreDraft(
+      headword: source.headword,
+      reading: source.reading,
+      partOfSpeech: source.partOfSpeech,
+      definitions: source.definitions,
+      examples: source.examples,
+      senseKey: source.senseKey,
+      baseForm: source.forms.firstWhere(
+        (form) => form.key == 'base',
+        orElse: () => source.forms.first,
+      ),
+      alternateForms: source.forms.where((form) => form.key != 'base').toList(),
+    );
+  }
+
+  @override
+  Future<QuestionBatchDecodeResult> generateQuestions({
+    required LearningMaterialChunk chunk,
+    required WordCoreDraft core,
+    required Set<String> targetFormKeys,
+    required List<ChunkQuestionDraft> existingQuestions,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
+  }) async {
+    questionCalls++;
+    onCall?.call(StructuredLlmCallKind.primary);
+    final source = correctedWord ?? lastReviewedWord;
+    if (source == null) {
+      throw StateError('No word available for question regeneration.');
+    }
+    return QuestionBatchDecodeResult(
+      questions: source.questions,
+      rejected: const [],
+    );
+  }
+
+  @override
+  Future<ChunkWordDraft> reviewWord({
+    required LearningMaterialChunk chunk,
+    required ChunkWordDraft word,
+    CancelToken? cancelToken,
+    void Function(LearningGenerationStage stage)? onStage,
+    StructuredLlmCallObserver? onCall,
+    void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
+  }) async {
+    fullWordReviewCalls++;
+    return word;
   }
 }
 

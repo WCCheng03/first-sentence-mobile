@@ -25,6 +25,7 @@ import '../domain/learning_material_chunker.dart';
 import '../domain/learning_material_prompts.dart';
 import 'generation_source_matcher.dart';
 import 'learning_generation_controller.dart';
+import 'word_re_review_service.dart';
 import 'learning_generation_task_providers.dart';
 import 'learning_generation_preflight.dart';
 
@@ -90,6 +91,13 @@ final learningGenerationServiceProvider = Provider<LearningGenerationService>(
   ),
 );
 
+/// Component-pipeline service used by explicit manual word re-review.
+final wordReReviewServiceProvider = Provider<WordReReviewService>(
+  (ref) => WordReReviewService(
+    generator: ref.watch(learningMaterialGeneratorProvider),
+  ),
+);
+
 /// Encrypted debounced work-draft store. The task snapshot remains separate.
 final learningGenerationDraftStoreProvider = Provider<GeneratedDraftStore>((
   ref,
@@ -112,6 +120,7 @@ learningGenerationControllerProvider =
     >((ref) {
       return LearningGenerationController(
         service: ref.watch(learningGenerationServiceProvider),
+        reReviewService: ref.watch(wordReReviewServiceProvider),
         library: ref.watch(libraryRepositoryProvider),
         taskStore: ref.watch(learningGenerationTaskStoreProvider),
         flushDraftBeforeDiscard: () => ref

@@ -7,6 +7,7 @@ import '../../../core/diagnostics/performance_tracker.dart';
 
 import 'package:uuid/uuid.dart';
 
+import 'word_re_review_service.dart';
 import '../../../core/io/device_file_gateway.dart';
 import '../../local_ai/domain/llm_provider_models.dart';
 import '../../local_ai/domain/space_id.dart';
@@ -26,6 +27,7 @@ import '../domain/chunk_draft_models.dart';
 import '../domain/learning_generation_draft.dart';
 import '../domain/learning_generation_errors.dart';
 import '../domain/learning_material_models.dart';
+import '../domain/reviewed_chunk_draft.dart';
 
 /// User-visible phase of the generation flow.
 enum LearningGenerationPhase {
@@ -198,7 +200,10 @@ class LearningGenerationController
     this.cleanupImportedTask,
     this.uuid = const Uuid(),
     this._onTrace,
-  }) : super(const LearningGenerationState());
+    WordReReviewService? reReviewService,
+  }) : _reReviewService =
+           reReviewService ?? WordReReviewService(generator: service.generator),
+       super(const LearningGenerationState());
 
   static const GeneratedPackEditor _editor = GeneratedPackEditor();
 
@@ -222,6 +227,7 @@ class LearningGenerationController
   final Uuid uuid;
   final FutureOr<void> Function() onLibraryChanged;
   final PerformanceTraceStarter? _onTrace;
+  final WordReReviewService _reReviewService;
 
   CancelToken? _cancelToken;
   int _runId = 0;
@@ -668,19 +674,20 @@ class LearningGenerationController
     final token = CancelToken();
     final runId = ++_runId;
     _cancelToken = token;
+    final before = _toChunkWordDraft(word);
     state = state.copyWith(
       phase: LearningGenerationPhase.reviewing,
       clearFailure: true,
       busy: true,
     );
 
-    final ChunkWordDraft reviewed;
+    final WordReReviewOutcome outcome;
     var reviewCalls = const GenerationCallCounts();
     var primaryCalls = 0;
     try {
-      reviewed = await service.generator.reviewWord(
+      outcome = await _reReviewService.reReview(
         chunk: draft.chunks[chunkIndex],
-        word: _toChunkWordDraft(word),
+        word: before,
         cancelToken: token,
         onCall: (kind) {
           if (kind == StructuredLlmCallKind.jsonOnlyFallback) {
@@ -725,7 +732,108 @@ class LearningGenerationController
       clearDraftFailure: true,
       busy: false,
     );
-    updateWord(wordIndex, _fromChunkWordDraft(word, reviewed));
+    if (!outcome.reviewUnavailable && !identical(outcome.word, before)) {
+      _applyReReviewedWord(
+        draft: draft,
+        wordIndex: wordIndex,
+        chunkIndex: chunkIndex,
+        before: before,
+        after: outcome.word,
+        updatedWord: _fromChunkWordDraft(word, outcome.word),
+      );
+    }
+  }
+
+  /// Applies one corrected word while keeping every other draft edit intact.
+  ///
+  /// The matching reviewed-chunk pair stores the local before/after words so
+  /// the existing diff builder derives metadata from those two assemblies.
+  void _applyReReviewedWord({
+    required LearningGenerationDraft draft,
+    required int wordIndex,
+    required int chunkIndex,
+    required ChunkWordDraft before,
+    required ChunkWordDraft after,
+    required LearningWord updatedWord,
+  }) {
+    var reviewedChunks = List<ReviewedChunkDraft>.from(draft.reviewedChunks);
+    var match = reviewedChunks.indexWhere(
+      (chunk) =>
+          _containsHeadword(chunk.initial.words, before.headword) ||
+          _containsHeadword(chunk.reviewed.words, before.headword),
+    );
+    if (match < 0 && chunkIndex < reviewedChunks.length) {
+      match = chunkIndex;
+    }
+    if (match >= 0) {
+      final pair = reviewedChunks[match];
+      reviewedChunks[match] = ReviewedChunkDraft(
+        initial: _replaceDraftWord(pair.initial, before.headword, before),
+        reviewed: _replaceDraftWord(pair.reviewed, before.headword, after),
+      );
+    } else {
+      reviewedChunks.add(
+        ReviewedChunkDraft(
+          initial: ChunkDraft(
+            title: draft.file.packs.first.title,
+            description: draft.file.packs.first.description ?? '',
+            language: draft.file.packs.first.language,
+            words: [before],
+          ),
+          reviewed: ChunkDraft(
+            title: draft.file.packs.first.title,
+            description: draft.file.packs.first.description ?? '',
+            language: draft.file.packs.first.language,
+            words: [after],
+          ),
+        ),
+      );
+    }
+
+    final file = _editor.updateWord(draft.file, wordIndex, updatedWord);
+    final diffs = buildGeneratedPackReviewDiff(
+      reviewedChunks: reviewedChunks,
+      mergedFile: file,
+    );
+    final updatedDraft = LearningGenerationDraft(
+      source: draft.source,
+      chunks: draft.chunks,
+      reviewedChunks: reviewedChunks,
+      file: file,
+      notices: draft.notices,
+      wordChunkIndex: draft.wordChunkIndex,
+      reviewChangedCount: diffs.length,
+      failedChunkIndex: draft.failedChunkIndex,
+      failureKind: draft.failureKind,
+      skippedWords: draft.skippedWords,
+      skippedChunks: draft.skippedChunks,
+    );
+    state = state.copyWith(
+      draft: updatedDraft,
+      reviewChangedCount: diffs.length,
+      reviewDiffs: diffs,
+    );
+    validateDraft();
+  }
+
+  static bool _containsHeadword(List<ChunkWordDraft> words, String headword) {
+    return words.any((word) => word.headword == headword);
+  }
+
+  static ChunkDraft _replaceDraftWord(
+    ChunkDraft draft,
+    String headword,
+    ChunkWordDraft replacement,
+  ) {
+    return ChunkDraft(
+      title: draft.title,
+      description: draft.description,
+      language: draft.language,
+      words: [
+        for (final word in draft.words)
+          word.headword == headword ? replacement : word,
+      ],
+    );
   }
 
   Future<void> _persistModelCallCounts(GenerationCallCounts additions) async {
