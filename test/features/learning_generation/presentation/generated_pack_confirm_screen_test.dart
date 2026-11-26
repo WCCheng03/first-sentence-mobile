@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,10 +12,13 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_controller.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_providers.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_task_providers.dart';
+import 'package:first_sentence_mobile/features/learning_generation/background/learning_generation_task_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_generation_service.dart';
+import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_merger.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_review_diff.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_models.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_draft.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
@@ -21,6 +26,7 @@ import 'package:first_sentence_mobile/features/learning_generation/presentation/
 import 'package:first_sentence_mobile/features/learning_generation/presentation/learning_generation_issue_text.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/widgets/generated_pack_import_conflict_sheet.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/widgets/generated_pack_review_diff_sheet.dart';
+import 'package:first_sentence_mobile/features/learning_generation/presentation/widgets/generated_skipped_units_sheet.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/widgets/pack_metadata_sheet.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
@@ -82,6 +88,40 @@ List<LearningWord> get manyWords => [
   for (var index = 0; index < 60; index++)
     _word(id: 'w.$index', headword: 'word$index', questionCount: 1),
 ];
+
+final List<SkippedGeneratedWord> skippedWordsFixture = [
+  const SkippedGeneratedWord(
+    headword: 'commute',
+    chunkIndex: 1,
+    stage: LearningGenerationStage.generating,
+    reason: WordSkipReason.questionCoverageInvalid,
+  ),
+  const SkippedGeneratedWord(
+    headword: 'reservation',
+    chunkIndex: 2,
+    stage: LearningGenerationStage.generating,
+    reason: WordSkipReason.coreInvalid,
+  ),
+];
+
+class _GatedBackfillService extends FakeLearningGenerationBackgroundService {
+  final Completer<void> startGate = Completer<void>();
+
+  @override
+  Future<void> start(String taskId) async {
+    await startGate.future;
+    await super.start(taskId);
+  }
+}
+
+LearningGenerationTaskSnapshot _readyGapSnapshot() {
+  return fakeTaskSnapshot(
+    phase: LearningGenerationTaskPhase.ready,
+    completedChunks: 2,
+    totalChunks: 2,
+    activeChunks: 0,
+  ).copyWith(skippedWords: skippedWordsFixture);
+}
 
 class _FakeConfirmController extends LearningGenerationController {
   _FakeConfirmController(AppDatabase database)
@@ -177,6 +217,9 @@ Widget confirmHarness({
   List<LearningValidationError> validationIssues = const [],
   int reviewChangedCount = 1,
   List<WordReviewDiff> reviewDiffs = const [],
+  List<SkippedGeneratedWord> skippedWords = const [],
+  List<SkippedGeneratedChunk> skippedChunks = const [],
+  FakeLearningGenerationTaskController? taskController,
 }) {
   final database = AppDatabase.forTesting(NativeDatabase.memory());
   addTearDown(database.close);
@@ -210,6 +253,8 @@ Widget confirmHarness({
       notices: const [],
       wordChunkIndex: {for (final word in packWords) word.id: 0},
       reviewChangedCount: reviewChangedCount,
+      skippedWords: skippedWords,
+      skippedChunks: skippedChunks,
     ),
     validationIssues: validationIssues,
     reviewChangedCount: reviewChangedCount,
@@ -240,7 +285,7 @@ Widget confirmHarness({
     overrides: [
       learningGenerationControllerProvider.overrideWith((ref) => controller),
       learningGenerationTaskControllerProvider.overrideWith(
-        (ref) => FakeLearningGenerationTaskController(),
+        (ref) => taskController ?? FakeLearningGenerationTaskController(),
       ),
     ],
     child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
@@ -264,6 +309,130 @@ _FakeConfirmController _controllerOf(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('confirmation shows skipped count and backfill action', (
+    tester,
+  ) async {
+    await tester.pumpWidget(confirmHarness(skippedWords: skippedWordsFixture));
+    await tester.pump();
+
+    expect(find.byKey(const Key('skipped-words-banner')), findsOneWidget);
+    expect(find.text('已跳过 2 个词'), findsOneWidget);
+    expect(find.byKey(const Key('view-skipped-units')), findsOneWidget);
+    expect(find.byKey(const Key('retry-skipped-words')), findsOneWidget);
+  });
+
+  testWidgets('skipped sheet lists words and failure stages', (tester) async {
+    await tester.pumpWidget(
+      confirmHarness(
+        skippedWords: skippedWordsFixture,
+        skippedChunks: const [
+          SkippedGeneratedChunk(
+            chunkIndex: 2,
+            stage: LearningGenerationStage.extracting,
+            reason: defaultSkippedChunkReason,
+          ),
+        ],
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('view-skipped-units')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byType(GeneratedSkippedUnitsSheet),
+        matching: find.text('已跳过 2 个词'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(GeneratedSkippedUnitsSheet),
+        matching: find.text('commute'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('题目覆盖不足'), findsWidgets);
+    expect(find.text('提取内容不足'), findsOneWidget);
+    expect(find.text('第 3 段'), findsOneWidget);
+    expect(find.textContaining('packs['), findsNothing);
+  });
+
+  testWidgets('backfill asks for model-cost confirmation and keeps the draft', (
+    tester,
+  ) async {
+    final background = _GatedBackfillService();
+    final taskController = FakeLearningGenerationTaskController(
+      backgroundService: background,
+      initialSnapshot: _readyGapSnapshot(),
+    );
+    await tester.pumpWidget(
+      confirmHarness(
+        skippedWords: skippedWordsFixture,
+        taskController: taskController,
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('retry-skipped-words')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('补生成跳过的词？'), findsOneWidget);
+    expect(find.textContaining('可能产生费用'), findsOneWidget);
+    expect(background.startedTaskIds, isEmpty);
+
+    await tester.tap(find.widgetWithText(FilledButton, '重新生成'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('commute'), findsOneWidget);
+    final button = tester.widget<TextButton>(
+      find.byKey(const Key('retry-skipped-words')),
+    );
+    expect(button.onPressed, isNull);
+    final importButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '确认导入'),
+    );
+    expect(importButton.onPressed, isNotNull);
+
+    background.startGate.complete();
+    await tester.pumpAndSettle();
+    expect(background.startedTaskIds, ['learning.test']);
+  });
+
+  testWidgets('cancelling backfill leaves the draft untouched', (tester) async {
+    final background = FakeLearningGenerationBackgroundService();
+    final taskController = FakeLearningGenerationTaskController(
+      backgroundService: background,
+      initialSnapshot: _readyGapSnapshot(),
+    );
+    await tester.pumpWidget(
+      confirmHarness(
+        skippedWords: skippedWordsFixture,
+        taskController: taskController,
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const Key('retry-skipped-words')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    expect(background.startedTaskIds, isEmpty);
+    expect(find.text('commute'), findsOneWidget);
+  });
+
+  testWidgets('confirmation without skipped words omits the banner', (
+    tester,
+  ) async {
+    await tester.pumpWidget(confirmHarness());
+    await tester.pump();
+
+    expect(find.byKey(const Key('skipped-words-banner')), findsNothing);
+    expect(find.byKey(const Key('retry-skipped-words')), findsNothing);
+  });
+
   testWidgets('corrupt draft fallback shows a safe restore notice', (
     tester,
   ) async {

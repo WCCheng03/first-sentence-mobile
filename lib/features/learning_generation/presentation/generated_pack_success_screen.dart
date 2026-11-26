@@ -34,6 +34,7 @@ class GeneratedPackSuccessScreen extends ConsumerWidget {
             ? null
             : GeneratedPackImportSummary.fromPack(fallbackPack, plan));
     final sourceFileName = state.draft?.source.fileName;
+    final skippedWordCount = state.draft?.skippedWords.length ?? 0;
 
     Future<void> leave(String route) async {
       // Leaving the success screen is the explicit cleanup point.
@@ -94,6 +95,16 @@ class GeneratedPackSuccessScreen extends ConsumerWidget {
                   style: AppType.label.copyWith(color: context.tokens.ink),
                   textAlign: TextAlign.center,
                 ),
+                if (skippedWordCount > 0) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    '本次生成跳过 $skippedWordCount 个词',
+                    style: AppType.caption.copyWith(
+                      color: context.tokens.inkSoft,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
                 Text(
                   summary.title,
                   style: AppType.caption.copyWith(

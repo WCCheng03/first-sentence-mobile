@@ -100,7 +100,11 @@ class _LearningGenerationTaskProgressScreenState
             if (snapshot == null)
               _EmptyTaskBody()
             else
-              _bodyFor(snapshot, taskState.failure ?? snapshot.typedFailure),
+              _bodyFor(
+                snapshot,
+                taskState.failure ?? snapshot.typedFailure,
+                taskState.busy,
+              ),
             const SizedBox(height: AppSpacing.lg),
             Text(
               '原文、分段和模型草稿只保存在本机加密临时文件中；导入成功或取消后会删除。',
@@ -115,11 +119,13 @@ class _LearningGenerationTaskProgressScreenState
   Widget _bodyFor(
     LearningGenerationTaskSnapshot snapshot,
     GenerationFailure? failure,
+    bool busy,
   ) {
     return switch (snapshot.phase) {
       LearningGenerationTaskPhase.preparing ||
       LearningGenerationTaskPhase.running => _RunningTaskBody(
         snapshot: snapshot,
+        skippedWordCount: snapshot.skippedWords.length,
         onCancel: _confirmCancel,
       ),
       LearningGenerationTaskPhase.awaitingMerge ||
@@ -137,7 +143,11 @@ class _LearningGenerationTaskProgressScreenState
       LearningGenerationTaskPhase.retryScheduled => _PausedTaskBody(
         snapshot: snapshot,
         failure: failure,
+        skippedWordCount: snapshot.skippedWords.length,
+        skippedChunkCount: snapshot.skippedChunks.length,
+        retryDisabled: busy,
         onRetryNow: _retryNow,
+        onRetrySkipped: _retrySkippedWords,
         onStopAutoRetry: _stopAutoRetry,
         onReplaceModel: _replaceModel,
         onChooseAnotherFile: _chooseAnotherFile,
@@ -202,6 +212,14 @@ class _LearningGenerationTaskProgressScreenState
         .retryNow();
   }
 
+  /// Backfill replays only skipped units and leaves the ready draft in place,
+  /// so it stays distinct from the generic paused-task retry.
+  Future<void> _retrySkippedWords() async {
+    await ref
+        .read(learningGenerationTaskControllerProvider.notifier)
+        .retrySkippedWords();
+  }
+
   Future<void> _stopAutoRetry() async {
     await ref
         .read(learningGenerationTaskControllerProvider.notifier)
@@ -264,10 +282,25 @@ String? _callCountsLabel(GenerationCallCounts callCounts) {
   return fallback > 0 ? '模型请求 $total 次（含兼容回退 $fallback 次）' : '模型请求 $total 次';
 }
 
+String? _wordProgressLabel(
+  LearningGenerationTaskProgress progress,
+  int skippedWordCount,
+) {
+  if (progress.totalWords <= 0 && skippedWordCount <= 0) {
+    return null;
+  }
+  return '已完成 ${progress.completedWords} 词 · 跳过 $skippedWordCount 词';
+}
+
 class _RunningTaskBody extends StatelessWidget {
-  const _RunningTaskBody({required this.snapshot, required this.onCancel});
+  const _RunningTaskBody({
+    required this.snapshot,
+    required this.skippedWordCount,
+    required this.onCancel,
+  });
 
   final LearningGenerationTaskSnapshot snapshot;
+  final int skippedWordCount;
   final Future<void> Function() onCancel;
 
   @override
@@ -277,6 +310,7 @@ class _RunningTaskBody extends StatelessWidget {
     final total = progress.totalChunks;
     final completed = progress.completedChunks;
     final callCounts = _callCountsLabel(snapshot.callCounts);
+    final wordProgress = _wordProgressLabel(progress, skippedWordCount);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -313,10 +347,10 @@ class _RunningTaskBody extends StatelessWidget {
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
         ],
-        if (progress.totalWords > 0) ...[
+        if (wordProgress != null) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(
-            '已完成 ${progress.completedWords}/${progress.totalWords} 个词',
+            wordProgress,
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
         ],
@@ -371,7 +405,11 @@ class _PausedTaskBody extends StatelessWidget {
   const _PausedTaskBody({
     required this.snapshot,
     required this.failure,
+    required this.skippedWordCount,
+    required this.skippedChunkCount,
+    required this.retryDisabled,
     required this.onRetryNow,
+    required this.onRetrySkipped,
     required this.onStopAutoRetry,
     required this.onReplaceModel,
     required this.onChooseAnotherFile,
@@ -380,7 +418,11 @@ class _PausedTaskBody extends StatelessWidget {
 
   final LearningGenerationTaskSnapshot snapshot;
   final GenerationFailure? failure;
+  final int skippedWordCount;
+  final int skippedChunkCount;
+  final bool retryDisabled;
   final Future<void> Function() onRetryNow;
+  final Future<void> Function() onRetrySkipped;
   final Future<void> Function() onStopAutoRetry;
   final Future<void> Function() onReplaceModel;
   final VoidCallback onChooseAnotherFile;
@@ -389,6 +431,9 @@ class _PausedTaskBody extends StatelessWidget {
   bool get _waitingForAutoRetry =>
       snapshot.phase == LearningGenerationTaskPhase.retryScheduled &&
       snapshot.progress.nextAutoRetryAt != null;
+
+  bool get _belowGate =>
+      failure?.kind == LearningGenerationFailureKind.insufficientGeneratedWords;
 
   @override
   Widget build(BuildContext context) {
@@ -403,6 +448,7 @@ class _PausedTaskBody extends StatelessWidget {
         : '生成已暂停';
     final currentChunk = _currentChunkLabel(progress);
     final callCounts = _callCountsLabel(snapshot.callCounts);
+    final wordProgress = _wordProgressLabel(progress, skippedWordCount);
     final retryToken = _retryTokenLabel();
 
     return Column(
@@ -444,6 +490,21 @@ class _PausedTaskBody extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           Text(
             callCounts,
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
+          ),
+        ],
+        if (wordProgress != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            wordProgress,
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
+          ),
+        ],
+        if (_belowGate) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '$skippedWordCount 个词、$skippedChunkCount 段未纳入资料包；'
+            '已生成的词会保留。',
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
         ],
@@ -562,6 +623,22 @@ class _PausedTaskBody extends StatelessWidget {
   List<Widget> _actions(BuildContext context) {
     final isWaiting =
         snapshot.phase == LearningGenerationTaskPhase.retryScheduled;
+    if (_belowGate && !isWaiting) {
+      return [
+        FilledButton.icon(
+          key: const Key('retry-skipped-words'),
+          onPressed: retryDisabled ? null : onRetrySkipped,
+          icon: const Icon(Icons.auto_fix_high_outlined),
+          label: const Text('重新生成跳过词'),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
+          onPressed: onReplaceModel,
+          icon: const Icon(Icons.tune_outlined),
+          label: const Text('更换模型'),
+        ),
+      ];
+    }
     final action = failure?.action ?? GenerationFailureAction.retryNow;
     if (isWaiting) {
       return [

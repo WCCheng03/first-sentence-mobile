@@ -9,6 +9,7 @@ import 'package:first_sentence_mobile/features/learning_generation/background/le
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_failure.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_retry_policy.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
@@ -120,6 +121,46 @@ LearningGenerationTaskSnapshot _uncertainNetworkPausedSnapshot() {
       stage: LearningGenerationStage.generating,
       currentChunkIndex: 1,
     ),
+  );
+}
+
+LearningGenerationTaskSnapshot _belowGateSnapshot() {
+  return fakeTaskSnapshot(
+    phase: LearningGenerationTaskPhase.paused,
+    completedChunks: 5,
+    totalChunks: 8,
+    activeChunks: 0,
+    failureKind: LearningGenerationFailureKind.insufficientGeneratedWords,
+    progress: const LearningGenerationTaskProgress(
+      completedChunks: 5,
+      totalChunks: 8,
+      activeChunks: 0,
+      stage: LearningGenerationStage.generating,
+      completedWords: 7,
+      totalWords: 10,
+    ),
+  ).copyWith(
+    skippedWords: const [
+      SkippedGeneratedWord(
+        headword: 'commute',
+        chunkIndex: 1,
+        stage: LearningGenerationStage.generating,
+        reason: WordSkipReason.questionCoverageInvalid,
+      ),
+      SkippedGeneratedWord(
+        headword: 'reservation',
+        chunkIndex: 2,
+        stage: LearningGenerationStage.generating,
+        reason: WordSkipReason.coreInvalid,
+      ),
+    ],
+    skippedChunks: const [
+      SkippedGeneratedChunk(
+        chunkIndex: 3,
+        stage: LearningGenerationStage.extracting,
+        reason: defaultSkippedChunkReason,
+      ),
+    ],
   );
 }
 
@@ -355,7 +396,47 @@ void main() {
     await tester.pumpWidget(_harness(controller));
     await tester.pump();
 
-    expect(find.textContaining('已完成 5/20 个词'), findsOneWidget);
+    expect(find.text('已完成 5 词 · 跳过 0 词'), findsOneWidget);
+  });
+
+  testWidgets('below-gate pause separates completed and skipped words', (
+    tester,
+  ) async {
+    final controller = FakeLearningGenerationTaskController(
+      initialSnapshot: _belowGateSnapshot(),
+    );
+    await tester.pumpWidget(_harness(controller));
+    await tester.pump();
+
+    expect(find.text('已完成 7 词 · 跳过 2 词'), findsOneWidget);
+    expect(find.textContaining('生成词数不足一半，任务已暂停'), findsOneWidget);
+    expect(find.byKey(const Key('retry-skipped-words')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('retry-skipped-words')));
+    await tester.pumpAndSettle();
+
+    expect(controller.background.startedTaskIds, ['learning.test']);
+    expect(
+      controller.state.snapshot?.phase,
+      LearningGenerationTaskPhase.running,
+    );
+    expect(controller.retryNowCalls, 0);
+  });
+
+  testWidgets('below-gate backfill is disabled while the task is busy', (
+    tester,
+  ) async {
+    final controller = FakeLearningGenerationTaskController(
+      initialSnapshot: _belowGateSnapshot(),
+    );
+    controller.state = controller.state.copyWith(busy: true);
+    await tester.pumpWidget(_harness(controller));
+    await tester.pump();
+
+    final button = tester.widget<FilledButton>(
+      find.byKey(const Key('retry-skipped-words')),
+    );
+    expect(button.onPressed, isNull);
   });
 
   testWidgets('schema failures render a distinct viewIssues action', (

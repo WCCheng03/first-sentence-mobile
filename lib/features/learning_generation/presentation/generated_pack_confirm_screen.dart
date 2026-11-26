@@ -20,6 +20,7 @@ import 'widgets/word_editor_sheet.dart';
 import 'widgets/pack_metadata_sheet.dart';
 import 'widgets/generated_pack_import_conflict_sheet.dart';
 import 'widgets/generated_pack_review_diff_sheet.dart';
+import 'widgets/generated_skipped_units_sheet.dart';
 
 /// Saves the encrypted draft and leaves the confirm page without discarding
 /// it. A failed save never exits silently: the user chooses between retrying
@@ -484,10 +485,65 @@ class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
     }
   }
 
+  void _showSkippedUnits() {
+    final draft = widget.state.draft;
+    if (draft == null) {
+      return;
+    }
+    GeneratedSkippedUnitsSheet.show(
+      context,
+      words: draft.skippedWords,
+      chunks: draft.skippedChunks,
+    );
+  }
+
+  /// Backfill is a separate model call, so it repeats the compact cost
+  /// confirmation used by re-review. The visible draft is never removed: the
+  /// task controller keeps the ready file until a new ready snapshot arrives.
+  Future<void> _requestSkippedBackfill() async {
+    final skippedWordCount = widget.state.draft?.skippedWords.length ?? 0;
+    if (skippedWordCount == 0 ||
+        ref.read(learningGenerationTaskControllerProvider).busy) {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('补生成跳过的词？'),
+        content: Text(
+          '将再次调用模型生成跳过的 $skippedWordCount 个词，可能产生费用；'
+          '已生成的词会保留。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('重新生成'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) {
+      return;
+    }
+    final started = await ref
+        .read(learningGenerationTaskControllerProvider.notifier)
+        .retrySkippedWords();
+    if (!mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(started ? '已开始补生成' : '暂时无法补生成')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final state = widget.state;
+    final taskBusy = ref.watch(learningGenerationTaskControllerProvider).busy;
     final pack = _pack;
     final words = pack.words;
     final corruptNotice = state.draftRestoredFromBackup;
@@ -518,6 +574,10 @@ class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
                     context,
                     diffs: state.reviewDiffs,
                   ),
+                  skippedWordCount: state.draft?.skippedWords.length ?? 0,
+                  onViewSkipped: _showSkippedUnits,
+                  onRetrySkipped: _requestSkippedBackfill,
+                  retrySkippedDisabled: taskBusy,
                 ),
               ),
               if (corruptNotice)

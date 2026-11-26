@@ -9,8 +9,10 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_controller.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_providers.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_generation_service.dart';
+import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_import_summary.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_merger.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_draft.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/generated_pack_success_screen.dart';
@@ -104,6 +106,7 @@ Future<_FakeSuccessController> pumpSuccessScreen(
   WidgetTester tester,
   LearningPlan? plan, {
   int wordCount = 1,
+  int skippedWordCount = 0,
   Map<String, PackConflictChoice> conflictChoices = const {},
 }) async {
   final pack = packWithWords(wordCount);
@@ -120,6 +123,15 @@ Future<_FakeSuccessController> pumpSuccessScreen(
       notices: const [],
       wordChunkIndex: const {},
       reviewChangedCount: 0,
+      skippedWords: [
+        for (var index = 0; index < skippedWordCount; index++)
+          SkippedGeneratedWord(
+            headword: 'gap$index',
+            chunkIndex: 0,
+            stage: LearningGenerationStage.generating,
+            reason: WordSkipReason.coreInvalid,
+          ),
+      ],
     ),
     importSummary: GeneratedPackImportSummary.fromPack(pack, plan),
     importConflictChoices: conflictChoices,
@@ -171,6 +183,30 @@ _FakeSuccessController _controllerOf(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('success reports skipped words without changing import counts', (
+    tester,
+  ) async {
+    await pumpSuccessScreen(
+      tester,
+      planFor(),
+      wordCount: 2,
+      skippedWordCount: 2,
+    );
+
+    expect(find.text('本次生成跳过 2 个词'), findsOneWidget);
+    expect(find.text('2 个词 · 6 道题'), findsOneWidget);
+    expect(find.byKey(const Key('retry-skipped-words')), findsNothing);
+    expect(find.textContaining('gap0'), findsNothing);
+  });
+
+  testWidgets('success omits the skipped note when every word was generated', (
+    tester,
+  ) async {
+    await pumpSuccessScreen(tester, planFor(), wordCount: 2);
+
+    expect(find.textContaining('跳过'), findsNothing);
+  });
+
   testWidgets('import success shows next step and does not auto-navigate', (
     tester,
   ) async {

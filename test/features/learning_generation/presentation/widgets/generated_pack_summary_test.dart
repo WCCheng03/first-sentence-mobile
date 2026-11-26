@@ -45,6 +45,10 @@ LearningContentFile buildFile() {
 Widget harness({
   int reviewChangedCount = 3,
   VoidCallback? onViewDiffs,
+  int skippedWordCount = 0,
+  VoidCallback? onViewSkipped,
+  VoidCallback? onRetrySkipped,
+  bool retrySkippedDisabled = false,
   double textScale = 1,
 }) {
   return MaterialApp(
@@ -57,6 +61,10 @@ Widget harness({
             file: buildFile(),
             reviewChangedCount: reviewChangedCount,
             onViewDiffs: onViewDiffs,
+            skippedWordCount: skippedWordCount,
+            onViewSkipped: onViewSkipped,
+            onRetrySkipped: onRetrySkipped,
+            retrySkippedDisabled: retrySkippedDisabled,
           ),
         ),
       ),
@@ -92,15 +100,77 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
-    await tester.pumpWidget(harness(textScale: 2, onViewDiffs: () {}));
+    await tester.pumpWidget(
+      harness(
+        textScale: 2,
+        onViewDiffs: () {},
+        skippedWordCount: 2,
+        onViewSkipped: () {},
+        onRetrySkipped: () {},
+      ),
+    );
 
     expect(find.text('自动校对修改了 3 个词'), findsOneWidget);
     expect(find.text('查看校对差异'), findsOneWidget);
     expect(find.text('2 道题'), findsOneWidget);
+    expect(find.text('已跳过 2 个词'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     final summaryBottom = tester.getBottomLeft(find.text('自动校对修改了 3 个词')).dy;
     final actionTop = tester.getTopLeft(find.text('查看校对差异')).dy;
     expect(actionTop, greaterThan(summaryBottom));
+    expect(
+      tester.getTopLeft(find.byKey(const Key('view-skipped-units'))).dy,
+      greaterThan(summaryBottom),
+    );
+  });
+
+  testWidgets('summary hides the skipped banner when nothing was skipped', (
+    tester,
+  ) async {
+    await tester.pumpWidget(harness());
+
+    expect(find.byKey(const Key('skipped-words-banner')), findsNothing);
+    expect(find.byKey(const Key('view-skipped-units')), findsNothing);
+    expect(find.byKey(const Key('retry-skipped-words')), findsNothing);
+  });
+
+  testWidgets('summary exposes skipped words and both follow-up actions', (
+    tester,
+  ) async {
+    var viewed = 0;
+    var retried = 0;
+    await tester.pumpWidget(
+      harness(
+        skippedWordCount: 2,
+        onViewSkipped: () => viewed++,
+        onRetrySkipped: () => retried++,
+      ),
+    );
+
+    expect(find.byKey(const Key('skipped-words-banner')), findsOneWidget);
+    expect(find.text('已跳过 2 个词'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('view-skipped-units')));
+    await tester.tap(find.byKey(const Key('retry-skipped-words')));
+
+    expect(viewed, 1);
+    expect(retried, 1);
+  });
+
+  testWidgets('summary disables backfill while it is busy', (tester) async {
+    await tester.pumpWidget(
+      harness(
+        skippedWordCount: 1,
+        onRetrySkipped: () {},
+        retrySkippedDisabled: true,
+      ),
+    );
+
+    final button = tester.widget<TextButton>(
+      find.byKey(const Key('retry-skipped-words')),
+    );
+    expect(button.onPressed, isNull);
+    expect(find.text('已跳过 1 个词'), findsOneWidget);
   });
 }

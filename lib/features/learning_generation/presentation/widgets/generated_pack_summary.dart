@@ -14,6 +14,10 @@ class GeneratedPackSummary extends StatelessWidget {
     required this.reviewChangedCount,
     this.onEdit,
     this.onViewDiffs,
+    this.skippedWordCount = 0,
+    this.onViewSkipped,
+    this.onRetrySkipped,
+    this.retrySkippedDisabled = false,
   });
 
   final LearningContentFile file;
@@ -22,6 +26,18 @@ class GeneratedPackSummary extends StatelessWidget {
 
   /// Opens the review diff sheet; null hides the entry point.
   final VoidCallback? onViewDiffs;
+
+  /// Number of words recorded as skipped by the generation task.
+  final int skippedWordCount;
+
+  /// Opens the skipped-unit sheet; null hides the entry point.
+  final VoidCallback? onViewSkipped;
+
+  /// Starts backfill for skipped words; null hides the action.
+  final VoidCallback? onRetrySkipped;
+
+  /// Disables backfill while the task controller is busy.
+  final bool retrySkippedDisabled;
 
   @override
   Widget build(BuildContext context) {
@@ -148,6 +164,80 @@ class GeneratedPackSummary extends StatelessWidget {
             );
           },
         ),
+        if (skippedWordCount > 0) ...[
+          const SizedBox(height: AppSpacing.sm),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final textScale = MediaQuery.textScalerOf(context).scale(1);
+              final stackActions =
+                  textScale >= 1.6 || constraints.maxWidth < 320;
+              final summary = Row(
+                children: [
+                  Icon(
+                    Icons.report_problem_outlined,
+                    size: 18,
+                    color: tokens.amber,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      '已跳过 $skippedWordCount 个词',
+                      style: AppType.label.copyWith(color: tokens.ink),
+                    ),
+                  ),
+                ],
+              );
+              final actions = Wrap(
+                spacing: AppSpacing.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (onViewSkipped != null)
+                    TextButton(
+                      key: const Key('view-skipped-units'),
+                      onPressed: onViewSkipped,
+                      child: const Text('查看跳过词'),
+                    ),
+                  if (onRetrySkipped != null)
+                    TextButton(
+                      key: const Key('retry-skipped-words'),
+                      onPressed: retrySkippedDisabled ? null : onRetrySkipped,
+                      child: Text(retrySkippedDisabled ? '正在补生成…' : '重新生成'),
+                    ),
+                ],
+              );
+              return Container(
+                key: const Key('skipped-words-banner'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.paperMuted,
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  border: Border.all(color: tokens.line),
+                ),
+                child: stackActions
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          summary,
+                          const SizedBox(height: AppSpacing.xs),
+                          actions,
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(child: summary),
+                          Padding(
+                            padding: const EdgeInsets.only(left: AppSpacing.sm),
+                            child: actions,
+                          ),
+                        ],
+                      ),
+              );
+            },
+          ),
+        ],
       ],
     );
   }
