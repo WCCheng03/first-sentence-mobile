@@ -46,7 +46,7 @@ void main() {
   late AppDatabase db;
   late _FlowGenerationController generation;
   late _CorruptibleTaskStore store;
-  late FakeLearningGenerationBackgroundService background;
+  late _FlowBackgroundService background;
   late _MemoryGeneratedDraftStore draftStore;
   late ProviderContainer container;
   final clock = FixedLearningClock(DateTime.utc(2026, 10, 28, 12));
@@ -64,7 +64,7 @@ void main() {
       },
     );
     store = _CorruptibleTaskStore();
-    background = FakeLearningGenerationBackgroundService();
+    background = _FlowBackgroundService();
     draftStore = _MemoryGeneratedDraftStore();
     container = ProviderContainer(
       overrides: [
@@ -214,6 +214,52 @@ void main() {
     await controller.flushDraft();
     await controller.closeDraftAutosave();
   });
+
+  test(
+    'retrySkippedWords stops the service and preserves gaps when start fails',
+    () async {
+      final controller = container.read(
+        learningGenerationTaskControllerProvider.notifier,
+      );
+      const taskId = 'learning.retryfail';
+      final merged = await GeneratedPackMerger(library: generation.fakeLibrary)
+          .merge(
+            source: _source(),
+            chunks: [_completed(0).draft],
+            packId: 'generated.retryfail',
+            exportedAt: DateTime.utc(2026, 10, 28, 12),
+          );
+      store.snapshot = _gapReadySnapshot(
+        taskId: taskId,
+        packId: 'generated.retryfail',
+        readyFileJson: encodeLearningContent(merged.file),
+      );
+      await controller.bootstrap();
+
+      final original = store.snapshot!;
+      final originalDraft = generation.state.draft;
+      final stopsBeforeRetry = background.stopCalls;
+      background.failStarts = true;
+
+      expect(await controller.retrySkippedWords(), isFalse);
+
+      expect(background.startedTaskIds, [taskId]);
+      expect(background.stopCalls, stopsBeforeRetry + 1);
+      expect(store.snapshot!.phase, LearningGenerationTaskPhase.ready);
+      expect(store.snapshot!.skippedWords, original.skippedWords);
+      expect(
+        store.snapshot!.chunkCheckpoints.first.wordStates.last.status,
+        GenerationWordStatus.skipped,
+      );
+      expect(generation.state.draft, same(originalDraft));
+      expect(
+        controller.state.failureKind,
+        LearningGenerationFailureKind.taskStartFailed,
+      );
+      await controller.flushDraft();
+      await controller.closeDraftAutosave();
+    },
+  );
 
   testWidgets('app lifecycle flush persists a pending edit', (tester) async {
     final controller = container.read(
@@ -696,6 +742,18 @@ class _CorruptibleTaskStore extends FakeLearningGenerationTaskStore {
     // corruption error instead of deleting the persisted task.
     corrupt = false;
     throw const LearningGenerationTaskCorruptException();
+  }
+}
+
+class _FlowBackgroundService extends FakeLearningGenerationBackgroundService {
+  bool failStarts = false;
+
+  @override
+  Future<void> start(String taskId) async {
+    await super.start(taskId);
+    if (failStarts) {
+      throw StateError('Injected service start failure.');
+    }
   }
 }
 

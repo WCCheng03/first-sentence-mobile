@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/diagnostics/app_diagnostics.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_controller.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_task_controller.dart';
@@ -42,6 +43,7 @@ void main() {
   late _MemoryGeneratedDraftStore draftStore;
   late _FakePackMerger merger;
   late List<_RestoreCall> restores;
+  late AppDiagnostics diagnostics;
   late LearningGenerationTaskController controller;
   final clock = FixedLearningClock(DateTime.utc(2026, 10, 28, 12));
 
@@ -51,6 +53,10 @@ void main() {
     draftStore = _MemoryGeneratedDraftStore();
     merger = _FakePackMerger();
     restores = [];
+    diagnostics = AppDiagnostics(
+      store: MemoryDiagnosticLogStore(),
+      clock: () => clock.nowUtc(),
+    );
     controller = LearningGenerationTaskController(
       store: store,
       draftStore: draftStore,
@@ -58,6 +64,7 @@ void main() {
       uuid: SequentialUuid(),
       clock: clock,
       merger: merger,
+      diagnostics: diagnostics,
       restoreDraft: (draft, choices, {draftRestoredFromBackup = false}) {
         restores.add(
           _RestoreCall(
@@ -747,6 +754,44 @@ void main() {
       expect(
         controller.state.failureKind,
         LearningGenerationFailureKind.taskStartFailed,
+      );
+      expect(background.stopCalls, 1);
+    },
+  );
+
+  test(
+    'retrySkippedWords keeps taskStartFailed when the best-effort stop fails',
+    () async {
+      final initial = _gapSnapshot();
+      store.snapshot = initial;
+      await controller.bootstrap();
+      background.failStarts = true;
+      background.failStops = true;
+
+      expect(await controller.retrySkippedWords(), isFalse);
+
+      expect(background.stopCalls, 1);
+      expect(
+        controller.state.failureKind,
+        LearningGenerationFailureKind.taskStartFailed,
+      );
+      expect(store.snapshot!.phase, LearningGenerationTaskPhase.paused);
+      expect(store.snapshot!.skippedWords, initial.skippedWords);
+      expect(
+        store.snapshot!.chunkCheckpoints[0].wordStates[1].status,
+        GenerationWordStatus.skipped,
+      );
+      final recorded = await diagnostics.events();
+      expect(
+        recorded.map((event) => event.errorType),
+        containsAll(['StateError', 'ArgumentError']),
+      );
+      expect(
+        recorded.any(
+          (event) =>
+              event.stackTrace.contains('Injected service stop failure.'),
+        ),
+        isFalse,
       );
     },
   );
@@ -1825,6 +1870,7 @@ class _FakeBackgroundService implements LearningGenerationBackgroundService {
   int stopAutoRetryCalls = 0;
   bool disposed = false;
   bool failStarts = false;
+  bool failStops = false;
 
   @override
   Stream<String> get notificationRoutes => routeController.stream;
@@ -1867,6 +1913,9 @@ class _FakeBackgroundService implements LearningGenerationBackgroundService {
   @override
   Future<void> stop() async {
     stopCalls++;
+    if (failStops) {
+      throw ArgumentError('Injected service stop failure.');
+    }
   }
 
   @override

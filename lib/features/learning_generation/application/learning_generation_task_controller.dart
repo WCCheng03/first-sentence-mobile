@@ -686,6 +686,10 @@ class LearningGenerationTaskController
       await backgroundService.start(restarted.taskId);
     } catch (error, stackTrace) {
       _recordError(error, stackTrace);
+      // A partially started Android service can keep running against the
+      // rolled-back task unless it is explicitly stopped. Stop failures are
+      // recorded by the helper and must not replace the start failure.
+      await _stopBackgroundBestEffort();
       try {
         await store.writeSnapshot(current);
       } catch (restoreError, restoreStackTrace) {
