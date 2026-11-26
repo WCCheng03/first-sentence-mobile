@@ -65,6 +65,7 @@ class PinnedStructuredLlmClient implements StructuredLlmClient {
           apiKey: apiKey,
           messages: messages,
           schema: schema,
+          mode: _structuredModeFor(profile.protocol),
           cancelToken: cancelToken,
         );
       } on LlmException catch (error) {
@@ -112,3 +113,9 @@ class PinnedStructuredLlmClient implements StructuredLlmClient {
     );
   }
 }
+
+StructuredOutputMode _structuredModeFor(LlmProtocol protocol) =>
+    switch (protocol) {
+      LlmProtocol.anthropicMessages => StructuredOutputMode.toolCall,
+      LlmProtocol.openAiChatCompletions => StructuredOutputMode.jsonSchema,
+    };

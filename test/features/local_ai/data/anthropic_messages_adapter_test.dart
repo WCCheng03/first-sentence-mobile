@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/anthropic_messages_adapter.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/structured_llm_protocol_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
@@ -120,6 +121,41 @@ void main() {
     expect(result.outputMode, StructuredOutputMode.toolCall);
     expect(result.finishReason, StructuredLlmFinishReason.stop);
   });
+
+  test(
+    'StructuredLlmProtocolAdapter caller supplies toolCall explicitly',
+    () async {
+      final transport = RecordingAdapter(
+        (_) async => jsonBody({
+          'content': [
+            {
+              'type': 'tool_use',
+              'name': 'chunk_draft',
+              'input': {'title': 'interface'},
+            },
+          ],
+          'stop_reason': 'tool_use',
+        }, 200),
+      );
+      final StructuredLlmProtocolAdapter adapter = adapterFor(transport);
+
+      final result = await adapter.completeStructured(
+        profile: anthropicProfile,
+        apiKey: 'key',
+        messages: const [LlmMessage(LlmRole.user, 'return JSON')],
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        mode: StructuredOutputMode.toolCall,
+      );
+
+      expect(transport.lastJsonBody['tool_choice']['name'], 'chunk_draft');
+      expect(result.value, {'title': 'interface'});
+      expect(result.outputMode, StructuredOutputMode.toolCall);
+      expect(result.finishReason, StructuredLlmFinishReason.stop);
+    },
+  );
 
   test(
     'Anthropic text fallback is labeled textJson and maps stop_reason',

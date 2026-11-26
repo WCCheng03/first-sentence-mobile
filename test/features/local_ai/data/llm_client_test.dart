@@ -263,6 +263,10 @@ void main() {
     expect(unsupportedStructuredAdapter.completeCalls, 1);
     expect(unsupportedStructuredAdapter.structuredCalls, 1);
     expect(
+      unsupportedStructuredAdapter.lastStructuredMode,
+      StructuredOutputMode.jsonSchema,
+    );
+    expect(
       unsupportedStructuredAdapter.lastCompleteMessages!.last.role,
       LlmRole.system,
     );
@@ -326,6 +330,33 @@ void main() {
 
     expect(calls, [StructuredLlmCallKind.primary]);
     expect(openAi.completeCalls, 1);
+  });
+
+  test('client selects toolCall for Anthropic structured calls', () async {
+    final anthropicStructured = FailingStructuredAdapter();
+    final anthropicClient = DefaultLlmClient(repo, keyStore, {
+      LlmProtocol.anthropicMessages: anthropicStructured,
+    });
+    final profile = await repo.createProfile(
+      space,
+      _input(name: 'Anthropic', protocol: LlmProtocol.anthropicMessages),
+    );
+    await keyStore.write(space, profile.id, 'key');
+    await repo.setActiveProfile(space, profile.id);
+
+    await anthropicClient.completeStructured(
+      space: space,
+      messages: messages,
+      schema: const LlmJsonSchema(
+        name: 'chunk_draft',
+        schema: {'type': 'object'},
+      ),
+    );
+
+    expect(
+      anthropicStructured.lastStructuredMode,
+      StructuredOutputMode.toolCall,
+    );
   });
 }
 
@@ -403,6 +434,7 @@ class FailingStructuredAdapter
   int structuredCalls = 0;
   int completeCalls = 0;
   List<LlmMessage>? lastCompleteMessages;
+  StructuredOutputMode? lastStructuredMode;
 
   @override
   Future<StructuredLlmResult> completeStructured({
@@ -410,9 +442,11 @@ class FailingStructuredAdapter
     required String? apiKey,
     required List<LlmMessage> messages,
     required LlmJsonSchema schema,
+    required StructuredOutputMode mode,
     CancelToken? cancelToken,
   }) async {
     structuredCalls++;
+    lastStructuredMode = mode;
     throw statusCode == null
         ? failure
         : LlmException(failure.kind, statusCode: statusCode);

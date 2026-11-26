@@ -41,6 +41,7 @@ void main() {
         name: 'chunk_draft',
         schema: {'type': 'object'},
       ),
+      mode: StructuredOutputMode.jsonSchema,
     );
 
     expect(result.value, isNull);
@@ -66,6 +67,7 @@ void main() {
         name: 'chunk_draft',
         schema: {'type': 'object'},
       ),
+      mode: StructuredOutputMode.toolCall,
     );
 
     expect(result.value, {'title': 'fallback'});
@@ -162,6 +164,7 @@ void main() {
     expect(calls, [StructuredLlmCallKind.primary]);
     expect(adapter.structuredCalls, 1);
     expect(adapter.completeCalls, 0);
+    expect(adapter.lastStructuredMode, StructuredOutputMode.jsonSchema);
   });
 
   test('text-only primary emits only the primary call', () async {
@@ -251,6 +254,7 @@ class _ObservingAdapter
   final String fallbackText;
   int structuredCalls = 0;
   int completeCalls = 0;
+  StructuredOutputMode? lastStructuredMode;
 
   @override
   Future<StructuredLlmResult> completeStructured({
@@ -258,9 +262,11 @@ class _ObservingAdapter
     required String? apiKey,
     required List<LlmMessage> messages,
     required LlmJsonSchema schema,
+    required StructuredOutputMode mode,
     CancelToken? cancelToken,
   }) async {
     structuredCalls++;
+    lastStructuredMode = mode;
     final failure = structuredFailure;
     if (failure != null) {
       throw failure;

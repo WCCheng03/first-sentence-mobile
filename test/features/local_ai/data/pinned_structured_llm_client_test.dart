@@ -40,6 +40,7 @@ void main() {
 
       expect(adapter.profile?.modelId, 'test-model');
       expect(adapter.apiKey, 'secret');
+      expect(adapter.structuredMode, StructuredOutputMode.jsonSchema);
     },
   );
 
@@ -103,6 +104,7 @@ class _FakeAdapter implements LlmProtocolAdapter, StructuredLlmProtocolAdapter {
   final String fallbackText;
   LlmProfile? profile;
   String? apiKey;
+  StructuredOutputMode? structuredMode;
   int completeCalls = 0;
   List<LlmMessage> lastCompleteMessages = const [];
 
@@ -112,10 +114,12 @@ class _FakeAdapter implements LlmProtocolAdapter, StructuredLlmProtocolAdapter {
     required String? apiKey,
     required List<LlmMessage> messages,
     required LlmJsonSchema schema,
+    required StructuredOutputMode mode,
     CancelToken? cancelToken,
   }) async {
     this.profile = profile;
     this.apiKey = apiKey;
+    structuredMode = mode;
     final error = structuredError;
     if (error != null) {
       throw error;

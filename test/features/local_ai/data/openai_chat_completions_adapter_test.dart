@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/openai_chat_completions_adapter.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/structured_llm_protocol_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
@@ -288,6 +289,39 @@ void main() {
     expect(result.outputMode, StructuredOutputMode.jsonObject);
     expect(result.finishReason, StructuredLlmFinishReason.stop);
   });
+
+  test(
+    'StructuredLlmProtocolAdapter caller supplies jsonSchema explicitly',
+    () async {
+      final transport = RecordingAdapter(
+        (_) async => jsonBody({
+          'choices': [
+            {
+              'message': {'content': '{"title":"interface"}'},
+              'finish_reason': 'stop',
+            },
+          ],
+        }, 200),
+      );
+      final StructuredLlmProtocolAdapter adapter = adapterFor(transport);
+
+      final result = await adapter.completeStructured(
+        profile: openAiProfile,
+        apiKey: 'key',
+        messages: const [LlmMessage(LlmRole.user, 'return JSON')],
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        mode: StructuredOutputMode.jsonSchema,
+      );
+
+      expect(transport.lastJsonBody['response_format']['type'], 'json_schema');
+      expect(result.value, {'title': 'interface'});
+      expect(result.outputMode, StructuredOutputMode.jsonSchema);
+      expect(result.finishReason, StructuredLlmFinishReason.stop);
+    },
+  );
 
   test('OpenAI finish reasons map to safe structured metadata', () async {
     final cases = {

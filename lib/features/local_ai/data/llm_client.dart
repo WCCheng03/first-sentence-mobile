@@ -105,6 +105,7 @@ class DefaultLlmClient implements LlmClient, StructuredLlmClient {
           apiKey: request.apiKey,
           messages: messages,
           schema: schema,
+          mode: _structuredModeFor(request.profile.protocol),
           cancelToken: cancelToken,
         );
       } on LlmException catch (error) {
@@ -192,3 +193,9 @@ class _ResolvedLlmRequest {
   final LlmProfile profile;
   final String? apiKey;
 }
+
+StructuredOutputMode _structuredModeFor(LlmProtocol protocol) =>
+    switch (protocol) {
+      LlmProtocol.anthropicMessages => StructuredOutputMode.toolCall,
+      LlmProtocol.openAiChatCompletions => StructuredOutputMode.jsonSchema,
+    };

@@ -156,7 +156,7 @@ class AnthropicMessagesAdapter
     required String? apiKey,
     required List<LlmMessage> messages,
     required LlmJsonSchema schema,
-    StructuredOutputMode mode = StructuredOutputMode.toolCall,
+    required StructuredOutputMode mode,
     CancelToken? cancelToken,
   }) async {
     if (mode != StructuredOutputMode.toolCall) {

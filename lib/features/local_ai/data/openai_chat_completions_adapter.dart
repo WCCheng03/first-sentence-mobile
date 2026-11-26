@@ -137,7 +137,7 @@ class OpenAiChatCompletionsAdapter
     required String? apiKey,
     required List<LlmMessage> messages,
     required LlmJsonSchema schema,
-    StructuredOutputMode mode = StructuredOutputMode.jsonSchema,
+    required StructuredOutputMode mode,
     CancelToken? cancelToken,
   }) async {
     final uri = LlmHttp.buildUri(profile);
