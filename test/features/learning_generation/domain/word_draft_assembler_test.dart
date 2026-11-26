@@ -45,6 +45,42 @@ void main() {
       );
     });
 
+    test('marks only the general sentinel gap as a general gap', () {
+      final gaps = questionGaps(
+        forms: _forms(),
+        questions: [
+          _baseFillBlank(),
+          _baseDictation(),
+          _pastFillBlank(),
+          _pastChoice(),
+        ],
+      );
+
+      final generalGap = gaps.singleWhere((gap) => gap.formKey.isEmpty);
+      expect(generalGap.isGeneralGap, isTrue);
+      expect(generalGap.formKey, '');
+      expect(generalGap.presentCount, 0);
+      expect(generalGap.missingCount, 1);
+    });
+
+    test('keeps form-bound gaps distinguishable from the general gap', () {
+      final gaps = questionGaps(
+        forms: _forms(),
+        questions: [
+          _generalChoice(),
+          _baseFillBlank(),
+          _baseDictation(),
+          _pastFillBlank(),
+        ],
+      );
+
+      final formGap = gaps.singleWhere((gap) => gap.formKey == 'past');
+      expect(formGap.isGeneralGap, isFalse);
+      expect(formGap.formKey, 'past');
+      expect(formGap.presentCount, 1);
+      expect(formGap.missingCount, 1);
+    });
+
     test('does not count non-base dictation toward form coverage', () {
       final gaps = questionGaps(
         forms: _forms(),

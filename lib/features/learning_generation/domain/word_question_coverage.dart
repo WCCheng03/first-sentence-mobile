@@ -29,6 +29,10 @@ class QuestionGap {
   /// Number of distinct playable questions already present.
   final int presentCount;
 
+  /// Whether this gap needs word-wide general questions rather than a
+  /// form-bound question-batch repair.
+  bool get isGeneralGap => formKey == generalQuestionGapKey;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
