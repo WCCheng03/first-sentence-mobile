@@ -987,9 +987,9 @@ GenerationChunkCheckpoint _checkpointFromJson(
     reviewedDraft: reviewedDraft == null
         ? null
         : codec.decodeReviewed((reviewedDraft as Map).cast<String, Object?>()),
-    repair: repair == null
+    repair: repair is! Map
         ? null
-        : _repairCheckpointFromJson((repair as Map).cast<String, Object?>()),
+        : _repairCheckpointFromJson(repair.cast<String, Object?>()),
     generationAttempts: json['generationAttempts'] as int? ?? 0,
     reviewAttempts: json['reviewAttempts'] as int? ?? 0,
     repairAttempts: json['repairAttempts'] as int? ?? 0,
@@ -1005,20 +1005,21 @@ GenerationChunkCheckpoint _checkpointFromJson(
         : _wordExtractionFromJson((extraction as Map).cast<String, Object?>()),
     wordStates: (json['wordStates'] as List? ?? const [])
         .map(
-          (raw) => _wordCheckpointFromJson(
-            (raw as Map).cast<String, Object?>(),
-            isLegacy: isLegacySnapshot,
-          ),
+          (raw) => raw is Map
+              ? _wordCheckpointFromJson(
+                  raw.cast<String, Object?>(),
+                  isLegacy: isLegacySnapshot,
+                )
+              : null,
         )
+        .whereType<GenerationWordCheckpoint>()
         .toList(growable: false),
     extractAttempts: json['extractAttempts'] as int? ?? 0,
     extractNetworkAutoRetriesUsed:
         json['extractNetworkAutoRetriesUsed'] as int? ?? 0,
-    extractRepair: extractRepair == null
+    extractRepair: extractRepair is! Map
         ? null
-        : _repairCheckpointFromJson(
-            (extractRepair as Map).cast<String, Object?>(),
-          ),
+        : _repairCheckpointFromJson(extractRepair.cast<String, Object?>()),
   );
 }
 
@@ -1040,8 +1041,11 @@ WordExtraction _wordExtractionFromJson(Map<String, Object?> json) {
     ),
     words: (json['words'] as List? ?? const [])
         .map(
-          (raw) => _extractedWordFromJson((raw as Map).cast<String, Object?>()),
+          (raw) => raw is Map
+              ? _extractedWordFromJson(raw.cast<String, Object?>())
+              : null,
         )
+        .whereType<ExtractedWord>()
         .toList(growable: false),
   );
 }
@@ -1054,11 +1058,19 @@ Map<String, Object?> _extractedWordToJson(ExtractedWord word) {
   };
 }
 
-ExtractedWord _extractedWordFromJson(Map<String, Object?> json) {
+ExtractedWord? _extractedWordFromJson(Map<String, Object?> json) {
+  final headword = _stringOrNull(json['headword']);
+  final senseHintRaw = json['senseHint'];
+  final formHintRaw = json['formHint'];
+  if (headword == null ||
+      !_isOptionalString(senseHintRaw) ||
+      !_isOptionalString(formHintRaw)) {
+    return null;
+  }
   return ExtractedWord(
-    headword: json['headword'] as String,
-    senseHint: json['senseHint'] as String?,
-    formHint: json['formHint'] as String?,
+    headword: headword,
+    senseHint: _stringOrNull(senseHintRaw),
+    formHint: _stringOrNull(formHintRaw),
   );
 }
 
@@ -1092,18 +1104,24 @@ Map<String, Object?> _wordCheckpointToJson(GenerationWordCheckpoint state) {
   };
 }
 
-GenerationWordCheckpoint _wordCheckpointFromJson(
+GenerationWordCheckpoint? _wordCheckpointFromJson(
   Map<String, Object?> json, {
   bool isLegacy = false,
 }) {
-  final word = json['word'];
+  final rawWord = json['word'];
+  final decodedWord = rawWord is Map
+      ? _extractedWordFromJson(rawWord.cast<String, Object?>())
+      : null;
+  if (decodedWord == null) {
+    return null;
+  }
   final initial = json['initial'];
   final reviewed = json['reviewed'];
   final repair = json['repair'];
   final failure = json['failure'];
-  final decodedReviewed = reviewed == null
+  final decodedReviewed = reviewed is! Map
       ? null
-      : _chunkWordFromJson((reviewed as Map).cast<String, Object?>());
+      : _chunkWordFromJson(reviewed.cast<String, Object?>());
   // A v2 word state has no explicit status. Reviewed words stay completed;
   // initial-only words must rerun through the small component contracts and
   // must not reuse the incompatible large-JSON repair context.
@@ -1115,14 +1133,14 @@ GenerationWordCheckpoint _wordCheckpointFromJson(
             : GenerationWordStatus.completed)
       : _wordStatusFromName(json['status']);
   return GenerationWordCheckpoint(
-    word: _extractedWordFromJson((word as Map).cast<String, Object?>()),
-    initial: legacyNeedsRerun || initial == null
+    word: decodedWord,
+    initial: legacyNeedsRerun || initial is! Map
         ? null
-        : _chunkWordFromJson((initial as Map).cast<String, Object?>()),
+        : _chunkWordFromJson(initial.cast<String, Object?>()),
     reviewed: decodedReviewed,
-    repair: legacyNeedsRerun || repair == null
+    repair: legacyNeedsRerun || repair is! Map
         ? null
-        : _repairCheckpointFromJson((repair as Map).cast<String, Object?>()),
+        : _repairCheckpointFromJson(repair.cast<String, Object?>()),
     core: isLegacyWordState ? null : _wordCoreFromJson(json['core']),
     questions: isLegacyWordState
         ? const []
@@ -1135,14 +1153,16 @@ GenerationWordCheckpoint _wordCheckpointFromJson(
     skipReason: isLegacyWordState
         ? null
         : _skipReasonFromName(json['skipReason']),
-    attempts: json['attempts'] as int? ?? 0,
-    networkAutoRetriesUsed: json['networkAutoRetriesUsed'] as int? ?? 0,
-    failure: failure == null
+    attempts: json['attempts'] is int ? json['attempts'] as int : 0,
+    networkAutoRetriesUsed: json['networkAutoRetriesUsed'] is int
+        ? json['networkAutoRetriesUsed'] as int
+        : 0,
+    failure: failure is! Map
         ? null
-        : _generationFailureFromJson((failure as Map).cast<String, Object?>()),
-    nextAutoRetryAt: json['nextAutoRetryAt'] == null
-        ? null
-        : DateTime.parse(json['nextAutoRetryAt'] as String),
+        : _generationFailureFromJson(failure.cast<String, Object?>()),
+    nextAutoRetryAt: json['nextAutoRetryAt'] is String
+        ? DateTime.tryParse(json['nextAutoRetryAt'] as String)
+        : null,
   );
 }
 
@@ -1168,6 +1188,50 @@ WordSkipReason? _skipReasonFromName(Object? value) {
   return null;
 }
 
+bool _isOptionalString(Object? value) => value == null || value is String;
+
+bool _isOptionalBool(Object? value) => value == null || value is bool;
+
+String? _stringOrNull(Object? value) => value is String ? value : null;
+
+List<String>? _strictStringList(Object? raw) {
+  if (raw is! List) {
+    return null;
+  }
+  final result = <String>[];
+  for (final value in raw) {
+    if (value is! String) {
+      return null;
+    }
+    result.add(value);
+  }
+  return List.unmodifiable(result);
+}
+
+List<String>? _optionalStringList(Object? raw) {
+  if (raw == null) {
+    return const <String>[];
+  }
+  return _strictStringList(raw);
+}
+
+Map<String, Object?>? _stringKeyedMap(Object? raw) {
+  if (raw == null) {
+    return null;
+  }
+  if (raw is! Map) {
+    return null;
+  }
+  final result = <String, Object?>{};
+  for (final entry in raw.entries) {
+    if (entry.key is! String) {
+      return null;
+    }
+    result[entry.key as String] = entry.value;
+  }
+  return Map.unmodifiable(result);
+}
+
 Map<String, Object?> _wordCoreToJson(WordCoreDraft core) {
   return <String, Object?>{
     'headword': core.headword,
@@ -1188,21 +1252,33 @@ WordCoreDraft? _wordCoreFromJson(Object? raw) {
     return null;
   }
   final json = raw.cast<String, Object?>();
-  final headword = json['headword'] as String?;
-  final senseKey = json['senseKey'] as String?;
+  final headword = _stringOrNull(json['headword']);
+  final senseKey = _stringOrNull(json['senseKey']);
+  final definitions = _strictStringList(json['definitions']);
+  final readingRaw = json['reading'];
+  final partOfSpeechRaw = json['partOfSpeech'];
+  final examplesRaw = json['examples'];
+  final alternateFormsRaw = json['alternateForms'];
   final baseForm = _formFromJson(json['baseForm']);
-  if (headword == null || senseKey == null || baseForm == null) {
+  if (headword == null ||
+      senseKey == null ||
+      definitions == null ||
+      baseForm == null ||
+      !_isOptionalString(readingRaw) ||
+      !_isOptionalString(partOfSpeechRaw) ||
+      (examplesRaw != null && examplesRaw is! List) ||
+      (alternateFormsRaw != null && alternateFormsRaw is! List)) {
     return null;
   }
   return WordCoreDraft(
     headword: headword,
-    reading: json['reading'] as String?,
-    partOfSpeech: json['partOfSpeech'] as String?,
-    definitions: _stringList(json['definitions']),
-    examples: _examplesFromJson(json['examples']),
+    reading: _stringOrNull(readingRaw),
+    partOfSpeech: _stringOrNull(partOfSpeechRaw),
+    definitions: definitions,
+    examples: _examplesFromJson(examplesRaw),
     senseKey: senseKey,
     baseForm: baseForm,
-    alternateForms: _formsFromJson(json['alternateForms']),
+    alternateForms: _formsFromJson(alternateFormsRaw),
   );
 }
 
@@ -1219,14 +1295,18 @@ LearningForm? _formFromJson(Object? raw) {
     return null;
   }
   final json = raw.cast<String, Object?>();
-  final text = json['text'] as String?;
-  if (text == null) {
+  final text = _stringOrNull(json['text']);
+  final keyRaw = json['key'];
+  final labelRaw = json['label'];
+  if (text == null ||
+      !_isOptionalString(keyRaw) ||
+      !_isOptionalString(labelRaw)) {
     return null;
   }
   return LearningForm(
-    key: json['key'] as String? ?? 'base',
+    key: keyRaw is String ? keyRaw : 'base',
     text: text,
-    label: json['label'] as String?,
+    label: _stringOrNull(labelRaw),
   );
 }
 
@@ -1254,22 +1334,16 @@ List<LearningExample> _examplesFromJson(Object? raw) {
       continue;
     }
     final json = entry.cast<String, Object?>();
-    final text = json['text'] as String?;
-    if (text == null) {
+    final text = _stringOrNull(json['text']);
+    final translationRaw = json['translation'];
+    if (text == null || !_isOptionalString(translationRaw)) {
       continue;
     }
     examples.add(
-      LearningExample(text: text, translation: json['translation'] as String?),
+      LearningExample(text: text, translation: _stringOrNull(translationRaw)),
     );
   }
   return List.unmodifiable(examples);
-}
-
-List<String> _stringList(Object? raw) {
-  if (raw is! List) {
-    return const [];
-  }
-  return List.unmodifiable(raw.whereType<String>());
 }
 
 Map<String, Object?> _wordReviewToJson(WordReviewResult review) {
@@ -1292,42 +1366,44 @@ WordReviewResult? _wordReviewFromJson(Object? raw) {
   }
   final json = raw.cast<String, Object?>();
   WordReviewVerdict? verdict;
-  final verdictName = json['verdict'] as String?;
+  final verdictName = _stringOrNull(json['verdict']);
   for (final candidate in WordReviewVerdict.values) {
     if (candidate.name == verdictName) {
       verdict = candidate;
       break;
     }
   }
-  if (verdict == null) {
+  final rawFindings = json['findings'];
+  if (verdict == null || rawFindings is! List) {
     return null;
   }
   final findings = <WordReviewFinding>[];
-  for (final entry
-      in json['findings'] is List
-          ? json['findings'] as List
-          : const <Object?>[]) {
+  for (final entry in rawFindings) {
     if (entry is! Map) {
       continue;
     }
     final findingJson = entry.cast<String, Object?>();
     WordReviewFindingCode? code;
-    final codeName = findingJson['code'] as String?;
+    final codeName = _stringOrNull(findingJson['code']);
     for (final candidate in WordReviewFindingCode.values) {
       if (candidate.name == codeName) {
         code = candidate;
         break;
       }
     }
-    if (code == null) {
+    final formKeyRaw = findingJson['formKey'];
+    final rawIndex = findingJson['questionIndex'];
+    if (code == null ||
+        !_isOptionalString(formKeyRaw) ||
+        (rawIndex != null && rawIndex is! int) ||
+        (rawIndex is int && rawIndex < 0)) {
       continue;
     }
-    final rawIndex = findingJson['questionIndex'];
     findings.add(
       WordReviewFinding(
         code: code,
-        formKey: findingJson['formKey'] as String?,
-        questionIndex: rawIndex is int && rawIndex >= 0 ? rawIndex : null,
+        formKey: _stringOrNull(formKeyRaw),
+        questionIndex: rawIndex is int ? rawIndex : null,
       ),
     );
   }
@@ -1356,39 +1432,43 @@ WordComponentRepair? _wordComponentRepairFromJson(Object? raw) {
   }
   final json = raw.cast<String, Object?>();
   WordGenerationComponent? component;
-  final componentName = json['component'] as String?;
+  final componentName = _stringOrNull(json['component']);
   for (final candidate in WordGenerationComponent.values) {
     if (candidate.name == componentName) {
       component = candidate;
       break;
     }
   }
-  if (component == null) {
+  final invalidRawText = _stringOrNull(json['invalidRawText']);
+  final invalidValue = _stringKeyedMap(json['invalidValue']);
+  final rawErrors = json['errors'];
+  final targetFormKeys = _strictStringList(json['targetFormKeys']);
+  if (component == null ||
+      invalidRawText == null ||
+      (json['invalidValue'] != null && invalidValue == null) ||
+      rawErrors is! List ||
+      targetFormKeys == null) {
     return null;
   }
-  final invalidValue = json['invalidValue'];
   final errors = <LearningValidationError>[];
-  for (final entry
-      in json['errors'] is List ? json['errors'] as List : const <Object?>[]) {
+  for (final entry in rawErrors) {
     if (entry is! Map) {
-      continue;
+      return null;
     }
     final error = entry.cast<String, Object?>();
-    errors.add(
-      LearningValidationError(
-        path: error['path'] as String? ?? r'$',
-        message: error['message'] as String? ?? '',
-      ),
-    );
+    final path = _stringOrNull(error['path']);
+    final message = _stringOrNull(error['message']);
+    if (path == null || message == null) {
+      return null;
+    }
+    errors.add(LearningValidationError(path: path, message: message));
   }
   return WordComponentRepair(
     component: component,
-    invalidRawText: json['invalidRawText'] as String? ?? '',
-    invalidValue: invalidValue is Map
-        ? invalidValue.cast<String, Object?>()
-        : null,
+    invalidRawText: invalidRawText,
+    invalidValue: invalidValue,
     errors: List.unmodifiable(errors),
-    targetFormKeys: _stringList(json['targetFormKeys']).toSet(),
+    targetFormKeys: targetFormKeys.toSet(),
   );
 }
 
@@ -1422,19 +1502,30 @@ ChunkQuestionDraft? _questionDraftFromJson(Object? raw) {
     return null;
   }
   final json = raw.cast<String, Object?>();
-  final type = _questionTypeFromJsonValue(json['type'] as String?);
-  final stem = json['stem'] as String?;
-  if (type == null || stem == null) {
+  final type = _questionTypeFromJsonValue(_stringOrNull(json['type']));
+  final stem = _stringOrNull(json['stem']);
+  final options = _optionalStringList(json['options']);
+  final answers = _strictStringList(json['answers']);
+  final explanationRaw = json['explanation'];
+  final caseSensitiveRaw = json['caseSensitive'];
+  final formKeyRaw = json['formKey'];
+  if (type == null ||
+      stem == null ||
+      options == null ||
+      answers == null ||
+      !_isOptionalString(explanationRaw) ||
+      !_isOptionalBool(caseSensitiveRaw) ||
+      !_isOptionalString(formKeyRaw)) {
     return null;
   }
   return ChunkQuestionDraft(
     type: type,
     stem: stem,
-    options: _stringList(json['options']),
-    answers: _stringList(json['answers']),
-    explanation: json['explanation'] as String?,
-    caseSensitive: json['caseSensitive'] as bool? ?? false,
-    formKey: json['formKey'] as String?,
+    options: options,
+    answers: answers,
+    explanation: _stringOrNull(explanationRaw),
+    caseSensitive: caseSensitiveRaw is bool ? caseSensitiveRaw : false,
+    formKey: _stringOrNull(formKeyRaw),
   );
 }
 
@@ -1475,26 +1566,59 @@ Map<String, Object?> _repairCheckpointToJson(ChunkRepairCheckpoint repair) {
   };
 }
 
-ChunkRepairCheckpoint _repairCheckpointFromJson(Map<String, Object?> json) {
-  final currentWord = json['currentWord'];
+ChunkRepairCheckpoint? _repairCheckpointFromJson(Map<String, Object?> json) {
+  final targetName = _stringOrNull(json['target']);
+  ChunkRepairTarget? target;
+  for (final candidate in ChunkRepairTarget.values) {
+    if (candidate.name == targetName) {
+      target = candidate;
+      break;
+    }
+  }
+  final invalidRawText = _stringOrNull(json['invalidRawText']);
+  final invalidValue = _stringKeyedMap(json['invalidValue']);
+  final rawErrors = json['errors'];
+  final currentWordRaw = json['currentWord'];
+  final requireSingleWordRaw = json['requireSingleWord'];
+  if (target == null ||
+      invalidRawText == null ||
+      (json['invalidValue'] != null && invalidValue == null) ||
+      rawErrors is! List ||
+      (currentWordRaw != null && currentWordRaw is! Map) ||
+      !_isOptionalBool(requireSingleWordRaw)) {
+    return null;
+  }
+
+  final errors = <LearningValidationError>[];
+  for (final entry in rawErrors) {
+    if (entry is! Map) {
+      return null;
+    }
+    final error = entry.cast<String, Object?>();
+    final path = _stringOrNull(error['path']);
+    final message = _stringOrNull(error['message']);
+    if (path == null || message == null) {
+      return null;
+    }
+    errors.add(LearningValidationError(path: path, message: message));
+  }
+
+  ChunkWordDraft? currentWord;
+  if (currentWordRaw is Map) {
+    currentWord = _chunkWordFromJson(currentWordRaw.cast<String, Object?>());
+    if (currentWord == null) {
+      return null;
+    }
+  }
   return ChunkRepairCheckpoint(
-    target: ChunkRepairTarget.values.byName(json['target'] as String),
-    invalidRawText: json['invalidRawText'] as String,
-    invalidValue: json['invalidValue'] == null
-        ? null
-        : (json['invalidValue'] as Map).cast<String, Object?>(),
-    errors: (json['errors'] as List? ?? const [])
-        .map(
-          (raw) => LearningValidationError(
-            path: (raw as Map)['path'] as String,
-            message: raw['message'] as String,
-          ),
-        )
-        .toList(growable: false),
-    currentWord: currentWord == null
-        ? null
-        : _chunkWordFromJson((currentWord as Map).cast<String, Object?>()),
-    requireSingleWord: json['requireSingleWord'] as bool? ?? false,
+    target: target,
+    invalidRawText: invalidRawText,
+    invalidValue: invalidValue,
+    errors: List.unmodifiable(errors),
+    currentWord: currentWord,
+    requireSingleWord: requireSingleWordRaw is bool
+        ? requireSingleWordRaw
+        : false,
   );
 }
 
@@ -1554,42 +1678,36 @@ Map<String, Object?> _chunkWordToJson(ChunkWordDraft word) {
   };
 }
 
-ChunkWordDraft _chunkWordFromJson(Map<String, Object?> json) {
+ChunkWordDraft? _chunkWordFromJson(Map<String, Object?> json) {
+  final headword = _stringOrNull(json['headword']);
+  final senseKey = _stringOrNull(json['senseKey']);
+  final definitions = _strictStringList(json['definitions']);
+  final rawForms = json['forms'];
+  final rawQuestions = json['questions'];
+  final rawExamples = json['examples'];
+  final readingRaw = json['reading'];
+  final partOfSpeechRaw = json['partOfSpeech'];
+  if (headword == null ||
+      senseKey == null ||
+      definitions == null ||
+      rawForms is! List ||
+      rawQuestions is! List ||
+      !_isOptionalString(readingRaw) ||
+      !_isOptionalString(partOfSpeechRaw) ||
+      (rawExamples != null && rawExamples is! List)) {
+    return null;
+  }
   return ChunkWordDraft(
-    headword: json['headword'] as String,
-    definitions: (json['definitions'] as List).cast<String>(),
-    senseKey: json['senseKey'] as String,
-    forms: (json['forms'] as List)
-        .map(
-          (raw) => LearningForm(
-            key: (raw as Map)['key'] as String,
-            text: raw['text'] as String,
-            label: raw['label'] as String?,
-          ),
-        )
+    headword: headword,
+    definitions: definitions,
+    senseKey: senseKey,
+    forms: rawForms
+        .map(_formFromJson)
+        .whereType<LearningForm>()
         .toList(growable: false),
-    questions: (json['questions'] as List)
-        .map((raw) => _questionDraftFromJson(raw)!)
-        .toList(growable: false),
-    reading: json['reading'] as String?,
-    partOfSpeech: json['partOfSpeech'] as String?,
-    examples: (json['examples'] as List? ?? const [])
-        .map((raw) => _exampleFromJson(raw)!)
-        .toList(growable: false),
-  );
-}
-
-LearningExample? _exampleFromJson(Object? raw) {
-  if (raw is! Map) {
-    return null;
-  }
-  final json = raw.cast<String, Object?>();
-  final text = json['text'] as String?;
-  if (text == null) {
-    return null;
-  }
-  return LearningExample(
-    text: text,
-    translation: json['translation'] as String?,
+    questions: _questionDraftsFromJson(rawQuestions),
+    reading: _stringOrNull(readingRaw),
+    partOfSpeech: _stringOrNull(partOfSpeechRaw),
+    examples: _examplesFromJson(rawExamples),
   );
 }

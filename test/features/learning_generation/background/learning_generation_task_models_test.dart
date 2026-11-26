@@ -851,6 +851,218 @@ void main() {
     expect(state.status, GenerationWordStatus.skipped);
     expect(state.skipReason, WordSkipReason.questionCoverageInvalid);
   });
+
+  test('malformed component fields preserve valid completed words', () {
+    final json = testTaskSnapshot()
+        .copyWith(
+          chunks: const [
+            LearningMaterialChunk(index: 0, text: 'She commutes by train.'),
+          ],
+          chunkCheckpoints: [
+            GenerationChunkCheckpoint(
+              index: 0,
+              wordStates: [
+                GenerationWordCheckpoint(
+                  word: const ExtractedWord(headword: 'commute'),
+                  core: const WordCoreDraft(
+                    headword: 'commute',
+                    definitions: ['travel regularly'],
+                    examples: [],
+                    senseKey: 'commute',
+                    baseForm: LearningForm(key: 'base', text: 'commute'),
+                    alternateForms: [],
+                  ),
+                  questions: const [
+                    ChunkQuestionDraft(
+                      type: LearningQuestionType.choice,
+                      stem: 'commute means?',
+                      options: ['travel', 'stay'],
+                      answers: ['travel'],
+                    ),
+                  ],
+                  review: const WordReviewResult(
+                    verdict: WordReviewVerdict.ok,
+                    findings: [],
+                  ),
+                  repairContexts: const [
+                    WordComponentRepair(
+                      component: WordGenerationComponent.core,
+                      invalidRawText: '{"headword": "bad"}',
+                    ),
+                  ],
+                  status: GenerationWordStatus.completed,
+                ),
+                const GenerationWordCheckpoint(
+                  word: ExtractedWord(headword: 'alpha'),
+                  status: GenerationWordStatus.pending,
+                ),
+              ],
+            ),
+          ],
+        )
+        .toJson();
+    final checkpointJson =
+        (json['chunkCheckpoints']! as List<Object?>).first
+            as Map<String, Object?>;
+    final wordStates = checkpointJson['wordStates']! as List<Object?>;
+    final badState = wordStates[1] as Map<String, Object?>;
+    badState['core'] = <String, Object?>{
+      'headword': 'alpha',
+      'reading': 42,
+      'partOfSpeech': null,
+      'definitions': ['first'],
+      'examples': <Object?>[],
+      'senseKey': 'alpha',
+      'baseForm': <String, Object?>{
+        'key': 'base',
+        'text': 'alpha',
+        'label': null,
+      },
+      'alternateForms': <Object?>[],
+    };
+    badState['questions'] = <Object?>[
+      42,
+      <String, Object?>{
+        'type': LearningQuestionType.choice.jsonValue,
+        'stem': 'Which one?',
+        'options': ['first', 'second'],
+        'answers': ['first'],
+        'explanation': null,
+        'caseSensitive': null,
+        'formKey': null,
+      },
+    ];
+    badState['review'] = <String, Object?>{
+      'verdict': 'fixable',
+      'findings': [
+        <String, Object?>{
+          'code': WordReviewFindingCode.formMismatch.name,
+          'formKey': 17,
+          'questionIndex': null,
+        },
+      ],
+    };
+    badState['repairContexts'] = <Object?>[
+      <String, Object?>{
+        'component': WordGenerationComponent.core.name,
+        'invalidRawText': ['raw provider output'],
+        'invalidValue': null,
+        'errors': <Object?>[],
+        'targetFormKeys': <Object?>[],
+      },
+      <String, Object?>{
+        'component': WordGenerationComponent.questions.name,
+        'invalidRawText': '{"questions": "invalid"}',
+        'invalidValue': null,
+        'errors': <Object?>[],
+        'targetFormKeys': <Object?>[],
+      },
+    ];
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+    final states = restored.chunkCheckpoints.single.wordStates;
+    expect(states, hasLength(2));
+
+    final valid = states.first;
+    expect(valid.status, GenerationWordStatus.completed);
+    expect(valid.core?.headword, 'commute');
+    expect(valid.questions.single.stem, 'commute means?');
+    expect(valid.review?.verdict, WordReviewVerdict.ok);
+    expect(valid.repairContexts.single.component, WordGenerationComponent.core);
+
+    final bad = states.last;
+    expect(bad.status, GenerationWordStatus.pending);
+    expect(bad.core, isNull);
+    expect(bad.questions, hasLength(1));
+    expect(bad.questions.single.stem, 'Which one?');
+    expect(bad.review?.verdict, WordReviewVerdict.fixable);
+    expect(bad.review?.findings, isEmpty);
+    expect(bad.repairContexts, hasLength(1));
+    expect(
+      bad.repairContexts.single.component,
+      WordGenerationComponent.questions,
+    );
+    expect(
+      bad.repairContexts.single.invalidRawText,
+      '{"questions": "invalid"}',
+    );
+  });
+
+  test('malformed legacy draft entries drop only the bad entry', () {
+    final completed = reviewedChunk(index: 0);
+    final json = testTaskSnapshot()
+        .copyWith(
+          chunks: const [
+            LearningMaterialChunk(index: 0, text: 'She commutes by train.'),
+          ],
+          chunkCheckpoints: [
+            GenerationChunkCheckpoint(
+              index: 0,
+              reviewedDraft: completed.draft,
+              wordStates: [
+                GenerationWordCheckpoint(
+                  word: const ExtractedWord(headword: 'commute'),
+                  reviewed: completed.draft.reviewed.words.first,
+                  status: GenerationWordStatus.completed,
+                ),
+              ],
+            ),
+          ],
+        )
+        .toJson();
+    final checkpointJson =
+        (json['chunkCheckpoints']! as List<Object?>).first
+            as Map<String, Object?>;
+    final stateJson =
+        (checkpointJson['wordStates']! as List<Object?>).first
+            as Map<String, Object?>;
+    final reviewedJson = stateJson['reviewed']! as Map<String, Object?>;
+    final questions = reviewedJson['questions']! as List<Object?>;
+    reviewedJson['questions'] = <Object?>[...questions, 42];
+    reviewedJson['examples'] = <Object?>[
+      <String, Object?>{'text': 17, 'translation': null},
+    ];
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+    final checkpoint = restored.chunkCheckpoints.single;
+    expect(checkpoint.reviewedDraft, isNotNull);
+    final state = checkpoint.wordStates.single;
+    expect(state.status, GenerationWordStatus.completed);
+    expect(state.reviewed, isNotNull);
+    expect(state.reviewed!.questions, hasLength(3));
+    expect(state.reviewed!.questions.first.stem, 'commute 的意思？');
+    expect(state.reviewed!.examples, isEmpty);
+  });
+
+  test('unrecognized skipped chunk reasons are normalized on load', () {
+    final json = testTaskSnapshot().toJson();
+    json['skippedChunks'] = <Object?>[
+      <String, Object?>{
+        'chunkIndex': 2,
+        'stage': LearningGenerationStage.extracting.name,
+        'reason': 'provider leaked raw failure text',
+      },
+      <String, Object?>{
+        'chunkIndex': 3,
+        'stage': LearningGenerationStage.extracting.name,
+        'reason': 42,
+      },
+      <String, Object?>{
+        'chunkIndex': 4,
+        'stage': LearningGenerationStage.extracting.name,
+        'reason': 'extractionInvalid',
+      },
+    ];
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+
+    expect(restored.skippedChunks, hasLength(3));
+    expect(restored.skippedChunks.map((chunk) => chunk.reason).toList(), [
+      'extractionInvalid',
+      'extractionInvalid',
+      'extractionInvalid',
+    ]);
+  });
 }
 
 Map<String, Object?> _v1FailedJson({

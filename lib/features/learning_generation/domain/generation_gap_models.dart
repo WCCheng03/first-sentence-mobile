@@ -1,5 +1,8 @@
 import '../data/learning_material_generator.dart';
 
+/// Fixed default for a chunk-level gap with an absent or unknown reason.
+const String defaultSkippedChunkReason = 'extractionInvalid';
+
 /// Lifecycle state of one generated word checkpoint.
 enum GenerationWordStatus { pending, completed, skipped }
 
@@ -35,10 +38,13 @@ class SkippedGeneratedWord {
   };
 
   factory SkippedGeneratedWord.fromJson(Map<String, Object?> json) {
+    final headword = json['headword'];
+    final senseHint = json['senseHint'];
+    final chunkIndex = json['chunkIndex'];
     return SkippedGeneratedWord(
-      headword: json['headword'] as String? ?? '',
-      senseHint: json['senseHint'] as String?,
-      chunkIndex: json['chunkIndex'] as int? ?? 0,
+      headword: headword is String ? headword : '',
+      senseHint: senseHint is String ? senseHint : null,
+      chunkIndex: chunkIndex is int ? chunkIndex : 0,
       stage: _stageFromName(json['stage']),
       reason: _skipReasonFromName(json['reason']),
     );
@@ -84,10 +90,11 @@ class SkippedGeneratedChunk {
   };
 
   factory SkippedGeneratedChunk.fromJson(Map<String, Object?> json) {
+    final chunkIndex = json['chunkIndex'];
     return SkippedGeneratedChunk(
-      chunkIndex: json['chunkIndex'] as int? ?? 0,
+      chunkIndex: chunkIndex is int ? chunkIndex : 0,
       stage: _stageFromName(json['stage']),
-      reason: json['reason'] as String? ?? 'extractionInvalid',
+      reason: _safeChunkReason(json['reason']),
     );
   }
 
@@ -127,4 +134,18 @@ WordSkipReason _skipReasonFromName(Object? value) {
     }
   }
   return WordSkipReason.coreInvalid;
+}
+
+String _safeChunkReason(Object? value) {
+  if (value is String) {
+    if (value == defaultSkippedChunkReason) {
+      return defaultSkippedChunkReason;
+    }
+    for (final reason in WordSkipReason.values) {
+      if (reason.name == value) {
+        return value;
+      }
+    }
+  }
+  return defaultSkippedChunkReason;
 }
