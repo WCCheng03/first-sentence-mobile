@@ -1171,6 +1171,67 @@ void main() {
     expect(state.reviewed!.examples, isEmpty);
   });
 
+  test('malformed retry metadata drops only the invalid fields', () {
+    final json = testTaskSnapshot()
+        .copyWith(
+          chunks: const [
+            LearningMaterialChunk(index: 0, text: 'She commutes by train.'),
+          ],
+          chunkCheckpoints: [
+            GenerationChunkCheckpoint(
+              index: 0,
+              wordStates: [
+                GenerationWordCheckpoint(
+                  word: const ExtractedWord(headword: 'commute'),
+                  reviewed: reviewedChunk(index: 0).draft.reviewed.words.single,
+                  status: GenerationWordStatus.completed,
+                ),
+                const GenerationWordCheckpoint(
+                  word: ExtractedWord(headword: 'alpha'),
+                  status: GenerationWordStatus.pending,
+                ),
+              ],
+            ),
+          ],
+        )
+        .toJson();
+    final progress = json['progress']! as Map<String, Object?>;
+    progress['nextAutoRetryAt'] = 'not-a-date';
+    final checkpointJson =
+        (json['chunkCheckpoints']! as List<Object?>).first
+            as Map<String, Object?>;
+    checkpointJson['nextAutoRetryAt'] = 42;
+    final badState =
+        (checkpointJson['wordStates']! as List<Object?>)[1]
+            as Map<String, Object?>;
+    badState['failure'] = <String, Object?>{
+      'kind': 42,
+      'category': 'networkBeforeSend',
+      'action': 'retryNow',
+      'stage': 'generating',
+    };
+    badState['nextAutoRetryAt'] = 'not-a-date';
+    badState['componentNetworkAutoRetriesUsed'] = <String, Object?>{
+      WordGenerationComponent.core.name: 1,
+    };
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+    final states = restored.chunkCheckpoints.single.wordStates;
+
+    expect(states, hasLength(2));
+    expect(states.first.status, GenerationWordStatus.completed);
+    expect(states.first.reviewed?.headword, 'commute');
+    expect(states.last.failure, isNull);
+    expect(states.last.nextAutoRetryAt, isNull);
+    expect(
+      states.last
+          .componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
+      1,
+    );
+    expect(restored.progress.nextAutoRetryAt, isNull);
+    expect(restored.chunkCheckpoints.single.nextAutoRetryAt, isNull);
+  });
+
   test('malformed extraction checkpoint drops only that extraction', () {
     final valid = reviewedChunk(index: 0);
     final json = testTaskSnapshot()

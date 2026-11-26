@@ -121,9 +121,7 @@ class LearningGenerationTaskProgress {
           .toSet(),
       completedWords: json['completedWords'] as int? ?? 0,
       totalWords: json['totalWords'] as int? ?? 0,
-      nextAutoRetryAt: json['nextAutoRetryAt'] is String
-          ? DateTime.parse(json['nextAutoRetryAt'] as String)
-          : null,
+      nextAutoRetryAt: _retryAtFromJson(json['nextAutoRetryAt']),
     );
   }
 }
@@ -1091,9 +1089,7 @@ GenerationChunkCheckpoint _checkpointFromJson(
     failure: failure == null
         ? null
         : _decodeGenerationFailure(failure),
-    nextAutoRetryAt: json['nextAutoRetryAt'] == null
-        ? null
-        : DateTime.tryParse(json['nextAutoRetryAt'] as String),
+    nextAutoRetryAt: _retryAtFromJson(json['nextAutoRetryAt']),
     extraction: extraction == null
         ? null
         : _wordExtractionFromJson(extraction),
@@ -1329,12 +1325,8 @@ GenerationWordCheckpoint? _wordCheckpointFromJson(
         _componentNetworkRetryCountsFromJson(
           json['componentNetworkAutoRetriesUsed'],
         ),
-    failure: failure is! Map
-        ? null
-        : _generationFailureFromJson(failure.cast<String, Object?>()),
-    nextAutoRetryAt: json['nextAutoRetryAt'] is String
-        ? DateTime.tryParse(json['nextAutoRetryAt'] as String)
-        : null,
+    failure: _decodeGenerationFailure(_stringKeyedMap(failure) ?? const {}),
+    nextAutoRetryAt: _retryAtFromJson(json['nextAutoRetryAt']),
   );
 }
 
@@ -1413,6 +1405,9 @@ GenerationWordCheckpoint _resetSkippedWord(GenerationWordCheckpoint word) {
 bool _isOptionalBool(Object? value) => value == null || value is bool;
 
 String? _stringOrNull(Object? value) => value is String ? value : null;
+
+DateTime? _retryAtFromJson(Object? value) =>
+    value is String ? DateTime.tryParse(value) : null;
 
 List<String>? _strictStringList(Object? raw) {
   if (raw is! List) {
@@ -1877,6 +1872,7 @@ Map<String, Object?> _generationFailureToJson(GenerationFailure failure) {
     'stage': failure.stage.name,
     'chunkIndex': failure.chunkIndex,
     'requestDefinitelyNotSent': failure.requestDefinitelyNotSent,
+    'callCategory': failure.callCategory?.name,
     'issues': [
       for (final issue in failure.issues)
         <String, Object?>{'path': issue.path, 'message': issue.message},
@@ -1895,6 +1891,7 @@ GenerationFailure _generationFailureFromJson(Map<String, Object?> json) {
     chunkIndex: json['chunkIndex'] as int?,
     requestDefinitelyNotSent:
         json['requestDefinitelyNotSent'] as bool? ?? false,
+    callCategory: _callCategoryFromName(json['callCategory']),
     issues: (json['issues'] as List? ?? const [])
         .map(
           (raw) => LearningValidationError(
@@ -1904,6 +1901,18 @@ GenerationFailure _generationFailureFromJson(Map<String, Object?> json) {
         )
         .toList(growable: false),
   );
+}
+
+GenerationCallCategory? _callCategoryFromName(Object? value) {
+  if (value is! String) {
+    return null;
+  }
+  for (final category in GenerationCallCategory.values) {
+    if (category.name == value) {
+      return category;
+    }
+  }
+  return null;
 }
 
 Map<String, Object?> _chunkWordToJson(ChunkWordDraft word) {

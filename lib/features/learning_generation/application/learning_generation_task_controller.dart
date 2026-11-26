@@ -1653,6 +1653,10 @@ class LearningGenerationTaskController
       if (currentId != null && currentId != persisted.taskId) {
         return null;
       }
+      // A background run can discover provider modes after bootstrap. Keep
+      // the foreground cache aligned with every live persisted snapshot so
+      // manual re-review starts from the stored mode.
+      _outputModes.replaceWith(persisted.structuredOutputModes);
       state = LearningGenerationTaskState(
         snapshot: persisted,
         // Restores the typed failure for persisted paused/failed snapshots,

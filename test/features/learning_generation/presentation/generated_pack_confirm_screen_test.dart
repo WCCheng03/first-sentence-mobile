@@ -354,9 +354,59 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('题目覆盖不足'), findsWidgets);
-    expect(find.text('提取内容不足'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(GeneratedSkippedUnitsSheet),
+        matching: find.text('提取内容不足'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('第 3 段'), findsOneWidget);
+    final headword = tester.widget<Text>(
+      find.descendant(
+        of: find.byType(GeneratedSkippedUnitsSheet),
+        matching: find.text('commute'),
+      ),
+    );
+    expect(headword.maxLines, 1);
+    expect(headword.overflow, TextOverflow.ellipsis);
     expect(find.textContaining('packs['), findsNothing);
+  });
+
+  testWidgets('chunk-only gaps expose the summary and backfill action', (
+    tester,
+  ) async {
+    final chunks = const [
+      SkippedGeneratedChunk(
+        chunkIndex: 1,
+        stage: LearningGenerationStage.extracting,
+        reason: defaultSkippedChunkReason,
+      ),
+    ];
+    final taskController = FakeLearningGenerationTaskController(
+      initialSnapshot: fakeTaskSnapshot(
+        phase: LearningGenerationTaskPhase.ready,
+        completedChunks: 1,
+        totalChunks: 2,
+        activeChunks: 0,
+      ).copyWith(skippedChunks: chunks),
+    );
+    await tester.pumpWidget(
+      confirmHarness(
+        skippedChunks: chunks,
+        taskController: taskController,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('skipped-words-banner')), findsOneWidget);
+    expect(find.text('已跳过 1 段'), findsOneWidget);
+    expect(find.byKey(const Key('retry-skipped-words')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('retry-skipped-words')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('补生成跳过的词？'), findsOneWidget);
   });
 
   testWidgets('backfill asks for model-cost confirmation and keeps the draft', (

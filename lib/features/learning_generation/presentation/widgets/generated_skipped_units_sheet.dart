@@ -125,6 +125,8 @@ class GeneratedSkippedUnitsSheet extends StatelessWidget {
                           ),
                           title: Text(
                             word.headword,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: AppType.body.copyWith(color: tokens.ink),
                           ),
                           subtitle: Column(

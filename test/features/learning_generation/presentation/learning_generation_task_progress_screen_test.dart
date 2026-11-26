@@ -7,11 +7,13 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_task_providers.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/learning_generation_task_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_call_counts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_failure.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_retry_policy.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/learning_generation_task_progress_screen.dart';
@@ -318,6 +320,62 @@ void main() {
       initialSnapshot: snapshot,
     );
     await tester.pumpWidget(_harness(controller));
+    await tester.pump();
+
+    expect(find.textContaining('自动重试 1/1'), findsOneWidget);
+  });
+
+  testWidgets('retry token reads the component retry budget', (tester) async {
+    final retryAt = DateTime.now().toUtc().add(const Duration(seconds: 8));
+    final componentFailure = GenerationFailure(
+      kind: LearningGenerationFailureKind.network,
+      category: GenerationFailureCategory.networkBeforeSend,
+      action: GenerationFailureAction.retryNow,
+      stage: LearningGenerationStage.generating,
+      chunkIndex: 0,
+      requestDefinitelyNotSent: true,
+      callCategory: GenerationCallCategory.wordCoreRepair,
+    );
+    final snapshot = fakeTaskSnapshot(
+      phase: LearningGenerationTaskPhase.retryScheduled,
+      completedChunks: 0,
+      totalChunks: 1,
+      activeChunks: 0,
+      failureKind: LearningGenerationFailureKind.network,
+      failedChunkIndices: const {0},
+      retryPolicy: const GenerationRetryPolicy(),
+      chunkCheckpoints: [
+        GenerationChunkCheckpoint(
+          index: 0,
+          failure: componentFailure,
+          nextAutoRetryAt: retryAt,
+          wordStates: [
+            GenerationWordCheckpoint(
+              word: const ExtractedWord(headword: 'alpha'),
+              networkAutoRetriesUsed: 0,
+              componentNetworkAutoRetriesUsed: const {
+                WordGenerationComponent.core: 1,
+              },
+              failure: componentFailure,
+              nextAutoRetryAt: retryAt,
+            ),
+          ],
+        ),
+      ],
+      progress: LearningGenerationTaskProgress(
+        completedChunks: 0,
+        totalChunks: 1,
+        activeChunks: 0,
+        stage: LearningGenerationStage.generating,
+        currentChunkIndex: 0,
+        retryingChunks: const {0},
+        nextAutoRetryAt: retryAt,
+      ),
+    );
+
+    await tester.pumpWidget(
+      _harness(FakeLearningGenerationTaskController(initialSnapshot: snapshot)),
+    );
     await tester.pump();
 
     expect(find.textContaining('自动重试 1/1'), findsOneWidget);

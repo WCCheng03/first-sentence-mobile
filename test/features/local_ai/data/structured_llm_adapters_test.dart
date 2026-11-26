@@ -232,6 +232,7 @@ class _StructuredFakeClient implements LlmClient, StructuredLlmClient {
     required LlmJsonSchema schema,
     Object? cancelToken,
     StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
   }) async =>
       const StructuredLlmResult(value: {'ok': true}, rawText: '{"ok":true}');
 

@@ -172,5 +172,6 @@ abstract interface class StructuredLlmClient {
     required LlmJsonSchema schema,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
   });
 }

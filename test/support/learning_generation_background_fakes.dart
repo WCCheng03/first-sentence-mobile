@@ -472,6 +472,7 @@ class ResilientScriptedLlmClient implements StructuredLlmClient {
     required LlmJsonSchema schema,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
   }) async {
     calls++;
     this.messages.add(List<LlmMessage>.unmodifiable(messages));

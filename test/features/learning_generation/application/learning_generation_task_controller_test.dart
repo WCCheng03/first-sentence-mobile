@@ -178,6 +178,39 @@ void main() {
   });
 
   test(
+    'live runner completion hydrates the foreground mode cache before re-review',
+    () async {
+      store.snapshot = _snapshot(
+        phase: LearningGenerationTaskPhase.running,
+        source: _source(),
+        chunks: _chunks(),
+        completedChunks: [_completed(0)],
+      );
+      await controller.bootstrap();
+      outputModes.clear();
+
+      store.snapshot = store.snapshot!.copyWith(
+        phase: LearningGenerationTaskPhase.awaitingMerge,
+        completedChunks: [_completed(0), _completed(1)],
+        structuredOutputModes: const {
+          'learning_word_core': StructuredOutputMode.textJson,
+        },
+      );
+      background.emitPhase(LearningGenerationTaskPhase.awaitingMerge);
+      await _waitUntil(
+        () =>
+            controller.state.snapshot?.phase ==
+            LearningGenerationTaskPhase.ready,
+      );
+
+      expect(
+        outputModes.modeFor('learning_word_core'),
+        StructuredOutputMode.textJson,
+      );
+    },
+  );
+
+  test(
     'start returns failed and leaves no partial task on store failure',
     () async {
       store.failWrites = true;

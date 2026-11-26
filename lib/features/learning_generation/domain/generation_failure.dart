@@ -1,4 +1,5 @@
 import '../data/learning_material_generator.dart';
+import 'generation_call_counts.dart';
 import 'learning_generation_errors.dart';
 import '../../local_learning/domain/learning_errors.dart';
 
@@ -37,6 +38,7 @@ class GenerationFailure {
     required this.stage,
     this.chunkIndex,
     this.requestDefinitelyNotSent = false,
+    this.callCategory,
     List<LearningValidationError> issues = const [],
   }) : issues = normalizeLearningGenerationIssues(issues);
 
@@ -48,6 +50,10 @@ class GenerationFailure {
 
   /// True only for a connection failure proven to have happened before send.
   final bool requestDefinitelyNotSent;
+
+  /// Generator call that failed, used to charge the matching component retry
+  /// budget. Null for legacy snapshots and non-generator failures.
+  final GenerationCallCategory? callCategory;
 
   /// Bounded local validation details. Empty when no detail was captured.
   final List<LearningValidationError> issues;
@@ -66,6 +72,7 @@ class GenerationFailure {
     required LearningGenerationStage stage,
     int? chunkIndex,
     bool requestDefinitelyNotSent = false,
+    GenerationCallCategory? callCategory,
     List<LearningValidationError> issues = const [],
   }) {
     final classification = switch (kind) {
@@ -143,6 +150,7 @@ class GenerationFailure {
       requestDefinitelyNotSent:
           kind == LearningGenerationFailureKind.network &&
           requestDefinitelyNotSent,
+      callCategory: callCategory,
       issues: issues,
     );
   }

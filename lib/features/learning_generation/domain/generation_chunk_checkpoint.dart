@@ -1,6 +1,7 @@
 import '../../local_learning/domain/learning_errors.dart';
 import '../data/learning_material_generator.dart';
 import 'chunk_draft_models.dart';
+import 'generation_call_counts.dart';
 import 'generation_failure.dart';
 import 'generation_gap_models.dart';
 import 'reviewed_chunk_draft.dart';
@@ -10,6 +11,28 @@ import 'word_extraction_models.dart';
 
 /// The model call whose invalid output must be repaired.
 enum ChunkRepairTarget { generation, review, wordReview, extraction }
+
+/// Maps a generator call category to the component whose network retry
+/// budget it consumes. Review-correction calls carry the adjusted category
+/// here while their diagnostic category remains unchanged.
+WordGenerationComponent? networkComponentForCallCategory(
+  GenerationCallCategory? category,
+) {
+  return switch (category) {
+    GenerationCallCategory.wordCore ||
+    GenerationCallCategory.wordCoreRepair ||
+    GenerationCallCategory.wordCoreFreshRetry => WordGenerationComponent.core,
+    GenerationCallCategory.wordQuestions ||
+    GenerationCallCategory.wordQuestionsRepair ||
+    GenerationCallCategory.wordQuestionsFreshRetry =>
+      WordGenerationComponent.questions,
+    GenerationCallCategory.wordReview ||
+    GenerationCallCategory.wordReviewCorrection ||
+    GenerationCallCategory.manualWordReview ||
+    GenerationCallCategory.reviewRepair => WordGenerationComponent.review,
+    _ => null,
+  };
+}
 
 /// Encrypted context for resuming only the failed repair call.
 class ChunkRepairCheckpoint {
@@ -88,12 +111,12 @@ class GenerationChunkCheckpoint {
         continue;
       }
       if (word.nextAutoRetryAt != null) {
-        return word.networkAutoRetriesUsed;
+        return _wordNetworkRetriesUsed(word);
       }
       failedWord ??= word;
     }
     if (failedWord != null) {
-      return failedWord.networkAutoRetriesUsed;
+      return _wordNetworkRetriesUsed(failedWord);
     }
     // Chunk-level failures belong to the extraction call in the two-stage
     // pipeline regardless of its persisted stage: an inline output repair
@@ -105,6 +128,14 @@ class GenerationChunkCheckpoint {
       return extractNetworkAutoRetriesUsed;
     }
     return networkAutoRetriesUsed;
+  }
+
+  static int _wordNetworkRetriesUsed(GenerationWordCheckpoint word) {
+    final component = networkComponentForCallCategory(word.failure?.callCategory);
+    if (component == null) {
+      return word.networkAutoRetriesUsed;
+    }
+    return word.componentNetworkAutoRetriesUsed[component] ?? 0;
   }
 
   /// Copy used by pause normalization; only the retry deadline is mutable.

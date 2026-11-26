@@ -472,6 +472,7 @@ class _UnusedStructuredLlmClient implements StructuredLlmClient {
     required LlmJsonSchema schema,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
   }) {
     throw StateError('The fake scheduler should not call the model.');
   }

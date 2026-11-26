@@ -124,6 +124,10 @@ class _SchedulerRun {
   /// Kept scheduler-global so parallel chunks cannot claim the same word.
   final Set<String> _reservedHeadwords = <String>{};
 
+  /// Chunks whose extraction ladder ended in a recorded gap. A skipped
+  /// extraction never establishes the task language.
+  final Set<int> _skippedExtractionIndices = <int>{};
+
   Future<LearningGenerationTaskSnapshot> execute() async {
     if (snapshot.chunks.isEmpty) {
       throw LearningGenerationException(
@@ -200,10 +204,25 @@ class _SchedulerRun {
     // again after chunk 0 (re)runs in case chunk 0 itself was the retrying
     // chunk. Legacy completed chunks keep anchoring from their draft.
     void anchorLanguage() {
-      final first = _checkpoints[0];
-      _fixedLanguage ??=
-          first?.extraction?.language ??
-          first?.reviewedDraft?.reviewed.language;
+      if (_fixedLanguage != null) {
+        return;
+      }
+      final indices = _checkpoints.keys.toList(growable: false)..sort();
+      for (final index in indices) {
+        if (_skippedExtractionIndices.contains(index)) {
+          continue;
+        }
+        final checkpoint = _checkpoints[index]!;
+        final extraction = checkpoint.extraction;
+        final reviewed = checkpoint.reviewedDraft?.reviewed;
+        final language = extraction?.language ??
+            (reviewed?.words.isEmpty ?? true ? null : reviewed!.language);
+        if (language == null || language.code.trim().isEmpty) {
+          continue;
+        }
+        _fixedLanguage = language;
+        return;
+      }
     }
 
     anchorLanguage();
@@ -515,6 +534,15 @@ class _SchedulerRun {
     }
     _recordExtractionRecovery(recovery.kind);
     checkpoint = _checkpoints[index]!;
+    _skippedExtractionIndices.remove(index);
+    // Chunk 0 is anchored by the existing post-chunk step. A later chunk
+    // anchors only when the first extraction was skipped; otherwise its own
+    // calls keep their previous behavior.
+    if (index != 0 &&
+        extraction.words.isNotEmpty &&
+        extraction.language.code.trim().isNotEmpty) {
+      _fixedLanguage ??= extraction.language;
+    }
     _replaceCheckpoint(
       index,
       _copyCheckpoint(
@@ -532,6 +560,7 @@ class _SchedulerRun {
   }
 
   Future<void> _skipExtractionChunk(int index) async {
+    _skippedExtractionIndices.add(index);
     final skipped = SkippedGeneratedChunk(
       chunkIndex: index,
       stage: LearningGenerationStage.extracting,
@@ -543,7 +572,7 @@ class _SchedulerRun {
       );
     }
     final language =
-        _fixedLanguage ?? const LearningLanguage(code: 'en', name: 'English');
+        _fixedLanguage ?? const LearningLanguage(code: '', name: '');
     final empty = WordExtraction(
       title: '',
       description: '',
@@ -1039,9 +1068,8 @@ class _SchedulerRun {
         } else {
           reviewedWord = correction.word;
           reviewResult = correction.review;
-          if (reviewResult?.verdict == WordReviewVerdict.fixable) {
-            _recordReviewWarning(index, wordIndex);
-          }
+          // A valid second fixable verdict stays advisory. Only a missing
+          // or invalid review response is reviewUnavailable.
         }
       }
     }
@@ -1100,6 +1128,7 @@ class _SchedulerRun {
             wordIndex: wordIndex,
             initialStage: LearningGenerationStage.repairing,
             category: GenerationCallCategory.wordReviewCorrection,
+            networkCategory: GenerationCallCategory.wordCoreRepair,
             call: (onCall, onResult) => generator.generateWordCore(
               chunk: chunk,
               word: extracted,
@@ -1176,6 +1205,9 @@ class _SchedulerRun {
                 ? LearningGenerationStage.generating
                 : LearningGenerationStage.repairing,
             category: GenerationCallCategory.wordReviewCorrection,
+            networkCategory: fullBatch
+                ? GenerationCallCategory.wordQuestions
+                : GenerationCallCategory.wordQuestionsRepair,
             call: (onCall, onResult) => generator.generateQuestions(
               chunk: chunk,
               core: correctedCore,
@@ -1517,6 +1549,7 @@ class _SchedulerRun {
     required int? wordIndex,
     required LearningGenerationStage initialStage,
     required GenerationCallCategory category,
+    GenerationCallCategory? networkCategory,
     required Future<T> Function(
       StructuredLlmCallObserver onCall,
       void Function(StructuredLlmResult result) onResult,
@@ -1539,7 +1572,7 @@ class _SchedulerRun {
         error: failure.error,
         stage: failure.stage,
         wordIndex: failure.wordIndex,
-        callCategory: category,
+        callCategory: networkCategory ?? category,
       );
     }
     if (result.finishReason == StructuredLlmFinishReason.length) {
@@ -1799,6 +1832,7 @@ class _SchedulerRun {
       stage: stageFailure.stage,
       chunkIndex: index,
       requestDefinitelyNotSent: error.requestDefinitelyNotSent,
+      callCategory: stageFailure.callCategory,
       issues: error.issues,
     );
     final checkpoint = _checkpoints[index]!;
@@ -1860,20 +1894,7 @@ class _SchedulerRun {
   static WordGenerationComponent? _componentForCallCategory(
     GenerationCallCategory? category,
   ) {
-    return switch (category) {
-      GenerationCallCategory.wordCore ||
-      GenerationCallCategory.wordCoreRepair ||
-      GenerationCallCategory.wordCoreFreshRetry => WordGenerationComponent.core,
-      GenerationCallCategory.wordQuestions ||
-      GenerationCallCategory.wordQuestionsRepair ||
-      GenerationCallCategory.wordQuestionsFreshRetry =>
-        WordGenerationComponent.questions,
-      GenerationCallCategory.wordReview ||
-      GenerationCallCategory.wordReviewCorrection ||
-      GenerationCallCategory.manualWordReview ||
-      GenerationCallCategory.reviewRepair => WordGenerationComponent.review,
-      _ => null,
-    };
+    return networkComponentForCallCategory(category);
   }
 
   /// Runs one generator call with stage tracking, and converts every failure

@@ -17,19 +17,19 @@
 调度：chunk 0 先跑(定语言/去重基线) → 其余 chunk 并发
 每个 chunk：
   1. 选词 extractWordsOnce ──格式失败──> 定向修复 ──仍失败──> 干净重生成 ──仍失败──> 跳过该分段
-  3. 逐词生成词条核心 wordCore ──格式失败──> 定向修复 wordCoreRepair ──仍失败──> 干净重试
-  4. 逐词生成题目 questionBatch / questionGap ──格式失败──> 定向修复 questionRepair ──仍失败──> 干净重试
-  5. 本地逐题校验与覆盖清点：有效题保留，缺失词形只补缺口；一般题不足则整批重取
-  6. 本地组装 assembleWordDraft ──失败──> 跳过该词
-  7. 问题摘要 reviewAssembledWord（只返回 findings，非致命）
-  8. 组件格式尝试三次仍失败只跳过该词；截断输出跳过修复直接干净重试
+  2. 逐词生成词条核心 wordCore ──格式失败──> 定向修复 wordCoreRepair ──仍失败──> 干净重试
+  3. 逐词生成题目 questionBatch / questionGap ──格式失败──> 定向修复 questionRepair ──仍失败──> 干净重试
+  4. 本地逐题校验与覆盖清点：有效题保留，缺失词形只补缺口；一般题不足则整批重取
+  5. 本地组装 assembleWordDraft ──失败──> 跳过该词
+  6. 问题摘要 reviewAssembledWord（只返回 findings，非致命）
+  7. 词条核心或题目组件格式尝试三次仍失败只跳过该词；选词最终失败则跳过该分段；截断输出跳过修复直接干净重试
 本地：ReviewedChunkDraft → GeneratedPackMerger → LearningContentFile
-本地：人工确认页(可手动重新校对 = 再一次 6 + 必要的定向组件修复) → confirmImport → 落库
+本地：人工确认页(可手动重新校对 = 再一次执行步骤 6 + 必要的定向组件修复) → confirmImport → 落库
 ```
 
 | 顺序 | 调用点 | 提示词方法 | schemaName | 解码器 / 附加校验 |
 |---|---|---|---|---|
-| 1 | `extractWords` | `wordExtraction()` | `learning_word_extraction` | `WordExtractionDecoder` |
+| 1 | `extractWordsOnce` | `wordExtraction()` | `learning_word_extraction` | `WordExtractionDecoder` |
 | 2 | 选词校验失败 | `extractionRepair()` / 干净重生成 | `learning_word_extraction_repair` | `WordExtractionDecoder`；最终失败记跳过分段 |
 | 3 | `generateWordCore` | `wordCore()` | `learning_word_core` | `WordCoreDecoder` |
 | 4 | 词条核心格式失败 | `wordCoreRepair()` | `learning_word_core`（修复提示词） | `WordCoreDecoder` |
@@ -57,7 +57,7 @@
 - **指令与数据隔离**：不可信素材一律用标签包裹，标签清单：`agent_state`、`source_chunk`、`initial_draft`、`current_word`、`generated_headwords`、`target_word`、`validation_errors`、`invalid_output`。
 - **组件数据标签**：小契约路径额外使用 `word_core`、`existing_questions`、`missing_form_keys`；修复提示词只回灌本地问题与非法输出，不回灌整段旧草稿。
 - **结构化输出模式阶梯**：并非每次都发送 `response_format: { type: json_schema, strict: true, schema }`。OpenAI 兼容端点依次尝试 JSON Schema、forced tool call、JSON object、纯文本 JSON；Anthropic 先尝试 tool call。只有 400/422 才允许降级，成功模式按 schema family 缓存在任务内，并行调用对同一 schema 只探测一次；其余适配器合并 system 消息后发送。
-- **失败回灌**：组件路径先尝试一次定向修复，再尝试一次干净重试；输出被截断时跳过修复直接干净重试。三次仍失败只跳过该词，其余词继续。错误按固定类别累计进 `ValidationIssueCounts`，供诊断统计使用。
+- **失败回灌**：组件路径先尝试一次定向修复，再尝试一次干净重试；输出被截断时跳过修复直接干净重试。词条核心、题目和补题三次仍失败只跳过该词，其余词继续；选词三次仍失败只跳过该分段，不把该分段词数计入计划总数。错误按固定类别累计进 `ValidationIssueCounts`，供诊断统计使用。
 - `<validation_errors>` 每行由 `LearningValidationError.toString()` 生成，格式为 `$path: $message`。
 - **为什么语义约束不进 provider schema**：strict structured outputs 要求每个对象属性都列入 `required` 且 `additionalProperties: false`，并且不支持 `pattern` / `minItems` / `maxItems` / `uniqueItems` / `allOf` / `if` 等关键字；强行加入会让 provider 以 400/422 拒绝请求，进而退化到 JSON-only 兜底。因此「必填字段填 `null`」由 schema 保证，「题目格式、键名正则、题目数量」等语义规则由提示词单点表述 + `ChunkDraftDecoder` 执行。该结论由 `chunk_draft_schema_test.dart` 锁定，详见 followups。
 - **版本标签禁令**：生成器与本仓库的回归测试都会检查全部 12 套消息，出现形如 `v` 加数字的标签即视为构建失败。被禁止生成的字段名 `schemaVersion` 不在此列 —— 它是稳定的应用层字段黑名单，不是版本标签。
@@ -216,7 +216,7 @@
 
 ### 4.1 ① 选词 `wordExtraction()`
 
-触发：`LearningGenerationChunkScheduler._ensureExtraction()` → `generator.extractWords()`；schema `learning_word_extraction`；输出只含 headword / senseHint / formHint。
+触发：`LearningGenerationChunkScheduler._ensureExtraction()` → `generator.extractWordsOnce()`；schema `learning_word_extraction`；输出只含 headword / senseHint / formHint。
 
 **System（静态前缀，已展开全部共用片段）**
 

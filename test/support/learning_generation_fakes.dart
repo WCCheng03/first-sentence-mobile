@@ -47,6 +47,7 @@ class ScriptedStructuredLlmClient implements StructuredLlmClient {
   final List<LlmJsonSchema> schemas = [];
   final List<SpaceId> spaces = [];
   final List<CancelToken?> cancelTokens = [];
+  final List<StructuredOutputModeCache?> modeCaches = [];
 
   /// The stage inferred for the most recent structured request.
   LearningGenerationStage? currentStage;
@@ -68,12 +69,14 @@ class ScriptedStructuredLlmClient implements StructuredLlmClient {
     required LlmJsonSchema schema,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
   }) async {
     calls++;
     this.messages.add(List<LlmMessage>.unmodifiable(messages));
     schemas.add(schema);
     spaces.add(space);
     cancelTokens.add(cancelToken);
+    modeCaches.add(modeCache);
     final stage = _stageForSchema(schema.name);
     currentStage = stage;
     if (stage != null && lastStage != LearningGenerationStage.repairing) {
@@ -118,6 +121,7 @@ class ThrowingStructuredLlmClient implements StructuredLlmClient {
     required LlmJsonSchema schema,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
   }) async {
     onCall?.call(StructuredLlmCallKind.primary);
     throw failure;

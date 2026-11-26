@@ -502,7 +502,8 @@ class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
   /// task controller keeps the ready file until a new ready snapshot arrives.
   Future<void> _requestSkippedBackfill() async {
     final skippedWordCount = widget.state.draft?.skippedWords.length ?? 0;
-    if (skippedWordCount == 0 ||
+    final skippedChunkCount = widget.state.draft?.skippedChunks.length ?? 0;
+    if ((skippedWordCount == 0 && skippedChunkCount == 0) ||
         ref.read(learningGenerationTaskControllerProvider).busy) {
       return;
     }
@@ -575,6 +576,7 @@ class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
                     diffs: state.reviewDiffs,
                   ),
                   skippedWordCount: state.draft?.skippedWords.length ?? 0,
+                  skippedChunkCount: state.draft?.skippedChunks.length ?? 0,
                   onViewSkipped: _showSkippedUnits,
                   onRetrySkipped: _requestSkippedBackfill,
                   retrySkippedDisabled: taskBusy,

@@ -399,6 +399,46 @@ void main() {
     expect(generator.questionRepairFlags, [false, true, false]);
   });
 
+  test(
+    'failed questions after core identity change leaves the original word unchanged',
+    () async {
+      final original = _fixtureWord();
+      final changedIdentity = _copyCore(
+        _coreFrom(original),
+        definitions: const ['corrected definition'],
+        headword: 'changed',
+        senseKey: 'changed.sense',
+      );
+      final generator = _ReReviewGenerator(
+        reviewResponses: [
+          const WordReviewResult(
+            verdict: WordReviewVerdict.fixable,
+            findings: [
+              WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+            ],
+          ),
+        ],
+        core: changedIdentity,
+        fullBatchQuestions: original.questions,
+        questionErrors: [
+          LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+          LearningGenerationException(LearningGenerationFailureKind.schemaInvalid),
+          LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+        ],
+      );
+      final service = WordReReviewService(generator: generator);
+
+      final outcome = await service.reReview(chunk: chunk, word: original);
+
+      expect(outcome.word.headword, original.headword);
+      expect(outcome.word.senseKey, original.senseKey);
+      expect(outcome.reviewUnavailable, isTrue);
+      expect(outcome.correctionFormatFailure, isTrue);
+      expect(generator.questionCalls, hasLength(3));
+      expect(generator.reviewCalls, 1);
+    },
+  );
+
   test('provider availability failure during correction is rethrown', () async {
     final original = _fixtureWord();
     final generator = _ReReviewGenerator(
@@ -493,15 +533,21 @@ WordCoreDraft _coreFrom(ChunkWordDraft word) {
   );
 }
 
-WordCoreDraft _copyCore(WordCoreDraft core, {required List<String> definitions}) {
+WordCoreDraft _copyCore(
+  WordCoreDraft core, {
+  required List<String> definitions,
+  String? headword,
+  String? senseKey,
+}) {
+  final effectiveHeadword = headword ?? core.headword;
   return WordCoreDraft(
-    headword: core.headword,
+    headword: effectiveHeadword,
     reading: core.reading,
     partOfSpeech: core.partOfSpeech,
     definitions: definitions,
     examples: core.examples,
-    senseKey: core.senseKey,
-    baseForm: core.baseForm,
+    senseKey: senseKey ?? core.senseKey,
+    baseForm: LearningForm(key: 'base', text: effectiveHeadword),
     alternateForms: core.alternateForms,
   );
 }

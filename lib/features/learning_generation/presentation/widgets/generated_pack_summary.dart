@@ -15,6 +15,7 @@ class GeneratedPackSummary extends StatelessWidget {
     this.onEdit,
     this.onViewDiffs,
     this.skippedWordCount = 0,
+    this.skippedChunkCount = 0,
     this.onViewSkipped,
     this.onRetrySkipped,
     this.retrySkippedDisabled = false,
@@ -29,6 +30,9 @@ class GeneratedPackSummary extends StatelessWidget {
 
   /// Number of words recorded as skipped by the generation task.
   final int skippedWordCount;
+
+  /// Number of segments recorded as skipped by the generation task.
+  final int skippedChunkCount;
 
   /// Opens the skipped-unit sheet; null hides the entry point.
   final VoidCallback? onViewSkipped;
@@ -164,7 +168,7 @@ class GeneratedPackSummary extends StatelessWidget {
             );
           },
         ),
-        if (skippedWordCount > 0) ...[
+        if (skippedWordCount > 0 || skippedChunkCount > 0) ...[
           const SizedBox(height: AppSpacing.sm),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -180,9 +184,20 @@ class GeneratedPackSummary extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
-                    child: Text(
-                      '已跳过 $skippedWordCount 个词',
-                      style: AppType.label.copyWith(color: tokens.ink),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (skippedWordCount > 0)
+                          Text(
+                            '已跳过 $skippedWordCount 个词',
+                            style: AppType.label.copyWith(color: tokens.ink),
+                          ),
+                        if (skippedChunkCount > 0)
+                          Text(
+                            '已跳过 $skippedChunkCount 段',
+                            style: AppType.label.copyWith(color: tokens.ink),
+                          ),
+                      ],
                     ),
                   ),
                 ],

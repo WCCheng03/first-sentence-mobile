@@ -617,6 +617,15 @@ void main() {
         .map((word) => word.headword)
         .toList();
     expect(words, containsAll(['word0', 'second']));
+    expect(
+      llm.schemas.map((schema) => schema.name).toSet(),
+      containsAll(<String>[
+        'learning_word_extraction',
+        'learning_word_core',
+        'learning_word_questions',
+        'learning_word_review',
+      ]),
+    );
     await resumeController.flushDraft();
     await resumeController.closeDraftAutosave();
   });

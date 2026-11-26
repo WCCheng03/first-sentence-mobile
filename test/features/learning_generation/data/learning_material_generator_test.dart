@@ -1424,6 +1424,23 @@ void main() {
       );
 
       test(
+        'component calls pass the task cache through StructuredLlmClient',
+        () async {
+          final cache = StructuredOutputModeCache();
+          final llm = ScriptedStructuredLlmClient([
+            StructuredLlmResult(value: wordCoreMap(), rawText: '{}'),
+          ]);
+
+          await generator(llm, outputModes: cache).generateWordCore(
+            chunk: chunk,
+            word: const ExtractedWord(headword: 'commute'),
+          );
+
+          expect(llm.modeCaches.single, same(cache));
+        },
+      );
+
+      test(
         'component API dispatches through ComponentChunkGenerator',
         () async {
           final llm = ScriptedStructuredLlmClient([

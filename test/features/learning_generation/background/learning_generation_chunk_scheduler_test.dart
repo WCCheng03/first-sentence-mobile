@@ -2140,6 +2140,97 @@ void main() {
     },
   );
 
+  test('valid second fixable review is not counted as unavailable', () async {
+    final generator = _TestGenerator()
+      ..reviewVerdict = WordReviewVerdict.fixable
+      ..coreDefinitions = ['old definition', 'corrected definition'];
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    final word = result.chunkCheckpoints.single.wordStates.single;
+    expect(word.status, GenerationWordStatus.completed);
+    expect(word.reviewUnavailable, isFalse);
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordReview),
+      2,
+    );
+  });
+
+  test('core correction pre-send retry charges the core component', () async {
+    final network = LearningGenerationException(
+      LearningGenerationFailureKind.network,
+      requestDefinitelyNotSent: true,
+    );
+    final generator = _TestGenerator(
+      coreScriptedFailures: [null, network, null],
+    )..reviewVerdict = WordReviewVerdict.fixable;
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1, retryPolicy: fastRetry),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    final word = result.chunkCheckpoints.single.wordStates.single;
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(
+      word.componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
+      1,
+    );
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordReviewCorrection),
+      2,
+    );
+    expect(result.callCounts.countFor(GenerationCallCategory.networkRetry), 1);
+  });
+
+  test('question correction pre-send retry charges the questions component',
+      () async {
+    final network = LearningGenerationException(
+      LearningGenerationFailureKind.network,
+      requestDefinitelyNotSent: true,
+    );
+    final generator = _TestGenerator(
+      questionScriptedFailures: [null, network, null],
+    )
+      ..reviewVerdict = WordReviewVerdict.fixable
+      ..reviewFindings = const [
+        WordReviewFinding(code: WordReviewFindingCode.answerMismatch),
+      ];
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1, retryPolicy: fastRetry),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    final word = result.chunkCheckpoints.single.wordStates.single;
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(
+      word
+          .componentNetworkAutoRetriesUsed[WordGenerationComponent.questions],
+      1,
+    );
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordReviewCorrection),
+      2,
+    );
+    expect(result.callCounts.countFor(GenerationCallCategory.networkRetry), 1);
+  });
+
   test('exhausted recovery attempts do not count as recoveries', () async {
     final generator = _TestGenerator()..alwaysFailCoreFor = 'alpha';
 
@@ -2664,6 +2755,57 @@ void main() {
         GenerationWordStatus.completed);
   });
 
+  test('skipped first extraction does not anchor later chunks to English',
+      () async {
+    const sequential = LearningGenerationChunkScheduler(maxConcurrency: 1);
+    WordExtraction frenchExtraction(int index) => WordExtraction(
+      title: '测试',
+      description: '测试描述',
+      language: const LearningLanguage(code: 'fr', name: '法语'),
+      words: [ExtractedWord(headword: 'word$index')],
+    );
+    final generator = _TestGenerator(
+      extractionLadder: {
+        0: [
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.invalidJson,
+          ),
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.invalidJson,
+          ),
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.schemaInvalid,
+          ),
+        ],
+      },
+      extractions: {1: frenchExtraction(1), 2: frenchExtraction(2)},
+    );
+
+    final result = await sequential.run(
+      snapshot: _snapshot(total: 3),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(result.language, isNull);
+    expect(result.skippedChunks.single.chunkIndex, 0);
+    expect(result.chunkCheckpoints[0].extraction!.language.code, isEmpty);
+    expect(
+      generator.fixedLanguages
+          .where((value) => value != null)
+          .map((value) => value!.code),
+      everyElement('fr'),
+    );
+    expect(
+      generator.fixedLanguages.map((value) => value?.code),
+      isNot(contains('en')),
+    );
+  });
+
   test('selected headword mismatch uses the normal repair ladder', () async {
     final generator = _TestGenerator(
       coreHeadwordOverrides: [
@@ -3088,8 +3230,10 @@ class _TestGenerator implements ComponentChunkGenerator {
     Map<int, List<Exception>> repairFailures = const {},
     Map<int, Completer<void>> generateGates = const {},
     List<LearningGenerationFailureKind> coreFailures = const [],
+    List<Object?> coreScriptedFailures = const [],
     List<StructuredLlmFinishReason> coreFinishReasons = const [],
     List<LearningGenerationFailureKind> questionFailures = const [],
+    List<Object?> questionScriptedFailures = const [],
     Map<String, List<Exception>> questionNetworkFailures = const {},
     Map<int, List<_ExtractionAttempt>> extractionLadder = const {},
     List<String>? coreHeadwordOverrides,
@@ -3105,12 +3249,14 @@ class _TestGenerator implements ComponentChunkGenerator {
        repairFailures = _queued(repairFailures),
        generateGates = Map<int, Completer<void>>.of(generateGates),
        coreFailures = List<LearningGenerationFailureKind>.of(coreFailures),
+       coreScriptedFailures = List<Object?>.of(coreScriptedFailures),
        coreFinishReasons = List<StructuredLlmFinishReason>.of(
          coreFinishReasons,
        ),
        questionFailures = List<LearningGenerationFailureKind>.of(
          questionFailures,
        ),
+       questionScriptedFailures = List<Object?>.of(questionScriptedFailures),
        questionNetworkFailures = _queuedWords(questionNetworkFailures),
        extractionLadder = {
          for (final entry in extractionLadder.entries)
@@ -3143,8 +3289,10 @@ class _TestGenerator implements ComponentChunkGenerator {
   final Map<int, List<Exception>> repairFailures;
   final Map<int, Completer<void>> generateGates;
   final List<LearningGenerationFailureKind> coreFailures;
+  final List<Object?> coreScriptedFailures;
   List<StructuredLlmFinishReason> coreFinishReasons;
   final List<LearningGenerationFailureKind> questionFailures;
+  final List<Object?> questionScriptedFailures;
   final Map<String, List<Exception>> questionNetworkFailures;
   final Map<int, List<_ExtractionAttempt>> extractionLadder;
   List<String>? coreHeadwordOverrides;
@@ -3360,7 +3508,8 @@ class _TestGenerator implements ComponentChunkGenerator {
       final failure =
           _popWords(wordGenerationFailures, word.headword) ??
           _pop(generationFailures, chunk.index) ??
-          _nextCoreFailure(word.headword, finishReason);
+          _nextCoreFailure(word.headword, finishReason) ??
+          _nextScriptedFailure(coreScriptedFailures);
       if (failure != null) {
         generationFailureAt
             .putIfAbsent(chunk.index, () => [])
@@ -3413,6 +3562,10 @@ class _TestGenerator implements ComponentChunkGenerator {
           LearningValidationError(path: 'questions', message: 'Invalid batch.'),
         ],
       );
+    }
+    final scriptedFailure = _nextScriptedFailure(questionScriptedFailures);
+    if (scriptedFailure != null) {
+      throw scriptedFailure;
     }
     final batch = questionBatches.isEmpty
         ? _questionsFor(
@@ -3687,6 +3840,13 @@ class _TestGenerator implements ComponentChunkGenerator {
       return null;
     }
     return values.removeAt(0);
+  }
+
+  static Object? _nextScriptedFailure(List<Object?> failures) {
+    if (failures.isEmpty) {
+      return null;
+    }
+    return failures.removeAt(0);
   }
 
   static Exception? _popWords(

@@ -94,7 +94,7 @@ Future<WordComponentRecovery<T>> recoverWordComponent<T>({
     if (repair != null) {
       await persistRepair(null, 0);
       repair = null;
-      if (freshUsed) {
+      if (freshUsed || !allowFreshRetry) {
         return const WordComponentRecovery(null, WordComponentAttemptKind.initial);
       }
       freshUsed = true;

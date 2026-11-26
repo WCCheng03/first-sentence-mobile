@@ -156,6 +156,16 @@ class WordReReviewService {
       );
       final batch = recovery.value;
       if (batch == null) {
+        if (coreChanged) {
+          // Old questions cannot describe the corrected identity. Never pair
+          // them with the new core; leave the original word untouched.
+          return _unavailable(
+            word,
+            verdict: review.verdict,
+            findings: review.findings,
+            correctionFormatFailure: true,
+          );
+        }
         // Keep the locally valid original questions and the corrected core.
         correctionFailed = true;
       } else {

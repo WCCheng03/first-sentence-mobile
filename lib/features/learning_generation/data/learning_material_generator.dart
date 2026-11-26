@@ -5,8 +5,6 @@ import 'package:dio/dio.dart';
 import '../../local_ai/domain/llm_provider_models.dart';
 import '../../local_ai/domain/space_id.dart';
 import '../../local_ai/domain/structured_llm_models.dart';
-import '../../local_ai/data/llm_client.dart';
-import '../../local_ai/data/pinned_structured_llm_client.dart';
 import '../../local_learning/domain/learning_errors.dart';
 import '../../local_learning/domain/learning_models.dart';
 import '../domain/chunk_draft_decoder.dart';
@@ -859,33 +857,13 @@ Future<StructuredLlmResult> _callStructuredClient(
   required CancelToken? cancelToken,
   StructuredLlmCallObserver? onCall,
 }) {
-  final llm = generator.llm;
-  if (llm is DefaultLlmClient) {
-    return llm.completeStructured(
-      space: generator.space,
-      messages: messages,
-      schema: schema,
-      cancelToken: cancelToken,
-      onCall: onCall,
-      modeCache: generator.outputModes,
-    );
-  }
-  if (llm is PinnedStructuredLlmClient) {
-    return llm.completeStructured(
-      space: generator.space,
-      messages: messages,
-      schema: schema,
-      cancelToken: cancelToken,
-      onCall: onCall,
-      modeCache: generator.outputModes,
-    );
-  }
-  return llm.completeStructured(
+  return generator.llm.completeStructured(
     space: generator.space,
     messages: messages,
     schema: schema,
     cancelToken: cancelToken,
     onCall: onCall,
+    modeCache: generator.outputModes,
   );
 }
 
