@@ -156,8 +156,12 @@ class AnthropicMessagesAdapter
     required String? apiKey,
     required List<LlmMessage> messages,
     required LlmJsonSchema schema,
+    StructuredOutputMode mode = StructuredOutputMode.toolCall,
     CancelToken? cancelToken,
   }) async {
+    if (mode != StructuredOutputMode.toolCall) {
+      throw const LlmException(LlmFailureKind.configuration);
+    }
     final uri = LlmHttp.buildUri(profile);
     final headers = LlmHttp.buildHeaders(profile, apiKey);
 
@@ -309,6 +313,9 @@ class AnthropicMessagesAdapter
     if (decoded is! Map) {
       throw _invalidResponse();
     }
+    final finishReason = StructuredLlmFinishReasonMapping.fromAnthropic(
+      decoded['stop_reason'],
+    );
 
     final content = decoded['content'];
     if (content is! List) {
@@ -331,6 +338,8 @@ class AnthropicMessagesAdapter
             return StructuredLlmResult(
               value: value,
               rawText: jsonEncode(value),
+              outputMode: StructuredOutputMode.toolCall,
+              finishReason: finishReason,
             );
           }
         }
@@ -347,6 +356,8 @@ class AnthropicMessagesAdapter
     return StructuredLlmResult(
       value: const LlmJsonObjectParser().parse(rawText),
       rawText: rawText,
+      outputMode: StructuredOutputMode.textJson,
+      finishReason: finishReason,
     );
   }
 

@@ -94,6 +94,7 @@ void main() {
             'input': {'title': 'x'},
           },
         ],
+        'stop_reason': 'tool_use',
       }, 200),
     );
     final adapter = adapterFor(transport);
@@ -106,6 +107,7 @@ void main() {
         name: 'chunk_draft',
         schema: {'type': 'object'},
       ),
+      mode: StructuredOutputMode.toolCall,
     );
 
     final body = transport.lastJsonBody;
@@ -115,6 +117,74 @@ void main() {
     expect(body['tool_choice']['name'], 'chunk_draft');
     expect(result.value, {'title': 'x'});
     expect(result.rawText, '{"title":"x"}');
+    expect(result.outputMode, StructuredOutputMode.toolCall);
+    expect(result.finishReason, StructuredLlmFinishReason.stop);
+  });
+
+  test(
+    'Anthropic text fallback is labeled textJson and maps stop_reason',
+    () async {
+      final transport = RecordingAdapter(
+        (_) async => jsonBody({
+          'content': [
+            {'type': 'text', 'text': '{"title":"fallback"}'},
+          ],
+          'stop_reason': 'end_turn',
+        }, 200),
+      );
+      final adapter = adapterFor(transport);
+
+      final result = await adapter.completeStructured(
+        profile: anthropicProfile,
+        apiKey: 'key',
+        messages: const [LlmMessage(LlmRole.user, 'generate')],
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        mode: StructuredOutputMode.toolCall,
+      );
+
+      expect(result.value, {'title': 'fallback'});
+      expect(result.outputMode, StructuredOutputMode.textJson);
+      expect(result.finishReason, StructuredLlmFinishReason.stop);
+    },
+  );
+
+  test('Anthropic stop reasons map to safe structured metadata', () async {
+    final cases = {
+      'max_tokens': StructuredLlmFinishReason.length,
+      'refusal': StructuredLlmFinishReason.contentFilter,
+      'unrecognized': StructuredLlmFinishReason.unknown,
+    };
+    for (final entry in cases.entries) {
+      final transport = RecordingAdapter(
+        (_) async => jsonBody({
+          'content': [
+            {
+              'type': 'tool_use',
+              'name': 'chunk_draft',
+              'input': {'title': 'x'},
+            },
+          ],
+          'stop_reason': entry.key,
+        }, 200),
+      );
+      final adapter = adapterFor(transport);
+
+      final result = await adapter.completeStructured(
+        profile: anthropicProfile,
+        apiKey: 'key',
+        messages: const [LlmMessage(LlmRole.user, 'generate')],
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        mode: StructuredOutputMode.toolCall,
+      );
+
+      expect(result.finishReason, entry.value, reason: entry.key);
+    }
   });
 
   test('extracts text deltas and ends on message_stop', () async {

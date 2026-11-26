@@ -22,6 +22,45 @@ enum StructuredOutputMode { jsonSchema, toolCall, jsonObject, textJson }
 /// The provider-reported reason a structured completion stopped.
 enum StructuredLlmFinishReason { stop, length, contentFilter, unknown }
 
+/// Maps provider stop reasons without carrying any provider text.
+extension StructuredLlmFinishReasonMapping on StructuredLlmFinishReason {
+  static StructuredLlmFinishReason fromOpenAi(Object? value) {
+    if (value is! String) {
+      return StructuredLlmFinishReason.unknown;
+    }
+    switch (value) {
+      case 'stop':
+      case 'tool_calls':
+      case 'function_call':
+        return StructuredLlmFinishReason.stop;
+      case 'length':
+        return StructuredLlmFinishReason.length;
+      case 'content_filter':
+        return StructuredLlmFinishReason.contentFilter;
+      default:
+        return StructuredLlmFinishReason.unknown;
+    }
+  }
+
+  static StructuredLlmFinishReason fromAnthropic(Object? value) {
+    if (value is! String) {
+      return StructuredLlmFinishReason.unknown;
+    }
+    switch (value) {
+      case 'end_turn':
+      case 'stop_sequence':
+      case 'tool_use':
+        return StructuredLlmFinishReason.stop;
+      case 'max_tokens':
+        return StructuredLlmFinishReason.length;
+      case 'refusal':
+        return StructuredLlmFinishReason.contentFilter;
+      default:
+        return StructuredLlmFinishReason.unknown;
+    }
+  }
+}
+
 /// Structured completion content plus the unmodified provider text.
 ///
 /// [value] is null when [rawText] cannot be decoded as a JSON object. [rawText]

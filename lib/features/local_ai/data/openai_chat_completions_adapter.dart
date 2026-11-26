@@ -137,6 +137,7 @@ class OpenAiChatCompletionsAdapter
     required String? apiKey,
     required List<LlmMessage> messages,
     required LlmJsonSchema schema,
+    StructuredOutputMode mode = StructuredOutputMode.jsonSchema,
     CancelToken? cancelToken,
   }) async {
     final uri = LlmHttp.buildUri(profile);
@@ -147,14 +148,7 @@ class OpenAiChatCompletionsAdapter
         uri.toString(),
         data: {
           ..._requestBody(profile, messages, stream: false),
-          'response_format': {
-            'type': 'json_schema',
-            'json_schema': {
-              'name': schema.name,
-              'strict': schema.strict,
-              'schema': schema.schema,
-            },
-          },
+          ..._structuredRequestFields(schema, mode),
         },
         options: Options(
           responseType: ResponseType.json,
@@ -164,14 +158,11 @@ class OpenAiChatCompletionsAdapter
         cancelToken: cancelToken,
       );
 
-      final rawText = _completeContent(response.data);
-      if (rawText == null) {
+      final result = _structuredResult(response.data, mode);
+      if (result == null) {
         throw _invalidResponse();
       }
-      return StructuredLlmResult(
-        value: const LlmJsonObjectParser().parse(rawText),
-        rawText: rawText,
-      );
+      return result;
     } on LlmException {
       rethrow;
     } on DioException catch (error) {
@@ -194,6 +185,118 @@ class OpenAiChatCompletionsAdapter
       ],
       'stream': stream,
     };
+  }
+
+  static Map<String, Object?> _structuredRequestFields(
+    LlmJsonSchema schema,
+    StructuredOutputMode mode,
+  ) {
+    switch (mode) {
+      case StructuredOutputMode.jsonSchema:
+        return {
+          'response_format': {
+            'type': 'json_schema',
+            'json_schema': {
+              'name': schema.name,
+              'strict': schema.strict,
+              'schema': schema.schema,
+            },
+          },
+        };
+      case StructuredOutputMode.toolCall:
+        return {
+          'tools': [
+            {
+              'type': 'function',
+              'function': {
+                'name': schema.name,
+                'description': 'Return the requested JSON object.',
+                'parameters': schema.schema,
+                'strict': schema.strict,
+              },
+            },
+          ],
+          'tool_choice': {
+            'type': 'function',
+            'function': {'name': schema.name},
+          },
+        };
+      case StructuredOutputMode.jsonObject:
+        return {
+          'response_format': {'type': 'json_object'},
+        };
+      case StructuredOutputMode.textJson:
+        throw const LlmException(LlmFailureKind.configuration);
+    }
+  }
+
+  static StructuredLlmResult? _structuredResult(
+    Object? data,
+    StructuredOutputMode requestedMode,
+  ) {
+    try {
+      Object? decoded = data;
+      if (decoded is String) {
+        decoded = jsonDecode(decoded);
+      }
+      if (decoded is! Map) {
+        return null;
+      }
+      final choices = decoded['choices'];
+      if (choices is! List || choices.isEmpty) {
+        return null;
+      }
+      final choice = choices.first;
+      if (choice is! Map) {
+        return null;
+      }
+      final finishReason = StructuredLlmFinishReasonMapping.fromOpenAi(
+        choice['finish_reason'],
+      );
+      final message = choice['message'];
+      if (message is! Map) {
+        return null;
+      }
+
+      if (requestedMode == StructuredOutputMode.toolCall) {
+        final toolCalls = message['tool_calls'];
+        if (toolCalls is List && toolCalls.isNotEmpty) {
+          final toolCall = toolCalls.first;
+          if (toolCall is Map) {
+            final function = toolCall['function'];
+            if (function is Map) {
+              final arguments = function['arguments'];
+              if (arguments is String) {
+                return StructuredLlmResult(
+                  value: const LlmJsonObjectParser().parse(arguments),
+                  rawText: arguments,
+                  outputMode: StructuredOutputMode.toolCall,
+                  finishReason: finishReason,
+                );
+              }
+            }
+          }
+        }
+      }
+
+      final content = message['content'];
+      if (content is! String) {
+        return null;
+      }
+      final outputMode = switch (requestedMode) {
+        StructuredOutputMode.jsonSchema => StructuredOutputMode.jsonSchema,
+        StructuredOutputMode.jsonObject => StructuredOutputMode.jsonObject,
+        _ => StructuredOutputMode.textJson,
+      };
+      return StructuredLlmResult(
+        value: const LlmJsonObjectParser().parse(content),
+        rawText: content,
+        outputMode: outputMode,
+        finishReason: finishReason,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   static String? _streamContent(String data) {
