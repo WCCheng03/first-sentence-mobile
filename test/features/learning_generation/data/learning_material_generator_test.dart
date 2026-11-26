@@ -6,10 +6,14 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/genera
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_prompts.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_core_decoder.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/pinned_structured_llm_client.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_errors.dart';
 
 import '../../../support/learning_generation_fakes.dart';
@@ -1008,15 +1012,430 @@ void main() {
         },
       );
     });
+
+    group('component calls', () {
+      test(
+        'generateWordCore uses the core schema and decodes one core object',
+        () async {
+          final llm = ScriptedStructuredLlmClient([
+            StructuredLlmResult(value: wordCoreMap(), rawText: '{}'),
+          ]);
+
+          final core = await generator(llm).generateWordCore(
+            chunk: chunk,
+            word: const ExtractedWord(headword: 'commute', senseHint: '通勤义项'),
+          );
+
+          expect(core.headword, 'commute');
+          expect(llm.lastSchema?.name, 'learning_word_core');
+          expect(llm.lastMessages.first.content, isNot(contains('"words"')));
+          expect(llm.calls, 1);
+        },
+      );
+
+      test('core repair sends only local issues and invalid output', () async {
+        final llm = ScriptedStructuredLlmClient([
+          StructuredLlmResult(value: wordCoreMap(), rawText: '{}'),
+        ]);
+        const repair = WordComponentRepair(
+          component: WordGenerationComponent.core,
+          invalidRawText: '{"headword":"commute"}',
+          errors: [
+            LearningValidationError(
+              path: 'definitions',
+              message: 'Is required.',
+            ),
+          ],
+        );
+
+        final core = await generator(llm).generateWordCore(
+          chunk: chunk,
+          word: const ExtractedWord(headword: 'commute'),
+          repair: repair,
+        );
+
+        expect(core.headword, 'commute');
+        expect(llm.calls, 1);
+        final prompt = llm.lastMessages.last.content;
+        expect(prompt, contains('<validation_errors>'));
+        expect(prompt, contains('definitions'));
+        expect(prompt, contains('{"headword":"commute"}'));
+      });
+
+      test(
+        'generateQuestions uses the question schema and core form keys',
+        () async {
+          final llm = ScriptedStructuredLlmClient([
+            StructuredLlmResult(value: questionBatchMap(), rawText: '{}'),
+          ]);
+
+          final result = await generator(llm).generateQuestions(
+            chunk: chunk,
+            core: wordCore(),
+            targetFormKeys: const {},
+            existingQuestions: const [],
+          );
+
+          expect(result.questions.single.formKey, 'past');
+          expect(result.rejected, isEmpty);
+          expect(llm.lastSchema?.name, 'learning_word_questions');
+          expect(llm.calls, 1);
+          expect(llm.lastMessages.last.content, contains('<word_core>'));
+          expect(
+            llm.lastMessages.last.content,
+            isNot(contains('<missing_form_keys>')),
+          );
+        },
+      );
+
+      test('question repair sends only the missing form keys', () async {
+        final llm = ScriptedStructuredLlmClient([
+          StructuredLlmResult(value: questionBatchMap(), rawText: '{}'),
+        ]);
+
+        final result = await generator(llm).generateQuestions(
+          chunk: chunk,
+          core: wordCore(),
+          targetFormKeys: {'past'},
+          existingQuestions: const [],
+          repair: const WordComponentRepair(
+            component: WordGenerationComponent.questions,
+            invalidRawText: '{"questions":[]}',
+            errors: [
+              LearningValidationError(
+                path: 'questions',
+                message: 'Missing target form.',
+              ),
+            ],
+            targetFormKeys: {'past'},
+          ),
+        );
+
+        expect(result.questions, isNotEmpty);
+        expect(llm.lastMessages.last.content, contains('past'));
+        expect(llm.lastSchema?.name, 'learning_word_questions');
+        expect(llm.calls, 1);
+        final prompt = llm.lastMessages.last.content;
+        expect(prompt, contains('<validation_errors>'));
+        expect(prompt, contains('<invalid_output>'));
+      });
+
+      test(
+        'question gap limits an initial batch to the missing forms',
+        () async {
+          final llm = ScriptedStructuredLlmClient([
+            StructuredLlmResult(value: questionBatchMap(), rawText: '{}'),
+          ]);
+
+          await generator(llm).generateQuestions(
+            chunk: chunk,
+            core: wordCore(),
+            targetFormKeys: {'past'},
+            existingQuestions: const [],
+          );
+
+          expect(
+            llm.lastMessages.last.content,
+            contains('<missing_form_keys>'),
+          );
+          expect(llm.lastMessages.last.content, contains('past'));
+          expect(llm.calls, 1);
+        },
+      );
+
+      test(
+        'reviewAssembledWord returns findings without replacing the word',
+        () async {
+          final llm = ScriptedStructuredLlmClient([
+            StructuredLlmResult(value: reviewMap(), rawText: '{}'),
+          ]);
+          final assembledWord = const ChunkDraftDecoder()
+              .decode(oneWordChunkMap())
+              .words
+              .single;
+
+          final review = await generator(llm)
+              .reviewAssembledWord(chunk: chunk, word: assembledWord);
+
+          expect(review.verdict, WordReviewVerdict.ok);
+          expect(review.findings, isEmpty);
+          expect(llm.lastSchema?.name, 'learning_word_review');
+          expect(llm.calls, 1);
+        },
+      );
+
+      test(
+        'component invalid JSON maps to invalidJson with local issues',
+        () async {
+          final llm = ScriptedStructuredLlmClient([
+            const StructuredLlmResult(value: null, rawText: '{"broken":'),
+          ]);
+
+          await expectLater(
+            generator(llm).generateWordCore(
+              chunk: chunk,
+              word: const ExtractedWord(headword: 'commute'),
+            ),
+            throwsA(
+              isA<LearningGenerationException>()
+                  .having(
+                    (error) => error.kind,
+                    'kind',
+                    LearningGenerationFailureKind.invalidJson,
+                  )
+                  .having((error) => error.issues, 'issues', isNotEmpty)
+                  .having(
+                    (error) => error.safeMessage,
+                    'safeMessage',
+                    isNot(contains('broken')),
+                  )
+                  .having(
+                    (error) =>
+                        error.issues.map((issue) => issue.message).join(),
+                    'issue messages',
+                    isNot(contains('broken')),
+                  ),
+            ),
+          );
+          expect(llm.calls, 1);
+        },
+      );
+
+      test(
+        'component schema failure maps to schemaInvalid with local issues',
+        () async {
+          final llm = ScriptedStructuredLlmClient([
+            const StructuredLlmResult(
+              value: {'unexpected': <Object?>[]},
+              rawText: '{}',
+            ),
+          ]);
+
+          await expectLater(
+            generator(llm).generateQuestions(
+              chunk: chunk,
+              core: wordCore(),
+              targetFormKeys: const {},
+              existingQuestions: const [],
+            ),
+            throwsA(
+              isA<LearningGenerationException>()
+                  .having(
+                    (error) => error.kind,
+                    'kind',
+                    LearningGenerationFailureKind.schemaInvalid,
+                  )
+                  .having((error) => error.issues, 'issues', isNotEmpty)
+                  .having(
+                    (error) =>
+                        error.issues.map((issue) => issue.message).join(),
+                    'issue messages',
+                    isNot(contains('unexpected')),
+                  ),
+            ),
+          );
+          expect(llm.calls, 1);
+        },
+      );
+
+      test(
+        'review invalid JSON maps to invalidJson without raw output',
+        () async {
+          final llm = ScriptedStructuredLlmClient([
+            const StructuredLlmResult(value: null, rawText: '{"broken":'),
+          ]);
+          final word = const ChunkDraftDecoder()
+              .decode(oneWordChunkMap())
+              .words
+              .single;
+
+          await expectLater(
+            generator(llm).reviewAssembledWord(chunk: chunk, word: word),
+            throwsA(
+              isA<LearningGenerationException>()
+                  .having(
+                    (error) => error.kind,
+                    'kind',
+                    LearningGenerationFailureKind.invalidJson,
+                  )
+                  .having((error) => error.issues, 'issues', isNotEmpty)
+                  .having(
+                    (error) => error.toString(),
+                    'string form',
+                    isNot(contains('broken')),
+                  ),
+            ),
+          );
+          expect(llm.calls, 1);
+        },
+      );
+
+      test('component calls map cancellation before the request', () async {
+        final token = CancelToken();
+        token.cancel('test');
+        final instance = generator(
+          const ThrowingStructuredLlmClient(
+            LlmException(LlmFailureKind.server),
+          ),
+        );
+        final core = wordCore();
+        final word = const ChunkDraftDecoder()
+            .decode(oneWordChunkMap())
+            .words
+            .single;
+        final cancellation = isA<LearningGenerationException>().having(
+          (error) => error.kind,
+          'kind',
+          LearningGenerationFailureKind.cancelled,
+        );
+
+        await expectLater(
+          instance.generateWordCore(
+            chunk: chunk,
+            word: const ExtractedWord(headword: 'commute'),
+            cancelToken: token,
+          ),
+          throwsA(cancellation),
+        );
+        await expectLater(
+          instance.generateQuestions(
+            chunk: chunk,
+            core: core,
+            targetFormKeys: const {},
+            existingQuestions: const [],
+            cancelToken: token,
+          ),
+          throwsA(cancellation),
+        );
+        await expectLater(
+          instance.reviewAssembledWord(
+            chunk: chunk,
+            word: word,
+            cancelToken: token,
+          ),
+          throwsA(cancellation),
+        );
+      });
+
+      test('component calls map provider failures consistently', () async {
+        final instance = generator(
+          const ThrowingStructuredLlmClient(
+            LlmException(LlmFailureKind.unauthorized),
+          ),
+        );
+        final core = wordCore();
+        final word = const ChunkDraftDecoder()
+            .decode(oneWordChunkMap())
+            .words
+            .single;
+        final unauthorized = isA<LearningGenerationException>().having(
+          (error) => error.kind,
+          'kind',
+          LearningGenerationFailureKind.unauthorized,
+        );
+
+        await expectLater(
+          instance.generateWordCore(
+            chunk: chunk,
+            word: const ExtractedWord(headword: 'commute'),
+          ),
+          throwsA(unauthorized),
+        );
+        await expectLater(
+          instance.generateQuestions(
+            chunk: chunk,
+            core: core,
+            targetFormKeys: const {},
+            existingQuestions: const [],
+          ),
+          throwsA(unauthorized),
+        );
+        await expectLater(
+          instance.reviewAssembledWord(chunk: chunk, word: word),
+          throwsA(unauthorized),
+        );
+      });
+
+      test(
+        'cancellation after a component response maps to cancelled',
+        () async {
+          final token = CancelToken();
+          final llm = ScriptedStructuredLlmClient(
+            [StructuredLlmResult(value: wordCoreMap(), rawText: '{}')],
+            onCall: (call) {
+              if (call == 1) {
+                token.cancel();
+              }
+            },
+          );
+
+          await expectLater(
+            generator(llm).generateWordCore(
+              chunk: chunk,
+              word: const ExtractedWord(headword: 'commute'),
+              cancelToken: token,
+            ),
+            throwsA(
+              isA<LearningGenerationException>().having(
+                (error) => error.kind,
+                'kind',
+                LearningGenerationFailureKind.cancelled,
+              ),
+            ),
+          );
+          expect(llm.calls, 1);
+        },
+      );
+
+      test('outputModes exposes the task-scoped mode cache', () {
+        final cache = StructuredOutputModeCache();
+        cache.remember('learning_word_core', StructuredOutputMode.toolCall);
+
+        final instance = generator(
+          ScriptedStructuredLlmClient(const []),
+          outputModes: cache,
+        );
+
+        expect(instance.outputModes, same(cache));
+        expect(
+          instance.outputModes.modeFor('learning_word_core'),
+          StructuredOutputMode.toolCall,
+        );
+      });
+
+      test(
+        'component calls pass the task cache to cache-aware clients',
+        () async {
+          final cache = StructuredOutputModeCache();
+          cache.remember('learning_word_core', StructuredOutputMode.toolCall);
+          final llm = ModeCacheCapturingClient(
+            StructuredLlmResult(value: wordCoreMap(), rawText: '{}'),
+          );
+
+          await generator(llm, outputModes: cache).generateWordCore(
+            chunk: chunk,
+            word: const ExtractedWord(headword: 'commute'),
+          );
+
+          expect(llm.modeCaches, hasLength(1));
+          expect(llm.modeCaches.single, same(cache));
+          expect(llm.schemas.single.name, 'learning_word_core');
+        },
+      );
+    });
   });
 }
 
-LearningMaterialGenerator generator(StructuredLlmClient llm) {
+LearningMaterialGenerator generator(
+  StructuredLlmClient llm, {
+  StructuredOutputModeCache? outputModes,
+}) {
   return LearningMaterialGenerator(
     llm: llm,
     space: SpaceId.guest(),
     prompts: const LearningMaterialPrompts(),
     decoder: const ChunkDraftDecoder(),
+    outputModes: outputModes,
   );
 }
 
@@ -1045,4 +1464,85 @@ Map<String, Object?> wordSchemaProperties(LlmJsonSchema schema) {
           as Map<String, Object?>;
   return (words['items']! as Map<String, Object?>)['properties']!
       as Map<String, Object?>;
+}
+
+Map<String, Object?> wordCoreMap() {
+  return <String, Object?>{
+    'headword': 'commute',
+    'reading': '/kəˈmjuːt/',
+    'partOfSpeech': 'noun',
+    'definitions': <Object?>['通勤；往返于工作地点'],
+    'examples': <Object?>[
+      <String, Object?>{
+        'text': 'She commutes by train.',
+        'translation': '她坐火车通勤。',
+      },
+    ],
+    'senseKey': 'commute',
+    'baseForm': <String, Object?>{'text': 'commute', 'label': '原形'},
+    'alternateForms': <Object?>[
+      <String, Object?>{'key': 'past', 'text': 'commuted', 'label': '过去式'},
+    ],
+  };
+}
+
+WordCoreDraft wordCore() => const WordCoreDecoder().decode(wordCoreMap());
+
+Map<String, Object?> questionBatchMap() {
+  return <String, Object?>{
+    'questions': <Object?>[
+      <String, Object?>{
+        'type': 'fill_blank',
+        'stem': 'She ___ by train yesterday.',
+        'options': null,
+        'answers': <Object?>['commuted'],
+        'explanation': null,
+        'caseSensitive': false,
+        'formKey': 'past',
+      },
+    ],
+  };
+}
+
+Map<String, Object?> reviewMap() {
+  return <String, Object?>{'verdict': 'ok', 'findings': <Object?>[]};
+}
+
+/// Cache-aware concrete client double used to observe mode-cache forwarding.
+class ModeCacheCapturingClient extends PinnedStructuredLlmClient {
+  ModeCacheCapturingClient(this.result)
+    : super(
+        profile: LlmProfile(
+          id: 'mode-cache-test',
+          spaceId: SpaceId.guest(),
+          displayName: 'mode cache test',
+          protocol: LlmProtocol.openAiChatCompletions,
+          baseUrl: 'http://localhost',
+          endpointPath: '/v1/chat/completions',
+          modelId: 'test-model',
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        ),
+        apiKey: null,
+        adapters: const {},
+      );
+
+  final StructuredLlmResult result;
+  final List<StructuredOutputModeCache?> modeCaches = [];
+  final List<LlmJsonSchema> schemas = [];
+
+  @override
+  Future<StructuredLlmResult> completeStructured({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    required LlmJsonSchema schema,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
+  }) async {
+    modeCaches.add(modeCache);
+    schemas.add(schema);
+    onCall?.call(StructuredLlmCallKind.primary);
+    return result;
+  }
 }

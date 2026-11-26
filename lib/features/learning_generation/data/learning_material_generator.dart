@@ -5,6 +5,8 @@ import 'package:dio/dio.dart';
 import '../../local_ai/domain/llm_provider_models.dart';
 import '../../local_ai/domain/space_id.dart';
 import '../../local_ai/domain/structured_llm_models.dart';
+import '../../local_ai/data/llm_client.dart';
+import '../../local_ai/data/pinned_structured_llm_client.dart';
 import '../../local_learning/domain/learning_errors.dart';
 import '../../local_learning/domain/learning_models.dart';
 import '../domain/chunk_draft_decoder.dart';
@@ -15,9 +17,15 @@ import '../domain/learning_generation_errors.dart';
 import '../domain/learning_material_chunker.dart';
 import '../domain/learning_material_prompts.dart';
 import '../domain/reviewed_chunk_draft.dart';
+import '../domain/question_batch_decoder.dart';
+import '../domain/word_component_repair.dart';
+import '../domain/word_component_schemas.dart';
+import '../domain/word_core_decoder.dart';
 import '../domain/word_extraction_decoder.dart';
 import '../domain/word_extraction_models.dart';
 import '../domain/word_extraction_schema.dart';
+import '../domain/word_generation_contracts.dart';
+import '../domain/word_review_decoder.dart';
 
 /// User-visible phases reported while one source chunk is processed.
 enum LearningGenerationStage {
@@ -104,15 +112,26 @@ abstract interface class CheckpointedChunkGenerator {
   });
 }
 
+/// Task-scoped structured-output mode cache attached to each generator.
+///
+/// An expando keeps the cache out of the public instance interface, so
+/// existing implementers remain valid while callers can still read one
+/// stable cache per real generator.
+final Expando<StructuredOutputModeCache> _generatorOutputModes =
+    Expando<StructuredOutputModeCache>();
+
 class LearningMaterialGenerator
     implements ChunkDraftGenerator, CheckpointedChunkGenerator {
-  const LearningMaterialGenerator({
+  LearningMaterialGenerator({
     required this.llm,
     required this.space,
     required this.prompts,
     required this.decoder,
     this.wordDecoder = const WordExtractionDecoder(),
-  });
+    StructuredOutputModeCache? outputModes,
+  }) {
+    _generatorOutputModes[this] = outputModes ?? StructuredOutputModeCache();
+  }
 
   final StructuredLlmClient llm;
   final SpaceId space;
@@ -571,4 +590,254 @@ class LearningMaterialGenerator
       );
     }
   }
+}
+
+/// Decomposed word component calls added without widening the legacy
+/// [CheckpointedChunkGenerator] interface or its existing implementers.
+extension LearningMaterialGeneratorComponentCalls on LearningMaterialGenerator {
+  /// The one mode cache shared by this task's component calls.
+  StructuredOutputModeCache get outputModes {
+    final cache = _generatorOutputModes[this];
+    if (cache != null) {
+      return cache;
+    }
+    final created = StructuredOutputModeCache();
+    _generatorOutputModes[this] = created;
+    return created;
+  }
+
+  /// Generates or repairs one word core with exactly one model call.
+  Future<WordCoreDraft> generateWordCore({
+    required LearningMaterialChunk chunk,
+    required ExtractedWord word,
+    LearningLanguage? fixedLanguage,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+  }) async {
+    _requireRepairComponent(repair, WordGenerationComponent.core);
+    final output = await _completeComponent(
+      this,
+      messages: repair == null
+          ? prompts.wordCore(
+              chunk: chunk,
+              word: word,
+              fixedLanguage: fixedLanguage,
+            )
+          : prompts.wordCoreRepair(
+              invalidOutput: _componentRepairInput(repair),
+              errors: repair.errors,
+              chunk: chunk,
+              word: word,
+              fixedLanguage: fixedLanguage,
+            ),
+      schemaName: 'learning_word_core',
+      schema: wordCoreJsonSchema(),
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    try {
+      return const WordCoreDecoder().decode(output.value ?? output.rawText);
+    } on LearningFormatException catch (error) {
+      throw _componentFormatFailure(error);
+    }
+  }
+
+  /// Generates, fills or repairs one question batch with exactly one call.
+  Future<QuestionBatchDecodeResult> generateQuestions({
+    required LearningMaterialChunk chunk,
+    required WordCoreDraft core,
+    required Set<String> targetFormKeys,
+    required List<ChunkQuestionDraft> existingQuestions,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+  }) async {
+    _requireRepairComponent(repair, WordGenerationComponent.questions);
+    final messages = repair != null
+        ? prompts.questionRepair(
+            invalidOutput: _componentRepairInput(repair),
+            errors: repair.errors,
+            chunk: chunk,
+            core: core,
+            targetFormKeys: targetFormKeys,
+            existingQuestions: existingQuestions,
+          )
+        : targetFormKeys.isEmpty
+        ? prompts.questionBatch(
+            chunk: chunk,
+            core: core,
+            existingQuestions: existingQuestions,
+          )
+        : prompts.questionGap(
+            chunk: chunk,
+            core: core,
+            targetFormKeys: targetFormKeys,
+            existingQuestions: existingQuestions,
+          );
+    final output = await _completeComponent(
+      this,
+      messages: messages,
+      schemaName: 'learning_word_questions',
+      schema: wordQuestionsJsonSchema(),
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    try {
+      return const QuestionBatchDecoder().decode(
+        output.value ?? output.rawText,
+        allowedFormKeys: <String>{
+          core.baseForm.key,
+          ...core.alternateForms.map((form) => form.key),
+        },
+      );
+    } on LearningFormatException catch (error) {
+      throw _componentFormatFailure(error);
+    }
+  }
+
+  /// Reviews one assembled word with exactly one model call.
+  ///
+  /// The result only carries findings; it can never replace [word].
+  Future<WordReviewResult> reviewAssembledWord({
+    required LearningMaterialChunk chunk,
+    required ChunkWordDraft word,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+  }) async {
+    final output = await _completeComponent(
+      this,
+      messages: prompts.wordReview(chunk: chunk, word: word),
+      schemaName: 'learning_word_review',
+      schema: wordReviewJsonSchema(),
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    try {
+      return const WordReviewDecoder().decode(output.value ?? output.rawText);
+    } on LearningFormatException catch (error) {
+      throw _componentFormatFailure(error);
+    }
+  }
+}
+
+Future<StructuredLlmResult> _completeComponent(
+  LearningMaterialGenerator generator, {
+  required List<LlmMessage> messages,
+  required String schemaName,
+  required Map<String, Object?> schema,
+  required CancelToken? cancelToken,
+  StructuredLlmCallObserver? onCall,
+}) async {
+  LearningMaterialGenerator._checkCancelled(cancelToken);
+  final requestSchema = LlmJsonSchema(
+    name: schemaName,
+    schema: schema,
+    strict: true,
+  );
+  try {
+    final result = await _callStructuredClient(
+      generator,
+      messages: messages,
+      schema: requestSchema,
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    LearningMaterialGenerator._checkCancelled(cancelToken);
+    return result;
+  } on LlmException catch (error) {
+    LearningMaterialGenerator._checkCancelled(cancelToken);
+    throw LearningMaterialGenerator._mapLlmFailure(error);
+  }
+}
+
+Future<StructuredLlmResult> _callStructuredClient(
+  LearningMaterialGenerator generator, {
+  required List<LlmMessage> messages,
+  required LlmJsonSchema schema,
+  required CancelToken? cancelToken,
+  StructuredLlmCallObserver? onCall,
+}) {
+  final llm = generator.llm;
+  if (llm is DefaultLlmClient) {
+    return llm.completeStructured(
+      space: generator.space,
+      messages: messages,
+      schema: schema,
+      cancelToken: cancelToken,
+      onCall: onCall,
+      modeCache: generator.outputModes,
+    );
+  }
+  if (llm is PinnedStructuredLlmClient) {
+    return llm.completeStructured(
+      space: generator.space,
+      messages: messages,
+      schema: schema,
+      cancelToken: cancelToken,
+      onCall: onCall,
+      modeCache: generator.outputModes,
+    );
+  }
+  return llm.completeStructured(
+    space: generator.space,
+    messages: messages,
+    schema: schema,
+    cancelToken: cancelToken,
+    onCall: onCall,
+  );
+}
+
+void _requireRepairComponent(
+  WordComponentRepair? repair,
+  WordGenerationComponent expected,
+) {
+  if (repair == null || repair.component == expected) {
+    return;
+  }
+  throw LearningGenerationException(
+    LearningGenerationFailureKind.schemaInvalid,
+    issues: const [
+      LearningValidationError(
+        path: 'repair.component',
+        message: 'Repair context targets a different component.',
+      ),
+    ],
+  );
+}
+
+String _componentRepairInput(WordComponentRepair repair) {
+  if (repair.invalidRawText.trim().isNotEmpty) {
+    return repair.invalidRawText;
+  }
+  if (repair.invalidValue != null) {
+    return jsonEncode(repair.invalidValue);
+  }
+  return '';
+}
+
+LearningGenerationException _componentFormatFailure(
+  LearningFormatException error,
+) {
+  return LearningGenerationException(
+    _componentFailureKind(error),
+    issues: error.errors,
+  );
+}
+
+LearningGenerationFailureKind _componentFailureKind(
+  LearningFormatException error,
+) {
+  for (final issue in error.errors) {
+    if (issue.path == r'$' && _isComponentJsonParseIssue(issue.message)) {
+      return LearningGenerationFailureKind.invalidJson;
+    }
+  }
+  return LearningGenerationFailureKind.schemaInvalid;
+}
+
+bool _isComponentJsonParseIssue(String message) {
+  return message.endsWith('is not valid JSON.') ||
+      message.endsWith('must be a JSON object or JSON string.') ||
+      message.endsWith('root must be a JSON object.');
 }
