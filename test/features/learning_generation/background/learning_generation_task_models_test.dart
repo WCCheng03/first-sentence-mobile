@@ -882,6 +882,94 @@ void main() {
     expect(reset.freshRetryRecoveredCount, 4);
   });
 
+  test('resetting a chunk-only gap clears the synthetic extraction', () {
+    final completed = reviewedChunk(index: 0).draft;
+    final emptyDraft = ChunkDraft(
+      title: '',
+      description: '',
+      language: const LearningLanguage(code: '', name: ''),
+      words: const [],
+    );
+    final emptyExtraction = WordExtraction(
+      title: '',
+      description: '',
+      language: const LearningLanguage(code: '', name: ''),
+      words: const [],
+    );
+    final wordExtraction = WordExtraction(
+      title: '测试',
+      description: '测试描述',
+      language: const LearningLanguage(code: 'en', name: '英语'),
+      words: const [ExtractedWord(headword: 'gap')],
+    );
+    final snapshot = testTaskSnapshot().copyWith(
+      chunks: const [
+        LearningMaterialChunk(index: 0, text: 'first'),
+        LearningMaterialChunk(index: 1, text: 'second'),
+        LearningMaterialChunk(index: 2, text: 'third'),
+      ],
+      chunkCheckpoints: [
+        GenerationChunkCheckpoint(
+          index: 0,
+          extraction: wordExtraction,
+          reviewedDraft: completed,
+          wordStates: [
+            GenerationWordCheckpoint(
+              word: const ExtractedWord(headword: 'word0'),
+              reviewed: completed.reviewed.words.single,
+              status: GenerationWordStatus.completed,
+            ),
+          ],
+        ),
+        GenerationChunkCheckpoint(
+          index: 1,
+          extraction: wordExtraction,
+          wordStates: const [
+            GenerationWordCheckpoint(
+              word: ExtractedWord(headword: 'gap'),
+              status: GenerationWordStatus.skipped,
+              skipReason: WordSkipReason.coreInvalid,
+            ),
+          ],
+        ),
+        GenerationChunkCheckpoint(
+          index: 2,
+          extraction: emptyExtraction,
+          reviewedDraft: ReviewedChunkDraft(
+            initial: emptyDraft,
+            reviewed: emptyDraft,
+          ),
+          wordStates: const [],
+        ),
+      ],
+      skippedChunks: const [
+        SkippedGeneratedChunk(
+          chunkIndex: 2,
+          stage: LearningGenerationStage.extracting,
+          reason: defaultSkippedChunkReason,
+        ),
+      ],
+    );
+
+    final reset = snapshot.resetSkippedUnits(DateTime.utc(2026, 11, 1));
+
+    final completedReset = reset.chunkCheckpoints[0];
+    expect(
+      completedReset.reviewedDraft?.reviewed.words.single.headword,
+      'commute',
+    );
+    expect(completedReset.extraction?.words.single.headword, 'gap');
+
+    final wordOnlyReset = reset.chunkCheckpoints[1];
+    expect(wordOnlyReset.extraction?.words.single.headword, 'gap');
+    expect(wordOnlyReset.wordStates.single.status, GenerationWordStatus.pending);
+
+    final chunkReset = reset.chunkCheckpoints[2];
+    expect(chunkReset.extraction, isNull);
+    expect(chunkReset.reviewedDraft, isNull);
+    expect(chunkReset.wordStates, isEmpty);
+  });
+
   test('unknown structured output modes are discarded on load', () {
     final json = testTaskSnapshot().toJson();
     json['structuredOutputModes'] = <String, Object?>{

@@ -731,6 +731,28 @@ void main() {
     expect(store.snapshot!.phase, LearningGenerationTaskPhase.running);
   });
 
+  test('retrySkippedWords clears synthetic chunk-only extraction', () async {
+    final readyFile = encodeLearningContent(_contentFile(title: '旧草稿'));
+    store.snapshot = _chunkOnlyGapSnapshot(readyFileJson: readyFile);
+    await controller.bootstrap();
+
+    final started = await controller.retrySkippedWords();
+    final snapshot = controller.state.snapshot!;
+
+    expect(started, isTrue);
+    expect(snapshot.chunkCheckpoints[1].extraction, isNull);
+    expect(snapshot.chunkCheckpoints[1].wordStates, isEmpty);
+    expect(snapshot.chunkCheckpoints[1].reviewedDraft, isNull);
+    expect(
+      snapshot.chunkCheckpoints[0].reviewedDraft?.reviewed.words.single.headword,
+      'word0',
+    );
+    expect(snapshot.chunkCheckpoints[0].extraction?.words.single.headword,
+        'word0');
+    expect(snapshot.skippedWords, isEmpty);
+    expect(snapshot.skippedChunks, isEmpty);
+  });
+
   test('retrySkippedWords returns false when no gaps remain', () async {
     final snapshot = _gapSnapshot(
       phase: LearningGenerationTaskPhase.ready,
@@ -1868,6 +1890,81 @@ LearningGenerationTaskSnapshot _gapSnapshot({
       totalChunks: 2,
       activeChunks: 0,
       stage: LearningGenerationStage.generating,
+    ),
+  );
+}
+
+LearningGenerationTaskSnapshot _chunkOnlyGapSnapshot({
+  required String readyFileJson,
+}) {
+  final now = DateTime.utc(2026, 10, 28, 12);
+  final completed = _completed(0).draft;
+  final emptyDraft = ChunkDraft(
+    title: '',
+    description: '',
+    language: const LearningLanguage(code: '', name: ''),
+    words: const [],
+  );
+  final emptyExtraction = WordExtraction(
+    title: '',
+    description: '',
+    language: const LearningLanguage(code: '', name: ''),
+    words: const [],
+  );
+  return LearningGenerationTaskSnapshot(
+    taskId: 'learning.chunkgaps',
+    packId: 'generated.chunkgaps',
+    phase: LearningGenerationTaskPhase.ready,
+    createdAt: now,
+    updatedAt: now,
+    exportedAt: now,
+    model: LearningGenerationTaskModelSnapshot.fromProfile(_profile()),
+    source: _source(),
+    sourceFileName: 'notes.txt',
+    readyFileJson: readyFileJson,
+    chunks: _chunks(),
+    chunkCheckpoints: [
+      GenerationChunkCheckpoint(
+        index: 0,
+        extraction: WordExtraction(
+          title: '测试',
+          description: '测试描述',
+          language: const LearningLanguage(code: 'en', name: '英语'),
+          words: const [ExtractedWord(headword: 'word0')],
+        ),
+        reviewedDraft: completed,
+        wordStates: [
+          GenerationWordCheckpoint(
+            word: const ExtractedWord(headword: 'word0'),
+            reviewed: completed.reviewed.words.single,
+            status: GenerationWordStatus.completed,
+          ),
+        ],
+      ),
+      GenerationChunkCheckpoint(
+        index: 1,
+        extraction: emptyExtraction,
+        reviewedDraft: ReviewedChunkDraft(
+          initial: emptyDraft,
+          reviewed: emptyDraft,
+        ),
+        wordStates: const [],
+      ),
+    ],
+    skippedChunks: const [
+      SkippedGeneratedChunk(
+        chunkIndex: 1,
+        stage: LearningGenerationStage.extracting,
+        reason: defaultSkippedChunkReason,
+      ),
+    ],
+    progress: const LearningGenerationTaskProgress(
+      completedChunks: 1,
+      totalChunks: 2,
+      activeChunks: 0,
+      stage: LearningGenerationStage.generating,
+      completedWords: 1,
+      totalWords: 1,
     ),
   );
 }

@@ -407,6 +407,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('补生成跳过的词？'), findsOneWidget);
+    expect(find.textContaining('生成跳过的 1 段'), findsOneWidget);
+    expect(find.textContaining('0 个词'), findsNothing);
   });
 
   testWidgets('backfill asks for model-cost confirmation and keeps the draft', (
@@ -429,6 +431,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('补生成跳过的词？'), findsOneWidget);
+    expect(find.textContaining('生成跳过的 2 个词'), findsOneWidget);
     expect(find.textContaining('可能产生费用'), findsOneWidget);
     expect(background.startedTaskIds, isEmpty);
 

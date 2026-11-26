@@ -161,3 +161,53 @@ that extraction, core, question, and review schemas were actually requested.
   first chunk or the first real later extraction; no English fallback exists.
 - No live provider was used. The tests cover local producer paths and fakes,
   not real provider billing behavior.
+
+## Follow-up Re-review Fix - Issue H
+
+Base for this append: `fe26a57afdffa20fade6b82310cd006b1ae76062`
+
+### Root Cause
+
+Explicit backfill called `resetSkippedUnits`, but `_resetSkippedCheckpoint`
+cleared only the reviewed draft. A skipped chunk retained the synthetic empty
+`WordExtraction`, so `_ensureExtraction` returned immediately and the retry
+never reached a generator call. The confirmation dialog also formatted only
+`skippedWords`, producing a misleading zero-word count for chunk-only gaps.
+
+### Repair
+
+- `_resetSkippedCheckpoint` now clears `extraction` and chunk word states only
+  for chunks listed in `skippedChunks`. Word-only and completed chunks keep
+  their extraction and completed states, and cumulative counters are unchanged.
+- The backfill confirmation builds a localized target summary from nonzero
+  word and chunk counts: word-only stays `N 个词`, chunk-only says `N 段`, and
+  mixed gaps say `N 个词和 N 段`. No zero-word count is shown for chunk-only
+  gaps. Existing summary keys and the backfill action key are unchanged.
+- The real controller/model reset, confirmation widget, and end-to-end
+  generation flow are covered by regressions.
+
+### Regressions
+
+- `resetting a chunk-only gap clears the synthetic extraction` distinguishes
+  completed, word-only, and chunk-only checkpoints at the model level.
+- `retrySkippedWords clears synthetic chunk-only extraction` drives the real
+  task controller entry point and preserves the completed chunk.
+- `chunk-only gaps expose the summary and backfill action` verifies the dialog
+  reports `1 段` and does not report `0 个词`; word-only copy remains explicit.
+- `chunk-only backfill reruns extraction and generates a word` starts from a
+  ready task with a chunk-only gap, taps the real backfill path through the
+  controller and in-process runner, and proves the extraction schema is called
+  again, the stored synthetic extraction is replaced by `word1`, and the new
+  ready draft contains both `word0` and `word1`.
+
+### Verification
+
+- Focused reset/confirmation/flow/scheduler suite: all passed (231 tests).
+- `flutter analyze`: no issues.
+- `flutter test`: 2421 passed, 1 skipped; zero failures. Known Drift debug
+  warnings are the accepted baseline. No SQLite timeout occurred.
+
+### Remaining Concern
+
+- Chunk-only backfill now performs a fresh extraction call and can incur a
+  model cost, which the confirmation dialog states explicitly.

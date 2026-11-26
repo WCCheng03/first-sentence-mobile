@@ -512,7 +512,8 @@ class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('补生成跳过的词？'),
         content: Text(
-          '将再次调用模型生成跳过的 $skippedWordCount 个词，可能产生费用；'
+          '将再次调用模型生成跳过的 '
+          '${_backfillTargetLabel(skippedWordCount, skippedChunkCount)}，可能产生费用；'
           '已生成的词会保留。',
         ),
         actions: [
@@ -538,6 +539,14 @@ class _ConfirmBodyState extends ConsumerState<_ConfirmBody> {
     }
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(started ? '已开始补生成' : '暂时无法补生成')));
+  }
+
+  static String _backfillTargetLabel(int wordCount, int chunkCount) {
+    final parts = <String>[
+      if (wordCount > 0) '$wordCount 个词',
+      if (chunkCount > 0) '$chunkCount 段',
+    ];
+    return parts.join('和');
   }
 
   @override

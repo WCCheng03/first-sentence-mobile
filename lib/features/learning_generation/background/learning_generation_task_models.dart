@@ -1361,8 +1361,9 @@ GenerationChunkCheckpoint _resetSkippedCheckpoint(
   final hasSkippedWord = checkpoint.wordStates.any(
     (word) => word.status == GenerationWordStatus.skipped,
   );
+  final isSkippedChunk = skippedChunkIndices.contains(checkpoint.index);
   final clearReviewedDraft =
-      skippedChunkIndices.contains(checkpoint.index) || hasSkippedWord;
+      isSkippedChunk || hasSkippedWord;
   if (!clearReviewedDraft && !hasSkippedWord) {
     return checkpoint;
   }
@@ -1377,10 +1378,12 @@ GenerationChunkCheckpoint _resetSkippedCheckpoint(
     networkAutoRetriesUsed: checkpoint.networkAutoRetriesUsed,
     failure: clearReviewedDraft ? null : checkpoint.failure,
     nextAutoRetryAt: clearReviewedDraft ? null : checkpoint.nextAutoRetryAt,
-    extraction: checkpoint.extraction,
-    wordStates: List.unmodifiable([
-      for (final word in checkpoint.wordStates) _resetSkippedWord(word),
-    ]),
+    extraction: isSkippedChunk ? null : checkpoint.extraction,
+    wordStates: isSkippedChunk
+        ? const []
+        : List.unmodifiable([
+            for (final word in checkpoint.wordStates) _resetSkippedWord(word),
+          ]),
     extractAttempts: checkpoint.extractAttempts,
     extractNetworkAutoRetriesUsed: checkpoint.extractNetworkAutoRetriesUsed,
     extractRepair: clearReviewedDraft ? null : checkpoint.extractRepair,

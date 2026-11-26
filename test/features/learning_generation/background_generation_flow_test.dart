@@ -629,6 +629,109 @@ void main() {
     await resumeController.flushDraft();
     await resumeController.closeDraftAutosave();
   });
+
+  test('chunk-only backfill reruns extraction and generates a word', () async {
+    final backfillStore = _V2JsonTaskStore();
+    final llm = ResilientScriptedLlmClient(
+      resilientComponentResults(words: const [ResilientWordScript('word1')]),
+    );
+    final executor = ScriptedTaskRunnerExecutor(
+      store: backfillStore,
+      reader: FakeLearningMaterialReader(
+        extracted: fakeExtractedMaterial(_source().text),
+      ),
+      generatorFactory: (model, apiKey, outputModes) =>
+          LearningMaterialGenerator(
+            llm: llm,
+            space: SpaceId.guest(),
+            prompts: const LearningMaterialPrompts(),
+            decoder: const ChunkDraftDecoder(),
+            outputModes: outputModes,
+          ),
+    );
+    final backfillBackground = InProcessLearningGenerationBackgroundService(
+      executor: executor,
+      taskStore: backfillStore,
+    );
+    addTearDown(backfillBackground.dispose);
+    final backfillGeneration = _FlowGenerationController(db);
+    final backfillDraftStore = _MemoryGeneratedDraftStore();
+    final backfillContainer = ProviderContainer(
+      overrides: [
+        learningGenerationTaskStoreProvider.overrideWithValue(backfillStore),
+        learningGenerationDraftStoreProvider.overrideWithValue(
+          backfillDraftStore,
+        ),
+        learningGenerationBackgroundServiceProvider.overrideWithValue(
+          backfillBackground,
+        ),
+        learningGenerationBackgroundEnabledProvider.overrideWithValue(true),
+        libraryRepositoryProvider.overrideWithValue(
+          backfillGeneration.fakeLibrary,
+        ),
+        learningGenerationControllerProvider.overrideWith(
+          (ref) => backfillGeneration,
+        ),
+        learningClockProvider.overrideWithValue(clock),
+      ],
+    );
+    addTearDown(backfillContainer.dispose);
+
+    final merged = await GeneratedPackMerger(
+      library: backfillGeneration.fakeLibrary,
+    ).merge(
+      source: _source(),
+      chunks: [_completed(0).draft],
+      packId: 'generated.chunkbackfill',
+      exportedAt: DateTime.utc(2026, 10, 28, 12),
+    );
+    backfillStore.snapshot = _chunkOnlyReadySnapshot(
+      taskId: 'learning.chunkbackfill',
+      packId: 'generated.chunkbackfill',
+      readyFileJson: encodeLearningContent(merged.file),
+    );
+    final backfillController = backfillContainer.read(
+      learningGenerationTaskControllerProvider.notifier,
+    );
+    await backfillController.bootstrap();
+
+    expect(await backfillController.retrySkippedWords(), isTrue);
+    await _waitUntil(
+      () =>
+          backfillController.state.snapshot?.phase ==
+              LearningGenerationTaskPhase.ready ||
+          backfillController.state.snapshot?.phase ==
+              LearningGenerationTaskPhase.failed ||
+          backfillController.state.snapshot?.phase ==
+              LearningGenerationTaskPhase.paused,
+    );
+
+    expect(
+      backfillController.state.snapshot?.phase,
+      LearningGenerationTaskPhase.ready,
+      reason:
+          'task=${backfillController.state.snapshot?.phase} '
+          'failure=${backfillController.state.snapshot?.failureKind}',
+    );
+    expect(
+      llm.schemas
+          .where((schema) => schema.name == 'learning_word_extraction')
+          .length,
+      1,
+      reason: 'The synthetic empty extraction must not satisfy the retry.',
+    );
+    final retriedExtraction =
+        backfillController.state.snapshot!.chunkCheckpoints[1].extraction;
+    expect(retriedExtraction?.words.single.headword, 'word1');
+    expect(
+      backfillGeneration.state.draft!.file.packs.single.words
+          .map((word) => word.headword)
+          .toList(),
+      containsAll(['word0', 'word1']),
+    );
+    await backfillController.flushDraft();
+    await backfillController.closeDraftAutosave();
+  });
 }
 
 GoRouter _flowRouter({
@@ -792,6 +895,83 @@ LearningGenerationTaskSnapshot _runningSnapshot() {
       totalChunks: 2,
       activeChunks: 1,
       stage: LearningGenerationStage.generating,
+    ),
+  );
+}
+
+LearningGenerationTaskSnapshot _chunkOnlyReadySnapshot({
+  required String taskId,
+  required String packId,
+  required String readyFileJson,
+}) {
+  final now = DateTime.utc(2026, 10, 28, 12);
+  final completed = _completed(0).draft;
+  final emptyDraft = ChunkDraft(
+    title: '',
+    description: '',
+    language: const LearningLanguage(code: '', name: ''),
+    words: const [],
+  );
+  final emptyExtraction = WordExtraction(
+    title: '',
+    description: '',
+    language: const LearningLanguage(code: '', name: ''),
+    words: const [],
+  );
+  return LearningGenerationTaskSnapshot(
+    taskId: taskId,
+    packId: packId,
+    phase: LearningGenerationTaskPhase.ready,
+    createdAt: now,
+    updatedAt: now,
+    exportedAt: now,
+    model: LearningGenerationTaskModelSnapshot.fromProfile(_profile()),
+    source: _source(),
+    sourceFileName: 'notes.txt',
+    chunks: _chunks(),
+    readyFileJson: readyFileJson,
+    chunkCheckpoints: [
+      GenerationChunkCheckpoint(
+        index: 0,
+        extraction: WordExtraction(
+          title: '测试',
+          description: '测试描述',
+          language: const LearningLanguage(code: 'en', name: '英语'),
+          words: const [ExtractedWord(headword: 'word0')],
+        ),
+        reviewedDraft: completed,
+        wordStates: [
+          GenerationWordCheckpoint(
+            word: const ExtractedWord(headword: 'word0'),
+            reviewed: completed.reviewed.words.single,
+            status: GenerationWordStatus.completed,
+          ),
+        ],
+      ),
+      GenerationChunkCheckpoint(
+        index: 1,
+        extraction: emptyExtraction,
+        reviewedDraft: ReviewedChunkDraft(
+          initial: emptyDraft,
+          reviewed: emptyDraft,
+        ),
+        wordStates: const [],
+      ),
+    ],
+    skippedChunks: const [
+      SkippedGeneratedChunk(
+        chunkIndex: 1,
+        stage: LearningGenerationStage.extracting,
+        reason: defaultSkippedChunkReason,
+      ),
+    ],
+    progress: const LearningGenerationTaskProgress(
+      completedChunks: 1,
+      totalChunks: 2,
+      activeChunks: 0,
+      stage: LearningGenerationStage.generating,
+      completedWords: 1,
+      totalWords: 1,
     ),
   );
 }
