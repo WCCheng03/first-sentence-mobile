@@ -33,6 +33,26 @@ class StructuredLlmCompletionRunner {
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     StructuredOutputModeCache? modeCache,
+  }) {
+    Future<StructuredLlmResult> execute() => _runLadder(
+      messages: messages,
+      schema: schema,
+      cancelToken: cancelToken,
+      onCall: onCall,
+      modeCache: modeCache,
+    );
+    if (modeCache == null) {
+      return execute();
+    }
+    return modeCache.singleFlight(schema.name, execute);
+  }
+
+  Future<StructuredLlmResult> _runLadder({
+    required List<LlmMessage> messages,
+    required LlmJsonSchema schema,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
   }) async {
     final structured = adapter is StructuredLlmProtocolAdapter
         ? adapter as StructuredLlmProtocolAdapter

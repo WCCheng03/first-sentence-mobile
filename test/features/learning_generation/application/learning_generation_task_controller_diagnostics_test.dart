@@ -254,6 +254,11 @@ LearningGenerationTaskSnapshot _diagnosticSnapshot(String taskId) {
           GenerationWordCheckpoint(
             word: const ExtractedWord(headword: 'completed-without-review'),
             status: GenerationWordStatus.completed,
+            reviewUnavailable: true,
+          ),
+          const GenerationWordCheckpoint(
+            word: ExtractedWord(headword: 'legacy-without-review'),
+            status: GenerationWordStatus.completed,
           ),
         ],
       ),
@@ -422,6 +427,30 @@ void main() {
     expect(bundle, contains('"outputTruncated": false'));
     expect(bundle, contains('"repairRecoveredCount": 0'));
     expect(bundle, contains('"freshRetryRecoveredCount": 0'));
+  });
+
+  test('phase events use the latest persisted call counts', () async {
+    await controller.start(file: _file('private source text'), profile: _profile());
+    final taskId = store.snapshot!.taskId;
+    final latest = _diagnosticSnapshot(taskId).copyWith(
+      callCounts: const GenerationCallCounts().increment(
+        GenerationCallCategory.wordCoreFreshRetry,
+      ),
+    );
+    store.snapshot = latest;
+    // The in-memory snapshot is deliberately stale: production refreshes it
+    // from encrypted store right after a phase transition.
+    controller.state = controller.state.copyWith(
+      snapshot: latest.copyWith(callCounts: const GenerationCallCounts()),
+    );
+
+    background.emitPhase(LearningGenerationTaskPhase.paused);
+    await pumpEventQueue();
+
+    final bundle = utf8.decode(
+      await diagnostics.exportBundle(appVersion: 'test'),
+    );
+    expect(bundle, contains('"wordCoreFreshRetryCalls": 1'));
   });
 
   test(

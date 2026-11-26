@@ -516,11 +516,13 @@ void main() {
       'repair',
       'attempts',
       'networkAutoRetriesUsed',
+      'componentNetworkAutoRetriesUsed',
       'failure',
       'nextAutoRetryAt',
       'core',
       'questions',
       'review',
+      'reviewUnavailable',
       'repairContexts',
       'componentRepairResumeCounts',
       'status',
@@ -1167,6 +1169,100 @@ void main() {
     expect(state.reviewed!.questions, hasLength(3));
     expect(state.reviewed!.questions.first.stem, 'commute 的意思？');
     expect(state.reviewed!.examples, isEmpty);
+  });
+
+  test('malformed extraction checkpoint drops only that extraction', () {
+    final valid = reviewedChunk(index: 0);
+    final json = testTaskSnapshot()
+        .copyWith(
+          chunks: const [
+            LearningMaterialChunk(index: 0, text: 'She commutes by train.'),
+            LearningMaterialChunk(index: 1, text: 'We reserve a table.'),
+          ],
+          chunkCheckpoints: [
+            GenerationChunkCheckpoint(
+              index: 0,
+              reviewedDraft: valid.draft,
+              wordStates: [
+                GenerationWordCheckpoint(
+                  word: const ExtractedWord(headword: 'commute'),
+                  reviewed: valid.draft.reviewed.words.first,
+                  status: GenerationWordStatus.completed,
+                ),
+              ],
+            ),
+            const GenerationChunkCheckpoint(index: 1),
+          ],
+        )
+        .toJson();
+    final checkpoints = json['chunkCheckpoints']! as List<Object?>;
+    final badCheckpoint = checkpoints[1] as Map<String, Object?>;
+    badCheckpoint['wordExtraction'] = <String, Object?>{
+      'title': 'bad',
+      'description': 'bad',
+      'language': 17,
+      'words': const [],
+    };
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+
+    expect(restored.chunkCheckpoints, hasLength(2));
+    expect(
+      restored.chunkCheckpoints.first.wordStates.single.status,
+      GenerationWordStatus.completed,
+    );
+    expect(restored.chunkCheckpoints.last.extraction, isNull);
+  });
+
+  test('malformed reviewed draft checkpoint drops only that draft', () {
+    final valid = reviewedChunk(index: 0);
+    final json = testTaskSnapshot()
+        .copyWith(
+          chunks: const [
+            LearningMaterialChunk(index: 0, text: 'She commutes by train.'),
+            LearningMaterialChunk(index: 1, text: 'We reserve a table.'),
+          ],
+          chunkCheckpoints: [
+            GenerationChunkCheckpoint(
+              index: 0,
+              reviewedDraft: valid.draft,
+              wordStates: [
+                GenerationWordCheckpoint(
+                  word: const ExtractedWord(headword: 'commute'),
+                  reviewed: valid.draft.reviewed.words.first,
+                  status: GenerationWordStatus.completed,
+                ),
+              ],
+            ),
+            GenerationChunkCheckpoint(
+              index: 1,
+              extraction: WordExtraction(
+                title: '测试',
+                description: '描述',
+                language: const LearningLanguage(code: 'en', name: '英语'),
+                words: const [ExtractedWord(headword: 'reserve')],
+              ),
+              wordStates: const [
+                GenerationWordCheckpoint(
+                  word: ExtractedWord(headword: 'reserve'),
+                ),
+              ],
+            ),
+          ],
+        )
+        .toJson();
+    final checkpoints = json['chunkCheckpoints']! as List<Object?>;
+    final badCheckpoint = checkpoints[1] as Map<String, Object?>;
+    badCheckpoint['reviewedDraft'] = 42;
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+
+    expect(restored.chunkCheckpoints.first.reviewedDraft, isNotNull);
+    expect(restored.chunkCheckpoints.last.reviewedDraft, isNull);
+    expect(restored.chunkCheckpoints.last.extraction?.words.single.headword,
+        'reserve');
+    expect(restored.chunkCheckpoints.last.wordStates.single.word.headword,
+        'reserve');
   });
 
   test('unrecognized skipped chunk reasons are normalized on load', () {

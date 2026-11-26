@@ -48,6 +48,7 @@ class GenerationChunkCheckpoint {
     this.extractAttempts = 0,
     this.extractNetworkAutoRetriesUsed = 0,
     this.extractRepair,
+    this.extractRepairResumeCount = 0,
   });
 
   final int index;
@@ -69,6 +70,9 @@ class GenerationChunkCheckpoint {
   final int extractAttempts;
   final int extractNetworkAutoRetriesUsed;
   final ChunkRepairCheckpoint? extractRepair;
+
+  /// Resume count for the extraction component repair context.
+  final int extractRepairResumeCount;
 
   /// Network auto-retry attempts already consumed by this chunk's pending
   /// retry.
@@ -114,6 +118,7 @@ class GenerationChunkCheckpoint {
     int? extractNetworkAutoRetriesUsed,
     ChunkRepairCheckpoint? extractRepair,
     bool clearExtractRepair = false,
+    int? extractRepairResumeCount,
   }) {
     return GenerationChunkCheckpoint(
       index: index,
@@ -136,6 +141,8 @@ class GenerationChunkCheckpoint {
       extractRepair: clearExtractRepair
           ? null
           : (extractRepair ?? this.extractRepair),
+      extractRepairResumeCount:
+          extractRepairResumeCount ?? this.extractRepairResumeCount,
     );
   }
 }
@@ -150,12 +157,14 @@ class GenerationWordCheckpoint {
     this.core,
     this.questions = const [],
     this.review,
+    this.reviewUnavailable = false,
     this.repairContexts = const [],
     this.componentRepairResumeCounts = const {},
     this.status = GenerationWordStatus.pending,
     this.skipReason,
     this.attempts = 0,
     this.networkAutoRetriesUsed = 0,
+    this.componentNetworkAutoRetriesUsed = const {},
     this.failure,
     this.nextAutoRetryAt,
   });
@@ -169,6 +178,10 @@ class GenerationWordCheckpoint {
   final WordCoreDraft? core;
   final List<ChunkQuestionDraft> questions;
   final WordReviewResult? review;
+
+  /// True when a real review attempt failed at the format level. Legacy
+  /// completed words without a stored review are not counted as failures.
+  final bool reviewUnavailable;
   final List<WordComponentRepair> repairContexts;
   final Map<WordGenerationComponent, int> componentRepairResumeCounts;
   final GenerationWordStatus status;
@@ -176,6 +189,9 @@ class GenerationWordCheckpoint {
 
   final int attempts;
   final int networkAutoRetriesUsed;
+
+  /// Pre-send network retries consumed by each decomposed component.
+  final Map<WordGenerationComponent, int> componentNetworkAutoRetriesUsed;
   final GenerationFailure? failure;
   final DateTime? nextAutoRetryAt;
 
@@ -190,6 +206,7 @@ class GenerationWordCheckpoint {
     List<ChunkQuestionDraft>? questions,
     WordReviewResult? review,
     bool clearReview = false,
+    bool? reviewUnavailable,
     List<WordComponentRepair>? repairContexts,
     Map<WordGenerationComponent, int>? componentRepairResumeCounts,
     GenerationWordStatus? status,
@@ -197,6 +214,7 @@ class GenerationWordCheckpoint {
     bool clearSkipReason = false,
     int? attempts,
     int? networkAutoRetriesUsed,
+    Map<WordGenerationComponent, int>? componentNetworkAutoRetriesUsed,
     GenerationFailure? failure,
     bool clearFailure = false,
     DateTime? nextAutoRetryAt,
@@ -210,6 +228,7 @@ class GenerationWordCheckpoint {
       core: clearCore ? null : (core ?? this.core),
       questions: questions ?? this.questions,
       review: clearReview ? null : (review ?? this.review),
+      reviewUnavailable: reviewUnavailable ?? this.reviewUnavailable,
       repairContexts: repairContexts ?? this.repairContexts,
       componentRepairResumeCounts:
           componentRepairResumeCounts ?? this.componentRepairResumeCounts,
@@ -218,6 +237,9 @@ class GenerationWordCheckpoint {
       attempts: attempts ?? this.attempts,
       networkAutoRetriesUsed:
           networkAutoRetriesUsed ?? this.networkAutoRetriesUsed,
+      componentNetworkAutoRetriesUsed:
+          componentNetworkAutoRetriesUsed ??
+          this.componentNetworkAutoRetriesUsed,
       failure: clearFailure ? null : (failure ?? this.failure),
       nextAutoRetryAt: clearNextAutoRetryAt
           ? null

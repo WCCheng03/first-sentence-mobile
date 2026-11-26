@@ -328,6 +328,77 @@ void main() {
     expect(generator.questionCalls, isEmpty);
   });
 
+  test('manual correction retries cleanly after a targeted repair fails',
+      () async {
+    final original = _fixtureWord();
+    final generator = _ReReviewGenerator(
+      reviewResponses: [
+        const WordReviewResult(
+          verdict: WordReviewVerdict.fixable,
+          findings: [
+            WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+          ],
+        ),
+        const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
+      ],
+      core: _copyCore(_coreFrom(original), definitions: ['clean retry result']),
+      fullBatchQuestions: original.questions,
+      coreErrors: [
+        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+      ],
+    );
+    final service = WordReReviewService(generator: generator);
+
+    final outcome = await service.reReview(chunk: chunk, word: original);
+
+    expect(outcome.reviewUnavailable, isFalse);
+    expect(outcome.word.definitions.first, 'clean retry result');
+    expect(generator.coreCalls, 2);
+    expect(generator.coreRepairFlags, [true, false]);
+  });
+
+  test('continued question format failure keeps the corrected core and warns',
+      () async {
+    final original = _fixtureWord();
+    final generator = _ReReviewGenerator(
+      reviewResponses: [
+        const WordReviewResult(
+          verdict: WordReviewVerdict.fixable,
+          findings: [
+            WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+            WordReviewFinding(
+              code: WordReviewFindingCode.answerMismatch,
+              questionIndex: 1,
+            ),
+          ],
+        ),
+        const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
+      ],
+      core: _copyCore(_coreFrom(original), definitions: ['corrected meaning']),
+      fullBatchQuestions: original.questions,
+      repairQuestions: [original.questions[1]],
+      questionErrors: [
+        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+        LearningGenerationException(LearningGenerationFailureKind.schemaInvalid),
+        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+      ],
+    );
+    final service = WordReReviewService(generator: generator);
+
+    final outcome = await service.reReview(chunk: chunk, word: original);
+
+    expect(outcome.word.definitions.first, 'corrected meaning');
+    expect(outcome.word.questions, original.questions);
+    expect(
+      generator.questionCalls,
+      hasLength(3),
+      reason: 'repairFlags=${generator.questionRepairFlags}',
+    );
+    expect(outcome.reviewUnavailable, isTrue);
+    expect(outcome.correctionFormatFailure, isTrue);
+    expect(generator.questionRepairFlags, [false, true, false]);
+  });
+
   test('provider availability failure during correction is rethrown', () async {
     final original = _fixtureWord();
     final generator = _ReReviewGenerator(
@@ -422,6 +493,19 @@ WordCoreDraft _coreFrom(ChunkWordDraft word) {
   );
 }
 
+WordCoreDraft _copyCore(WordCoreDraft core, {required List<String> definitions}) {
+  return WordCoreDraft(
+    headword: core.headword,
+    reading: core.reading,
+    partOfSpeech: core.partOfSpeech,
+    definitions: definitions,
+    examples: core.examples,
+    senseKey: core.senseKey,
+    baseForm: core.baseForm,
+    alternateForms: core.alternateForms,
+  );
+}
+
 enum _QuestionMode { repair, fullBatch, gap }
 
 class _QuestionCall {
@@ -450,15 +534,27 @@ class _ReReviewGenerator extends FakeLearningMaterialGenerator {
     required this.fullBatchQuestions,
     this.repairQuestions = const [],
     this.coreError,
-  }) : super();
+    List<Object>? coreErrors,
+    List<Object>? questionErrors,
+  }) : coreErrors = coreErrors == null
+            ? const []
+            : List<Object>.of(coreErrors),
+       questionErrors = questionErrors == null
+           ? const []
+           : List<Object>.of(questionErrors),
+       super();
 
   final List<Object> reviewResponses;
   final WordCoreDraft core;
   final List<ChunkQuestionDraft> fullBatchQuestions;
   final List<ChunkQuestionDraft> repairQuestions;
   Object? coreError;
+  final List<Object> coreErrors;
+  final List<Object> questionErrors;
 
   int coreCalls = 0;
+  final List<bool> coreRepairFlags = [];
+  final List<bool> questionRepairFlags = [];
   int fullWordReviewCalls = 0;
   final List<_QuestionCall> questionCalls = [];
   var _reviewIndex = 0;
@@ -491,11 +587,22 @@ class _ReReviewGenerator extends FakeLearningMaterialGenerator {
     void Function(StructuredLlmResult result)? onResult,
   }) async {
     coreCalls++;
+    coreRepairFlags.add(repair != null);
     onCall?.call(StructuredLlmCallKind.primary);
-    final failure = coreError;
-    if (failure != null) {
-      coreError = null;
+    if (coreErrors.isNotEmpty) {
+      final failure = coreErrors.removeAt(0);
+      onResult?.call(
+        const StructuredLlmResult(value: null, rawText: '{"headword":'),
+      );
+      if (failure is LearningGenerationException) {
+        throw failure;
+      }
       throw failure;
+    }
+    final singleFailure = coreError;
+    if (singleFailure != null) {
+      coreError = null;
+      throw singleFailure;
     }
     return core;
   }
@@ -519,7 +626,18 @@ class _ReReviewGenerator extends FakeLearningMaterialGenerator {
       ),
     );
     questionCalls.add(call);
+    questionRepairFlags.add(repair != null);
     onCall?.call(StructuredLlmCallKind.primary);
+    if (questionErrors.isNotEmpty) {
+      final failure = questionErrors.removeAt(0);
+      onResult?.call(
+        const StructuredLlmResult(value: null, rawText: '{"questions":'),
+      );
+      if (failure is LearningGenerationException) {
+        throw failure;
+      }
+      throw failure;
+    }
     final questions = switch (call.mode) {
       _QuestionMode.repair => repairQuestions,
       _QuestionMode.fullBatch => fullBatchQuestions,

@@ -190,6 +190,9 @@ class LearningGenerationTaskController
       return LearningGenerationStartResult.alreadyActive;
     }
 
+    // A new task has its own compatibility history. Foreground manual work
+    // reuses this same instance until the next explicit task start.
+    _outputModes.clear();
     state = state.copyWith(busy: true, clearFailure: true, clearSnapshot: true);
     await _writeChain;
     await _draftAutosave.close();
@@ -328,10 +331,12 @@ class LearningGenerationTaskController
       final restored = await store.readSnapshot();
       currentSnapshot = restored;
       if (restored == null) {
+        _outputModes.clear();
         state = const LearningGenerationTaskState();
         _bootstrapped = true;
         return;
       }
+      _outputModes.replaceWith(restored.structuredOutputModes);
 
       final now = clock.nowUtc();
       final expiredPhase =
@@ -1406,13 +1411,12 @@ class LearningGenerationTaskController
     if (current == null) {
       return;
     }
-    _recordPhaseEvent(phase, current);
     if (phase == LearningGenerationTaskPhase.awaitingMerge ||
         phase == LearningGenerationTaskPhase.merging ||
         phase == LearningGenerationTaskPhase.validating ||
         phase == LearningGenerationTaskPhase.ready) {
       _finalizingReady = true;
-      unawaited(_refreshAndFinalize());
+      unawaited(_refreshAndFinalize(phase));
       return;
     }
     if (phase == LearningGenerationTaskPhase.cancelled ||
@@ -1432,8 +1436,16 @@ class LearningGenerationTaskController
           updatedAt: clock.nowUtc(),
         ),
       );
-      unawaited(_refreshSnapshotFromStore());
+      unawaited(_refreshAndRecordPhase(phase, current));
     }
+  }
+
+  Future<void> _refreshAndRecordPhase(
+    LearningGenerationTaskPhase phase,
+    LearningGenerationTaskSnapshot fallback,
+  ) async {
+    final refreshed = await _refreshSnapshotFromStore();
+    _recordPhaseEvent(phase, refreshed ?? state.snapshot ?? fallback);
   }
 
   void _recordPhaseEvent(
@@ -1580,7 +1592,7 @@ class LearningGenerationTaskController
     for (final checkpoint in task.chunkCheckpoints) {
       for (final word in checkpoint.wordStates) {
         if (word.status == GenerationWordStatus.completed &&
-            word.review == null) {
+            word.reviewUnavailable) {
           count++;
         }
       }
@@ -1618,27 +1630,28 @@ class LearningGenerationTaskController
     }
   }
 
-  Future<void> _refreshAndFinalize() async {
+  Future<void> _refreshAndFinalize(LearningGenerationTaskPhase phase) async {
     try {
-      await _refreshSnapshotFromStore();
+      final refreshed = await _refreshSnapshotFromStore();
+      _recordPhaseEvent(phase, refreshed ?? state.snapshot!);
       await prepareReadyDraft();
     } finally {
       _finalizingReady = false;
     }
   }
 
-  Future<void> _refreshSnapshotFromStore() async {
+  Future<LearningGenerationTaskSnapshot?> _refreshSnapshotFromStore() async {
     if (!mounted || state.busy) {
-      return;
+      return null;
     }
     try {
       final persisted = await store.readSnapshot();
       if (persisted == null || !mounted) {
-        return;
+        return null;
       }
       final currentId = state.snapshot?.taskId;
       if (currentId != null && currentId != persisted.taskId) {
-        return;
+        return null;
       }
       state = LearningGenerationTaskState(
         snapshot: persisted,
@@ -1646,9 +1659,11 @@ class LearningGenerationTaskController
         // including legacy snapshots that only stored the failure kind.
         failure: persisted.typedFailure,
       );
+      return persisted;
     } catch (_) {
       _handleInfrastructureFailure();
     }
+    return null;
   }
 
   Future<void> _restoreReadySnapshot(

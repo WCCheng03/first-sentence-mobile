@@ -176,6 +176,53 @@ void main() {
     expect(adapter.attemptedModes, [StructuredOutputMode.jsonObject]);
     expect(cache.modeFor(schema.name), StructuredOutputMode.jsonObject);
   });
+
+  test('parallel calls probe an unsupported mode only once', () async {
+    final adapter = _LadderFakeAdapter(
+      failures: {
+        StructuredOutputMode.jsonSchema: const LlmException(
+          LlmFailureKind.invalidResponse,
+          statusCode: 400,
+        ),
+      },
+    );
+    final client = PinnedStructuredLlmClient(
+      profile: profile,
+      apiKey: 'secret',
+      adapters: {profile.protocol: adapter},
+    );
+    const schema = LlmJsonSchema(name: 'core', schema: {'type': 'object'});
+    final cache = StructuredOutputModeCache();
+
+    await Future.wait([
+      client.completeStructured(
+        space: SpaceId.guest(),
+        messages: const [LlmMessage(LlmRole.user, 'first')],
+        schema: schema,
+        modeCache: cache,
+      ),
+      client.completeStructured(
+        space: SpaceId.guest(),
+        messages: const [LlmMessage(LlmRole.user, 'second')],
+        schema: schema,
+        modeCache: cache,
+      ),
+    ]);
+
+    expect(
+      adapter.attemptedModes.where(
+        (mode) => mode == StructuredOutputMode.jsonSchema,
+      ),
+      hasLength(1),
+    );
+    expect(
+      adapter.attemptedModes.where(
+        (mode) => mode == StructuredOutputMode.toolCall,
+      ),
+      hasLength(2),
+    );
+    expect(cache.modeFor(schema.name), StructuredOutputMode.toolCall);
+  });
 }
 
 class _FakeAdapter implements LlmProtocolAdapter, StructuredLlmProtocolAdapter {

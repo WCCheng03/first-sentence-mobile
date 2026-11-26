@@ -119,6 +119,20 @@ abstract interface class ComponentChunkGenerator
     implements CheckpointedChunkGenerator {
   StructuredOutputModeCache get outputModes;
 
+  /// Runs one extraction call, optionally targeting a saved repair context.
+  ///
+  /// The scheduler owns the full initial -> repair -> clean ladder; this
+  /// method deliberately performs exactly one model request.
+  Future<WordExtraction> extractWordsOnce({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
+  });
+
   Future<WordCoreDraft> generateWordCore({
     required LearningMaterialChunk chunk,
     required ExtractedWord word,
@@ -249,37 +263,82 @@ class LearningMaterialGenerator
     StructuredLlmCallObserver? onCall,
     void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
   }) async {
-    _checkCancelled(cancelToken);
+    StructuredLlmResult? firstResult;
     onStage?.call(LearningGenerationStage.extracting);
-    final output = await _complete(
-      messages: prompts.wordExtraction(
+    try {
+      return await extractWordsOnce(
         chunk: chunk,
         fixedLanguage: fixedLanguage,
         generatedHeadwords: generatedHeadwords,
-      ),
-      schemaName: 'learning_word_extraction',
-      cancelToken: cancelToken,
-      onCall: onCall,
-    );
-    try {
-      return wordDecoder.decode(output.value ?? output.rawText);
-    } on LearningFormatException catch (error) {
-      _checkCancelled(cancelToken);
+        cancelToken: cancelToken,
+        onCall: onCall,
+        onResult: (result) => firstResult = result,
+      );
+    } on LearningGenerationException catch (error) {
+      if (!_isComponentFormatFailure(error)) {
+        rethrow;
+      }
       onStage?.call(LearningGenerationStage.repairing);
       final checkpoint = ChunkRepairCheckpoint(
         target: ChunkRepairTarget.extraction,
-        invalidRawText: output.rawText,
-        invalidValue: output.value,
-        errors: error.errors,
+        invalidRawText: firstResult?.rawText ?? '',
+        invalidValue: firstResult?.value,
+        errors: error.issues,
       );
       onRepairCheckpoint?.call(checkpoint);
-      return (await _executeRepair(
+      return extractWordsOnce(
         chunk: chunk,
-        repair: checkpoint,
         fixedLanguage: fixedLanguage,
+        generatedHeadwords: generatedHeadwords,
         cancelToken: cancelToken,
         onCall: onCall,
-      )) as WordExtraction;
+        repair: WordComponentRepair(
+          component: WordGenerationComponent.extraction,
+          invalidRawText: firstResult?.rawText ?? '',
+          invalidValue: firstResult?.value,
+          errors: error.issues,
+        ),
+      );
+    }
+  }
+
+  @override
+  Future<WordExtraction> extractWordsOnce({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
+  }) async {
+    _requireRepairComponent(repair, WordGenerationComponent.extraction);
+    final output = await _completeComponent(
+      this,
+      messages: repair == null
+          ? prompts.wordExtraction(
+              chunk: chunk,
+              fixedLanguage: fixedLanguage,
+              generatedHeadwords: generatedHeadwords,
+            )
+          : prompts.extractionRepair(
+              invalidOutput: _componentRepairInput(repair),
+              errors: repair.errors,
+              chunk: chunk,
+              fixedLanguage: fixedLanguage,
+            ),
+      schemaName: repair == null
+          ? 'learning_word_extraction'
+          : 'learning_word_extraction_repair',
+      schema: wordExtractionJsonSchema(),
+      cancelToken: cancelToken,
+      onCall: onCall,
+    );
+    onResult?.call(output);
+    try {
+      return wordDecoder.decode(output.value ?? output.rawText);
+    } on LearningFormatException catch (error) {
+      throw _componentFormatFailure(error);
     }
   }
 
@@ -865,6 +924,11 @@ LearningGenerationException _componentFormatFailure(
     _componentFailureKind(error),
     issues: error.errors,
   );
+}
+
+bool _isComponentFormatFailure(LearningGenerationException error) {
+  return error.kind == LearningGenerationFailureKind.invalidJson ||
+      error.kind == LearningGenerationFailureKind.schemaInvalid;
 }
 
 LearningGenerationFailureKind _componentFailureKind(

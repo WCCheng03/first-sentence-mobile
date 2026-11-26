@@ -29,6 +29,7 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/word_c
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
@@ -45,6 +46,7 @@ void main() {
   late List<_RestoreCall> restores;
   late AppDiagnostics diagnostics;
   late LearningGenerationTaskController controller;
+  late StructuredOutputModeCache outputModes;
   final clock = FixedLearningClock(DateTime.utc(2026, 10, 28, 12));
 
   setUp(() {
@@ -57,6 +59,7 @@ void main() {
       store: MemoryDiagnosticLogStore(),
       clock: () => clock.nowUtc(),
     );
+    outputModes = StructuredOutputModeCache();
     controller = LearningGenerationTaskController(
       store: store,
       draftStore: draftStore,
@@ -65,6 +68,7 @@ void main() {
       clock: clock,
       merger: merger,
       diagnostics: diagnostics,
+      outputModes: outputModes,
       restoreDraft: (draft, choices, {draftRestoredFromBackup = false}) {
         restores.add(
           _RestoreCall(
@@ -144,6 +148,33 @@ void main() {
 
     expect(store.snapshot!.retryPolicy.networkAutoRetryEnabled, isFalse);
     expect(store.snapshot!.retryPolicy.retryDelay, const Duration(seconds: 3));
+  });
+
+  test('new task starts with a clean foreground mode cache', () async {
+    outputModes.remember('learning_word_core', StructuredOutputMode.toolCall);
+
+    await controller.start(file: _file('hello world'), profile: _profile());
+
+    expect(outputModes.modeFor('learning_word_core'), isNull);
+    expect(store.snapshot?.structuredOutputModes, isEmpty);
+  });
+
+  test('bootstrap hydrates the foreground mode cache from the snapshot',
+      () async {
+    await store.writeSnapshot(
+      _snapshot(phase: LearningGenerationTaskPhase.ready).copyWith(
+        structuredOutputModes: const {
+          'learning_word_core': StructuredOutputMode.jsonObject,
+        },
+      ),
+    );
+
+    await controller.bootstrap();
+
+    expect(
+      outputModes.modeFor('learning_word_core'),
+      StructuredOutputMode.jsonObject,
+    );
   });
 
   test(

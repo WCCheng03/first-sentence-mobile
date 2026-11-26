@@ -484,6 +484,40 @@ class FakeLearningMaterialGenerator implements LearningMaterialGenerator {
     return handler(chunk);
   }
 
+  @override
+  Future<WordExtraction> extractWordsOnce({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
+  }) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw LearningGenerationException(
+        LearningGenerationFailureKind.cancelled,
+      );
+    }
+    onCall?.call(StructuredLlmCallKind.primary);
+    final handler = onExtractWords;
+    final extraction = handler == null
+        ? WordExtraction(
+            title: '测试',
+            description: '测试描述',
+            language: const LearningLanguage(code: 'en', name: '英语'),
+            words: const [ExtractedWord(headword: 'word0')],
+          )
+        : handler(chunk);
+    onResult?.call(
+      const StructuredLlmResult(
+        value: {'words': []},
+        rawText: '{"words":[]}',
+      ),
+    );
+    return extraction;
+  }
+
   /// Optional scripted handler for [generateWordDraft]; when null,
   /// generateWordDraft fails the test with a state error.
   ChunkWordDraft Function(LearningMaterialChunk chunk, ExtractedWord word)?

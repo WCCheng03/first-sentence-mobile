@@ -1057,6 +1057,7 @@ Map<String, Object?> _checkpointToJson(GenerationChunkCheckpoint checkpoint) {
     'extractRepair': checkpoint.extractRepair == null
         ? null
         : _repairCheckpointToJson(checkpoint.extractRepair!),
+    'extractRepairResumeCount': checkpoint.extractRepairResumeCount,
   };
 }
 
@@ -1065,43 +1066,37 @@ GenerationChunkCheckpoint _checkpointFromJson(
   bool isLegacySnapshot = false,
 }) {
   const codec = ChunkDraftJsonCodec();
-  final initialDraft = json['initialDraft'];
-  final reviewedDraft = json['reviewedDraft'];
-  final repair = json['repair'];
-  final failure = json['failure'];
-  final extraction = json['wordExtraction'];
-  final extractRepair = json['extractRepair'];
-  final decodedInitialDraft = initialDraft == null
-      ? null
-      : codec.decode((initialDraft as Map).cast<String, Object?>());
+  final rawInitialDraft = _stringKeyedMap(json['initialDraft']);
+  final rawReviewedDraft = _stringKeyedMap(json['reviewedDraft']);
+  final repair = _stringKeyedMap(json['repair']);
+  final failure = _stringKeyedMap(json['failure']);
+  final extraction = _stringKeyedMap(json['wordExtraction']);
+  final extractRepair = _stringKeyedMap(json['extractRepair']);
+  final decodedInitialDraft = _decodeChunkDraft(codec, rawInitialDraft);
   // One-stage checkpoints that never produced a reviewed draft predate the
   // two-stage word flow; they are rerun from scratch, so their stale initial
   // draft is dropped on load.
-  final initialDraftLoaded = extraction == null && reviewedDraft == null
+  final initialDraftLoaded = extraction == null && rawReviewedDraft == null
       ? null
       : decodedInitialDraft;
   return GenerationChunkCheckpoint(
     index: json['index'] as int,
     initialDraft: initialDraftLoaded,
-    reviewedDraft: reviewedDraft == null
-        ? null
-        : codec.decodeReviewed((reviewedDraft as Map).cast<String, Object?>()),
-    repair: repair is! Map
-        ? null
-        : _repairCheckpointFromJson(repair.cast<String, Object?>()),
+    reviewedDraft: _decodeReviewedChunkDraft(codec, rawReviewedDraft),
+    repair: repair == null ? null : _decodeRepairCheckpoint(repair),
     generationAttempts: json['generationAttempts'] as int? ?? 0,
     reviewAttempts: json['reviewAttempts'] as int? ?? 0,
     repairAttempts: json['repairAttempts'] as int? ?? 0,
     networkAutoRetriesUsed: json['networkAutoRetriesUsed'] as int? ?? 0,
     failure: failure == null
         ? null
-        : _generationFailureFromJson((failure as Map).cast<String, Object?>()),
+        : _decodeGenerationFailure(failure),
     nextAutoRetryAt: json['nextAutoRetryAt'] == null
         ? null
-        : DateTime.parse(json['nextAutoRetryAt'] as String),
+        : DateTime.tryParse(json['nextAutoRetryAt'] as String),
     extraction: extraction == null
         ? null
-        : _wordExtractionFromJson((extraction as Map).cast<String, Object?>()),
+        : _wordExtractionFromJson(extraction),
     wordStates: (json['wordStates'] as List? ?? const [])
         .map(
           (raw) => raw is Map
@@ -1116,9 +1111,12 @@ GenerationChunkCheckpoint _checkpointFromJson(
     extractAttempts: json['extractAttempts'] as int? ?? 0,
     extractNetworkAutoRetriesUsed:
         json['extractNetworkAutoRetriesUsed'] as int? ?? 0,
-    extractRepair: extractRepair is! Map
+    extractRepair: extractRepair == null
         ? null
-        : _repairCheckpointFromJson(extractRepair.cast<String, Object?>()),
+        : _decodeRepairCheckpoint(extractRepair),
+    extractRepairResumeCount: json['extractRepairResumeCount'] is int
+        ? json['extractRepairResumeCount'] as int
+        : 0,
   );
 }
 
@@ -1131,22 +1129,76 @@ Map<String, Object?> _wordExtractionToJson(WordExtraction extraction) {
   };
 }
 
-WordExtraction _wordExtractionFromJson(Map<String, Object?> json) {
+WordExtraction? _wordExtractionFromJson(Map<String, Object?> json) {
+  final title = _stringOrNull(json['title']);
+  final description = _stringOrNull(json['description']);
+  final language = _stringKeyedMap(json['language']);
+  if (title == null || description == null || language == null) {
+    return null;
+  }
+  LearningLanguage? decodedLanguage;
+  try {
+    decodedLanguage = _languageFromJson(language);
+  } on Object {
+    return null;
+  }
   return WordExtraction(
-    title: json['title'] as String,
-    description: json['description'] as String,
-    language: _languageFromJson(
-      (json['language'] as Map).cast<String, Object?>(),
-    ),
+    title: title,
+    description: description,
+    language: decodedLanguage,
     words: (json['words'] as List? ?? const [])
         .map(
           (raw) => raw is Map
-              ? _extractedWordFromJson(raw.cast<String, Object?>())
+              ? _extractedWordFromJson(_stringKeyedMap(raw) ?? const {})
               : null,
         )
         .whereType<ExtractedWord>()
         .toList(growable: false),
   );
+}
+
+ChunkDraft? _decodeChunkDraft(
+  ChunkDraftJsonCodec codec,
+  Map<String, Object?>? json,
+) {
+  if (json == null) {
+    return null;
+  }
+  try {
+    return codec.decode(json);
+  } on Object {
+    return null;
+  }
+}
+
+ChunkRepairCheckpoint? _decodeRepairCheckpoint(Map<String, Object?> json) {
+  try {
+    return _repairCheckpointFromJson(json);
+  } on Object {
+    return null;
+  }
+}
+
+GenerationFailure? _decodeGenerationFailure(Map<String, Object?> json) {
+  try {
+    return _generationFailureFromJson(json);
+  } on Object {
+    return null;
+  }
+}
+
+ReviewedChunkDraft? _decodeReviewedChunkDraft(
+  ChunkDraftJsonCodec codec,
+  Map<String, Object?>? json,
+) {
+  if (json == null) {
+    return null;
+  }
+  try {
+    return codec.decodeReviewed(json);
+  } on Object {
+    return null;
+  }
 }
 
 Map<String, Object?> _extractedWordToJson(ExtractedWord word) {
@@ -1188,6 +1240,7 @@ Map<String, Object?> _wordCheckpointToJson(GenerationWordCheckpoint state) {
       for (final question in state.questions) _questionDraftToJson(question),
     ],
     'review': state.review == null ? null : _wordReviewToJson(state.review!),
+    'reviewUnavailable': state.reviewUnavailable,
     'repairContexts': [
       for (final repair in state.repairContexts)
         _wordComponentRepairToJson(repair),
@@ -1200,6 +1253,10 @@ Map<String, Object?> _wordCheckpointToJson(GenerationWordCheckpoint state) {
     'skipReason': state.skipReason?.name,
     'attempts': state.attempts,
     'networkAutoRetriesUsed': state.networkAutoRetriesUsed,
+    'componentNetworkAutoRetriesUsed': {
+      for (final entry in state.componentNetworkAutoRetriesUsed.entries)
+        entry.key.name: entry.value,
+    },
     'failure': state.failure == null
         ? null
         : _generationFailureToJson(state.failure!),
@@ -1249,6 +1306,9 @@ GenerationWordCheckpoint? _wordCheckpointFromJson(
         ? const []
         : _questionDraftsFromJson(json['questions']),
     review: isLegacyWordState ? null : _wordReviewFromJson(json['review']),
+    reviewUnavailable: json['reviewUnavailable'] is bool
+        ? json['reviewUnavailable'] as bool
+        : false,
     repairContexts: isLegacyWordState
         ? const []
         : _wordComponentRepairsFromJson(json['repairContexts']),
@@ -1265,6 +1325,10 @@ GenerationWordCheckpoint? _wordCheckpointFromJson(
     networkAutoRetriesUsed: json['networkAutoRetriesUsed'] is int
         ? json['networkAutoRetriesUsed'] as int
         : 0,
+    componentNetworkAutoRetriesUsed:
+        _componentNetworkRetryCountsFromJson(
+          json['componentNetworkAutoRetriesUsed'],
+        ),
     failure: failure is! Map
         ? null
         : _generationFailureFromJson(failure.cast<String, Object?>()),
@@ -1328,6 +1392,7 @@ GenerationChunkCheckpoint _resetSkippedCheckpoint(
     extractAttempts: checkpoint.extractAttempts,
     extractNetworkAutoRetriesUsed: checkpoint.extractNetworkAutoRetriesUsed,
     extractRepair: clearReviewedDraft ? null : checkpoint.extractRepair,
+    extractRepairResumeCount: checkpoint.extractRepairResumeCount,
   );
 }
 
@@ -1341,6 +1406,7 @@ GenerationWordCheckpoint _resetSkippedWord(GenerationWordCheckpoint word) {
     word: word.word,
     attempts: word.attempts,
     networkAutoRetriesUsed: word.networkAutoRetriesUsed,
+    componentNetworkAutoRetriesUsed: word.componentNetworkAutoRetriesUsed,
   );
 }
 
@@ -1657,6 +1723,10 @@ Map<WordGenerationComponent, int> _componentRepairResumeCountsFromJson(
   }
   return Map.unmodifiable(counts);
 }
+
+Map<WordGenerationComponent, int> _componentNetworkRetryCountsFromJson(
+  Object? raw,
+) => _componentRepairResumeCountsFromJson(raw);
 
 Map<String, Object?> _questionDraftToJson(ChunkQuestionDraft question) {
   return <String, Object?>{

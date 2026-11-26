@@ -77,6 +77,30 @@ void main() {
       expect(parsed?['headword'], 'first');
     });
 
+    test('keeps a schema-shaped nested object inside a decodable wrapper', () {
+      const parser = LlmJsonObjectParser();
+      const raw =
+          '{"wrapper":{"headword":"nested","definitions":["travel"]},"note":"outer"}';
+
+      final parsed = parser.parse(
+        raw,
+        expectedRootKeys: {'headword', 'definitions'},
+      );
+
+      expect(parsed, {'headword': 'nested', 'definitions': ['travel']});
+    });
+
+    test('does not return a score-zero candidate when root keys are expected',
+        () {
+      const parser = LlmJsonObjectParser();
+      const raw = '{"other":true} {"another":false}';
+
+      expect(
+        parser.parse(raw, expectedRootKeys: {'headword'}),
+        isNull,
+      );
+    });
+
     test('breaks equal candidate scores by selecting the later object', () {
       const parser = LlmJsonObjectParser();
       const raw = '{"headword":"first"} {"headword":"second"}';

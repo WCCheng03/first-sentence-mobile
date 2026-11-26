@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 
 import 'llm_provider_models.dart';
@@ -96,6 +98,7 @@ typedef StructuredLlmCallObserver = void Function(StructuredLlmCallKind kind);
 /// never provider output. Unknown persisted values are discarded.
 class StructuredOutputModeCache {
   final Map<String, StructuredOutputMode> _modes = {};
+  final Map<String, Future<void>> _flights = {};
 
   StructuredOutputModeCache();
 
@@ -103,6 +106,40 @@ class StructuredOutputModeCache {
 
   void remember(String schemaName, StructuredOutputMode mode) {
     _modes[schemaName] = mode;
+  }
+
+  /// Replaces the snapshot-scoped modes without changing cache identity.
+  void replaceWith(Map<String, StructuredOutputMode> modes) {
+    _modes
+      ..clear()
+      ..addAll(modes);
+  }
+
+  void clear() => _modes.clear();
+
+  /// Serializes compatibility probing for one schema family.
+  ///
+  /// A second task-scoped caller waits for the first ladder to publish its
+  /// supported mode instead of repeating the same rejected probe.
+  Future<T> singleFlight<T>(String schemaName, Future<T> Function() run) async {
+    final pending = _flights[schemaName];
+    if (pending != null) {
+      await pending;
+      return run();
+    }
+    final completer = Completer<void>();
+    final flight = completer.future;
+    _flights[schemaName] = flight;
+    try {
+      return await run();
+    } finally {
+      if (identical(_flights[schemaName], flight)) {
+        _flights.remove(schemaName);
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    }
   }
 
   Map<String, Object?> toJson() => {

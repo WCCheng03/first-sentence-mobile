@@ -690,7 +690,9 @@ class LearningGenerationController
         word: before,
         cancelToken: token,
         onCall: (kind) {
-          if (kind == StructuredLlmCallKind.jsonOnlyFallback) {
+          if (kind == StructuredLlmCallKind.jsonOnlyFallback ||
+              kind == StructuredLlmCallKind.toolCallFallback ||
+              kind == StructuredLlmCallKind.jsonObjectFallback) {
             reviewCalls = reviewCalls.increment(
               GenerationCallCategory.compatibilityFallback,
             );
@@ -727,9 +729,13 @@ class LearningGenerationController
     }
 
     _cancelToken = null;
+    final correctionWarning = outcome.correctionFormatFailure
+        ? LearningGenerationFailureKind.schemaInvalid
+        : null;
     state = state.copyWith(
       phase: LearningGenerationPhase.ready,
-      clearDraftFailure: true,
+      clearDraftFailure: correctionWarning == null,
+      draftFailure: correctionWarning,
       busy: false,
     );
     if (!identical(outcome.word, before)) {

@@ -666,6 +666,22 @@ class _FailingBeforeSendGenerator implements LearningMaterialGenerator {
   StructuredOutputModeCache get outputModes => StructuredOutputModeCache();
 
   @override
+  Future<WordExtraction> extractWordsOnce({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
+  }) async {
+    throw LearningGenerationException(
+      LearningGenerationFailureKind.network,
+      requestDefinitelyNotSent: true,
+    );
+  }
+
+  @override
   Future<ReviewedChunkDraft> generate({
     required LearningMaterialChunk chunk,
     LearningLanguage? fixedLanguage,

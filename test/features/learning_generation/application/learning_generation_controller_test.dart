@@ -622,6 +622,11 @@ void main() {
     buildController(taskStore: taskStore);
     await controller.start(materialFile());
     generator.onReviewWord = (chunk, input) => input;
+    generator.reviewFallbacks = [
+      StructuredLlmCallKind.toolCallFallback,
+      StructuredLlmCallKind.jsonObjectFallback,
+      StructuredLlmCallKind.jsonOnlyFallback,
+    ];
 
     await controller.reReviewWord(0);
 
@@ -631,7 +636,45 @@ void main() {
       ),
       1,
     );
+    expect(
+      taskStore.snapshot!.callCounts.countFor(
+        GenerationCallCategory.compatibilityFallback,
+      ),
+      3,
+    );
   });
+
+  test(
+    'continued correction format failure warns while keeping a valid word',
+    () async {
+      buildController();
+      await controller.start(materialFile());
+      final before = controller.state.draft!.file.packs.single.words[0];
+      generator.onInitialReview = (_, __) => const WordReviewResult(
+        verdict: WordReviewVerdict.fixable,
+        findings: [
+          WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+        ],
+      );
+      generator.coreErrors = [
+        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+        LearningGenerationException(LearningGenerationFailureKind.schemaInvalid),
+      ];
+
+      await controller.reReviewWord(0);
+
+      final state = controller.state;
+      expect(state.phase, LearningGenerationPhase.ready);
+      expect(
+        state.draft!.file.packs.single.words[0].definitions,
+        before.definitions,
+      );
+      expect(state.draftFailure, LearningGenerationFailureKind.schemaInvalid);
+      expect(state.failure, isNull);
+      expect(state.canImport, isTrue);
+      expect(generator.coreCalls, 2);
+    },
+  );
 
   test('manual word-review count survives task-state persistence', () async {
     final taskStore = FakeLearningGenerationTaskStore()
@@ -1406,7 +1449,9 @@ class _ManualReReviewGenerator extends FakeLearningMaterialGenerator {
   WordReviewResult Function(LearningMaterialChunk chunk, ChunkWordDraft word)?
   onVerificationReview;
   Object? reviewError;
+  List<StructuredLlmCallKind> reviewFallbacks = const [];
   Object? coreError;
+  List<Object> coreErrors = const [];
   ChunkWordDraft? correctedWord;
 
   int componentReviewCalls = 0;
@@ -1426,6 +1471,9 @@ class _ManualReReviewGenerator extends FakeLearningMaterialGenerator {
     componentReviewCalls++;
     lastReviewedWord = word;
     onCall?.call(StructuredLlmCallKind.primary);
+    for (final fallback in reviewFallbacks) {
+      onCall?.call(fallback);
+    }
     final error = reviewError;
     if (error != null) {
       reviewError = null;
@@ -1450,10 +1498,17 @@ class _ManualReReviewGenerator extends FakeLearningMaterialGenerator {
   }) async {
     coreCalls++;
     onCall?.call(StructuredLlmCallKind.primary);
-    final error = coreError;
-    if (error != null) {
+    if (coreErrors.isNotEmpty) {
+      final failure = coreErrors.removeAt(0);
+      if (failure is LearningGenerationException) {
+        throw failure;
+      }
+      throw failure;
+    }
+    final singleFailure = coreError;
+    if (singleFailure != null) {
       coreError = null;
-      throw error;
+      throw singleFailure;
     }
     final source = correctedWord ?? lastReviewedWord;
     if (source == null) {

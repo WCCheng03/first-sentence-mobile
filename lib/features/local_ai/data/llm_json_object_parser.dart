@@ -22,7 +22,9 @@ class LlmJsonObjectParser {
       cleaned = cleaned.substring(1).trim();
     }
     final direct = _decodeObject(_stripMarkdownFence(cleaned));
-    if (direct != null) {
+    if (direct != null &&
+        (expectedRootKeys.isEmpty ||
+            _expectedKeyScore(direct, expectedRootKeys) > 0)) {
       return direct;
     }
 
@@ -81,8 +83,15 @@ class LlmJsonObjectParser {
   ) {
     Map<String, Object?>? best;
     var bestScore = -1;
-    for (final candidate in _decodeEmbeddedObjects(raw)) {
+    final hasExpectedKeys = expectedRootKeys.isNotEmpty;
+    for (final candidate in _decodeEmbeddedObjects(
+      raw,
+      includeNested: hasExpectedKeys,
+    )) {
       final score = _expectedKeyScore(candidate.value, expectedRootKeys);
+      if (hasExpectedKeys && score == 0) {
+        continue;
+      }
       if (score >= bestScore) {
         best = candidate.value;
         bestScore = score;
@@ -94,7 +103,10 @@ class LlmJsonObjectParser {
   /// Decodes balanced `{...}` objects in [raw], each with its own string
   /// state. A nested candidate is kept only when its enclosing candidate
   /// cannot be decoded, so a malformed object cannot hide a valid one.
-  List<_ObjectCandidate> _decodeEmbeddedObjects(String raw) {
+  List<_ObjectCandidate> _decodeEmbeddedObjects(
+    String raw, {
+    bool includeNested = false,
+  }) {
     final candidates = <_ObjectCandidate>[];
     for (var start = 0; start < raw.length; start++) {
       if (raw[start] != '{') {
@@ -132,6 +144,9 @@ class LlmJsonObjectParser {
       }
     }
 
+    if (includeNested) {
+      return candidates;
+    }
     final topLevel = <_ObjectCandidate>[];
     for (final candidate in candidates) {
       final nested = topLevel.any(

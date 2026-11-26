@@ -16,6 +16,7 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/genera
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/reviewed_chunk_draft.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/validation_issue_counts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
@@ -58,7 +59,8 @@ void main() {
     expect(generator.extractCalls, 1);
     expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
     expect(
-      result.chunkCheckpoints[0].wordStates.single.networkAutoRetriesUsed,
+      result.chunkCheckpoints[0].wordStates.single
+          .componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
       1,
     );
     expect(result.chunkCheckpoints[0].wordStates.single.failure, isNull);
@@ -357,7 +359,8 @@ void main() {
     expect(generator.repairCalls, 0);
     expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
     expect(
-      result.chunkCheckpoints[0].wordStates.single.networkAutoRetriesUsed,
+      result.chunkCheckpoints[0].wordStates.single
+          .componentNetworkAutoRetriesUsed[WordGenerationComponent.review],
       1,
     );
   });
@@ -457,7 +460,7 @@ void main() {
         coreFailures: [LearningGenerationFailureKind.server],
       );
 
-      final paused = await scheduler.run(
+      final result = await scheduler.run(
         snapshot: initialSnapshot,
         generator: firstGenerator,
         store: _MemoryTaskStore(),
@@ -466,12 +469,12 @@ void main() {
         cancelToken: CancelToken(),
       );
 
-      expect(paused.phase, LearningGenerationTaskPhase.paused);
+      expect(result.phase, LearningGenerationTaskPhase.paused);
       expect(
-        paused.chunkCheckpoints[0].wordStates.single.repairContexts.single,
+        result.chunkCheckpoints[0].wordStates.single.repairContexts.single,
         same(repair),
       );
-      expect(paused.chunkCheckpoints[0].wordStates.single.initial, isNull);
+      expect(result.chunkCheckpoints[0].wordStates.single.initial, isNull);
       expect(firstGenerator.coreAttempts, 1);
       expect(firstGenerator.coreRepairCalls, 1);
       expect(firstGenerator.repairCalls, 1);
@@ -484,7 +487,7 @@ void main() {
 
       final resumeGenerator = _TestGenerator();
       final resumed = await scheduler.run(
-        snapshot: paused,
+        snapshot: result,
         generator: resumeGenerator,
         store: _MemoryTaskStore(),
         control: LearningGenerationTaskControl(),
@@ -1249,11 +1252,13 @@ void main() {
     expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
     expect(generator.generateWordCalls, 5);
     expect(
-      result.chunkCheckpoints[1].wordStates.single.networkAutoRetriesUsed,
+      result.chunkCheckpoints[1].wordStates.single
+          .componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
       1,
     );
     expect(
-      result.chunkCheckpoints[2].wordStates.single.networkAutoRetriesUsed,
+      result.chunkCheckpoints[2].wordStates.single
+          .componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
       1,
     );
     expect(result.callCounts.countFor(GenerationCallCategory.networkRetry), 2);
@@ -1542,20 +1547,23 @@ void main() {
   );
 
   test(
-    'in-call extraction repair counts use the extraction categories',
+    'scheduler-owned extraction repair counts use the extraction categories',
     () async {
       final generator = _TestGenerator(
-        emitExtractionRepairCheckpoint: true,
-        extractFailures: {
+        extractionLadder: {
           0: [
-            LearningGenerationException(
-              LearningGenerationFailureKind.schemaInvalid,
+            const _ExtractionAttempt(
+              kind: LearningGenerationFailureKind.schemaInvalid,
             ),
+            const _ExtractionAttempt(
+              kind: LearningGenerationFailureKind.schemaInvalid,
+            ),
+            _ExtractionAttempt(value: _defaultExtraction(0)),
           ],
         },
       );
 
-      final paused = await scheduler.run(
+      final result = await scheduler.run(
         snapshot: _snapshot(total: 1),
         generator: generator,
         store: _MemoryTaskStore(),
@@ -1564,39 +1572,20 @@ void main() {
         cancelToken: CancelToken(),
       );
 
-      expect(paused.phase, LearningGenerationTaskPhase.paused);
-      expect(generator.extractCalls, 1);
+      expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+      expect(generator.extractCalls, 3);
       expect(
-        generator.callCounts.countFor(GenerationCallCategory.extraction),
-        1,
+        result.callCounts.countFor(GenerationCallCategory.extraction),
+        2,
       );
       expect(
-        generator.callCounts.countFor(GenerationCallCategory.extractionRepair),
+        result.callCounts.countFor(GenerationCallCategory.extractionRepair),
         1,
       );
-      expect(paused.chunkCheckpoints[0].extractRepair, isNotNull);
+      expect(generator.extractionRepairCalls, 1);
 
-      // Resuming discards the poisoned extraction-repair context and runs a
-      // fresh extraction under the primary category.
-      final resumeGenerator = _TestGenerator();
-      final resumed = await scheduler.run(
-        snapshot: paused,
-        generator: resumeGenerator,
-        store: _MemoryTaskStore(),
-        control: LearningGenerationTaskControl(),
-        onProgress: (_) {},
-        cancelToken: CancelToken(),
-      );
-
-      expect(resumed.phase, LearningGenerationTaskPhase.awaitingMerge);
       expect(
-        resumeGenerator.callCounts.countFor(GenerationCallCategory.extraction),
-        1,
-      );
-      expect(
-        resumeGenerator.callCounts.countFor(
-          GenerationCallCategory.extractionRepair,
-        ),
+        result.callCounts.countFor(GenerationCallCategory.wordCoreFreshRetry),
         0,
       );
     },
@@ -1740,7 +1729,11 @@ void main() {
     // The failed word keeps its typed failure and its consumed budget.
     expect(words[1].initial, isNull);
     expect(words[1].reviewed, isNull);
-    expect(words[1].networkAutoRetriesUsed, 1);
+    expect(
+      words[1]
+          .componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
+      1,
+    );
     expect(
       words[1].failure?.category,
       GenerationFailureCategory.networkBeforeSend,
@@ -1788,17 +1781,21 @@ void main() {
     final words = result.chunkCheckpoints[0].wordStates;
     expect(words[0].reviewed, isNotNull);
     expect(words[0].networkAutoRetriesUsed, 0);
-    expect(words[1].networkAutoRetriesUsed, 1);
+    expect(
+      words[1]
+          .componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
+      1,
+    );
     expect(words[1].failure, isNull);
     expect(result.callCounts.countFor(GenerationCallCategory.networkRetry), 1);
   });
 
   test('extraction network retry re-runs only the extraction call', () async {
     final generator = _TestGenerator(
-      extractFailures: {
+      extractionLadder: {
         0: [
-          LearningGenerationException(
-            LearningGenerationFailureKind.network,
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.network,
             requestDefinitelyNotSent: true,
           ),
         ],
@@ -2168,6 +2165,39 @@ void main() {
     expect(result.freshRetryRecoveredCount, 0);
   });
 
+  test('question-only review finding does not regenerate the core', () async {
+    final generator = _TestGenerator()
+      ..reviewVerdict = WordReviewVerdict.fixable
+      ..reviewFindings = const [
+        WordReviewFinding(
+          code: WordReviewFindingCode.questionCoverage,
+          formKey: 'base',
+        ),
+      ];
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(generator.coreAttempts, 1);
+    expect(generator.questionAttempts, 2);
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordReviewCorrection),
+      1,
+    );
+    expect(result.callCounts.countFor(GenerationCallCategory.wordCoreRepair), 0);
+    expect(
+      result.callCounts.countFor(GenerationCallCategory.wordCoreFreshRetry),
+      0,
+    );
+  });
+
   test(
     'resumed snapshot keeps diagnostic counters until repair succeeds',
     () async {
@@ -2379,8 +2409,7 @@ void main() {
             ],
             rejected: const [],
           ),
-          _questionsFor(core, formKeys: const {'base'}),
-          _questionsFor(core, formKeys: const {'past'}),
+          _questionsFor(core, formKeys: const {'base', 'past'}),
         ];
 
       final result = await scheduler.run(
@@ -2395,11 +2424,10 @@ void main() {
       expect(generator.recordedQuestionBatches.first.questions, hasLength(1));
       expect(
         generator.targetFormKeysCalls
-            .where((keys) => keys.isNotEmpty)
             .map((keys) => keys.toList(growable: false)..sort()),
         [
-          ['base', 'past'],
-          ['past'],
+          <String>[],
+          <String>[],
         ],
       );
       expect(result.skippedWords, isEmpty);
@@ -2497,6 +2525,264 @@ void main() {
     expect(word.status, GenerationWordStatus.completed);
     expect(word.reviewed, isNotNull);
     expect(result.validationIssueCounts.total, 1);
+  });
+
+  test('general question gap calls a full batch without a targeted repair',
+      () async {
+    final core = _coreWithForms('word0');
+    final firstBatch = _questionsFor(core, includeGeneral: false);
+    final generator = _TestGenerator(
+      questionBatches: [
+        QuestionBatchDecodeResult(
+          questions: firstBatch.questions,
+          rejected: const [
+            LearningValidationError(
+              path: 'questions[0]',
+              message: 'unsupported question type',
+            ),
+          ],
+        ),
+        _questionsFor(core, includeGeneral: true),
+      ],
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(generator.targetFormKeysCalls, hasLength(2));
+    expect(generator.targetFormKeysCalls.first, isEmpty);
+    expect(generator.targetFormKeysCalls.last, isEmpty);
+    expect(generator.repairCalls, 0);
+    expect(
+      result.validationIssueCounts.countFor(
+        ValidationIssueCategory.questionFormat,
+      ),
+      1,
+    );
+  });
+
+  test('extraction recovers from a failed targeted repair with a clean call',
+      () async {
+    final generator = _TestGenerator(
+      extractionLadder: {
+        0: [
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.invalidJson,
+          ),
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.schemaInvalid,
+          ),
+          _ExtractionAttempt(value: _defaultExtraction(0)),
+        ],
+      },
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(generator.extractionRepairCalls, 1);
+    expect(generator.extractCalls, 3);
+    expect(generator.extractionRepairFlags, [false, true, false]);
+  });
+
+  test('truncated extraction skips repair and starts clean regeneration',
+      () async {
+    final generator = _TestGenerator(
+      extractionLadder: {
+        0: [
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.invalidJson,
+            finishReason: StructuredLlmFinishReason.length,
+          ),
+          _ExtractionAttempt(value: _defaultExtraction(0)),
+        ],
+      },
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(generator.extractionRepairCalls, 0);
+    expect(generator.extractionFinishReasons, [
+      StructuredLlmFinishReason.length,
+      StructuredLlmFinishReason.stop,
+    ]);
+  });
+
+  test('exhausted extraction skips only that chunk and continues', () async {
+    final generator = _TestGenerator(
+      extractionLadder: {
+        0: [
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.invalidJson,
+          ),
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.invalidJson,
+          ),
+          const _ExtractionAttempt(
+            kind: LearningGenerationFailureKind.schemaInvalid,
+          ),
+        ],
+        1: [_ExtractionAttempt(value: _defaultExtraction(1))],
+      },
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 2),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(result.skippedChunks, hasLength(1));
+    expect(result.skippedChunks.single.chunkIndex, 0);
+    expect(result.chunkCheckpoints[1].wordStates.single.status,
+        GenerationWordStatus.completed);
+  });
+
+  test('selected headword mismatch uses the normal repair ladder', () async {
+    final generator = _TestGenerator(
+      coreHeadwordOverrides: [
+        'different-word',
+        'word0',
+      ],
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(generator.coreAttempts, 2);
+    expect(generator.coreRepairCalls, 1);
+    expect(result.chunkCheckpoints.single.wordStates.single.reviewed?.headword,
+        'word0');
+  });
+
+  test('exhausted headword mismatch skips the word', () async {
+    final generator = _TestGenerator(
+      coreHeadwordOverrides: const [
+        'wrong-one',
+        'wrong-two',
+        'wrong-three',
+      ],
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(generator.coreAttempts, 3);
+    expect(result.skippedWords.single.reason, WordSkipReason.coreInvalid);
+    expect(result.phase, LearningGenerationTaskPhase.paused);
+  });
+
+  test('core and questions each consume their own pre-send network retry',
+      () async {
+    final generator = _TestGenerator(
+      generationFailures: {
+        0: [
+          LearningGenerationException(
+            LearningGenerationFailureKind.network,
+            requestDefinitelyNotSent: true,
+          ),
+        ],
+      },
+      questionNetworkFailures: {
+        'word0': [
+          LearningGenerationException(
+            LearningGenerationFailureKind.network,
+            requestDefinitelyNotSent: true,
+          ),
+        ],
+      },
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 1, retryPolicy: fastRetry),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(result.callCounts.countFor(GenerationCallCategory.networkRetry), 2);
+    expect(generator.coreAttempts, 2);
+    expect(generator.questionAttempts, 2);
+    final state = result.chunkCheckpoints.single.wordStates.single;
+    expect(
+      state.componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
+      1,
+    );
+    expect(
+      state.componentNetworkAutoRetriesUsed[WordGenerationComponent.questions],
+      1,
+    );
+    expect(state.networkAutoRetriesUsed, 0);
+  });
+
+  test('parallel chunks generate one normalized shared headword', () async {
+    final generator = _TestGenerator(
+      extractions: {
+        1: _extractionWith(['shared', 'alpha']),
+        2: _extractionWith(['SHARED ', 'beta']),
+      },
+    );
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(total: 3, completedIndices: {0}),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    final generated = [
+      for (final checkpoint in result.chunkCheckpoints)
+        for (final word in checkpoint.wordStates)
+          word.word.headword.trim().toLowerCase(),
+    ];
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(generated.where((headword) => headword == 'shared'), hasLength(1));
+    expect(generated, contains('alpha'));
+    expect(generated, contains('beta'));
   });
 }
 
@@ -2758,6 +3044,40 @@ QuestionBatchDecodeResult _questionsFor(
   return QuestionBatchDecodeResult(questions: questions, rejected: const []);
 }
 
+Map<String, Object?> _wordExtractionMap(WordExtraction extraction) {
+  return <String, Object?>{
+    'title': extraction.title,
+    'description': extraction.description,
+    'language': <String, Object?>{
+      'code': extraction.language.code,
+      'name': extraction.language.name,
+      'nativeName': extraction.language.nativeName,
+    },
+    'words': [
+      for (final word in extraction.words)
+        <String, Object?>{
+          'headword': word.headword,
+          'senseHint': word.senseHint,
+          'formHint': word.formHint,
+        },
+    ],
+  };
+}
+
+class _ExtractionAttempt {
+  const _ExtractionAttempt({
+    this.value,
+    this.kind,
+    this.finishReason = StructuredLlmFinishReason.stop,
+    this.requestDefinitelyNotSent = false,
+  });
+
+  final WordExtraction? value;
+  final LearningGenerationFailureKind? kind;
+  final StructuredLlmFinishReason finishReason;
+  final bool requestDefinitelyNotSent;
+}
+
 class _TestGenerator implements ComponentChunkGenerator {
   _TestGenerator({
     Map<int, List<Exception>> extractFailures = const {},
@@ -2770,11 +3090,13 @@ class _TestGenerator implements ComponentChunkGenerator {
     List<LearningGenerationFailureKind> coreFailures = const [],
     List<StructuredLlmFinishReason> coreFinishReasons = const [],
     List<LearningGenerationFailureKind> questionFailures = const [],
+    Map<String, List<Exception>> questionNetworkFailures = const {},
+    Map<int, List<_ExtractionAttempt>> extractionLadder = const {},
+    List<String>? coreHeadwordOverrides,
     List<String>? coreDefinitions,
     List<QuestionBatchDecodeResult> questionBatches = const [],
     this.generateDelay = Duration.zero,
     this.emitCompatibilityFallback = false,
-    this.emitExtractionRepairCheckpoint = false,
   }) : extractFailures = _queued(extractFailures),
        extractions = Map<int, WordExtraction>.of(extractions),
        wordGenerationFailures = _queuedWords(wordGenerationFailures),
@@ -2789,6 +3111,14 @@ class _TestGenerator implements ComponentChunkGenerator {
        questionFailures = List<LearningGenerationFailureKind>.of(
          questionFailures,
        ),
+       questionNetworkFailures = _queuedWords(questionNetworkFailures),
+       extractionLadder = {
+         for (final entry in extractionLadder.entries)
+           entry.key: List<_ExtractionAttempt>.of(entry.value),
+       },
+       coreHeadwordOverrides = coreHeadwordOverrides == null
+           ? null
+           : List<String>.of(coreHeadwordOverrides),
        coreDefinitions = coreDefinitions == null
            ? null
            : List<String>.of(coreDefinitions),
@@ -2800,7 +3130,6 @@ class _TestGenerator implements ComponentChunkGenerator {
 
   /// Mirrors the real extraction repair flow: record a repair checkpoint and
   /// emit a second primary call for it before the extraction fails.
-  final bool emitExtractionRepairCheckpoint;
   final Map<int, List<Exception>> extractFailures;
   final Map<int, WordExtraction> extractions;
 
@@ -2816,9 +3145,13 @@ class _TestGenerator implements ComponentChunkGenerator {
   final List<LearningGenerationFailureKind> coreFailures;
   List<StructuredLlmFinishReason> coreFinishReasons;
   final List<LearningGenerationFailureKind> questionFailures;
+  final Map<String, List<Exception>> questionNetworkFailures;
+  final Map<int, List<_ExtractionAttempt>> extractionLadder;
+  List<String>? coreHeadwordOverrides;
   List<String>? coreDefinitions;
   List<QuestionBatchDecodeResult> questionBatches;
   WordReviewVerdict reviewVerdict = WordReviewVerdict.ok;
+  List<WordReviewFinding>? reviewFindings;
 
   String? alwaysFailCoreFor;
   Set<String> alwaysFailCoreWords = const {};
@@ -2833,6 +3166,8 @@ class _TestGenerator implements ComponentChunkGenerator {
   final List<List<String>> headwordsReceived = [];
   final List<ChunkRepairCheckpoint> repairs = [];
   final List<Set<String>> targetFormKeysCalls = [];
+  final List<bool> extractionRepairFlags = [];
+  final List<StructuredLlmFinishReason> extractionFinishReasons = [];
   final List<QuestionBatchDecodeResult> recordedQuestionBatches = [];
   final StructuredOutputModeCache _outputModes = StructuredOutputModeCache();
 
@@ -2843,6 +3178,7 @@ class _TestGenerator implements ComponentChunkGenerator {
   GenerationCallCounts get callCounts => _callCounts;
 
   int extractCalls = 0;
+  int extractionRepairCalls = 0;
   int reviewWordCalls = 0;
   int repairCalls = 0;
   int coreAttempts = 0;
@@ -2876,29 +3212,89 @@ class _TestGenerator implements ComponentChunkGenerator {
     StructuredLlmCallObserver? onCall,
     void Function(ChunkRepairCheckpoint repair)? onRepairCheckpoint,
   }) async {
+    if (extractionLadder.containsKey(chunk.index)) {
+      throw StateError(
+        'The decomposed scheduler must use extractWordsOnce for scripted extraction.',
+      );
+    }
     extractCalls++;
     callLog.add('extract ${chunk.index}');
     fixedLanguages.add(fixedLanguage);
     headwordsReceived.add(List<String>.of(generatedHeadwords));
     onStage?.call(LearningGenerationStage.extracting);
-    final countedCalls = _emitCalls(
+    _emitCalls(
       onCall,
       primary: GenerationCallCategory.extraction,
       repair: GenerationCallCategory.extractionRepair,
     );
     final failure = _pop(extractFailures, chunk.index);
-    if (emitExtractionRepairCheckpoint) {
-      const repair = ChunkRepairCheckpoint(
-        target: ChunkRepairTarget.extraction,
-        invalidRawText: 'not json',
-      );
-      onRepairCheckpoint?.call(repair);
-      countedCalls?.call(StructuredLlmCallKind.primary);
-    }
     if (failure != null) {
       throw failure;
     }
     return extractions[chunk.index] ?? _defaultExtraction(chunk.index);
+  }
+
+  /// One-call extraction used by the decomposed recovery ladder.
+  @override
+  Future<WordExtraction> extractWordsOnce({
+    required LearningMaterialChunk chunk,
+    LearningLanguage? fixedLanguage,
+    List<String> generatedHeadwords = const [],
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    WordComponentRepair? repair,
+    void Function(StructuredLlmResult result)? onResult,
+  }) async {
+    extractCalls++;
+    extractionRepairFlags.add(repair != null);
+    extractionFinishReasons.add(StructuredLlmFinishReason.stop);
+    if (repair != null) {
+      extractionRepairCalls++;
+    }
+    callLog.add(
+      repair == null ? 'extract ${chunk.index}' : 'extract repair ${chunk.index}',
+    );
+    fixedLanguages.add(fixedLanguage);
+    headwordsReceived.add(List<String>.of(generatedHeadwords));
+    onCall?.call(StructuredLlmCallKind.primary);
+    if (emitCompatibilityFallback) {
+      onCall?.call(StructuredLlmCallKind.jsonOnlyFallback);
+    }
+    final queued = extractionLadder[chunk.index];
+    if (queued == null || queued.isEmpty) {
+      final extraction =
+          extractions[chunk.index] ?? _defaultExtraction(chunk.index);
+      onResult?.call(
+        StructuredLlmResult(
+          value: _wordExtractionMap(extraction),
+          rawText: '{"words":[]}',
+        ),
+      );
+      return extraction;
+    }
+    final attempt = queued.removeAt(0);
+    extractionFinishReasons[extractionFinishReasons.length - 1] =
+        attempt.finishReason;
+    onResult?.call(
+      StructuredLlmResult(
+        value: attempt.value == null
+            ? const {'words': <Object?>[]}
+            : _wordExtractionMap(attempt.value!),
+        rawText: attempt.value == null ? '{"words":' : '{"words":[]}',
+        finishReason: attempt.finishReason,
+      ),
+    );
+    final kind = attempt.kind;
+    if (kind != null) {
+      throw LearningGenerationException(
+        kind,
+        requestDefinitelyNotSent: attempt.requestDefinitelyNotSent,
+        issues: const [
+          LearningValidationError(path: 'words', message: 'Invalid extraction.'),
+        ],
+      );
+    }
+    return attempt.value ?? _defaultExtraction(chunk.index);
   }
 
   @override
@@ -2941,8 +3337,11 @@ class _TestGenerator implements ComponentChunkGenerator {
       final finishReason = coreFinishReasons.isEmpty
           ? StructuredLlmFinishReason.stop
           : coreFinishReasons.removeAt(0);
+      final overriddenHeadword = coreHeadwordOverrides?.isEmpty ?? true
+          ? null
+          : coreHeadwordOverrides!.removeAt(0);
       final core = _coreWithForms(
-        word.headword,
+        overriddenHeadword ?? word.headword,
         definitions: [_nextCoreDefinition(word.headword)],
       );
       onResult?.call(
@@ -2996,6 +3395,10 @@ class _TestGenerator implements ComponentChunkGenerator {
           ? GenerationCallCategory.wordGeneration
           : GenerationCallCategory.wordGenerationRepair,
     );
+    final networkFailure = _popWords(questionNetworkFailures, core.headword);
+    if (networkFailure != null) {
+      throw networkFailure;
+    }
     if (questionFailures.isNotEmpty) {
       onResult?.call(
         const StructuredLlmResult(
@@ -3056,11 +3459,12 @@ class _TestGenerator implements ComponentChunkGenerator {
     }
     return WordReviewResult(
       verdict: reviewVerdict,
-      findings: reviewVerdict == WordReviewVerdict.fixable
-          ? const [
-              WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
-            ]
-          : const [],
+      findings: reviewFindings ??
+          (reviewVerdict == WordReviewVerdict.fixable
+              ? const [
+                  WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+                ]
+              : const []),
     );
   }
 

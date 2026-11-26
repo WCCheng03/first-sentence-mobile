@@ -1,7 +1,7 @@
 import '../../local_learning/domain/learning_errors.dart';
 
 /// The decomposed word component a repair context applies to.
-enum WordGenerationComponent { core, questions, review }
+enum WordGenerationComponent { core, questions, review, extraction }
 
 /// Local context handed back to the generator for one targeted repair call.
 ///

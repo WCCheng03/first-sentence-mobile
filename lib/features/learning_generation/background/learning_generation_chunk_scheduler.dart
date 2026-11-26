@@ -20,6 +20,7 @@ import '../domain/reviewed_chunk_draft.dart';
 import '../domain/word_component_repair.dart';
 import '../domain/word_draft_assembler.dart';
 import '../domain/word_generation_contracts.dart';
+import '../domain/word_component_recovery.dart';
 import 'learning_generation_task_models.dart';
 import 'learning_generation_task_store.dart';
 
@@ -119,6 +120,10 @@ class _SchedulerRun {
   LearningLanguage? _fixedLanguage;
   List<String> _generatedHeadwords = const [];
 
+  /// Headwords reserved by pending or completed words anywhere in this run.
+  /// Kept scheduler-global so parallel chunks cannot claim the same word.
+  final Set<String> _reservedHeadwords = <String>{};
+
   Future<LearningGenerationTaskSnapshot> execute() async {
     if (snapshot.chunks.isEmpty) {
       throw LearningGenerationException(
@@ -137,6 +142,13 @@ class _SchedulerRun {
       );
     }
     _fixedLanguage = snapshot.language;
+    for (final checkpoint in _checkpoints.values) {
+      for (final word in checkpoint.wordStates) {
+        if (word.status != GenerationWordStatus.skipped) {
+          _reservedHeadwords.add(_normalizeHeadword(word.word.headword));
+        }
+      }
+    }
     _pending = [
       for (final index in _chunkByIndex.keys)
         if (_checkpoints[index]!.reviewedDraft == null) index,
@@ -401,7 +413,9 @@ class _SchedulerRun {
 
     _rebuildGeneratedHeadwords();
     try {
-      await _ensureExtraction(index, chunk);
+      if (!await _ensureExtraction(index, chunk)) {
+        return;
+      }
       await _ensureWordDrafts(index, chunk);
       await _assembleChunkDraftV2(index);
     } on _StageFailure catch (stageFailure) {
@@ -424,54 +438,82 @@ class _SchedulerRun {
   /// Extraction stage: pick the chunk's word list, then initialize the
   /// per-word checkpoints in extraction order, skipping words that duplicate
   /// headwords of already completed chunks (normalized).
-  Future<void> _ensureExtraction(int index, LearningMaterialChunk chunk) async {
+  Future<bool> _ensureExtraction(int index, LearningMaterialChunk chunk) async {
     var checkpoint = _checkpoints[index]!;
     if (checkpoint.extraction != null) {
-      return;
+      return true;
     }
 
     // The saved extraction-repair context cannot be replayed through the
     // public generator API (repairDraft only resumes draft targets), so any
     // resume discards it and runs a fresh extraction below.
-    if (checkpoint.extractRepair != null) {
-      checkpoint = _replaceCheckpoint(
-        index,
-        _copyCheckpoint(
-          checkpoint,
-          clearExtractRepair: true,
-          clearFailure: true,
-          clearNextAutoRetryAt: true,
-        ),
-      );
-      await _persist();
+    final recovery = await recoverWordComponent<WordExtraction>(
+      initialRepair: _wordRepairFromExtractCheckpoint(
+        checkpoint.extractRepair,
+      ),
+      resumeCount: checkpoint.extractRepairResumeCount,
+      maxResumeRepairAttempts: _maxResumeRepairAttempts,
+      component: WordGenerationComponent.extraction,
+      repairTargetKeys: const {},
+      onFormatFailure: _accumulateValidationIssues,
+      persistRepair: (repair, resumeCount) async {
+        final current = _checkpoints[index]!;
+        _replaceCheckpoint(
+          index,
+          _copyCheckpoint(
+            current,
+            extractRepair: _extractCheckpointFromWordRepair(repair),
+            extractRepairResumeCount: resumeCount,
+          ),
+        );
+        await _persist();
+      },
+      call: (repair, kind) async {
+        final current = _checkpoints[index]!;
+        _replaceCheckpoint(
+          index,
+          _copyCheckpoint(
+            current,
+            extractAttempts: current.extractAttempts + 1,
+          ),
+        );
+        await _persist();
+        final attempt = await _runComponentAttempt<WordExtraction>(
+          index: index,
+          wordIndex: null,
+          initialStage: repair == null
+              ? LearningGenerationStage.extracting
+              : LearningGenerationStage.repairing,
+          category: kind == WordComponentAttemptKind.repair
+              ? GenerationCallCategory.extractionRepair
+              : GenerationCallCategory.extraction,
+          call: (onCall, onResult) => generator.extractWordsOnce(
+            chunk: chunk,
+            fixedLanguage: _fixedLanguage,
+            generatedHeadwords: _generatedHeadwords,
+            cancelToken: cancelToken,
+            onCall: onCall,
+            repair: repair,
+            onResult: onResult,
+          ),
+        );
+        final failure = attempt.failure;
+        if (failure != null && !_isFormatFailure(failure.error)) {
+          throw failure;
+        }
+        return WordComponentCallResult<WordExtraction>(
+          value: attempt.value,
+          failure: failure?.error,
+          result: attempt.result,
+        );
+      },
+    );
+    final extraction = recovery.value;
+    if (extraction == null) {
+      await _skipExtractionChunk(index);
+      return false;
     }
-
-    checkpoint = _replaceCheckpoint(
-      index,
-      _copyCheckpoint(
-        checkpoint,
-        extractAttempts: checkpoint.extractAttempts + 1,
-      ),
-    );
-    await _persist();
-
-    final extraction = await _runGeneratorCall(
-      index: index,
-      initialStage: LearningGenerationStage.extracting,
-      call: (stage) => generator.extractWords(
-        chunk: chunk,
-        fixedLanguage: _fixedLanguage,
-        generatedHeadwords: _generatedHeadwords,
-        cancelToken: cancelToken,
-        onStage: stage.call,
-        onCall: _observer(
-          primaryCategory: GenerationCallCategory.extraction,
-          repairCategory: GenerationCallCategory.extractionRepair,
-        ),
-        onRepairCheckpoint: (repair) => _recordExtractRepair(index, repair),
-      ),
-    );
-
+    _recordExtractionRecovery(recovery.kind);
     checkpoint = _checkpoints[index]!;
     _replaceCheckpoint(
       index,
@@ -480,16 +522,61 @@ class _SchedulerRun {
         extraction: extraction,
         wordStates: _initialWordStates(extraction),
         clearExtractRepair: true,
+        extractRepairResumeCount: 0,
         clearFailure: true,
         clearNextAutoRetryAt: true,
       ),
     );
     await _persist();
+    return true;
+  }
+
+  Future<void> _skipExtractionChunk(int index) async {
+    final skipped = SkippedGeneratedChunk(
+      chunkIndex: index,
+      stage: LearningGenerationStage.extracting,
+      reason: defaultSkippedChunkReason,
+    );
+    if (!_current.skippedChunks.contains(skipped)) {
+      _current = _current.copyWith(
+        skippedChunks: [..._current.skippedChunks, skipped],
+      );
+    }
+    final language =
+        _fixedLanguage ?? const LearningLanguage(code: 'en', name: 'English');
+    final empty = WordExtraction(
+      title: '',
+      description: '',
+      language: language,
+      words: const [],
+    );
+    final draft = ChunkDraft(
+      title: '',
+      description: '',
+      language: language,
+      words: const [],
+    );
+    _replaceCheckpoint(
+      index,
+      _copyCheckpoint(
+        _checkpoints[index]!,
+        extraction: empty,
+        wordStates: const [],
+        reviewedDraft: ReviewedChunkDraft(initial: draft, reviewed: draft),
+        clearExtractRepair: true,
+        extractRepairResumeCount: 0,
+        clearFailure: true,
+        clearNextAutoRetryAt: true,
+      ),
+    );
+    await _persist();
+    _emit();
   }
 
   List<GenerationWordCheckpoint> _initialWordStates(WordExtraction extraction) {
     final seen = <String>{
       for (final headword in _generatedHeadwords) _normalizeHeadword(headword),
+      ..._reservedHeadwords,
     }..remove('');
     final states = <GenerationWordCheckpoint>[];
     for (final word in extraction.words) {
@@ -497,6 +584,7 @@ class _SchedulerRun {
       if (normalized.isEmpty || !seen.add(normalized)) {
         continue;
       }
+      _reservedHeadwords.add(normalized);
       states.add(GenerationWordCheckpoint(word: word));
     }
     return states;
@@ -830,7 +918,7 @@ class _SchedulerRun {
         call: (repair, category) async {
           _bumpGenerationAttempt(index, wordIndex);
           await _persist();
-          return _runComponentAttempt<WordCoreDraft>(
+          final attempt = await _runComponentAttempt<WordCoreDraft>(
             index: index,
             wordIndex: wordIndex,
             initialStage: repair == null
@@ -846,6 +934,12 @@ class _SchedulerRun {
               onResult: onResult,
               repair: repair,
             ),
+          );
+          return _validateSelectedHeadword(
+            index,
+            wordIndex,
+            extracted.headword,
+            attempt,
           );
         },
         persistRepair: (repair, resumeCount) async {
@@ -916,7 +1010,7 @@ class _SchedulerRun {
       word: assembled,
     );
     if (reviewAttempt.formatFailure) {
-      _recordReviewWarning();
+      _recordReviewWarning(index, wordIndex);
     } else {
       reviewResult = reviewAttempt.value;
       if (reviewResult?.verdict == WordReviewVerdict.fixable) {
@@ -925,6 +1019,8 @@ class _SchedulerRun {
           chunk: chunk,
           wordIndex: wordIndex,
           core: activeCore,
+          review: reviewResult!,
+          assembled: assembled,
         );
         if (correction == null) {
           // Regeneration may have advanced the core before question recovery
@@ -939,12 +1035,12 @@ class _SchedulerRun {
             ),
           );
           await _persist();
-          _recordReviewWarning();
+          _recordReviewWarning(index, wordIndex);
         } else {
           reviewedWord = correction.word;
           reviewResult = correction.review;
           if (reviewResult?.verdict == WordReviewVerdict.fixable) {
-            _recordReviewWarning();
+            _recordReviewWarning(index, wordIndex);
           }
         }
       }
@@ -966,85 +1062,161 @@ class _SchedulerRun {
     return _WordPipelineResult.completed(reviewedWord);
   }
 
-  /// Regenerates the core and its questions for a fixable review, then runs
-  /// one non-blocking confirmation review. Availability failures escape.
+  /// Runs one explicit correction cycle for the components named by a
+  /// fixable review, then one non-blocking confirmation review. This path
+  /// deliberately does not use the primary generation repair/fresh ladder.
   Future<_ReviewedCorrection?> _regenerateAfterReview({
     required int index,
     required LearningMaterialChunk chunk,
     required int wordIndex,
     required WordCoreDraft core,
+    required WordReviewResult review,
+    required ChunkWordDraft assembled,
   }) async {
     final extracted = _checkpoints[index]!.wordStates[wordIndex].word;
     final ct = cancelToken;
-    final state = _checkpoints[index]!.wordStates[wordIndex];
-    final corrected = await _recoverComponent<WordCoreDraft>(
-      index: index,
-      wordIndex: wordIndex,
-      component: WordGenerationComponent.core,
-      initialRepair: _repairFor(state, WordGenerationComponent.core),
-      repairTargetKeys: const {},
-      categories: const _ComponentCallCategories(
-        initial: GenerationCallCategory.wordReviewCorrection,
-        repair: GenerationCallCategory.wordCoreRepair,
-        freshRetry: GenerationCallCategory.wordCoreFreshRetry,
-      ),
-      call: (repair, category) async {
-        _bumpGenerationAttempt(index, wordIndex);
-        await _persist();
-        return _runComponentAttempt<WordCoreDraft>(
-          index: index,
-          wordIndex: wordIndex,
-          initialStage: repair == null
-              ? LearningGenerationStage.generating
-              : LearningGenerationStage.repairing,
-          category: category,
-          call: (onCall, onResult) => generator.generateWordCore(
-            chunk: chunk,
-            word: extracted,
-            fixedLanguage: _fixedLanguage,
-            cancelToken: ct,
-            onCall: onCall,
-            onResult: onResult,
-            repair: repair,
-          ),
-        );
-      },
-      persistRepair: (repair, resumeCount) async {
-        _setComponentRepair(
-          index,
-          wordIndex,
-          WordGenerationComponent.core,
-          repair,
-          resumeCount: resumeCount,
-        );
-        await _persist();
-      },
-    );
-    final correctedCore = corrected.value;
-    if (correctedCore == null) {
-      return null;
+    final plan = planWordReviewCorrection(review, assembled);
+    var correctedCore = core;
+    if (plan.regenerateCore) {
+      final recovery = await recoverWordComponent<WordCoreDraft>(
+        initialRepair: WordComponentRepair(
+          component: WordGenerationComponent.core,
+          invalidRawText: '',
+          errors: _reviewRepairErrors(review.findings),
+        ),
+        resumeCount: 0,
+        maxResumeRepairAttempts: 0,
+        component: WordGenerationComponent.core,
+        repairTargetKeys: const {},
+        allowTargetedRepair: false,
+        allowFreshRetry: false,
+        persistRepair: (repair, resumeCount) async {},
+        onFormatFailure: _accumulateValidationIssues,
+        call: (repair, kind) async {
+          _bumpGenerationAttempt(index, wordIndex);
+          await _persist();
+          final attempt = await _runComponentAttempt<WordCoreDraft>(
+            index: index,
+            wordIndex: wordIndex,
+            initialStage: LearningGenerationStage.repairing,
+            category: GenerationCallCategory.wordReviewCorrection,
+            call: (onCall, onResult) => generator.generateWordCore(
+              chunk: chunk,
+              word: extracted,
+              fixedLanguage: _fixedLanguage,
+              cancelToken: ct,
+              onCall: onCall,
+              onResult: onResult,
+              repair: repair,
+            ),
+          );
+          final validated = _validateSelectedHeadword(
+            index,
+            wordIndex,
+            extracted.headword,
+            attempt,
+          );
+          final failure = validated.failure;
+          if (failure != null && !_isFormatFailure(failure.error)) {
+            throw failure;
+          }
+          return WordComponentCallResult<WordCoreDraft>(
+            value: validated.value,
+            failure: failure?.error,
+            result: validated.result,
+          );
+        },
+      );
+      final candidate = recovery.value;
+      if (candidate == null) {
+        return null;
+      }
+      correctedCore = candidate;
     }
-    // A changed headword, form set or senseKey invalidates every earlier
-    // question, so the whole question batch is regenerated locally.
+    var questions = assembled.questions;
+    final coreChanged = !sameWordCoreIdentity(core, correctedCore);
+    if (plan.regenerateQuestions || coreChanged) {
+      final fullBatch = coreChanged || plan.fullQuestionBatch;
+      final targetFormKeys = fullBatch ? <String>{} : plan.targetFormKeys;
+      final existingQuestions = fullBatch
+          ? const <ChunkQuestionDraft>[]
+          : plan.existingQuestions;
+      _setWordState(
+        index,
+        wordIndex,
+        (state) => state.copyWith(core: correctedCore),
+      );
+      await _persist();
+      final questionRecovery =
+          await recoverWordComponent<QuestionBatchDecodeResult>(
+        initialRepair: fullBatch
+            ? null
+            : WordComponentRepair(
+                component: WordGenerationComponent.questions,
+                invalidRawText: '',
+                errors: _reviewRepairErrors(review.findings),
+                targetFormKeys: targetFormKeys,
+              ),
+        resumeCount: 0,
+        maxResumeRepairAttempts: 0,
+        component: WordGenerationComponent.questions,
+        repairTargetKeys: targetFormKeys,
+        allowTargetedRepair: false,
+        allowFreshRetry: false,
+        persistRepair: (repair, resumeCount) async {},
+        onFormatFailure: _accumulateValidationIssues,
+        call: (repair, kind) async {
+          _bumpGenerationAttempt(index, wordIndex);
+          await _persist();
+          final attempt =
+              await _runComponentAttempt<QuestionBatchDecodeResult>(
+            index: index,
+            wordIndex: wordIndex,
+            initialStage: repair == null
+                ? LearningGenerationStage.generating
+                : LearningGenerationStage.repairing,
+            category: GenerationCallCategory.wordReviewCorrection,
+            call: (onCall, onResult) => generator.generateQuestions(
+              chunk: chunk,
+              core: correctedCore,
+              targetFormKeys: targetFormKeys,
+              existingQuestions: existingQuestions,
+              cancelToken: ct,
+              onCall: onCall,
+              onResult: onResult,
+              repair: repair,
+            ),
+          );
+          final failure = attempt.failure;
+          if (failure != null && !_isFormatFailure(failure.error)) {
+            throw failure;
+          }
+          return WordComponentCallResult<QuestionBatchDecodeResult>(
+            value: attempt.value,
+            failure: failure?.error,
+            result: attempt.result,
+          );
+        },
+      );
+      final batch = questionRecovery.value;
+      if (batch == null) {
+        return null;
+      }
+      _accumulateValidationIssues(batch.rejected);
+      questions = deduplicateQuestions([
+        ...existingQuestions,
+        ...batch.questions,
+      ]);
+    }
     _setWordState(
       index,
       wordIndex,
-      (state) => state.copyWith(core: correctedCore, questions: const []),
+      (state) => state.copyWith(core: correctedCore, questions: questions),
     );
     await _persist();
-    final questionFailure = await _fillQuestionGaps(
-      index: index,
-      chunk: chunk,
-      wordIndex: wordIndex,
-      core: correctedCore,
-      replaceQuestions: true,
-    );
-    if (questionFailure != null) {
-      return null;
-    }
     final assembly = assembleWordDraft(
       core: correctedCore,
-      questions: _checkpoints[index]!.wordStates[wordIndex].questions,
+      questions: questions,
     );
     final correctedWord = assembly.word;
     if (correctedWord == null) {
@@ -1060,6 +1232,18 @@ class _SchedulerRun {
       word: correctedWord,
       review: confirmation.formatFailure ? null : confirmation.value,
     );
+  }
+
+  static List<LearningValidationError> _reviewRepairErrors(
+    List<WordReviewFinding> findings,
+  ) {
+    return [
+      for (var index = 0; index < findings.length; index++)
+        LearningValidationError(
+          path: 'review.findings[$index].${findings[index].code.name}',
+          message: 'Review reported a fixable issue.',
+        ),
+    ];
   }
 
   /// Adds locally valid questions until coverage is complete. A general gap
@@ -1135,6 +1319,7 @@ class _SchedulerRun {
       if (initialQuestions == null) {
         return WordSkipReason.questionCoverageInvalid;
       }
+      _accumulateValidationIssues(initialQuestions.rejected);
       _recordSuccessfulRecovery(initial.kind);
       questions = deduplicateQuestions(initialQuestions.questions);
       _setWordState(
@@ -1174,9 +1359,10 @@ class _SchedulerRun {
         orElse: () => assembly.gaps.first,
       );
       final fullBatch = gap.isGeneralGap;
-      final targetFormKeys = fullBatch
-          ? forms.map((form) => form.key).toSet()
-          : <String>{gap.formKey};
+      // A general shortfall has no form key to target. Send a true full
+      // batch request (empty target set means all forms to the generator)
+      // and never replay a form-key-scoped repair context for it.
+      final targetFormKeys = fullBatch ? <String>{} : <String>{gap.formKey};
       final existingQuestions = fullBatch
           ? const <ChunkQuestionDraft>[]
           : questions;
@@ -1186,7 +1372,9 @@ class _SchedulerRun {
         index: index,
         wordIndex: wordIndex,
         component: WordGenerationComponent.questions,
-        initialRepair: _repairFor(state, WordGenerationComponent.questions),
+        initialRepair: fullBatch
+            ? null
+            : _repairFor(state, WordGenerationComponent.questions),
         repairTargetKeys: targetFormKeys,
         categories: const _ComponentCallCategories(
           initial: GenerationCallCategory.wordQuestions,
@@ -1228,6 +1416,7 @@ class _SchedulerRun {
       if (recoveredBatch == null) {
         return WordSkipReason.questionCoverageInvalid;
       }
+      _accumulateValidationIssues(recoveredBatch.rejected);
       _recordSuccessfulRecovery(batch.kind);
       questions = deduplicateQuestions([
         ...existingQuestions,
@@ -1292,75 +1481,35 @@ class _SchedulerRun {
     required Future<void> Function(WordComponentRepair? repair, int resumeCount)
     persistRepair,
   }) async {
-    var repair = initialRepair;
-    var repairUsed = repair != null;
-    var freshUsed = false;
-    var attemptKind = repairUsed
-        ? _ComponentAttemptKind.repair
-        : _ComponentAttemptKind.initial;
-    var resumeCount =
-        _checkpoints[index]!
-            .wordStates[wordIndex]
-            .componentRepairResumeCounts[component] ??
-        0;
-    if (repair == null) {
-      if (resumeCount != 0) {
-        await persistRepair(null, 0);
-        resumeCount = 0;
-      }
-    } else if (resumeCount >= _maxResumeRepairAttempts) {
-      await persistRepair(null, 0);
-      repair = null;
-      freshUsed = true;
-      attemptKind = _ComponentAttemptKind.freshRetry;
-    } else {
-      resumeCount++;
-      await persistRepair(repair, resumeCount);
-    }
-    while (true) {
-      final attempt = await call(repair, categories.forKind(attemptKind));
-      if (attempt.failure == null) {
-        if (repair != null) {
-          await persistRepair(null, 0);
-        }
-        return _RecoveredComponent(attempt.value, attemptKind);
-      }
-      final error = attempt.failure!.error;
-      if (!_isFormatFailure(error)) {
-        throw attempt.failure!;
-      }
-      _accumulateValidationIssues(error.issues);
-      if (repair != null) {
-        await persistRepair(null, 0);
-        repair = null;
-        if (freshUsed) {
-          return const _RecoveredComponent(null, _ComponentAttemptKind.initial);
-        }
-        freshUsed = true;
-        attemptKind = _ComponentAttemptKind.freshRetry;
-        continue;
-      }
-      if (!repairUsed &&
-          attempt.result.finishReason != StructuredLlmFinishReason.length) {
-        repairUsed = true;
-        repair = WordComponentRepair(
-          component: component,
-          invalidRawText: attempt.result.rawText,
-          invalidValue: attempt.result.value,
-          errors: error.issues,
-          targetFormKeys: Set<String>.of(repairTargetKeys),
+    final recovered = await recoverWordComponent<T>(
+      initialRepair: initialRepair,
+      resumeCount:
+          _checkpoints[index]!
+              .wordStates[wordIndex]
+              .componentRepairResumeCounts[component] ??
+          0,
+      maxResumeRepairAttempts: _maxResumeRepairAttempts,
+      component: component,
+      repairTargetKeys: repairTargetKeys,
+      persistRepair: persistRepair,
+      onFormatFailure: _accumulateValidationIssues,
+      call: (repair, kind) async {
+        final attempt = await call(
+          repair,
+          categories.forKind(_privateAttemptKind(kind)),
         );
-        await persistRepair(repair, 0);
-        attemptKind = _ComponentAttemptKind.repair;
-        continue;
-      }
-      if (freshUsed) {
-        return const _RecoveredComponent(null, _ComponentAttemptKind.initial);
-      }
-      repairUsed = true;
-      freshUsed = true;
-      attemptKind = _ComponentAttemptKind.freshRetry;
-    }
+        final failure = attempt.failure;
+        if (failure != null && !_isFormatFailure(failure.error)) {
+          throw failure;
+        }
+        return WordComponentCallResult<T>(
+          value: attempt.value,
+          failure: failure?.error,
+          result: attempt.result,
+        );
+      },
+    );
+    return _RecoveredComponent<T>(recovered.value, _privateAttemptKind(recovered.kind));
   }
 
   Future<_ComponentAttempt<T>> _runComponentAttempt<T>({
@@ -1386,7 +1535,12 @@ class _SchedulerRun {
             call(_observer(primaryCategory: category), (next) => result = next),
       );
     } on _StageFailure catch (failure) {
-      stageFailure = failure;
+      stageFailure = _StageFailure(
+        error: failure.error,
+        stage: failure.stage,
+        wordIndex: failure.wordIndex,
+        callCategory: category,
+      );
     }
     if (result.finishReason == StructuredLlmFinishReason.length) {
       _current = _current.copyWith(
@@ -1401,12 +1555,47 @@ class _SchedulerRun {
     );
   }
 
+  /// Treats a core for a different selected headword as a local validation
+  /// failure, so the normal repair/fresh/skip ladder owns its recovery.
+  _ComponentAttempt<WordCoreDraft> _validateSelectedHeadword(
+    int index,
+    int wordIndex,
+    String selectedHeadword,
+    _ComponentAttempt<WordCoreDraft> attempt,
+  ) {
+    final core = attempt.value;
+    if (attempt.failure != null ||
+        core == null ||
+        _normalizeHeadword(core.headword) ==
+            _normalizeHeadword(selectedHeadword)) {
+      return attempt;
+    }
+    return _ComponentAttempt<WordCoreDraft>(
+      value: null,
+      failure: _StageFailure(
+        error: LearningGenerationException(
+          LearningGenerationFailureKind.schemaInvalid,
+          issues: const [
+            LearningValidationError(
+              path: 'headword',
+              message: 'Core headword must match the selected word.',
+            ),
+          ],
+        ),
+        stage: LearningGenerationStage.generating,
+        wordIndex: wordIndex,
+      ),
+      result: attempt.result,
+    );
+  }
+
   Future<_WordPipelineResult> _skipWord(
     int index,
     int wordIndex,
     WordSkipReason reason,
   ) async {
     final state = _checkpoints[index]!.wordStates[wordIndex];
+    _releaseHeadwordReservation(state.word.headword);
     _setWordState(
       index,
       wordIndex,
@@ -1580,7 +1769,12 @@ class _SchedulerRun {
     );
   }
 
-  void _recordReviewWarning() {
+  void _recordReviewWarning(int index, int wordIndex) {
+    _setWordState(
+      index,
+      wordIndex,
+      (state) => state.copyWith(reviewUnavailable: true),
+    );
     _accumulateValidationIssues(const [
       LearningValidationError(path: 'review', message: 'Review unavailable.'),
     ]);
@@ -1611,7 +1805,10 @@ class _SchedulerRun {
     final wordIndex = stageFailure.wordIndex;
     final usedRetries = wordIndex == null
         ? checkpoint.extractNetworkAutoRetriesUsed
-        : checkpoint.wordStates[wordIndex].networkAutoRetriesUsed;
+        : _componentNetworkRetriesUsed(
+            checkpoint.wordStates[wordIndex],
+            stageFailure.callCategory,
+          );
     _replaceCheckpoint(
       index,
       _copyCheckpoint(
@@ -1645,7 +1842,38 @@ class _SchedulerRun {
       failure: failure,
       autoRetryEligible: canRetry,
       wordIndex: wordIndex,
+      callCategory: stageFailure.callCategory,
     );
+  }
+
+  static int _componentNetworkRetriesUsed(
+    GenerationWordCheckpoint word,
+    GenerationCallCategory? category,
+  ) {
+    final component = _componentForCallCategory(category);
+    if (component == null) {
+      return word.networkAutoRetriesUsed;
+    }
+    return word.componentNetworkAutoRetriesUsed[component] ?? 0;
+  }
+
+  static WordGenerationComponent? _componentForCallCategory(
+    GenerationCallCategory? category,
+  ) {
+    return switch (category) {
+      GenerationCallCategory.wordCore ||
+      GenerationCallCategory.wordCoreRepair ||
+      GenerationCallCategory.wordCoreFreshRetry => WordGenerationComponent.core,
+      GenerationCallCategory.wordQuestions ||
+      GenerationCallCategory.wordQuestionsRepair ||
+      GenerationCallCategory.wordQuestionsFreshRetry =>
+        WordGenerationComponent.questions,
+      GenerationCallCategory.wordReview ||
+      GenerationCallCategory.wordReviewCorrection ||
+      GenerationCallCategory.manualWordReview ||
+      GenerationCallCategory.reviewRepair => WordGenerationComponent.review,
+      _ => null,
+    };
   }
 
   /// Runs one generator call with stage tracking, and converts every failure
@@ -1703,14 +1931,44 @@ class _SchedulerRun {
     return states;
   }
 
-  void _recordExtractRepair(int index, ChunkRepairCheckpoint repair) {
-    _accumulateValidationIssues(repair.errors);
-    final checkpoint = _checkpoints[index]!;
-    _replaceCheckpoint(
-      index,
-      _copyCheckpoint(checkpoint, extractRepair: repair),
+  WordComponentRepair? _wordRepairFromExtractCheckpoint(
+    ChunkRepairCheckpoint? repair,
+  ) {
+    if (repair == null || repair.target != ChunkRepairTarget.extraction) {
+      return null;
+    }
+    return WordComponentRepair(
+      component: WordGenerationComponent.extraction,
+      invalidRawText: repair.invalidRawText,
+      invalidValue: repair.invalidValue,
+      errors: repair.errors,
     );
   }
+
+  ChunkRepairCheckpoint? _extractCheckpointFromWordRepair(
+    WordComponentRepair? repair,
+  ) {
+    if (repair == null || repair.component != WordGenerationComponent.extraction) {
+      return null;
+    }
+    return ChunkRepairCheckpoint(
+      target: ChunkRepairTarget.extraction,
+      invalidRawText: repair.invalidRawText,
+      invalidValue: repair.invalidValue,
+      errors: repair.errors,
+    );
+  }
+
+  void _recordExtractionRecovery(WordComponentAttemptKind kind) {
+    _recordSuccessfulRecovery(_privateAttemptKind(kind));
+  }
+
+  _ComponentAttemptKind _privateAttemptKind(WordComponentAttemptKind kind) =>
+      switch (kind) {
+        WordComponentAttemptKind.initial => _ComponentAttemptKind.initial,
+        WordComponentAttemptKind.repair => _ComponentAttemptKind.repair,
+        WordComponentAttemptKind.freshRetry => _ComponentAttemptKind.freshRetry,
+      };
 
   void _recordWordRepair(
     int index,
@@ -1734,6 +1992,22 @@ class _SchedulerRun {
 
   static String _normalizeHeadword(String headword) {
     return headword.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+  }
+
+  /// Releases a reservation only when no completed word still owns it.
+  void _releaseHeadwordReservation(String headword) {
+    final normalized = _normalizeHeadword(headword);
+    if (normalized.isEmpty) {
+      return;
+    }
+    for (final checkpoint in _checkpoints.values) {
+      for (final word in checkpoint.reviewedDraft?.reviewed.words ?? const []) {
+        if (_normalizeHeadword(word.headword) == normalized) {
+          return;
+        }
+      }
+    }
+    _reservedHeadwords.remove(normalized);
   }
 
   List<GenerationWordCheckpoint> _wordStatesWithoutRetryTimes(
@@ -1799,7 +2073,11 @@ class _SchedulerRun {
     }
   }
 
-  Future<void> _handleFailure(int index, _ChunkFailure failure) async {
+  Future<void> _handleFailure(
+    int index,
+    _ChunkFailure failure, {
+    bool waitForCoordinator = true,
+  }) async {
     if (failure.cancelled) {
       _cancelled = true;
       _schedulingBlocked = true;
@@ -1819,7 +2097,11 @@ class _SchedulerRun {
       return;
     }
     if (failure.autoRetryEligible) {
-      await _scheduleAutomaticRetry(index, failure);
+      await _scheduleAutomaticRetry(
+        index,
+        failure,
+        waitForCoordinator: waitForCoordinator,
+      );
       return;
     }
     _paused = true;
@@ -1835,7 +2117,11 @@ class _SchedulerRun {
     _emit();
   }
 
-  Future<void> _scheduleAutomaticRetry(int index, _ChunkFailure failure) async {
+  Future<void> _scheduleAutomaticRetry(
+    int index,
+    _ChunkFailure failure, {
+    bool waitForCoordinator = true,
+  }) async {
     final cycle = _retryCycle ??= _RetryCycle();
     cycle.indices.add(index);
     _schedulingBlocked = true;
@@ -1850,6 +2136,7 @@ class _SchedulerRun {
     // segment-level for the extraction call; the chunk-level fields stay as
     // the persisted retry-cycle bookkeeping either way.
     final wordIndex = failure.wordIndex;
+    final component = _componentForCallCategory(failure.callCategory);
     _replaceCheckpoint(
       index,
       _copyCheckpoint(
@@ -1863,9 +2150,27 @@ class _SchedulerRun {
                 for (var i = 0; i < checkpoint.wordStates.length; i++)
                   i == wordIndex
                       ? checkpoint.wordStates[i].copyWith(
-                          networkAutoRetriesUsed:
-                              checkpoint.wordStates[i].networkAutoRetriesUsed +
-                              1,
+                          networkAutoRetriesUsed: component == null
+                              ? checkpoint
+                                      .wordStates[i]
+                                      .networkAutoRetriesUsed +
+                                  1
+                              : checkpoint.wordStates[i].networkAutoRetriesUsed,
+                          componentNetworkAutoRetriesUsed: component == null
+                              ? checkpoint.wordStates[i]
+                                  .componentNetworkAutoRetriesUsed
+                              : {
+                                  ...checkpoint
+                                      .wordStates[i]
+                                      .componentNetworkAutoRetriesUsed,
+                                  component:
+                                      (checkpoint
+                                              .wordStates[i]
+                                              .componentNetworkAutoRetriesUsed[
+                                          component] ??
+                                      0) +
+                                      1,
+                                },
                           failure: failureDetail,
                           nextAutoRetryAt: nextRetryAt,
                         )
@@ -1887,7 +2192,7 @@ class _SchedulerRun {
     if (!cycle.coordinatorStarted) {
       cycle.coordinatorStarted = true;
       await _coordinateRetryCycle(cycle);
-    } else {
+    } else if (waitForCoordinator) {
       await cycle.done.future;
     }
   }
@@ -2006,6 +2311,10 @@ class _SchedulerRun {
       if (chunkFailure.cancelled) {
         _cancelled = true;
         _schedulingBlocked = true;
+        return;
+      }
+      if (chunkFailure.autoRetryEligible) {
+        await _handleFailure(index, chunkFailure, waitForCoordinator: false);
         return;
       }
       final pausedIndices = {..._retryingIndices};
@@ -2295,6 +2604,7 @@ class _SchedulerRun {
     int? extractNetworkAutoRetriesUsed,
     ChunkRepairCheckpoint? extractRepair,
     bool clearExtractRepair = false,
+    int? extractRepairResumeCount,
   }) {
     return GenerationChunkCheckpoint(
       index: checkpoint.index,
@@ -2319,6 +2629,8 @@ class _SchedulerRun {
       extractRepair: clearExtractRepair
           ? null
           : (extractRepair ?? checkpoint.extractRepair),
+      extractRepairResumeCount:
+          extractRepairResumeCount ?? checkpoint.extractRepairResumeCount,
     );
   }
 
@@ -2500,6 +2812,7 @@ class _ChunkFailure implements Exception {
     required this.failure,
     this.autoRetryEligible = false,
     this.wordIndex,
+    this.callCategory,
   }) : cancelled = false;
 
   const _ChunkFailure.cancelled()
@@ -2507,6 +2820,7 @@ class _ChunkFailure implements Exception {
       failure = null,
       autoRetryEligible = false,
       wordIndex = null,
+      callCategory = null,
       cancelled = true;
 
   final LearningGenerationFailureKind kind;
@@ -2516,6 +2830,7 @@ class _ChunkFailure implements Exception {
   /// Word index when the failure belongs to one word of the two-stage flow;
   /// null for extraction-stage (segment-level) failures.
   final int? wordIndex;
+  final GenerationCallCategory? callCategory;
   final bool cancelled;
 }
 
@@ -2541,9 +2856,11 @@ class _StageFailure implements Exception {
     required this.error,
     required this.stage,
     this.wordIndex,
+    this.callCategory,
   });
 
   final LearningGenerationException error;
   final LearningGenerationStage stage;
   final int? wordIndex;
+  final GenerationCallCategory? callCategory;
 }
