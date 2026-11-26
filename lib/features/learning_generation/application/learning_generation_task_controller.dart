@@ -1559,19 +1559,7 @@ class LearningGenerationTaskController
     LearningGenerationTaskSnapshot snapshot,
     LearningContentFile file,
   ) {
-    final completed = [...snapshot.completedChunks]
-      ..sort((left, right) => left.index.compareTo(right.index));
-    return LearningGenerationDraft(
-      source: snapshot.source!,
-      chunks: snapshot.chunks,
-      reviewedChunks: completed
-          .map((chunk) => chunk.draft)
-          .toList(growable: false),
-      file: file,
-      notices: snapshot.notices,
-      wordChunkIndex: snapshot.wordChunkIndex,
-      reviewChangedCount: snapshot.reviewChangedCount,
-    );
+    return draftFromSnapshot(snapshot, file);
   }
 
   /// Recovers a finalization failure into a resumable paused state.

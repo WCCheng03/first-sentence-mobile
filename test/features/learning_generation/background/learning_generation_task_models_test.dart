@@ -738,6 +738,36 @@ void main() {
     expect(decodedChunk.reason, 'extractionInvalid');
   });
 
+  test('task draft keeps safe skipped-unit metadata for confirmation UI', () {
+    final snapshot = testTaskSnapshot().copyWith(
+      skippedWords: const [
+        SkippedGeneratedWord(
+          headword: 'commute',
+          chunkIndex: 1,
+          stage: LearningGenerationStage.generating,
+          reason: WordSkipReason.coreInvalid,
+        ),
+      ],
+      skippedChunks: const [
+        SkippedGeneratedChunk(
+          chunkIndex: 2,
+          stage: LearningGenerationStage.extracting,
+          reason: 'extractionInvalid',
+        ),
+      ],
+    );
+
+    final draft = draftFromSnapshot(
+      snapshot,
+      const LearningContentFile(packs: []),
+    );
+
+    expect(draft.skippedWords.single.headword, 'commute');
+    expect(draft.skippedWords.single.reason, WordSkipReason.coreInvalid);
+    expect(draft.skippedChunks.single.chunkIndex, 2);
+    expect(draft.skippedChunks.single.reason, 'extractionInvalid');
+  });
+
   test('structured output mode cache survives JSON round trip', () {
     final snapshot = testTaskSnapshot().copyWith(
       structuredOutputModes: const {

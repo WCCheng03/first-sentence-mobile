@@ -21,6 +21,7 @@ enum LearningGenerationFailureKind {
   importFailed,
   cancelled,
   taskStartFailed,
+  insufficientGeneratedWords,
   unknown,
 }
 
@@ -48,6 +49,8 @@ String learningGenerationSafeMessage(LearningGenerationFailureKind kind) {
     LearningGenerationFailureKind.importFailed => '学习资料导入失败，请稍后重试',
     LearningGenerationFailureKind.cancelled => '已取消',
     LearningGenerationFailureKind.taskStartFailed => '任务启动失败，请重试',
+    LearningGenerationFailureKind.insufficientGeneratedWords =>
+      '生成词数不足一半，任务已暂停；请重试或选择其他资料',
     LearningGenerationFailureKind.unknown => '发生未知错误，请稍后重试',
   };
 }

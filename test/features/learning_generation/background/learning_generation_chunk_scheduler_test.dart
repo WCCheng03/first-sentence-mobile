@@ -755,7 +755,11 @@ void main() {
 
       expect(secondGenerator.coreRepairCalls, 1);
       expect(secondGenerator.coreAttempts, 2);
-      expect(pausedTwice.phase, LearningGenerationTaskPhase.awaitingMerge);
+      expect(pausedTwice.phase, LearningGenerationTaskPhase.paused);
+      expect(
+        pausedTwice.failureKind,
+        LearningGenerationFailureKind.insufficientGeneratedWords,
+      );
       expect(
         pausedTwice.skippedWords.single.reason,
         WordSkipReason.coreInvalid,
@@ -779,7 +783,11 @@ void main() {
       );
 
       expect(thirdGenerator.coreAttempts, 0);
-      expect(recovered.phase, LearningGenerationTaskPhase.awaitingMerge);
+      expect(recovered.phase, LearningGenerationTaskPhase.paused);
+      expect(
+        recovered.failureKind,
+        LearningGenerationFailureKind.insufficientGeneratedWords,
+      );
       expect(
         recovered.chunkCheckpoints[0].wordStates.single.repairContexts,
         isEmpty,
@@ -1867,7 +1875,7 @@ void main() {
     );
   });
 
-  test('extraction with zero words completes chunk with empty draft', () async {
+  test('extraction with zero words pauses below the minimum gate', () async {
     final generator = _TestGenerator(extractions: {0: _extractionWith([])});
 
     final result = await scheduler.run(
@@ -1879,7 +1887,12 @@ void main() {
       cancelToken: CancelToken(),
     );
 
-    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(result.phase, LearningGenerationTaskPhase.paused);
+    expect(
+      result.failureKind,
+      LearningGenerationFailureKind.insufficientGeneratedWords,
+    );
+    expect(result.readyFileJson, isNull);
     expect(generator.extractCalls, 1);
     expect(generator.generateWordCalls, 0);
     expect(generator.reviewWordCalls, 0);
@@ -2009,7 +2022,7 @@ void main() {
     },
   );
 
-  test('all skipped words persist a skipped chunk', () async {
+  test('all skipped words pause below the minimum gate', () async {
     final generator = _TestGenerator()..alwaysFailCoreFor = 'alpha';
 
     final result = await scheduler.run(
@@ -2025,7 +2038,62 @@ void main() {
     expect(result.skippedChunks.single.chunkIndex, 0);
     expect(result.skippedChunks.single.reason, 'coreInvalid');
     expect(result.completedChunks.single.draft.reviewed.words, isEmpty);
-    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(result.phase, LearningGenerationTaskPhase.paused);
+    expect(
+      result.failureKind,
+      LearningGenerationFailureKind.insufficientGeneratedWords,
+    );
+    expect(result.readyFileJson, isNull);
+  });
+
+  test(
+    'one skipped word still completes when half the words are generated',
+    () async {
+      final generator = _TestGenerator()..alwaysFailCoreFor = 'alpha';
+      final cancelToken = CancelToken();
+
+      final result = await scheduler.run(
+        snapshot: _snapshot(total: 1, extractedWords: ['alpha', 'beta']),
+        generator: generator,
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: cancelToken,
+      );
+
+      expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+      expect(result.skippedWords, hasLength(1));
+      expect(result.progress.completedWords, 1);
+      expect(result.progress.totalWords, 2);
+    },
+  );
+
+  test('below half the scheduled words pauses without a sparse pack', () async {
+    final generator = _TestGenerator()
+      ..alwaysFailCoreWords = {'alpha', 'beta', 'gamma'};
+    final cancelToken = CancelToken();
+
+    final result = await scheduler.run(
+      snapshot: _snapshot(
+        total: 1,
+        extractedWords: ['alpha', 'beta', 'gamma', 'delta'],
+      ),
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: cancelToken,
+    );
+
+    expect(result.phase, LearningGenerationTaskPhase.paused);
+    expect(
+      result.failureKind,
+      LearningGenerationFailureKind.insufficientGeneratedWords,
+    );
+    expect(result.readyFileJson, isNull);
+    expect(result.skippedWords, hasLength(3));
+    expect(result.progress.completedWords, 1);
+    expect(result.progress.totalWords, 4);
   });
 
   test(
@@ -2473,6 +2541,7 @@ class _TestGenerator implements ComponentChunkGenerator {
   WordReviewVerdict reviewVerdict = WordReviewVerdict.ok;
 
   String? alwaysFailCoreFor;
+  Set<String> alwaysFailCoreWords = const {};
   bool rememberCoreToolCall = false;
 
   final List<int> started = [];
@@ -2855,7 +2924,8 @@ class _TestGenerator implements ComponentChunkGenerator {
     String headword,
     StructuredLlmFinishReason finishReason,
   ) {
-    if (alwaysFailCoreFor == headword) {
+    if (alwaysFailCoreFor == headword ||
+        alwaysFailCoreWords.contains(headword)) {
       return LearningGenerationException(
         LearningGenerationFailureKind.invalidJson,
         issues: const [

@@ -1,5 +1,6 @@
 import '../../local_learning/domain/learning_models.dart';
 import 'generated_pack_models.dart';
+import 'generation_gap_models.dart';
 import 'learning_material_chunker.dart';
 import 'learning_generation_errors.dart';
 import 'learning_material_models.dart';
@@ -22,10 +23,14 @@ class LearningGenerationDraft {
     required this.reviewChangedCount,
     this.failedChunkIndex,
     this.failureKind,
+    List<SkippedGeneratedWord> skippedWords = const [],
+    List<SkippedGeneratedChunk> skippedChunks = const [],
   }) : chunks = List.unmodifiable(chunks),
        reviewedChunks = List.unmodifiable(reviewedChunks),
        notices = List.unmodifiable(notices),
-       wordChunkIndex = Map.unmodifiable(wordChunkIndex);
+       wordChunkIndex = Map.unmodifiable(wordChunkIndex),
+       skippedWords = List.unmodifiable(skippedWords),
+       skippedChunks = List.unmodifiable(skippedChunks);
 
   /// Normalized source material the pack was generated from.
   final ExtractedLearningMaterial source;
@@ -54,6 +59,12 @@ class LearningGenerationDraft {
   /// Why [failedChunkIndex] failed; null for a fully successful run.
   final LearningGenerationFailureKind? failureKind;
 
+  /// Privacy-safe summaries of words that could not be generated.
+  final List<SkippedGeneratedWord> skippedWords;
+
+  /// Privacy-safe summaries of chunks that produced no usable words.
+  final List<SkippedGeneratedChunk> skippedChunks;
+
   /// Whether this draft stopped early on a retryable chunk failure.
   bool get hasFailedChunk => failedChunkIndex != null;
 
@@ -77,6 +88,8 @@ class LearningGenerationDraft {
       reviewChangedCount: reviewChangedCount,
       failedChunkIndex: failedChunkIndex,
       failureKind: failureKind,
+      skippedWords: skippedWords,
+      skippedChunks: skippedChunks,
     );
   }
 
@@ -93,6 +106,8 @@ class LearningGenerationDraft {
       reviewChangedCount: reviewChangedCount,
       failedChunkIndex: failedChunkIndex,
       failureKind: failureKind,
+      skippedWords: skippedWords,
+      skippedChunks: skippedChunks,
     );
   }
 }

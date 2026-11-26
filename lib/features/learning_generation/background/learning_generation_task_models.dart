@@ -16,6 +16,7 @@ import '../domain/generation_retry_policy.dart';
 import '../domain/validation_issue_counts.dart';
 import '../domain/generated_pack_models.dart';
 import '../domain/learning_generation_errors.dart';
+import '../domain/learning_generation_draft.dart';
 import '../domain/learning_material_chunker.dart';
 import '../domain/learning_material_models.dart';
 import '../domain/reviewed_chunk_draft.dart';
@@ -1741,5 +1742,31 @@ ChunkWordDraft? _chunkWordFromJson(Map<String, Object?> json) {
     reading: _stringOrNull(readingRaw),
     partOfSpeech: _stringOrNull(partOfSpeechRaw),
     examples: _examplesFromJson(rawExamples),
+  );
+}
+
+/// Builds the confirmation draft from a persisted task snapshot and its
+/// validated file.
+///
+/// Only fixed, privacy-safe skip metadata is copied into the draft; raw
+/// repair context remains in the encrypted task snapshot.
+LearningGenerationDraft draftFromSnapshot(
+  LearningGenerationTaskSnapshot snapshot,
+  LearningContentFile file,
+) {
+  final completed = [...snapshot.completedChunks]
+    ..sort((left, right) => left.index.compareTo(right.index));
+  return LearningGenerationDraft(
+    source: snapshot.source!,
+    chunks: snapshot.chunks,
+    reviewedChunks: completed
+        .map((chunk) => chunk.draft)
+        .toList(growable: false),
+    file: file,
+    notices: snapshot.notices,
+    wordChunkIndex: snapshot.wordChunkIndex,
+    reviewChangedCount: snapshot.reviewChangedCount,
+    skippedWords: snapshot.skippedWords,
+    skippedChunks: snapshot.skippedChunks,
   );
 }

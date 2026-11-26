@@ -241,6 +241,29 @@ class _SchedulerRun {
       return _finishPaused();
     }
 
+    // The minimum gate is applied only after every run unit has settled, so
+    // one slow chunk cannot make a partial result look complete. A sparse
+    // pack is paused instead of finalized; completed checkpoints and safe gap
+    // metadata stay in the snapshot for a later retry.
+    final progress = _buildProgress();
+    if (progress.completedWords == 0 ||
+        progress.completedWords * 2 < progress.totalWords) {
+      _paused = true;
+      _schedulingBlocked = true;
+      _failureKind = LearningGenerationFailureKind.insufficientGeneratedWords;
+      _current = _current.copyWith(
+        phase: LearningGenerationTaskPhase.paused,
+        runningChunkIndices: const {},
+        failedChunkIndices: const {},
+        failureKind: _failureKind,
+        clearReadyFile: true,
+        progress: progress,
+      );
+      await _persist();
+      _emit();
+      return _current;
+    }
+
     _activeIndices.clear();
     _retryingIndices.clear();
     _nextAutoRetryAt = null;

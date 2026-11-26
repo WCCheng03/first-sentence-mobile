@@ -116,6 +116,10 @@ class GenerationFailure {
         category: GenerationFailureCategory.import,
         action: GenerationFailureAction.retryNow,
       ),
+      LearningGenerationFailureKind.insufficientGeneratedWords => (
+        category: GenerationFailureCategory.output,
+        action: GenerationFailureAction.retryNow,
+      ),
       LearningGenerationFailureKind.cancelled => (
         category: GenerationFailureCategory.cancelled,
         action: GenerationFailureAction.none,
