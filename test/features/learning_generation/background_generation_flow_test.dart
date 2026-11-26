@@ -18,22 +18,26 @@ import 'package:first_sentence_mobile/features/learning_generation/application/l
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_task_providers.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/generated_draft_store.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/learning_generation_background_handler.dart';
+import 'package:first_sentence_mobile/features/learning_generation/background/in_process_learning_generation_background_service.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/learning_generation_task_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/learning_generation_task_store.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_generation_service.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/chunk_draft_models.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/chunk_draft_decoder.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_editor.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_merger.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_prompts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/reviewed_chunk_draft.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/learning_generation_task_progress_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
@@ -503,6 +507,119 @@ void main() {
       '/home',
     );
   });
+
+  test('v2 completed work resumes through the real scheduler', () async {
+    final resumeStore = _V2JsonTaskStore();
+    final llm = ResilientScriptedLlmClient(
+      resilientComponentResults(words: const [ResilientWordScript('second')]),
+    );
+    final executor = ScriptedTaskRunnerExecutor(
+      store: resumeStore,
+      reader: FakeLearningMaterialReader(
+        extracted: fakeExtractedMaterial(_source().text),
+      ),
+      generatorFactory: (model, apiKey, outputModes) =>
+          LearningMaterialGenerator(
+            llm: llm,
+            space: SpaceId.guest(),
+            prompts: const LearningMaterialPrompts(),
+            decoder: const ChunkDraftDecoder(),
+            outputModes: outputModes,
+          ),
+    );
+    final resumeBackground = InProcessLearningGenerationBackgroundService(
+      executor: executor,
+      taskStore: resumeStore,
+    );
+    addTearDown(resumeBackground.dispose);
+    final resumeGeneration = _FlowGenerationController(db);
+    final resumeContainer = ProviderContainer(
+      overrides: [
+        learningGenerationTaskStoreProvider.overrideWithValue(resumeStore),
+        learningGenerationDraftStoreProvider.overrideWithValue(
+          _MemoryGeneratedDraftStore(),
+        ),
+        learningGenerationBackgroundServiceProvider.overrideWithValue(
+          resumeBackground,
+        ),
+        learningGenerationBackgroundEnabledProvider.overrideWithValue(true),
+        libraryRepositoryProvider.overrideWithValue(
+          resumeGeneration.fakeLibrary,
+        ),
+        learningGenerationControllerProvider.overrideWith(
+          (ref) => resumeGeneration,
+        ),
+        learningClockProvider.overrideWithValue(clock),
+      ],
+    );
+    addTearDown(resumeContainer.dispose);
+
+    final running = _runningSnapshot();
+    final v2Json = running.toJson()..['schemaVersion'] = 2;
+    for (final key in const [
+      'structuredOutputModes',
+      'skippedWords',
+      'skippedChunks',
+    ]) {
+      v2Json.remove(key);
+    }
+    v2Json['progress'] = <String, Object?>{
+      ...running.progress.toJson(),
+      'completedWords': 1,
+      'totalWords': 1,
+    };
+    final decodedV2 = LearningGenerationTaskSnapshot.fromJson(v2Json);
+    expect(v2Json['schemaVersion'], 2);
+    expect(decodedV2.progress.completedWords, 1);
+    expect(decodedV2.progress.totalWords, 1);
+    expect(
+      decodedV2.chunkCheckpoints.any(
+        (checkpoint) => checkpoint.wordStates.any(
+          (state) => state.status == GenerationWordStatus.completed,
+        ),
+      ),
+      isTrue,
+    );
+    resumeStore.rawSnapshot = v2Json;
+
+    final resumeController = resumeContainer.read(
+      learningGenerationTaskControllerProvider.notifier,
+    );
+    await resumeController.bootstrap();
+
+    expect(resumeController.state.snapshot!.schemaVersion, 3);
+    expect(resumeController.state.snapshot!.completedChunks.single.index, 0);
+    expect(
+      resumeController.state.snapshot!.chunkCheckpoints.any(
+        (checkpoint) => checkpoint.wordStates.any(
+          (state) => state.status == GenerationWordStatus.completed,
+        ),
+      ),
+      isTrue,
+    );
+
+    await _waitUntil(
+      () =>
+          resumeController.state.snapshot?.phase ==
+              LearningGenerationTaskPhase.ready ||
+          resumeController.state.snapshot?.phase ==
+              LearningGenerationTaskPhase.failed,
+    );
+
+    expect(
+      resumeController.state.snapshot?.phase,
+      LearningGenerationTaskPhase.ready,
+      reason:
+          'task=${resumeController.state.snapshot?.phase} '
+          'failure=${resumeController.state.snapshot?.failureKind}',
+    );
+    final words = resumeGeneration.state.draft!.file.packs.single.words
+        .map((word) => word.headword)
+        .toList();
+    expect(words, containsAll(['word0', 'second']));
+    await resumeController.flushDraft();
+    await resumeController.closeDraftAutosave();
+  });
 }
 
 GoRouter _flowRouter({
@@ -754,6 +871,25 @@ class _FlowBackgroundService extends FakeLearningGenerationBackgroundService {
     if (failStarts) {
       throw StateError('Injected service start failure.');
     }
+  }
+}
+
+class _V2JsonTaskStore extends FakeLearningGenerationTaskStore {
+  Map<String, Object?>? rawSnapshot;
+
+  @override
+  Future<LearningGenerationTaskSnapshot?> readSnapshot() async {
+    final raw = rawSnapshot;
+    if (raw != null) {
+      return LearningGenerationTaskSnapshot.fromJson(raw);
+    }
+    return super.readSnapshot();
+  }
+
+  @override
+  Future<void> writeSnapshot(LearningGenerationTaskSnapshot snapshot) async {
+    rawSnapshot = snapshot.toJson();
+    await super.writeSnapshot(snapshot);
   }
 }
 

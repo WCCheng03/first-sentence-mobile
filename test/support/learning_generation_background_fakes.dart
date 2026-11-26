@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -23,6 +24,8 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
+
+import 'learning_generation_fakes.dart';
 
 LearningGenerationTaskSnapshot fakeTaskSnapshot({
   LearningGenerationTaskPhase phase = LearningGenerationTaskPhase.running,
@@ -445,5 +448,172 @@ class _NoopReader implements LearningMaterialReader {
     throw LearningGenerationException(
       LearningGenerationFailureKind.unsupportedFile,
     );
+  }
+}
+
+/// Scripted structured client whose queue can be extended for backfill runs.
+class ResilientScriptedLlmClient implements StructuredLlmClient {
+  ResilientScriptedLlmClient(this._results);
+
+  final List<StructuredLlmResult> _results;
+
+  int calls = 0;
+  final List<List<LlmMessage>> messages = [];
+  final List<LlmJsonSchema> schemas = [];
+
+  List<LlmMessage> get lastMessages => messages.last;
+
+  void enqueue(List<StructuredLlmResult> next) => _results.addAll(next);
+
+  @override
+  Future<StructuredLlmResult> completeStructured({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    required LlmJsonSchema schema,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+  }) async {
+    calls++;
+    this.messages.add(List<LlmMessage>.unmodifiable(messages));
+    schemas.add(schema);
+    if (_results.isEmpty) {
+      throw StateError('ResilientScriptedLlmClient has no queued result.');
+    }
+    onCall?.call(StructuredLlmCallKind.primary);
+    return _results.removeAt(0);
+  }
+}
+
+/// Small-contract outcome for one component attempt in an end-to-end script.
+enum ResilientOutputFormat { valid, invalidJson, schemaInvalid }
+
+/// Per-word failure script consumed by [resilientComponentResults].
+class ResilientWordScript {
+  const ResilientWordScript(
+    this.headword, {
+    this.core = const [],
+    this.questions = const [],
+  });
+
+  final String headword;
+  final List<ResilientOutputFormat> core;
+  final List<ResilientOutputFormat> questions;
+
+  bool get coreSkipped =>
+      core.isNotEmpty && core.last != ResilientOutputFormat.valid;
+  bool get questionsSkipped =>
+      questions.isNotEmpty && questions.last != ResilientOutputFormat.valid;
+}
+
+/// Builds ordered model responses for the real component scheduler.
+///
+/// A word runs core attempts, question attempts and a final review. A
+/// `[invalidJson, invalidJson, schemaInvalid]` ladder is consumed as
+/// initial -> targeted repair -> fresh retry and ends in a skip.
+List<StructuredLlmResult> resilientComponentResults({
+  required List<ResilientWordScript> words,
+  bool includeExtraction = true,
+}) {
+  final results = <StructuredLlmResult>[];
+  if (includeExtraction) {
+    results.add(
+      StructuredLlmResult(
+        value: <String, Object?>{
+          'title': '旅行选词',
+          'description': '从资料提取的学习词表',
+          'language': const <String, Object?>{
+            'code': 'en',
+            'name': '英语',
+            'nativeName': 'English',
+          },
+          'words': [
+            for (final word in words)
+              <String, Object?>{
+                'headword': word.headword,
+                'senseHint': null,
+                'formHint': null,
+              },
+          ],
+        },
+        rawText: '{}',
+      ),
+    );
+  }
+
+  for (final word in words) {
+    final coreFormats = word.core.isEmpty
+        ? const <ResilientOutputFormat>[ResilientOutputFormat.valid]
+        : word.core;
+    for (final format in coreFormats) {
+      results.add(_coreResult(word.headword, format));
+    }
+    if (word.coreSkipped) {
+      continue;
+    }
+
+    final questionFormats = word.questions.isEmpty
+        ? const <ResilientOutputFormat>[ResilientOutputFormat.valid]
+        : word.questions;
+    for (final format in questionFormats) {
+      results.add(_questionResult(word.headword, format));
+    }
+    if (word.questionsSkipped) {
+      continue;
+    }
+
+    results.add(
+      StructuredLlmResult(
+        value: <String, Object?>{'verdict': 'ok', 'findings': const []},
+        rawText: '{}',
+      ),
+    );
+  }
+  return results;
+}
+
+StructuredLlmResult _coreResult(String headword, ResilientOutputFormat format) {
+  final validWord =
+      (oneWordChunkMap(headword: headword)['words']! as List).single
+          as Map<String, Object?>;
+  final core = <String, Object?>{
+    for (final entry in validWord.entries)
+      if (entry.key != 'questions') entry.key: entry.value,
+  };
+  return _resultFor(
+    core,
+    format,
+    invalidValue: <String, Object?>{'headword': headword},
+  );
+}
+
+StructuredLlmResult _questionResult(
+  String headword,
+  ResilientOutputFormat format,
+) {
+  final validWord =
+      (oneWordChunkMap(headword: headword)['words']! as List).single
+          as Map<String, Object?>;
+  return _resultFor(
+    <String, Object?>{'questions': validWord['questions']},
+    format,
+    invalidValue: <String, Object?>{'questions': const <String>[]},
+  );
+}
+
+StructuredLlmResult _resultFor(
+  Map<String, Object?> valid,
+  ResilientOutputFormat format, {
+  required Map<String, Object?> invalidValue,
+}) {
+  switch (format) {
+    case ResilientOutputFormat.valid:
+      return StructuredLlmResult(value: valid, rawText: '{}');
+    case ResilientOutputFormat.invalidJson:
+      return const StructuredLlmResult(value: null, rawText: '{"unclosed":');
+    case ResilientOutputFormat.schemaInvalid:
+      return StructuredLlmResult(
+        value: invalidValue,
+        rawText: jsonEncode(invalidValue),
+      );
   }
 }

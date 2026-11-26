@@ -22,6 +22,7 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/genera
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_prompts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/in_process_learning_generation_background_service.dart';
+import 'package:first_sentence_mobile/features/learning_generation/presentation/generated_pack_confirm_screen.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/learning_generation_task_progress_screen.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/learning_material_source_screen.dart';
 import 'package:first_sentence_mobile/core/io/learning_material_file_gateway.dart';
@@ -259,4 +260,274 @@ void main() {
     expect(controller.state.draft, isNotNull);
     expect(controller.state.draft!.file.packs.single.words, isNotEmpty);
   });
+
+  testWidgets('one malformed word does not block the rest of the pack', (
+    tester,
+  ) async {
+    final harness = await _runResilientGeneration(
+      tester,
+      words: const [
+        ResilientWordScript(
+          'commute',
+          core: [
+            ResilientOutputFormat.invalidJson,
+            ResilientOutputFormat.invalidJson,
+            ResilientOutputFormat.schemaInvalid,
+          ],
+        ),
+        ResilientWordScript('reservation'),
+      ],
+    );
+
+    expect(find.byType(GeneratedPackConfirmScreen), findsOneWidget);
+    expect(find.text('已跳过 1 个词'), findsOneWidget);
+    expect(find.text('commute'), findsNothing);
+    expect(find.text('reservation'), findsOneWidget);
+    expect(harness.taskStore.snapshot!.skippedWords.single.headword, 'commute');
+  });
+
+  testWidgets(
+    'invalidJson and schemaInvalid recover through component ladder',
+    (tester) async {
+      final harness = await _runResilientGeneration(
+        tester,
+        words: const [
+          ResilientWordScript(
+            'commute',
+            core: [
+              ResilientOutputFormat.invalidJson,
+              ResilientOutputFormat.valid,
+            ],
+          ),
+          ResilientWordScript(
+            'reservation',
+            core: [
+              ResilientOutputFormat.invalidJson,
+              ResilientOutputFormat.invalidJson,
+              ResilientOutputFormat.valid,
+            ],
+          ),
+          ResilientWordScript(
+            'station',
+            questions: [
+              ResilientOutputFormat.schemaInvalid,
+              ResilientOutputFormat.valid,
+            ],
+          ),
+        ],
+      );
+
+      expect(find.byType(GeneratedPackConfirmScreen), findsOneWidget);
+      expect(find.byKey(const Key('skipped-words-banner')), findsNothing);
+      expect(find.text('commute'), findsOneWidget);
+      expect(find.text('reservation'), findsOneWidget);
+      expect(find.text('station'), findsOneWidget);
+      expect(harness.taskStore.snapshot!.skippedWords, isEmpty);
+      final prompts = harness.llm.messages
+          .map(
+            (messages) => messages.map((message) => message.content).join('\n'),
+          )
+          .join('\n');
+      expect(prompts, contains('<validation_errors>'));
+      expect(prompts, contains('{"unclosed":'));
+    },
+  );
+
+  testWidgets('below-threshold generation can be backfilled from progress', (
+    tester,
+  ) async {
+    final harness = await _runResilientGeneration(
+      tester,
+      words: const [
+        ResilientWordScript(
+          'reservation',
+          core: [
+            ResilientOutputFormat.invalidJson,
+            ResilientOutputFormat.invalidJson,
+            ResilientOutputFormat.schemaInvalid,
+          ],
+        ),
+        ResilientWordScript(
+          'station',
+          core: [
+            ResilientOutputFormat.schemaInvalid,
+            ResilientOutputFormat.schemaInvalid,
+            ResilientOutputFormat.invalidJson,
+          ],
+        ),
+        ResilientWordScript(
+          'ticket',
+          core: [
+            ResilientOutputFormat.invalidJson,
+            ResilientOutputFormat.schemaInvalid,
+            ResilientOutputFormat.invalidJson,
+          ],
+        ),
+        ResilientWordScript('commute'),
+      ],
+    );
+
+    expect(find.textContaining('生成词数不足一半，任务已暂停'), findsOneWidget);
+    expect(find.textContaining('3 个词、0 段未纳入资料包'), findsOneWidget);
+
+    await _tapAndRecoverBackfill(
+      tester,
+      harness,
+      words: const [
+        ResilientWordScript('reservation'),
+        ResilientWordScript('station'),
+        ResilientWordScript('ticket'),
+      ],
+    );
+
+    expect(find.byType(GeneratedPackConfirmScreen), findsOneWidget);
+    expect(find.text('reservation'), findsOneWidget);
+    expect(find.text('station'), findsOneWidget);
+    expect(find.text('ticket'), findsOneWidget);
+    expect(find.byKey(const Key('skipped-words-banner')), findsNothing);
+  });
+}
+
+class _ResilientHarness {
+  _ResilientHarness({required this.llm, required this.taskStore});
+
+  final ResilientScriptedLlmClient llm;
+  final FakeLearningGenerationTaskStore taskStore;
+}
+
+Future<_ResilientHarness> _runResilientGeneration(
+  WidgetTester tester, {
+  required List<ResilientWordScript> words,
+}) async {
+  useTallSurface(tester);
+  final db = AppDatabase.forTesting(NativeDatabase.memory());
+  addTearDown(db.close);
+  final library = LearningLibraryRepository(db);
+  final file = PickedDeviceFile(
+    fileName: 'notes.txt',
+    bytes: Uint8List.fromList(
+      utf8.encode(words.map((word) => word.headword).join(' ')),
+    ),
+  );
+  final llm = ResilientScriptedLlmClient(
+    resilientComponentResults(words: words),
+  );
+  final service = LearningGenerationService(
+    reader: DefaultLearningMaterialReader(),
+    chunker: const LearningMaterialChunker(targetChars: 1000),
+    generator: LearningMaterialGenerator(
+      llm: llm,
+      space: SpaceId.guest(),
+      prompts: const LearningMaterialPrompts(),
+      decoder: const ChunkDraftDecoder(),
+    ),
+    merger: GeneratedPackMerger(library: library),
+    uuid: SequentialUuid(),
+    clock: FixedLearningClock(DateTime.utc(2026, 10, 28)),
+  );
+  final controller = LearningGenerationController(
+    service: service,
+    library: library,
+    onLibraryChanged: () {},
+  );
+  final taskStore = FakeLearningGenerationTaskStore();
+  final draftStore = InMemoryGeneratedDraftStore();
+  final background = InProcessLearningGenerationBackgroundService(
+    executor: ScriptedTaskRunnerExecutor(
+      store: taskStore,
+      reader: DefaultLearningMaterialReader(),
+      generatorFactory: (model, apiKey, outputModes) =>
+          LearningMaterialGenerator(
+            llm: llm,
+            space: SpaceId.guest(),
+            prompts: const LearningMaterialPrompts(),
+            decoder: const ChunkDraftDecoder(),
+            outputModes: outputModes,
+          ),
+    ),
+    taskStore: taskStore,
+  );
+  addTearDown(background.dispose);
+  final router = GoRouter(
+    initialLocation: '/learning/generate',
+    routes: [
+      GoRoute(
+        path: '/learning/generate',
+        builder: (_, __) => const LearningMaterialSourceScreen(),
+      ),
+      GoRoute(
+        path: '/learning/generate/progress',
+        builder: (_, __) => const LearningGenerationTaskProgressScreen(),
+      ),
+      GoRoute(
+        path: '/learning/generate/confirm',
+        builder: (_, __) => const GeneratedPackConfirmScreen(),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        libraryRepositoryProvider.overrideWithValue(library),
+        learningGenerationServiceProvider.overrideWithValue(service),
+        learningMaterialFileGatewayProvider.overrideWithValue(
+          _FixedTxtGateway(file),
+        ),
+        learningGuestLlmProfileProvider.overrideWith((ref) async => _profile()),
+        learningCatalogLanguagesProvider.overrideWith(
+          (ref) => Stream.value(const <LearningLanguage>[
+            LearningLanguage(code: 'en', name: '英语', nativeName: 'English'),
+          ]),
+        ),
+        learningGenerationTaskStoreProvider.overrideWithValue(taskStore),
+        learningGenerationDraftStoreProvider.overrideWithValue(draftStore),
+        learningGenerationBackgroundServiceProvider.overrideWith(
+          (ref) => background,
+        ),
+        learningGenerationControllerProvider.overrideWith((ref) => controller),
+      ],
+      child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('pick-learning-material')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('开始生成'));
+  await _pumpUntilResilient(
+    tester,
+    () =>
+        find.byType(GeneratedPackConfirmScreen).evaluate().isNotEmpty ||
+        find.textContaining('生成词数不足一半，任务已暂停').evaluate().isNotEmpty,
+  );
+  await tester.pump(const Duration(milliseconds: 600));
+  return _ResilientHarness(llm: llm, taskStore: taskStore);
+}
+
+Future<void> _tapAndRecoverBackfill(
+  WidgetTester tester,
+  _ResilientHarness harness, {
+  required List<ResilientWordScript> words,
+}) async {
+  harness.llm.enqueue(
+    resilientComponentResults(words: words, includeExtraction: false),
+  );
+  await tester.tap(find.byKey(const Key('retry-skipped-words')));
+  await _pumpUntilResilient(
+    tester,
+    () => find.byType(GeneratedPackConfirmScreen).evaluate().isNotEmpty,
+  );
+  await tester.pump(const Duration(milliseconds: 600));
+}
+
+Future<void> _pumpUntilResilient(
+  WidgetTester tester,
+  bool Function() done, {
+  int steps = 80,
+}) async {
+  for (var step = 0; step < steps && !done(); step++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }

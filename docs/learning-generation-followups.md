@@ -4,6 +4,7 @@
 > 提示词全集见 [ai-learning-material-prompts.md](ai-learning-material-prompts.md)。
 > 2026-11-13：提示词优化（去版本标签 + 补齐解码器硬规则）已提交 `5bc79fc`。
 > 2026-11-13：本文件登记的 4 项待办全部处理完毕，逐项结论见第 2 节。
+> 2026-11-26：补充弹性生成后的指标口径；脚本化回归证明行为，不等于真实 provider 实测。
 
 ## 1. 已落地范围
 
@@ -45,10 +46,16 @@
 
 ### 口径定义
 
-- 主指标：**首次解码通过率** ≈ 1 − (各阶段 repair 调用数 ÷ 对应 primary 调用数)，按 `GenerationCallCounts` 的分类分别计算。
-- 辅助指标 A：`GenerationDiagnosticContext.failureKind` 中 `invalidJson` 与 `schemaInvalid` 的分布。
-- 辅助指标 B（新增）：四个 `validationIssue*` 诊断键，按类别看哪类校验错误触发 repair 最多。
-- 硬检查：7 套提示词的 system + user 全文不得匹配 `\bv[0-9]+\b`（回归测试 + 生成器双重保证）。
+- **首次解码通过率**（按组件族分别计算）：`1 − (repairCalls + freshRetryCalls) / primaryCalls`。组件族为 core 与 questions，分别使用 `wordCoreCalls` / `wordCoreRepairCalls` / `wordCoreFreshRetryCalls` 和 `wordQuestionsCalls` / `wordQuestionsRepairCalls` / `wordQuestionsFreshRetryCalls`。分母为 0 时不求该比率。`wordReviewCalls` 与 `wordReviewCorrectionCalls` 不并入该指标，避免把内容校对误记为格式恢复。
+- **定向修复成功率**：`repairRecoveredCount / (wordCoreRepairCalls + wordQuestionsRepairCalls)`。分子只计被接受的修复尝试；失败的修复、干净重试和 review 驱动的重生成都不计入。分母为 0 时不求该比率。
+- **干净重试成功率**：`freshRetryRecoveredCount / (wordCoreFreshRetryCalls + wordQuestionsFreshRetryCalls)`。分子只计被接受的干净重试；三次格式尝试均失败而跳过的词不计入。分母为 0 时不求该比率。
+- **最终可用率**：`wordCompletedCount / (wordCompletedCount + wordSkippedCount)`；50% 门槛另有实现口径 `completedWords * 2 >= scheduledWords`，在全部 run unit 结束后判定，低于门槛的 run 暂停且不生成稀疏资料包。两个分母含义不同，不可混用。
+- **截断率**：`outputTruncated` 是任务级布尔量，来自实际观察到的 `StructuredLlmResult.finishReason == length` 持久化计数 `outputTruncatedCount`；不能由 fresh-retry 调用数反推。
+- **跳过分布**：`wordSkippedCount` 与 `skipReasonTop`（`WordSkipReason` 固定类别，平局按枚举声明顺序）；`reviewUnavailableCount / wordCompletedCount` 表示已完成词中校对不可用的比例。
+- **校验问题分布**：`validationIssueTotal` / `validationIssueTop` / `validationIssueTopCount` / `validationIssueBreakdown` 只输出固定类别与计数，用于定位触发修复最多的校验规则，不输出错误文案、path、原文或模型输出。
+- **格式类别分布**：`GenerationDiagnosticContext.failureKind` 中 `invalidJson` 与 `schemaInvalid` 的分布；脚本回归会分别驱动两类输出，但分布数值仍需真实生成采集。
+- **模式摘要**：`structuredOutputMode` 与 `structuredOutputFallback*` 是任务级摘要，不表示该任务内每次调用都使用同一种模式。
+- 硬检查：12 套提示词的 system + user 全文不得匹配 `\bv[0-9]+\b`（回归测试 + 生成器双重保证）。
 - 静态基线：`learning_material_prompts_test.dart`、`learning_material_generator_test.dart`、`chunk_draft_decoder_test.dart`、`chunk_draft_schema_test.dart`、`validation_issue_counts_test.dart` 覆盖的解码成功/失败形状。
 
 ### 改前
@@ -59,8 +66,10 @@
 
 ### 改后
 
-- 实测值：**待填**。请在一次真实生成后按上面口径记录 `generationCalls` / `generationRepairCalls` / `extractionCalls` / `extractionRepairCalls` / `wordGeneration*` / `review*` 各分类计数，并连同 `validationIssueBreakdown` 一起写入此处。
-- 已验证：`test/features/learning_generation` 全套通过；生成器零退出；7 个 System 块与源码展开结果逐字一致。
+- 实测值：**仍未采集**。仓库内没有真实 provider 凭据或真实生成日志，脚本化端到端回归中的失败次数是人为编排的输入，不能当作成功率、恢复率或跳过率的实测值。请在一次真实生成后按上面口径记录 `wordCore*` / `wordQuestions*` / `wordReview*` / `wordCoreRepair*` / `wordQuestionsRepair*` / `extraction*` 各分类计数、`repairRecoveredCount` / `freshRetryRecoveredCount`、`outputTruncated`、`wordCompletedCount` / `wordSkippedCount` / `skipReasonTop` 和 `validationIssueBreakdown`，再写入此处。
+- 已验证：`test/features/learning_generation` 全套通过；生成器零退出；12 个 System 块与源码展开结果逐字一致；脚本化端到端测试覆盖 `invalidJson` / `schemaInvalid` 的修复与干净重试、单坏词跳过、v2 完成态续跑和跳过词补生成。
+
+> 度量 caveat：以上确定性测试证明的是分支可达与状态正确，不是真实模型行为。真实 provider 的输入长度、截断概率、结构化输出支持与校验错误分布都可能不同；任何「改后提升」结论必须等待真实测量，不得从脚本计数外推。
 
 ## 4. 已知边界
 
