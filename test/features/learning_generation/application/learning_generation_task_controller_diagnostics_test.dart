@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/diagnostics/app_diagnostics.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
+import 'package:first_sentence_mobile/features/learning_generation/application/generation_diagnostics.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/learning_generation_task_controller.dart';
 import 'package:first_sentence_mobile/features/learning_generation/background/generated_draft_store.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
@@ -14,11 +15,13 @@ import 'package:first_sentence_mobile/features/learning_generation/background/le
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_call_counts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_failure.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_retry_policy.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 
 class _MemoryTaskStore implements LearningGenerationTaskStore {
@@ -215,6 +218,66 @@ LearningGenerationTaskSnapshot _retryScheduledSnapshot(String taskId) {
   );
 }
 
+LearningGenerationTaskSnapshot _diagnosticSnapshot(String taskId) {
+  var counts = const GenerationCallCounts();
+  for (final category in [
+    GenerationCallCategory.wordCore,
+    GenerationCallCategory.wordCoreRepair,
+    GenerationCallCategory.wordReviewCorrection,
+    GenerationCallCategory.wordCoreFreshRetry,
+    GenerationCallCategory.wordQuestionsFreshRetry,
+  ]) {
+    counts = counts.increment(category);
+  }
+  return _retryScheduledSnapshot(taskId).copyWith(
+    phase: LearningGenerationTaskPhase.paused,
+    callCounts: counts,
+    structuredOutputModes: const {
+      'learning_word_core': StructuredOutputMode.toolCall,
+    },
+    progress: const LearningGenerationTaskProgress(
+      completedChunks: 1,
+      totalChunks: 3,
+      activeChunks: 0,
+      stage: LearningGenerationStage.generating,
+      currentChunkIndex: 2,
+      completedWords: 7,
+      totalWords: 9,
+    ),
+    chunkCheckpoints: [
+      GenerationChunkCheckpoint(
+        index: 2,
+        wordStates: [
+          GenerationWordCheckpoint(
+            word: const ExtractedWord(headword: 'completed-without-review'),
+            status: GenerationWordStatus.completed,
+          ),
+        ],
+      ),
+    ],
+    skippedWords: [
+      SkippedGeneratedWord(
+        headword: 'private skipped alpha',
+        chunkIndex: 2,
+        stage: LearningGenerationStage.generating,
+        reason: WordSkipReason.questionCoverageInvalid,
+      ),
+      SkippedGeneratedWord(
+        headword: 'private skipped beta',
+        chunkIndex: 2,
+        stage: LearningGenerationStage.generating,
+        reason: WordSkipReason.questionCoverageInvalid,
+      ),
+      SkippedGeneratedWord(
+        headword: 'private skipped gamma',
+        chunkIndex: 2,
+        stage: LearningGenerationStage.generating,
+        reason: WordSkipReason.coreInvalid,
+      ),
+    ],
+  );
+}
+
 void main() {
   late _MemoryTaskStore store;
   late _FakeBackgroundService background;
@@ -268,6 +331,68 @@ void main() {
     );
     expect(bundle, contains('taskImported'));
     expect(bundle, contains('"manualWordReview": 2'));
+  });
+
+  test('diagnostic context stays redacted and allow-listed', () {
+    final map = GenerationDiagnosticContext(
+      structuredOutputMode: 'toolCall',
+      wordCompletedCount: 7,
+      wordSkippedCount: 2,
+      skipReasonTop: 'questionCoverageInvalid',
+    ).toMap();
+
+    expect(map['structuredOutputMode'], 'toolCall');
+    expect(map['wordCompletedCount'], 7);
+    expect(map['wordSkippedCount'], 2);
+    expect(map['skipReasonTop'], 'questionCoverageInvalid');
+    expect(
+      map.values,
+      everyElement(anyOf(isA<int>(), isA<bool>(), isA<String>())),
+    );
+    for (final value in map.values.whereType<String>()) {
+      expect(value, isNot(contains('{"headword"')));
+    }
+
+    final unsafe = GenerationDiagnosticContext(
+      structuredOutputMode: '{"headword":"secret"}',
+      skipReasonTop: 'validator said invalid {"headword"}',
+    ).toMap();
+    expect(unsafe.containsKey('structuredOutputMode'), isFalse);
+    expect(unsafe.containsKey('skipReasonTop'), isFalse);
+  });
+
+  test('phase events report safe recovery and skip counters', () async {
+    final start = await controller.start(
+      file: _file('private source text'),
+      profile: _profile(),
+    );
+    expect(start, LearningGenerationStartResult.started);
+
+    final snapshot = _diagnosticSnapshot(store.snapshot!.taskId);
+    store.snapshot = snapshot;
+    controller.state = controller.state.copyWith(snapshot: snapshot);
+    background.emitPhase(LearningGenerationTaskPhase.paused);
+    await pumpEventQueue();
+
+    final bundle = utf8.decode(
+      await diagnostics.exportBundle(appVersion: 'test'),
+    );
+    expect(bundle, contains('"structuredOutputMode": "toolCall"'));
+    expect(bundle, contains('"structuredOutputFallbackFrom": "jsonSchema"'));
+    expect(bundle, contains('"structuredOutputFallbackTo": "toolCall"'));
+    expect(bundle, contains('"outputTruncated": true'));
+    expect(bundle, contains('"wordCompletedCount": 7'));
+    expect(bundle, contains('"wordSkippedCount": 3'));
+    expect(bundle, contains('"skipReasonTop": "questionCoverageInvalid"'));
+    expect(bundle, contains('"reviewUnavailableCount": 1'));
+    expect(bundle, contains('"repairRecoveredCount": 2'));
+    expect(bundle, contains('"freshRetryRecoveredCount": 2'));
+    expect(bundle, contains('"wordCoreRepairCalls": 1'));
+    expect(bundle, contains('"wordReviewCorrectionCalls": 1'));
+    expect(bundle, contains('"wordCoreFreshRetryCalls": 1'));
+    expect(bundle, contains('"wordQuestionsFreshRetryCalls": 1'));
+    expect(bundle, isNot(contains('private skipped alpha')));
+    expect(bundle, isNot(contains('private source text')));
   });
 
   test('records phase, retry and terminal events without content', () async {

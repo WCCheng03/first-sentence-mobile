@@ -117,4 +117,64 @@ void main() {
     expect(text, isNot(contains('secret-api-key')));
     expect(text, isNot(contains('api.example.com')));
   });
+
+  test('full generation diagnostics fit the structured context cap', () {
+    final context = <String, Object?>{
+      'phase': 'ready',
+      'chunkIndex': 2,
+      'attempt': 3,
+      'failureKind': 'invalidJson',
+      'failureCategory': 'format',
+      'retryState': 'scheduled',
+      'retryDelayMs': 8000,
+      'nextRetryInMs': 4000,
+      'retryingChunkCount': 1,
+      'elapsedMs': 12000,
+      'reviewChangedCount': 2,
+      'generationCalls': 1,
+      'generationRepairCalls': 1,
+      'extractionCalls': 1,
+      'extractionRepairCalls': 1,
+      'wordGenerationCalls': 1,
+      'wordGenerationRepairCalls': 1,
+      'reviewCalls': 1,
+      'reviewRepairCalls': 1,
+      'compatibilityFallback': 1,
+      'networkRetry': 1,
+      'manualWordReview': 1,
+      'wordCoreCalls': 1,
+      'wordCoreRepairCalls': 1,
+      'wordCoreFreshRetryCalls': 1,
+      'wordQuestionsCalls': 1,
+      'wordQuestionsRepairCalls': 1,
+      'wordQuestionsFreshRetryCalls': 1,
+      'wordReviewCalls': 1,
+      'wordReviewCorrectionCalls': 1,
+      'validationIssueTotal': 4,
+      'validationIssueTop': 'invalidJson',
+      'validationIssueTopCount': 2,
+      'validationIssueBreakdown': 'invalidJson:2-other:1',
+      'structuredOutputMode': 'toolCall',
+      'structuredOutputFallbackFrom': 'jsonSchema',
+      'structuredOutputFallbackTo': 'toolCall',
+      'outputTruncated': true,
+      'wordCompletedCount': 7,
+      'wordSkippedCount': 2,
+      'skipReasonTop': 'questionCoverageInvalid',
+      'reviewUnavailableCount': 1,
+      'repairRecoveredCount': 1,
+      'freshRetryRecoveredCount': 1,
+      'rawModelOutput': '{"headword":"secret"}',
+    };
+
+    final sanitized = AppDiagnostics.sanitizeStructuredContext(context);
+
+    expect(sanitized.length, 44);
+    for (final entry in context.entries.where(
+      (entry) => entry.key != 'rawModelOutput',
+    )) {
+      expect(sanitized, containsPair(entry.key, entry.value));
+    }
+    expect(sanitized.containsKey('rawModelOutput'), isFalse);
+  });
 }

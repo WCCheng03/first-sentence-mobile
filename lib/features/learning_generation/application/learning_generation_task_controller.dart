@@ -18,6 +18,7 @@ import '../background/learning_generation_task_models.dart';
 import '../background/learning_generation_task_store.dart';
 import '../data/learning_material_generator.dart';
 import '../domain/generated_pack_merger.dart';
+import '../domain/generation_call_counts.dart';
 import '../domain/generation_failure.dart';
 import '../domain/generation_gap_models.dart';
 import '../domain/generation_retry_policy.dart';
@@ -1483,6 +1484,9 @@ class LearningGenerationTaskController
     if (current == null) {
       return;
     }
+    final outputMode = _dominantStructuredOutputMode(current);
+    final nativeMode = _nativeStructuredOutputMode(current);
+    final fallbackUsed = outputMode != null && outputMode != nativeMode;
     try {
       diagnostics.recordStructuredEvent(
         source: 'learning-generation',
@@ -1505,11 +1509,115 @@ class LearningGenerationTaskController
               .nowUtc()
               .difference(current.createdAt)
               .inMilliseconds,
+          structuredOutputMode: outputMode,
+          structuredOutputFallbackFrom: fallbackUsed ? nativeMode : null,
+          structuredOutputFallbackTo: fallbackUsed ? outputMode : null,
+          outputTruncated: _freshRetryObserved(current.callCounts),
+          wordCompletedCount: current.progress.completedWords,
+          wordSkippedCount: current.skippedWords.length,
+          skipReasonTop: _topSkipReason(current.skippedWords),
+          reviewUnavailableCount: _reviewUnavailableCount(current),
+          repairRecoveredCount: _boundedRecoveryCount(
+            _repairCallCount(current.callCounts),
+            current.progress.completedWords,
+          ),
+          freshRetryRecoveredCount: _boundedRecoveryCount(
+            _freshRetryCallCount(current.callCounts),
+            current.progress.completedWords,
+          ),
         ).toMap(),
       );
     } on Object {
       // Diagnostics must never destabilize the generation flow.
     }
+  }
+
+  static const List<String> _structuredOutputSchemaPriority = [
+    'learning_word_core',
+    'learning_word_questions',
+    'learning_word_review',
+    'learning_word_extraction',
+  ];
+
+  /// One scalar mode per event: the task cache's highest-priority successful
+  /// schema. The map itself is never exported.
+  String? _dominantStructuredOutputMode(LearningGenerationTaskSnapshot task) {
+    for (final schema in _structuredOutputSchemaPriority) {
+      final mode = task.structuredOutputModes[schema];
+      if (mode != null) {
+        return mode.name;
+      }
+    }
+    final names = task.structuredOutputModes.keys.toList(growable: false)
+      ..sort();
+    if (names.isEmpty) {
+      return null;
+    }
+    return task.structuredOutputModes[names.first]?.name;
+  }
+
+  String? _nativeStructuredOutputMode(LearningGenerationTaskSnapshot task) {
+    return switch (task.model.protocol) {
+      LlmProtocol.anthropicMessages => StructuredOutputMode.toolCall.name,
+      LlmProtocol.openAiChatCompletions => StructuredOutputMode.jsonSchema.name,
+    };
+  }
+
+  static bool _freshRetryObserved(GenerationCallCounts counts) {
+    return counts.countFor(GenerationCallCategory.wordCoreFreshRetry) > 0 ||
+        counts.countFor(GenerationCallCategory.wordQuestionsFreshRetry) > 0;
+  }
+
+  static String? _topSkipReason(List<SkippedGeneratedWord> skippedWords) {
+    if (skippedWords.isEmpty) {
+      return null;
+    }
+    final counts = <WordSkipReason, int>{};
+    for (final skipped in skippedWords) {
+      counts[skipped.reason] = (counts[skipped.reason] ?? 0) + 1;
+    }
+    final ranked = counts.entries.toList(growable: false)
+      ..sort((left, right) {
+        final byCount = right.value.compareTo(left.value);
+        return byCount != 0
+            ? byCount
+            : left.key.index.compareTo(right.key.index);
+      });
+    return ranked.first.key.name;
+  }
+
+  static int _reviewUnavailableCount(LearningGenerationTaskSnapshot task) {
+    var count = 0;
+    for (final checkpoint in task.chunkCheckpoints) {
+      for (final word in checkpoint.wordStates) {
+        if (word.status == GenerationWordStatus.completed &&
+            word.review == null) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  static int _repairCallCount(GenerationCallCounts counts) {
+    return counts.countFor(GenerationCallCategory.wordCoreRepair) +
+        counts.countFor(GenerationCallCategory.wordQuestionsRepair) +
+        counts.countFor(GenerationCallCategory.wordReviewCorrection);
+  }
+
+  static int _freshRetryCallCount(GenerationCallCounts counts) {
+    return counts.countFor(GenerationCallCategory.wordCoreFreshRetry) +
+        counts.countFor(GenerationCallCategory.wordQuestionsFreshRetry);
+  }
+
+  /// Without a persisted per-word recovery outcome, a call count is only an
+  /// upper bound on recovered words. Clamping to completed words keeps the
+  /// exported counter inside the observable task result.
+  static int _boundedRecoveryCount(int calls, int completedWords) {
+    if (completedWords <= 0 || calls <= 0) {
+      return 0;
+    }
+    return calls < completedWords ? calls : completedWords;
   }
 
   Future<void> _cleanupTerminalTask() async {

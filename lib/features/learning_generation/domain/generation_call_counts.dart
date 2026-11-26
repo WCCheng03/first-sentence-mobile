@@ -11,6 +11,14 @@ enum GenerationCallCategory {
   compatibilityFallback,
   networkRetry,
   manualWordReview,
+  wordCore,
+  wordCoreRepair,
+  wordCoreFreshRetry,
+  wordQuestions,
+  wordQuestionsRepair,
+  wordQuestionsFreshRetry,
+  wordReview,
+  wordReviewCorrection,
 }
 
 /// Immutable per-category model request counter.
@@ -55,6 +63,22 @@ class GenerationCallCounts {
     ),
     'networkRetry': countFor(GenerationCallCategory.networkRetry),
     'manualWordReview': countFor(GenerationCallCategory.manualWordReview),
+    'wordCoreCalls': countFor(GenerationCallCategory.wordCore),
+    'wordCoreRepairCalls': countFor(GenerationCallCategory.wordCoreRepair),
+    'wordCoreFreshRetryCalls': countFor(
+      GenerationCallCategory.wordCoreFreshRetry,
+    ),
+    'wordQuestionsCalls': countFor(GenerationCallCategory.wordQuestions),
+    'wordQuestionsRepairCalls': countFor(
+      GenerationCallCategory.wordQuestionsRepair,
+    ),
+    'wordQuestionsFreshRetryCalls': countFor(
+      GenerationCallCategory.wordQuestionsFreshRetry,
+    ),
+    'wordReviewCalls': countFor(GenerationCallCategory.wordReview),
+    'wordReviewCorrectionCalls': countFor(
+      GenerationCallCategory.wordReviewCorrection,
+    ),
   };
 
   factory GenerationCallCounts.fromJson(Map<String, Object?> json) {

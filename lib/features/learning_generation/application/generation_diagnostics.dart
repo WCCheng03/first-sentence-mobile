@@ -1,4 +1,6 @@
+import '../../local_ai/domain/structured_llm_models.dart';
 import '../domain/generation_call_counts.dart';
+import '../domain/generation_gap_models.dart';
 import '../domain/validation_issue_counts.dart';
 
 /// Privacy-safe context for generation diagnostics.
@@ -20,6 +22,16 @@ class GenerationDiagnosticContext {
     this.validationIssues,
     this.elapsedMs,
     this.reviewChangedCount,
+    this.structuredOutputMode,
+    this.structuredOutputFallbackFrom,
+    this.structuredOutputFallbackTo,
+    this.outputTruncated,
+    this.wordCompletedCount,
+    this.wordSkippedCount,
+    this.skipReasonTop,
+    this.reviewUnavailableCount,
+    this.repairRecoveredCount,
+    this.freshRetryRecoveredCount,
   });
 
   final String? phase;
@@ -34,9 +46,19 @@ class GenerationDiagnosticContext {
   final ValidationIssueCounts? validationIssues;
   final int? elapsedMs;
   final int? reviewChangedCount;
+  final String? structuredOutputMode;
+  final String? structuredOutputFallbackFrom;
+  final String? structuredOutputFallbackTo;
+  final bool? outputTruncated;
+  final int? wordCompletedCount;
+  final int? wordSkippedCount;
+  final String? skipReasonTop;
+  final int? reviewUnavailableCount;
+  final int? repairRecoveredCount;
+  final int? freshRetryRecoveredCount;
 
   Map<String, Object?> toMap() {
-    return <String, Object?>{
+    final result = <String, Object?>{
       if (phase != null) 'phase': phase,
       if (chunkIndex != null) 'chunkIndex': chunkIndex,
       if (attempt != null) 'attempt': attempt,
@@ -50,5 +72,70 @@ class GenerationDiagnosticContext {
       if (callCounts != null) ...callCounts!.toDiagnosticMap(),
       if (validationIssues != null) ...validationIssues!.toDiagnosticMap(),
     };
+    final mode = _fixedModeName(structuredOutputMode);
+    if (mode != null) {
+      result['structuredOutputMode'] = mode;
+    }
+    final fallbackFrom = _fixedModeName(structuredOutputFallbackFrom);
+    if (fallbackFrom != null) {
+      result['structuredOutputFallbackFrom'] = fallbackFrom;
+    }
+    final fallbackTo = _fixedModeName(structuredOutputFallbackTo);
+    if (fallbackTo != null) {
+      result['structuredOutputFallbackTo'] = fallbackTo;
+    }
+    if (outputTruncated != null) {
+      result['outputTruncated'] = outputTruncated!;
+    }
+    if (wordCompletedCount != null) {
+      result['wordCompletedCount'] = wordCompletedCount!;
+    }
+    if (wordSkippedCount != null) {
+      result['wordSkippedCount'] = wordSkippedCount!;
+    }
+    final skipReason = _fixedSkipReason(skipReasonTop);
+    if (skipReason != null) {
+      result['skipReasonTop'] = skipReason;
+    }
+    if (reviewUnavailableCount != null) {
+      result['reviewUnavailableCount'] = reviewUnavailableCount!;
+    }
+    if (repairRecoveredCount != null) {
+      result['repairRecoveredCount'] = repairRecoveredCount!;
+    }
+    if (freshRetryRecoveredCount != null) {
+      result['freshRetryRecoveredCount'] = freshRetryRecoveredCount!;
+    }
+    return result;
+  }
+
+  /// Only fixed mode names may reach diagnostics. A malformed label is
+  /// dropped instead of being sanitized into an unpredictable value.
+  static String? _fixedModeName(String? value) {
+    if (value == null) {
+      return null;
+    }
+    for (final mode in StructuredOutputMode.values) {
+      if (mode.name == value) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  /// Skip reasons are fixed enum labels or the fixed chunk-gap sentinel.
+  static String? _fixedSkipReason(String? value) {
+    if (value == null) {
+      return null;
+    }
+    if (value == defaultSkippedChunkReason) {
+      return value;
+    }
+    for (final reason in WordSkipReason.values) {
+      if (reason.name == value) {
+        return value;
+      }
+    }
+    return null;
   }
 }

@@ -15,8 +15,9 @@ const int _maxStackChars = 12000;
 const int _maxLogBytes = 512 * 1024;
 
 /// Bounded, but wide enough for one full generation event: lifecycle
-/// counters, all GenerationCallCounts categories and the issue tally.
-const int _maxStructuredContextEntries = 32;
+/// counters, all GenerationCallCounts categories, the issue tally and the
+/// fixed section-15 recovery counters.
+const int _maxStructuredContextEntries = 56;
 
 /// One redacted diagnostic event.
 ///
@@ -241,7 +242,25 @@ class AppDiagnostics {
     'compatibilityFallback',
     'networkRetry',
     'manualWordReview',
+    'wordCoreCalls',
+    'wordCoreRepairCalls',
+    'wordCoreFreshRetryCalls',
+    'wordQuestionsCalls',
+    'wordQuestionsRepairCalls',
+    'wordQuestionsFreshRetryCalls',
+    'wordReviewCalls',
+    'wordReviewCorrectionCalls',
     'reviewChangedCount',
+    'structuredOutputMode',
+    'structuredOutputFallbackFrom',
+    'structuredOutputFallbackTo',
+    'outputTruncated',
+    'wordCompletedCount',
+    'wordSkippedCount',
+    'skipReasonTop',
+    'reviewUnavailableCount',
+    'repairRecoveredCount',
+    'freshRetryRecoveredCount',
     // Redacted decoder-error tally from learning-material generation.
     'validationIssueTotal',
     'validationIssueTop',

@@ -38,6 +38,61 @@ void main() {
     );
 
     test(
+      'component counters distinguish first call, repair and fresh retry',
+      () {
+        final counts = const GenerationCallCounts()
+            .increment(GenerationCallCategory.wordCore)
+            .increment(GenerationCallCategory.wordCoreRepair)
+            .increment(GenerationCallCategory.wordCoreFreshRetry);
+
+        expect(counts.countFor(GenerationCallCategory.wordCore), 1);
+        expect(counts.countFor(GenerationCallCategory.wordCoreRepair), 1);
+        expect(counts.countFor(GenerationCallCategory.wordCoreFreshRetry), 1);
+      },
+    );
+
+    test(
+      'component counters use safe diagnostic keys and tolerate legacy JSON',
+      () {
+        var counts = const GenerationCallCounts();
+        final components = [
+          GenerationCallCategory.wordCore,
+          GenerationCallCategory.wordCoreRepair,
+          GenerationCallCategory.wordCoreFreshRetry,
+          GenerationCallCategory.wordQuestions,
+          GenerationCallCategory.wordQuestionsRepair,
+          GenerationCallCategory.wordQuestionsFreshRetry,
+          GenerationCallCategory.wordReview,
+          GenerationCallCategory.wordReviewCorrection,
+        ];
+        for (final category in components) {
+          counts = counts.increment(category);
+        }
+
+        final diagnostics = counts.toDiagnosticMap();
+        expect(diagnostics, containsPair('wordCoreCalls', 1));
+        expect(diagnostics, containsPair('wordCoreRepairCalls', 1));
+        expect(diagnostics, containsPair('wordCoreFreshRetryCalls', 1));
+        expect(diagnostics, containsPair('wordQuestionsCalls', 1));
+        expect(diagnostics, containsPair('wordQuestionsRepairCalls', 1));
+        expect(diagnostics, containsPair('wordQuestionsFreshRetryCalls', 1));
+        expect(diagnostics, containsPair('wordReviewCalls', 1));
+        expect(diagnostics, containsPair('wordReviewCorrectionCalls', 1));
+        expect(diagnostics.values, everyElement(isA<int>()));
+
+        final legacy = GenerationCallCounts.fromJson(const {
+          'generation': 2,
+          'compatibilityFallback': 1,
+        });
+        for (final category in components) {
+          expect(legacy.countFor(category), 0, reason: category.name);
+        }
+        expect(legacy.countFor(GenerationCallCategory.generation), 2);
+        expect(legacy.total, 3);
+      },
+    );
+
+    test(
       'extraction and word generation categories map to diagnostic keys',
       () {
         var counts = const GenerationCallCounts();
