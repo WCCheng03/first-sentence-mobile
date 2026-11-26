@@ -550,6 +550,72 @@ void main() {
     },
   );
 
+  test(
+    'verification format failure keeps the locally valid corrected word',
+    () async {
+      buildController();
+      await controller.start(materialFile());
+      final draftWord = _chunkDraftFromWord(
+        controller.state.draft!.file.packs.single.words[0],
+      );
+      generator.onInitialReview = (_, __) => const WordReviewResult(
+        verdict: WordReviewVerdict.fixable,
+        findings: [
+          WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+        ],
+      );
+      generator.correctedWord = _copyChunkWord(draftWord, const [
+        'locally corrected',
+      ]);
+      generator.onVerificationReview = (_, __) {
+        throw LearningGenerationException(
+          LearningGenerationFailureKind.invalidJson,
+        );
+      };
+
+      await controller.reReviewWord(0);
+
+      final state = controller.state;
+      expect(state.draft!.file.packs.single.words[0].definitions, const [
+        'locally corrected',
+      ]);
+      expect(state.draftFailure, isNull);
+      expect(state.failure, isNull);
+      expect(generator.componentReviewCalls, 2);
+      expect(generator.coreCalls, 1);
+    },
+  );
+
+  test(
+    'availability failure during correction keeps the word and reports failure',
+    () async {
+      buildController();
+      await controller.start(materialFile());
+      final before = controller.state.draft!.file.packs.single.words[0];
+      generator.onInitialReview = (_, __) => const WordReviewResult(
+        verdict: WordReviewVerdict.fixable,
+        findings: [
+          WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+        ],
+      );
+      generator.coreError = LearningGenerationException(
+        LearningGenerationFailureKind.network,
+      );
+
+      await controller.reReviewWord(0);
+
+      final state = controller.state;
+      expect(
+        state.draft!.file.packs.single.words[0].definitions,
+        before.definitions,
+      );
+      expect(state.draftFailure, LearningGenerationFailureKind.network);
+      expect(state.failure, LearningGenerationFailureKind.network);
+      expect(generator.componentReviewCalls, 1);
+      expect(generator.coreCalls, 1);
+    },
+  );
+
   test('reReviewWord persists manual word-review call counts', () async {
     final taskStore = FakeLearningGenerationTaskStore()
       ..snapshot = fakeTaskSnapshot(phase: LearningGenerationTaskPhase.ready);
@@ -1340,6 +1406,7 @@ class _ManualReReviewGenerator extends FakeLearningMaterialGenerator {
   WordReviewResult Function(LearningMaterialChunk chunk, ChunkWordDraft word)?
   onVerificationReview;
   Object? reviewError;
+  Object? coreError;
   ChunkWordDraft? correctedWord;
 
   int componentReviewCalls = 0;
@@ -1383,6 +1450,11 @@ class _ManualReReviewGenerator extends FakeLearningMaterialGenerator {
   }) async {
     coreCalls++;
     onCall?.call(StructuredLlmCallKind.primary);
+    final error = coreError;
+    if (error != null) {
+      coreError = null;
+      throw error;
+    }
     final source = correctedWord ?? lastReviewedWord;
     if (source == null) {
       throw StateError('No word available for core regeneration.');

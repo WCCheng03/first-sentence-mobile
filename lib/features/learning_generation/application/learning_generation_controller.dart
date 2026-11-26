@@ -732,7 +732,7 @@ class LearningGenerationController
       clearDraftFailure: true,
       busy: false,
     );
-    if (!outcome.reviewUnavailable && !identical(outcome.word, before)) {
+    if (!identical(outcome.word, before)) {
       _applyReReviewedWord(
         draft: draft,
         wordIndex: wordIndex,

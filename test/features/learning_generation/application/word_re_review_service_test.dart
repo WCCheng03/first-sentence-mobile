@@ -8,8 +8,8 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/genera
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
-import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
@@ -17,25 +17,164 @@ import '../../../support/learning_generation_fakes.dart';
 
 void main() {
   test(
-    'fixable review regenerates affected components and returns changed word',
+    'general question coverage uses one full batch without repair context',
     () async {
       final original = _fixtureWord();
-      final corrected = original.copyWithDefinitions(const [
-        'corrected definition',
-      ]);
+      final withoutGeneral = _copyWord(
+        original,
+        questions: original.questions.skip(1).toList(),
+      );
+      final generator = _ReReviewGenerator(
+        reviewResponses: [
+          const WordReviewResult(
+            verdict: WordReviewVerdict.fixable,
+            findings: [
+              WordReviewFinding(code: WordReviewFindingCode.questionCoverage),
+            ],
+          ),
+          const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
+        ],
+        core: _coreFrom(withoutGeneral),
+        fullBatchQuestions: original.questions,
+      );
+      final service = WordReReviewService(generator: generator);
+
+      final outcome = await service.reReview(
+        chunk: chunk,
+        word: withoutGeneral,
+      );
+
+      final call = generator.questionCalls.single;
+      expect(call.mode, _QuestionMode.fullBatch);
+      expect(call.repair, isNull);
+      expect(call.targetFormKeys, isEmpty);
+      expect(call.existingQuestions, isEmpty);
+      expect(outcome.reviewUnavailable, isFalse);
+      expect(
+        outcome.word.questions.any((question) => question.formKey == null),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'answer mismatch replaces the indexed question using its inferred form',
+    () async {
+      final original = _fixtureWord();
+      final wrong = ChunkQuestionDraft(
+        type: original.questions[1].type,
+        stem: original.questions[1].stem,
+        answers: const ['known wrong answer'],
+        formKey: original.questions[1].formKey,
+      );
+      final word = _copyWord(
+        original,
+        questions: [
+          original.questions[0],
+          wrong,
+          ...original.questions.skip(2),
+        ],
+      );
+      final corrected = original.questions[1];
+      final generator = _ReReviewGenerator(
+        reviewResponses: [
+          const WordReviewResult(
+            verdict: WordReviewVerdict.fixable,
+            findings: [
+              WordReviewFinding(
+                code: WordReviewFindingCode.answerMismatch,
+                questionIndex: 1,
+              ),
+            ],
+          ),
+          const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
+        ],
+        core: _coreFrom(word),
+        fullBatchQuestions: original.questions,
+        repairQuestions: [corrected],
+      );
+      final service = WordReReviewService(generator: generator);
+
+      final outcome = await service.reReview(chunk: chunk, word: word);
+
+      final call = generator.questionCalls.single;
+      expect(call.mode, _QuestionMode.repair);
+      expect(call.targetFormKeys, {'base'});
+      expect(
+        call.existingQuestions.any(
+          (question) => question.answers.contains('known wrong answer'),
+        ),
+        isFalse,
+      );
+      expect(outcome.reviewUnavailable, isFalse);
+      expect(outcome.word.questions, hasLength(word.questions.length));
+      expect(
+        outcome.word.questions.any(
+          (question) => question.answers.contains('known wrong answer'),
+        ),
+        isFalse,
+      );
+      expect(
+        outcome.word.questions.any(
+          (question) =>
+              question.formKey == 'base' &&
+              question.answers.contains(original.headword),
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  test(
+    'answer mismatch without a safe index uses full-batch regeneration',
+    () async {
+      final original = _fixtureWord();
+      final generator = _ReReviewGenerator(
+        reviewResponses: [
+          const WordReviewResult(
+            verdict: WordReviewVerdict.fixable,
+            findings: [
+              WordReviewFinding(code: WordReviewFindingCode.answerMismatch),
+            ],
+          ),
+          const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
+        ],
+        core: _coreFrom(original),
+        fullBatchQuestions: original.questions,
+      );
+      final service = WordReReviewService(generator: generator);
+
+      final outcome = await service.reReview(chunk: chunk, word: original);
+
+      final call = generator.questionCalls.single;
+      expect(call.mode, _QuestionMode.fullBatch);
+      expect(call.repair, isNull);
+      expect(call.targetFormKeys, isEmpty);
+      expect(call.existingQuestions, isEmpty);
+      expect(outcome.reviewUnavailable, isFalse);
+    },
+  );
+
+  test(
+    'fixable review regenerates affected core and returns changed word',
+    () async {
+      final original = _fixtureWord();
+      final corrected = _copyWord(
+        original,
+        definitions: const ['corrected definition'],
+      );
       final generator = _ReReviewGenerator(
         reviewResponses: [
           const WordReviewResult(
             verdict: WordReviewVerdict.fixable,
             findings: [
               WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
-              WordReviewFinding(code: WordReviewFindingCode.questionCoverage),
             ],
           ),
           const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
         ],
         core: _coreFrom(corrected),
-        questions: original.questions,
+        fullBatchQuestions: original.questions,
       );
       final service = WordReReviewService(generator: generator);
 
@@ -45,9 +184,82 @@ void main() {
       expect(outcome.word.definitions.first, 'corrected definition');
       expect(outcome.reviewUnavailable, isFalse);
       expect(generator.coreCalls, 1);
-      expect(generator.questionCalls, 1);
+      expect(generator.questionCalls, isEmpty);
       expect(generator.reviewCalls, 2);
       expect(generator.fullWordReviewCalls, 0);
+    },
+  );
+
+  test(
+    'second fixable verification keeps the local correction as warning',
+    () async {
+      final original = _fixtureWord();
+      final corrected = _copyWord(
+        original,
+        definitions: const ['corrected definition'],
+      );
+      final generator = _ReReviewGenerator(
+        reviewResponses: [
+          const WordReviewResult(
+            verdict: WordReviewVerdict.fixable,
+            findings: [
+              WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+            ],
+          ),
+          const WordReviewResult(
+            verdict: WordReviewVerdict.fixable,
+            findings: [
+              WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+            ],
+          ),
+        ],
+        core: _coreFrom(corrected),
+        fullBatchQuestions: original.questions,
+      );
+      final service = WordReReviewService(generator: generator);
+
+      final outcome = await service.reReview(chunk: chunk, word: original);
+
+      expect(outcome.word.definitions.first, 'corrected definition');
+      expect(outcome.reviewUnavailable, isFalse);
+      expect(outcome.verificationReview?.verdict, WordReviewVerdict.fixable);
+      expect(generator.coreCalls, 1);
+      expect(generator.reviewCalls, 2);
+    },
+  );
+
+  test(
+    'verification format failure keeps the locally valid correction',
+    () async {
+      final original = _fixtureWord();
+      final corrected = _copyWord(
+        original,
+        definitions: const ['corrected definition'],
+      );
+      final generator = _ReReviewGenerator(
+        reviewResponses: [
+          const WordReviewResult(
+            verdict: WordReviewVerdict.fixable,
+            findings: [
+              WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+            ],
+          ),
+          LearningGenerationException(
+            LearningGenerationFailureKind.invalidJson,
+          ),
+        ],
+        core: _coreFrom(corrected),
+        fullBatchQuestions: original.questions,
+      );
+      final service = WordReReviewService(generator: generator);
+
+      final outcome = await service.reReview(chunk: chunk, word: original);
+
+      expect(outcome.word.definitions.first, 'corrected definition');
+      expect(outcome.reviewUnavailable, isTrue);
+      expect(outcome.verificationReview, isNull);
+      expect(generator.coreCalls, 1);
+      expect(generator.reviewCalls, 2);
     },
   );
 
@@ -58,7 +270,7 @@ void main() {
         LearningGenerationException(LearningGenerationFailureKind.invalidJson),
       ],
       core: _coreFrom(original),
-      questions: original.questions,
+      fullBatchQuestions: original.questions,
     );
     final service = WordReReviewService(generator: generator);
 
@@ -69,11 +281,44 @@ void main() {
     expect(outcome.findings, isEmpty);
     expect(outcome.reviewUnavailable, isTrue);
     expect(generator.coreCalls, 0);
-    expect(generator.questionCalls, 0);
+    expect(generator.questionCalls, isEmpty);
+  });
+
+  test('provider availability failure during correction is rethrown', () async {
+    final original = _fixtureWord();
+    final generator = _ReReviewGenerator(
+      reviewResponses: [
+        const WordReviewResult(
+          verdict: WordReviewVerdict.fixable,
+          findings: [
+            WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+          ],
+        ),
+      ],
+      core: _coreFrom(original),
+      fullBatchQuestions: original.questions,
+      coreError: LearningGenerationException(
+        LearningGenerationFailureKind.network,
+      ),
+    );
+    final service = WordReReviewService(generator: generator);
+
+    await expectLater(
+      service.reReview(chunk: chunk, word: original),
+      throwsA(
+        isA<LearningGenerationException>().having(
+          (error) => error.kind,
+          'kind',
+          LearningGenerationFailureKind.network,
+        ),
+      ),
+    );
+    expect(generator.reviewCalls, 1);
+    expect(generator.questionCalls, isEmpty);
   });
 
   test(
-    'provider availability failure is not converted to a review warning',
+    'provider availability failure during initial review is rethrown',
     () async {
       final original = _fixtureWord();
       final generator = _ReReviewGenerator(
@@ -81,7 +326,7 @@ void main() {
           LearningGenerationException(LearningGenerationFailureKind.network),
         ],
         core: _coreFrom(original),
-        questions: original.questions,
+        fullBatchQuestions: original.questions,
       );
       final service = WordReReviewService(generator: generator);
 
@@ -103,19 +348,21 @@ void main() {
 ChunkWordDraft _fixtureWord() =>
     const ChunkDraftDecoder().decode(oneWordChunkMap()).words.single;
 
-extension _ChunkWordDraftCopy on ChunkWordDraft {
-  ChunkWordDraft copyWithDefinitions(List<String> definitions) {
-    return ChunkWordDraft(
-      headword: headword,
-      definitions: definitions,
-      senseKey: senseKey,
-      forms: forms,
-      questions: questions,
-      reading: reading,
-      partOfSpeech: partOfSpeech,
-      examples: examples,
-    );
-  }
+ChunkWordDraft _copyWord(
+  ChunkWordDraft word, {
+  List<String>? definitions,
+  List<ChunkQuestionDraft>? questions,
+}) {
+  return ChunkWordDraft(
+    headword: word.headword,
+    definitions: definitions ?? word.definitions,
+    senseKey: word.senseKey,
+    forms: word.forms,
+    questions: questions ?? word.questions,
+    reading: word.reading,
+    partOfSpeech: word.partOfSpeech,
+    examples: word.examples,
+  );
 }
 
 WordCoreDraft _coreFrom(ChunkWordDraft word) {
@@ -131,20 +378,45 @@ WordCoreDraft _coreFrom(ChunkWordDraft word) {
   );
 }
 
+enum _QuestionMode { repair, fullBatch, gap }
+
+class _QuestionCall {
+  _QuestionCall({
+    required this.repair,
+    required this.targetFormKeys,
+    required this.existingQuestions,
+  });
+
+  final WordComponentRepair? repair;
+  final Set<String> targetFormKeys;
+  final List<ChunkQuestionDraft> existingQuestions;
+
+  _QuestionMode get mode {
+    if (repair != null) {
+      return _QuestionMode.repair;
+    }
+    return targetFormKeys.isEmpty ? _QuestionMode.fullBatch : _QuestionMode.gap;
+  }
+}
+
 class _ReReviewGenerator extends FakeLearningMaterialGenerator {
   _ReReviewGenerator({
     required this.reviewResponses,
     required this.core,
-    required this.questions,
+    required this.fullBatchQuestions,
+    this.repairQuestions = const [],
+    this.coreError,
   }) : super();
 
   final List<Object> reviewResponses;
   final WordCoreDraft core;
-  final List<ChunkQuestionDraft> questions;
+  final List<ChunkQuestionDraft> fullBatchQuestions;
+  final List<ChunkQuestionDraft> repairQuestions;
+  Object? coreError;
 
   int coreCalls = 0;
-  int questionCalls = 0;
   int fullWordReviewCalls = 0;
+  final List<_QuestionCall> questionCalls = [];
   var _reviewIndex = 0;
 
   @override
@@ -176,6 +448,11 @@ class _ReReviewGenerator extends FakeLearningMaterialGenerator {
   }) async {
     coreCalls++;
     onCall?.call(StructuredLlmCallKind.primary);
+    final failure = coreError;
+    if (failure != null) {
+      coreError = null;
+      throw failure;
+    }
     return core;
   }
 
@@ -190,8 +467,25 @@ class _ReReviewGenerator extends FakeLearningMaterialGenerator {
     WordComponentRepair? repair,
     void Function(StructuredLlmResult result)? onResult,
   }) async {
-    questionCalls++;
+    final call = _QuestionCall(
+      repair: repair,
+      targetFormKeys: Set<String>.unmodifiable(targetFormKeys),
+      existingQuestions: List<ChunkQuestionDraft>.unmodifiable(
+        existingQuestions,
+      ),
+    );
+    questionCalls.add(call);
     onCall?.call(StructuredLlmCallKind.primary);
+    final questions = switch (call.mode) {
+      _QuestionMode.repair => repairQuestions,
+      _QuestionMode.fullBatch => fullBatchQuestions,
+      _QuestionMode.gap => [
+        for (final question in fullBatchQuestions)
+          if (question.formKey != null &&
+              targetFormKeys.contains(question.formKey))
+            question,
+      ],
+    };
     return QuestionBatchDecodeResult(questions: questions, rejected: const []);
   }
 
