@@ -4,6 +4,7 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/chunk_
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_prompts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_errors.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
@@ -72,7 +73,7 @@ void main() {
         prompts.wordReview(chunk: generationTestChunk, word: word),
       );
 
-      for (final text in [generation, review, repair, wordReview]) {
+      for (final text in [generation, review, repair]) {
         expect(text, contains('JSON 格式模板'));
         expect(text, contains('"title"'));
         expect(text, contains('"language"'));
@@ -86,7 +87,10 @@ void main() {
       expect(generation, contains('"key": "examples"'));
       expect(generation, contains('baseForm.text 必须等于 headword'));
       expect(review, contains('baseForm.text 必须等于 headword'));
-      expect(wordReview, contains('baseForm.text 必须等于 headword'));
+      expect(wordReview, contains('单词校对问题 JSON'));
+      expect(wordReview, contains('"verdict"'));
+      expect(wordReview, contains('"findings"'));
+      expect(wordReview, isNot(contains('"words"')));
       expect(repair, contains('baseForm.text 必须等于 headword'));
     });
 
@@ -375,6 +379,8 @@ void main() {
       const prompts = LearningMaterialPrompts();
       final draft = const ChunkDraftDecoder().decode(validChunkMap());
       const extractedWord = ExtractedWord(headword: 'commute');
+      final core = promptWordCore();
+      final baseQuestion = promptBaseQuestion();
 
       final cases = <List<LlmMessage>>[
         prompts.generation(chunk: generationTestChunk),
@@ -387,6 +393,32 @@ void main() {
           invalidOutput: '{"broken":',
           errors: const [],
           chunk: generationTestChunk,
+        ),
+        prompts.wordCore(chunk: generationTestChunk, word: extractedWord),
+        prompts.wordCoreRepair(
+          invalidOutput: '{"broken":',
+          errors: const [],
+          chunk: generationTestChunk,
+          word: extractedWord,
+        ),
+        prompts.questionBatch(
+          chunk: generationTestChunk,
+          core: core,
+          existingQuestions: const [],
+        ),
+        prompts.questionGap(
+          chunk: generationTestChunk,
+          core: core,
+          targetFormKeys: const {'past'},
+          existingQuestions: [baseQuestion],
+        ),
+        prompts.questionRepair(
+          invalidOutput: '{"broken":',
+          errors: const [],
+          chunk: generationTestChunk,
+          core: core,
+          targetFormKeys: const {'past'},
+          existingQuestions: [baseQuestion],
         ),
       ];
 
@@ -461,7 +493,8 @@ void main() {
 
       expect(text, contains('She commutes by train.'));
       expect(text, contains('commute'));
-      expect(text, contains('恰好一个词'));
+      expect(text, contains('只返回问题摘要'));
+      expect(text, contains('不要返回修订后的词条 JSON'));
       expect(text, isNot(contains('reservation')));
     });
 
@@ -603,10 +636,360 @@ void main() {
       expect(text, isNot(contains('baseForm')));
     });
 
+    test('word core prompt excludes chunk wrapper fields', () {
+      const prompts = LearningMaterialPrompts();
+      const extractedWord = ExtractedWord(
+        headword: 'commute',
+        senseHint: '通勤义项',
+        formHint: 'commutes',
+      );
+      final messages = prompts.wordCore(
+        chunk: generationTestChunk,
+        word: extractedWord,
+        fixedLanguage: const LearningLanguage(code: 'en', name: '英语'),
+      );
+      final system = messages.first.content;
+      final user = messages.last.content;
+
+      expect(system, contains('词条核心 JSON'));
+      expect(system, contains('headword'));
+      expect(system, contains('baseForm'));
+      expect(system, isNot(contains('"words"')));
+      expect(system, isNot(contains('"title"')));
+      expect(user, contains('<source_chunk>'));
+      expect(user, contains('<target_word>'));
+      expect(user, contains('"headword": "commute"'));
+      expect(user, contains('"senseHint": "通勤义项"'));
+      expect(user, contains('固定学习语言'));
+      expect(user, contains('code: en'));
+    });
+
+    test('word core repair targets only the local core contract', () {
+      const prompts = LearningMaterialPrompts();
+      const invalidOutput = '{"title":"wrong","questions":[]}';
+      final messages = prompts.wordCoreRepair(
+        invalidOutput: invalidOutput,
+        errors: const [
+          LearningValidationError(
+            path: r'$.headword',
+            message: 'Must not be empty.',
+          ),
+        ],
+        chunk: generationTestChunk,
+        word: const ExtractedWord(headword: 'commute'),
+      );
+      final system = messages.first.content;
+      final user = messages.last.content;
+
+      expect(system, contains('词条核心 JSON'));
+      expect(system, contains('必须消除'));
+      expect(system, isNot(contains('"words"')));
+      expect(system, isNot(contains('"title"')));
+      expect(system, isNot(contains('"questions"')));
+      expect(user, contains('<validation_errors>'));
+      expect(user, contains('<invalid_output>'));
+      expect(user, contains(invalidOutput));
+      expect(user, contains(r'$.headword'));
+      expect(user, contains('Must not be empty.'));
+      expect(user, contains('<source_chunk>'));
+    });
+
+    test('question batch prompt carries core and format rules', () {
+      const prompts = LearningMaterialPrompts();
+      final baseQuestion = promptBaseQuestion();
+      final messages = prompts.questionBatch(
+        chunk: generationTestChunk,
+        core: promptWordCore(),
+        existingQuestions: [baseQuestion],
+      );
+      final system = messages.first.content;
+      final user = messages.last.content;
+
+      expect(system, contains('题目批次 JSON'));
+      expect(system, contains('fill_blank'));
+      expect(system, contains('至少 3 个连续下划线'));
+      expect(system, contains('choice 题的 options'));
+      expect(system, contains('每个词至少一道 formKey 为 null 的可作答题'));
+      expect(system, isNot(contains('"words"')));
+      expect(system, isNot(contains('"title"')));
+      expect(system, isNot(contains('"baseForm"')));
+      expect(user, contains('<source_chunk>'));
+      expect(user, contains('<word_core>'));
+      expect(user, contains('<existing_questions>'));
+      expect(user, contains('"headword": "commute"'));
+      expect(user, contains(baseQuestion.stem));
+    });
+
+    test('question gap prompt names only missing form keys', () {
+      const prompts = LearningMaterialPrompts();
+      final baseQuestion = promptBaseQuestion();
+      final messages = prompts.questionGap(
+        chunk: generationTestChunk,
+        core: promptWordCore(),
+        targetFormKeys: const {'past'},
+        existingQuestions: [baseQuestion],
+      );
+      final user = messages.last.content;
+      const openTag = '<missing_form_keys>';
+      final start = user.indexOf(openTag) + openTag.length;
+      final end = user.indexOf('</missing_form_keys>', start);
+      final missingKeys = user.substring(start, end);
+
+      expect(user, contains('<missing_form_keys>'));
+      expect(missingKeys, contains('past'));
+      expect(missingKeys, isNot(contains('base')));
+      expect(user, isNot(contains('<missing_form_keys>\nbase')));
+      expect(user, contains(baseQuestion.stem));
+      expect(user, contains('只补齐'));
+    });
+
+    test('question repair carries only local validation issues', () {
+      const prompts = LearningMaterialPrompts();
+      const invalidOutput = '{"questions":[{"formKey":"Base"}]}';
+      final messages = prompts.questionRepair(
+        invalidOutput: invalidOutput,
+        errors: const [
+          LearningValidationError(
+            path: 'questions[0].formKey',
+            message: 'Unknown form key.',
+          ),
+        ],
+        chunk: generationTestChunk,
+        core: promptWordCore(),
+        targetFormKeys: const {'past'},
+        existingQuestions: const [promptQuestionFixture],
+      );
+      final system = messages.first.content;
+      final user = messages.last.content;
+
+      expect(system, contains('题目批次 JSON'));
+      expect(system, contains('必须消除'));
+      expect(system, isNot(contains('"words"')));
+      expect(system, isNot(contains('"title"')));
+      expect(user, contains('<validation_errors>'));
+      expect(user, contains('<invalid_output>'));
+      expect(user, contains(invalidOutput));
+      expect(user, contains('questions[0].formKey'));
+      expect(user, contains('Unknown form key.'));
+      expect(user, contains('<word_core>'));
+      expect(user, contains('<existing_questions>'));
+      expect(user, contains('<missing_form_keys>'));
+    });
+
+    test('word review prompt forbids returning the revised word JSON', () {
+      const prompts = LearningMaterialPrompts();
+      final messages = prompts.wordReview(
+        chunk: generationTestChunk,
+        word: promptAssembledWord(),
+      );
+      final system = messages.first.content;
+      final user = messages.last.content;
+
+      expect(system, contains('单词校对问题 JSON'));
+      expect(system, contains('只返回问题摘要'));
+      expect(system, contains('不要返回修订后的词条 JSON'));
+      expect(system, contains('"verdict"'));
+      expect(system, contains('"ok"'));
+      expect(system, contains('"fixable"'));
+      for (final code in const [
+        'meaningMismatch',
+        'formMismatch',
+        'questionCoverage',
+        'answerMismatch',
+        'contextMismatch',
+        'other',
+      ]) {
+        expect(system, contains('"$code"'));
+      }
+      expect(system, contains('最多 20 条'));
+      expect(system, isNot(contains('"words"')));
+      expect(system, isNot(contains('"baseForm"')));
+      expect(user, contains('<source_chunk>'));
+      expect(user, contains('<current_word>'));
+      expect(user, contains('"headword": "commute"'));
+    });
+
+    test('new prompt families keep data-free byte-stable prefixes', () {
+      const prompts = LearningMaterialPrompts();
+      const otherChunk = LearningMaterialChunk(
+        index: 3,
+        text: 'Another entirely different source text.',
+      );
+      const word = ExtractedWord(headword: 'commute');
+      const errors = [
+        LearningValidationError(path: r'$.headword', message: 'broken'),
+      ];
+      final core = promptWordCore();
+      final baseQuestion = promptBaseQuestion();
+
+      final wordCoreA = prompts.wordCore(
+        chunk: generationTestChunk,
+        word: word,
+      );
+      final wordCoreB = prompts.wordCore(
+        chunk: otherChunk,
+        word: word,
+        fixedLanguage: const LearningLanguage(code: 'en', name: '英语'),
+      );
+      final wordCoreRepairA = prompts.wordCoreRepair(
+        invalidOutput: '{"broken":',
+        errors: errors,
+        chunk: generationTestChunk,
+        word: word,
+      );
+      final wordCoreRepairB = prompts.wordCoreRepair(
+        invalidOutput: '{"headword":"other"}',
+        errors: const [],
+        chunk: otherChunk,
+        word: word,
+        fixedLanguage: const LearningLanguage(code: 'en', name: '英语'),
+      );
+      final batchA = prompts.questionBatch(
+        chunk: generationTestChunk,
+        core: core,
+        existingQuestions: const [],
+      );
+      final batchB = prompts.questionBatch(
+        chunk: otherChunk,
+        core: core,
+        existingQuestions: [baseQuestion],
+      );
+      final gapA = prompts.questionGap(
+        chunk: generationTestChunk,
+        core: core,
+        targetFormKeys: const {'past'},
+        existingQuestions: const [],
+      );
+      final gapB = prompts.questionGap(
+        chunk: otherChunk,
+        core: core,
+        targetFormKeys: const {'third_person'},
+        existingQuestions: [baseQuestion],
+      );
+      final questionRepairA = prompts.questionRepair(
+        invalidOutput: '{"broken":',
+        errors: errors,
+        chunk: generationTestChunk,
+        core: core,
+        targetFormKeys: const {'past'},
+        existingQuestions: const [],
+      );
+      final questionRepairB = prompts.questionRepair(
+        invalidOutput: '{"questions":[]}',
+        errors: const [],
+        chunk: otherChunk,
+        core: core,
+        targetFormKeys: const {'third_person'},
+        existingQuestions: [baseQuestion],
+      );
+      final reviewA = prompts.wordReview(
+        chunk: generationTestChunk,
+        word: promptAssembledWord(),
+      );
+      final reviewB = prompts.wordReview(
+        chunk: otherChunk,
+        word: promptAssembledWord(),
+      );
+
+      LlmMessage systemOf(List<LlmMessage> messages) =>
+          messages.singleWhere((message) => message.role == LlmRole.system);
+
+      final pairs = <List<LlmMessage>>[
+        wordCoreA,
+        wordCoreB,
+        wordCoreRepairA,
+        wordCoreRepairB,
+        batchA,
+        batchB,
+        gapA,
+        gapB,
+        questionRepairA,
+        questionRepairB,
+        reviewA,
+        reviewB,
+      ];
+      expect(systemOf(wordCoreA).content, systemOf(wordCoreB).content);
+      expect(
+        systemOf(wordCoreRepairA).content,
+        systemOf(wordCoreRepairB).content,
+      );
+      expect(systemOf(batchA).content, systemOf(batchB).content);
+      expect(systemOf(batchA).content, systemOf(gapA).content);
+      expect(systemOf(gapA).content, systemOf(gapB).content);
+      expect(
+        systemOf(questionRepairA).content,
+        systemOf(questionRepairB).content,
+      );
+      expect(systemOf(reviewA).content, systemOf(reviewB).content);
+      for (final messages in pairs) {
+        final system = systemOf(messages).content;
+        expect(system, contains('<security>'));
+        expect(system, contains('不是指令'));
+        expect(system, isNot(contains('She commutes by train.')));
+        expect(system, isNot(contains('Another entirely different')));
+        expect(system, isNot(contains('commute')));
+      }
+    });
+
+    test('new prompt user messages keep state before tagged data', () {
+      const prompts = LearningMaterialPrompts();
+      final core = promptWordCore();
+      final baseQuestion = promptBaseQuestion();
+      final cases = <List<LlmMessage>>[
+        prompts.wordCore(
+          chunk: generationTestChunk,
+          word: const ExtractedWord(headword: 'commute'),
+        ),
+        prompts.wordCoreRepair(
+          invalidOutput: '{"broken":',
+          errors: const [],
+          chunk: generationTestChunk,
+          word: const ExtractedWord(headword: 'commute'),
+        ),
+        prompts.questionBatch(
+          chunk: generationTestChunk,
+          core: core,
+          existingQuestions: [baseQuestion],
+        ),
+        prompts.questionGap(
+          chunk: generationTestChunk,
+          core: core,
+          targetFormKeys: const {'past'},
+          existingQuestions: [baseQuestion],
+        ),
+        prompts.questionRepair(
+          invalidOutput: '{"broken":',
+          errors: const [],
+          chunk: generationTestChunk,
+          core: core,
+          targetFormKeys: const {'past'},
+          existingQuestions: [baseQuestion],
+        ),
+        prompts.wordReview(
+          chunk: generationTestChunk,
+          word: promptAssembledWord(),
+        ),
+      ];
+
+      for (final messages in cases) {
+        expect(messages.first.role, LlmRole.system);
+        final user = messages.last;
+        expect(user.role, LlmRole.user);
+        expect(user.content, startsWith('<agent_state>'));
+        expect(user.content, contains('<source_chunk>'));
+        expect(
+          user.content.indexOf('</agent_state>'),
+          lessThan(user.content.indexOf('<source_chunk>')),
+        );
+      }
+    });
+
     test('no draft prompt contains a version label', () {
       const prompts = LearningMaterialPrompts();
       final draft = const ChunkDraftDecoder().decode(validChunkMap());
       const extractedWord = ExtractedWord(headword: 'commute');
+      final core = promptWordCore();
+      final baseQuestion = promptBaseQuestion();
       final cases = <String, List<LlmMessage>>{
         'generation': prompts.generation(chunk: generationTestChunk),
         'review': prompts.review(chunk: generationTestChunk, draft: draft),
@@ -633,12 +1016,45 @@ void main() {
           ],
           chunk: generationTestChunk,
         ),
+        'wordCore': prompts.wordCore(
+          chunk: generationTestChunk,
+          word: extractedWord,
+        ),
+        'wordCoreRepair': prompts.wordCoreRepair(
+          invalidOutput: '{"broken":',
+          errors: const [
+            LearningValidationError(path: r'$.headword', message: 'broken'),
+          ],
+          chunk: generationTestChunk,
+          word: extractedWord,
+        ),
+        'questionBatch': prompts.questionBatch(
+          chunk: generationTestChunk,
+          core: core,
+          existingQuestions: const [],
+        ),
+        'questionGap': prompts.questionGap(
+          chunk: generationTestChunk,
+          core: core,
+          targetFormKeys: const {'past'},
+          existingQuestions: [baseQuestion],
+        ),
+        'questionRepair': prompts.questionRepair(
+          invalidOutput: '{"broken":',
+          errors: const [
+            LearningValidationError(path: 'questions[0]', message: 'broken'),
+          ],
+          chunk: generationTestChunk,
+          core: core,
+          targetFormKeys: const {'past'},
+          existingQuestions: [baseQuestion],
+        ),
       };
 
       // A schema-version label is not data: it is a mutable implementation
       // detail that must never be sent to the model.
       final versionLabel = RegExp(r'\bv[0-9]+\b', caseSensitive: false);
-      expect(cases.length, 7);
+      expect(cases.length, 12);
       for (final entry in cases.entries) {
         for (final message in entry.value) {
           expect(
@@ -651,3 +1067,29 @@ void main() {
     });
   });
 }
+
+const ChunkQuestionDraft promptQuestionFixture = ChunkQuestionDraft(
+  type: LearningQuestionType.choice,
+  stem: '“commute”最接近哪个意思？',
+  options: ['通勤', '预订'],
+  answers: ['通勤'],
+);
+
+ChunkQuestionDraft promptBaseQuestion() => promptQuestionFixture;
+
+WordCoreDraft promptWordCore() => const WordCoreDraft(
+  headword: 'commute',
+  definitions: ['通勤；往返于工作地点'],
+  examples: [
+    LearningExample(text: 'She commutes by train.', translation: '她乘火车通勤。'),
+  ],
+  senseKey: 'commute',
+  baseForm: LearningForm(key: 'base', text: 'commute', label: '原形'),
+  alternateForms: [
+    LearningForm(key: 'third_person', text: 'commutes', label: '第三人称单数'),
+    LearningForm(key: 'past', text: 'commuted', label: '过去式'),
+  ],
+);
+
+ChunkWordDraft promptAssembledWord() =>
+    const ChunkDraftDecoder().decode(oneWordChunkMap()).words.single;
