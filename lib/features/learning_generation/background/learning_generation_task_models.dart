@@ -654,6 +654,40 @@ class LearningGenerationTaskSnapshot {
     );
   }
 
+  /// Restores only skipped words and skipped chunks for one explicit
+  /// backfill run. Completed words, cumulative counters and the current ready
+  /// draft stay in place until the run produces a new ready snapshot.
+  LearningGenerationTaskSnapshot resetSkippedUnits(DateTime updatedAt) {
+    final skippedChunkIndices = skippedChunks
+        .map((chunk) => chunk.chunkIndex)
+        .toSet();
+    final checkpoints = [
+      for (final checkpoint in chunkCheckpoints)
+        _resetSkippedCheckpoint(checkpoint, skippedChunkIndices),
+    ];
+    return copyWith(
+      phase: LearningGenerationTaskPhase.running,
+      updatedAt: updatedAt,
+      runningChunkIndices: const {},
+      failedChunkIndices: const {},
+      clearFailure: true,
+      clearFailureIssues: true,
+      skippedWords: const [],
+      skippedChunks: const [],
+      chunkCheckpoints: checkpoints,
+      progress: LearningGenerationTaskProgress(
+        completedChunks: checkpoints
+            .where((checkpoint) => checkpoint.reviewedDraft != null)
+            .length,
+        totalChunks: progress.totalChunks,
+        activeChunks: 0,
+        stage: LearningGenerationStage.generating,
+        completedWords: progress.completedWords,
+        totalWords: progress.totalWords,
+      ),
+    );
+  }
+
   bool isExpired(DateTime now) {
     if (phase == LearningGenerationTaskPhase.imported ||
         phase == LearningGenerationTaskPhase.cancelled ||
@@ -1234,6 +1268,52 @@ WordSkipReason? _skipReasonFromName(Object? value) {
 }
 
 bool _isOptionalString(Object? value) => value == null || value is String;
+
+GenerationChunkCheckpoint _resetSkippedCheckpoint(
+  GenerationChunkCheckpoint checkpoint,
+  Set<int> skippedChunkIndices,
+) {
+  final hasSkippedWord = checkpoint.wordStates.any(
+    (word) => word.status == GenerationWordStatus.skipped,
+  );
+  final clearReviewedDraft =
+      skippedChunkIndices.contains(checkpoint.index) || hasSkippedWord;
+  if (!clearReviewedDraft && !hasSkippedWord) {
+    return checkpoint;
+  }
+  return GenerationChunkCheckpoint(
+    index: checkpoint.index,
+    initialDraft: checkpoint.initialDraft,
+    reviewedDraft: clearReviewedDraft ? null : checkpoint.reviewedDraft,
+    repair: clearReviewedDraft ? null : checkpoint.repair,
+    generationAttempts: checkpoint.generationAttempts,
+    reviewAttempts: checkpoint.reviewAttempts,
+    repairAttempts: checkpoint.repairAttempts,
+    networkAutoRetriesUsed: checkpoint.networkAutoRetriesUsed,
+    failure: clearReviewedDraft ? null : checkpoint.failure,
+    nextAutoRetryAt: clearReviewedDraft ? null : checkpoint.nextAutoRetryAt,
+    extraction: checkpoint.extraction,
+    wordStates: List.unmodifiable([
+      for (final word in checkpoint.wordStates) _resetSkippedWord(word),
+    ]),
+    extractAttempts: checkpoint.extractAttempts,
+    extractNetworkAutoRetriesUsed: checkpoint.extractNetworkAutoRetriesUsed,
+    extractRepair: clearReviewedDraft ? null : checkpoint.extractRepair,
+  );
+}
+
+/// Starts a skipped word over with a fresh repair/fresh-generation budget.
+/// Its cumulative attempt counters stay with the checkpoint.
+GenerationWordCheckpoint _resetSkippedWord(GenerationWordCheckpoint word) {
+  if (word.status != GenerationWordStatus.skipped) {
+    return word;
+  }
+  return GenerationWordCheckpoint(
+    word: word.word,
+    attempts: word.attempts,
+    networkAutoRetriesUsed: word.networkAutoRetriesUsed,
+  );
+}
 
 bool _isOptionalBool(Object? value) => value == null || value is bool;
 

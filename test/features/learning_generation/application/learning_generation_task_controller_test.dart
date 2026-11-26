@@ -15,6 +15,7 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/chunk_
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_call_counts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_failure.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_retry_policy.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_merger.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_models.dart';
@@ -23,6 +24,8 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/learni
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/reviewed_chunk_draft.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
@@ -606,6 +609,147 @@ void main() {
       LearningGenerationTaskPhase.running,
     );
   });
+
+  test('retrySkippedWords resets only skipped units', () async {
+    final readyFile = encodeLearningContent(_contentFile(title: '旧草稿'));
+    final initial = _gapSnapshot(
+      phase: LearningGenerationTaskPhase.paused,
+      readyFileJson: readyFile,
+    );
+    store.snapshot = initial;
+    await controller.bootstrap();
+    background.startedTaskIds.clear();
+    background.onStart = (_) {
+      expect(store.snapshot!.phase, LearningGenerationTaskPhase.running);
+      expect(store.snapshot!.skippedWords, isEmpty);
+      expect(store.snapshot!.skippedChunks, isEmpty);
+    };
+
+    final started = await controller.retrySkippedWords();
+
+    final snapshot = controller.state.snapshot!;
+    expect(started, isTrue);
+    expect(snapshot.phase, LearningGenerationTaskPhase.running);
+    expect(snapshot.taskId, initial.taskId);
+    expect(snapshot.skippedWords, isEmpty);
+    expect(snapshot.skippedChunks, isEmpty);
+    expect(
+      snapshot.chunkCheckpoints[0].wordStates[0].status,
+      GenerationWordStatus.completed,
+    );
+    expect(
+      snapshot.chunkCheckpoints[0].wordStates[0].reviewed?.headword,
+      'word0',
+    );
+    expect(
+      snapshot.chunkCheckpoints[0].wordStates[1].status,
+      GenerationWordStatus.pending,
+    );
+    expect(snapshot.chunkCheckpoints[0].wordStates[1].skipReason, isNull);
+    expect(snapshot.chunkCheckpoints[0].wordStates[1].repairContexts, isEmpty);
+    expect(
+      snapshot.chunkCheckpoints[0].wordStates[1].componentRepairResumeCounts,
+      isEmpty,
+    );
+    expect(snapshot.chunkCheckpoints[0].generationAttempts, 4);
+    expect(snapshot.chunkCheckpoints[0].reviewedDraft, isNull);
+    expect(snapshot.readyFileJson, readyFile);
+    expect(snapshot.callCounts.total, initial.callCounts.total);
+    expect(controller.state.busy, isFalse);
+    expect(background.startedTaskIds, [initial.taskId]);
+    expect(store.snapshot!.phase, LearningGenerationTaskPhase.running);
+  });
+
+  test('retrySkippedWords returns false when no gaps remain', () async {
+    final snapshot = _gapSnapshot(
+      phase: LearningGenerationTaskPhase.ready,
+      includeGaps: false,
+    );
+    controller.state = LearningGenerationTaskState(snapshot: snapshot);
+
+    expect(await controller.retrySkippedWords(), isFalse);
+    expect(background.startedTaskIds, isEmpty);
+    expect(controller.state.snapshot, same(snapshot));
+  });
+
+  test('retrySkippedWords returns false without a snapshot', () async {
+    expect(await controller.retrySkippedWords(), isFalse);
+    expect(background.startedTaskIds, isEmpty);
+  });
+
+  test('retrySkippedWords returns false while busy', () async {
+    final snapshot = _gapSnapshot();
+    controller.state = LearningGenerationTaskState(
+      snapshot: snapshot,
+      busy: true,
+    );
+
+    expect(await controller.retrySkippedWords(), isFalse);
+    expect(background.startedTaskIds, isEmpty);
+    expect(controller.state.snapshot, same(snapshot));
+  });
+
+  test(
+    'retrySkippedWords returns false outside ready and paused phases',
+    () async {
+      final snapshot = _gapSnapshot(phase: LearningGenerationTaskPhase.running);
+      controller.state = LearningGenerationTaskState(snapshot: snapshot);
+
+      expect(await controller.retrySkippedWords(), isFalse);
+      expect(background.startedTaskIds, isEmpty);
+      expect(controller.state.snapshot, same(snapshot));
+    },
+  );
+
+  test(
+    'retrySkippedWords does not start the service when persistence fails',
+    () async {
+      store.snapshot = _gapSnapshot();
+      await controller.bootstrap();
+      store.failWrites = true;
+
+      expect(await controller.retrySkippedWords(), isFalse);
+
+      expect(background.startedTaskIds, isEmpty);
+      expect(controller.state.busy, isFalse);
+      expect(
+        controller.state.snapshot!.phase,
+        LearningGenerationTaskPhase.paused,
+      );
+    },
+  );
+
+  test(
+    'retrySkippedWords restores skipped state when service start fails',
+    () async {
+      final initial = _gapSnapshot();
+      store.snapshot = initial;
+      await controller.bootstrap();
+      background.failStarts = true;
+
+      expect(await controller.retrySkippedWords(), isFalse);
+
+      final restored = store.snapshot!;
+      expect(restored.phase, LearningGenerationTaskPhase.paused);
+      expect(restored.skippedWords, initial.skippedWords);
+      expect(restored.skippedChunks, initial.skippedChunks);
+      expect(
+        restored.chunkCheckpoints[0].wordStates[1].status,
+        GenerationWordStatus.skipped,
+      );
+      expect(restored.chunkCheckpoints[0].reviewedDraft, isNotNull);
+      expect(
+        controller.state.snapshot!.phase,
+        LearningGenerationTaskPhase.paused,
+      );
+      expect(controller.state.snapshot!.skippedWords, initial.skippedWords);
+      expect(controller.state.busy, isFalse);
+      expect(
+        controller.state.failureKind,
+        LearningGenerationFailureKind.taskStartFailed,
+      );
+    },
+  );
   test('stopAutoRetry pauses and clears stale retry state', () async {
     final retryAt = DateTime.utc(2026, 10, 28, 12, 0, 8);
     final snapshot =
@@ -1524,6 +1668,101 @@ LearningGenerationTaskSnapshot _snapshot({
   );
 }
 
+LearningGenerationTaskSnapshot _gapSnapshot({
+  LearningGenerationTaskPhase phase = LearningGenerationTaskPhase.paused,
+  bool includeGaps = true,
+  String? readyFileJson,
+}) {
+  final now = DateTime.utc(2026, 10, 28, 12);
+  final completedDraft = _completed(0).draft;
+  final secondDraft = _completed(1).draft;
+  return LearningGenerationTaskSnapshot(
+    taskId: 'learning.gaps',
+    packId: 'generated.gaps',
+    phase: phase,
+    createdAt: now,
+    updatedAt: now,
+    exportedAt: now,
+    model: LearningGenerationTaskModelSnapshot.fromProfile(_profile()),
+    source: _source(),
+    sourceFileName: 'notes.txt',
+    readyFileJson: readyFileJson,
+    callCounts: const GenerationCallCounts()
+        .increment(GenerationCallCategory.wordGeneration)
+        .increment(GenerationCallCategory.review),
+    chunks: _chunks(),
+    chunkCheckpoints: [
+      GenerationChunkCheckpoint(
+        index: 0,
+        reviewedDraft: completedDraft,
+        generationAttempts: 4,
+        wordStates: [
+          GenerationWordCheckpoint(
+            word: const ExtractedWord(headword: 'kept'),
+            reviewed: completedDraft.reviewed.words.single,
+            status: GenerationWordStatus.completed,
+          ),
+          GenerationWordCheckpoint(
+            word: const ExtractedWord(headword: 'skipped'),
+            status: includeGaps
+                ? GenerationWordStatus.skipped
+                : GenerationWordStatus.completed,
+            skipReason: includeGaps ? WordSkipReason.coreInvalid : null,
+            repairContexts: includeGaps
+                ? const [
+                    WordComponentRepair(
+                      component: WordGenerationComponent.core,
+                      invalidRawText: 'invalid core',
+                    ),
+                  ]
+                : const [],
+            componentRepairResumeCounts: includeGaps
+                ? const {WordGenerationComponent.core: 1}
+                : const {},
+          ),
+        ],
+      ),
+      GenerationChunkCheckpoint(
+        index: 1,
+        reviewedDraft: secondDraft,
+        wordStates: [
+          GenerationWordCheckpoint(
+            word: const ExtractedWord(headword: 'chunkGap'),
+            status: includeGaps
+                ? GenerationWordStatus.skipped
+                : GenerationWordStatus.completed,
+          ),
+        ],
+      ),
+    ],
+    skippedWords: includeGaps
+        ? const [
+            SkippedGeneratedWord(
+              headword: 'skipped',
+              chunkIndex: 0,
+              stage: LearningGenerationStage.generating,
+              reason: WordSkipReason.coreInvalid,
+            ),
+          ]
+        : const [],
+    skippedChunks: includeGaps
+        ? const [
+            SkippedGeneratedChunk(
+              chunkIndex: 1,
+              stage: LearningGenerationStage.generating,
+              reason: 'coreInvalid',
+            ),
+          ]
+        : const [],
+    progress: const LearningGenerationTaskProgress(
+      completedChunks: 2,
+      totalChunks: 2,
+      activeChunks: 0,
+      stage: LearningGenerationStage.generating,
+    ),
+  );
+}
+
 List<LearningMaterialChunk> _chunks() => const [
   LearningMaterialChunk(index: 0, text: 'first'),
   LearningMaterialChunk(index: 1, text: 'second'),
@@ -1580,6 +1819,7 @@ class _FakeBackgroundService implements LearningGenerationBackgroundService {
       StreamController<String>.broadcast();
 
   final List<String> startedTaskIds = [];
+  void Function(String taskId)? onStart;
   int stopCalls = 0;
   int cancelCalls = 0;
   int stopAutoRetryCalls = 0;
@@ -1613,6 +1853,7 @@ class _FakeBackgroundService implements LearningGenerationBackgroundService {
   @override
   Future<void> start(String taskId) async {
     startedTaskIds.add(taskId);
+    onStart?.call(taskId);
     if (failStarts) {
       throw StateError('Injected service start failure.');
     }

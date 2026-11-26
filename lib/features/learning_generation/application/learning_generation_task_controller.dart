@@ -19,6 +19,7 @@ import '../background/learning_generation_task_store.dart';
 import '../data/learning_material_generator.dart';
 import '../domain/generated_pack_merger.dart';
 import '../domain/generation_failure.dart';
+import '../domain/generation_gap_models.dart';
 import '../domain/generation_retry_policy.dart';
 import '../domain/learning_generation_draft.dart';
 import '../domain/learning_generation_errors.dart';
@@ -626,6 +627,93 @@ class LearningGenerationTaskController
       return;
     }
     await replaceModelProfile(current.model.toProfile());
+  }
+
+  /// Explicitly regenerates only the words and chunks that were skipped.
+  ///
+  /// The reset snapshot is persisted before restarting the same background
+  /// task so a cold start never resumes the old gap markers. Completed words
+  /// and the current ready draft stay untouched until a new ready snapshot
+  /// arrives. A failed service start restores the prior skipped state.
+  Future<bool> retrySkippedWords() async {
+    final current = state.snapshot;
+    if (!mounted ||
+        current == null ||
+        state.busy ||
+        !state.hasActiveTask ||
+        (current.phase != LearningGenerationTaskPhase.ready &&
+            current.phase != LearningGenerationTaskPhase.paused)) {
+      return false;
+    }
+    final hasSkippedUnits =
+        current.skippedWords.isNotEmpty ||
+        current.skippedChunks.isNotEmpty ||
+        current.chunkCheckpoints.any(
+          (checkpoint) => checkpoint.wordStates.any(
+            (word) => word.status == GenerationWordStatus.skipped,
+          ),
+        );
+    if (!hasSkippedUnits) {
+      return false;
+    }
+
+    final taskId = current.taskId;
+    state = state.copyWith(busy: true, clearFailure: true);
+    await _writeChain;
+    if (!mounted || state.snapshot?.taskId != taskId) {
+      if (mounted) {
+        state = state.copyWith(busy: false);
+      }
+      return false;
+    }
+
+    final restarted = current.resetSkippedUnits(clock.nowUtc());
+    try {
+      await store.writeSnapshot(restarted);
+    } catch (error, stackTrace) {
+      _recordError(error, stackTrace);
+      if (mounted) {
+        state = state.copyWith(
+          snapshot: current,
+          busy: false,
+          failure: _unknownFailure(stage: current.progress.stage),
+        );
+      }
+      return false;
+    }
+
+    try {
+      await backgroundService.start(restarted.taskId);
+    } catch (error, stackTrace) {
+      _recordError(error, stackTrace);
+      try {
+        await store.writeSnapshot(current);
+      } catch (restoreError, restoreStackTrace) {
+        _recordError(restoreError, restoreStackTrace);
+      }
+      if (mounted) {
+        state = state.copyWith(
+          snapshot: current,
+          busy: false,
+          failure: GenerationFailure.fromKind(
+            LearningGenerationFailureKind.taskStartFailed,
+            stage: current.progress.stage,
+          ),
+        );
+      }
+      _recordGenerationEvent(
+        'skippedWordsRetryFailed',
+        snapshot: current,
+        failureKind: LearningGenerationFailureKind.taskStartFailed,
+      );
+      return false;
+    }
+
+    if (mounted) {
+      state = LearningGenerationTaskState(snapshot: restarted);
+    }
+    _recordGenerationEvent('skippedWordsRetryStarted', snapshot: restarted);
+    return true;
   }
 
   /// Stops the pending automatic-retry wait without deleting the task.

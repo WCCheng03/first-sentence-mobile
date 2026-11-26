@@ -23,12 +23,15 @@ import 'package:first_sentence_mobile/features/learning_generation/background/le
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_generation_service.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/chunk_draft_models.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_editor.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_merger.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/reviewed_chunk_draft.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/learning_generation_task_progress_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
@@ -143,6 +146,73 @@ void main() {
     expect(controller.state.snapshot, isNull);
 
     expect(background.stopCalls, greaterThanOrEqualTo(1));
+  });
+
+  test('retrySkippedWords keeps the ready draft until a new ready snapshot arrives', () async {
+    final controller = container.read(
+      learningGenerationTaskControllerProvider.notifier,
+    );
+    const taskId = 'learning.retrygaps';
+    final merged = await GeneratedPackMerger(library: generation.fakeLibrary)
+        .merge(
+          source: _source(),
+          chunks: [_completed(0).draft],
+          packId: 'generated.retrygaps',
+          exportedAt: DateTime.utc(2026, 10, 28, 12),
+        );
+    final oldReady = encodeLearningContent(merged.file);
+    store.snapshot = _gapReadySnapshot(
+      taskId: taskId,
+      packId: 'generated.retrygaps',
+      readyFileJson: oldReady,
+    );
+
+    await controller.bootstrap();
+
+    final restoredDraft = generation.state.draft;
+    expect(restoredDraft, isNotNull);
+    expect(restoredDraft!.skippedWords, hasLength(1));
+
+    expect(await controller.retrySkippedWords(), isTrue);
+
+    expect(
+      controller.state.snapshot!.phase,
+      LearningGenerationTaskPhase.running,
+    );
+    expect(controller.state.snapshot!.readyFileJson, oldReady);
+    expect(generation.state.draft, same(restoredDraft));
+    expect(background.startedTaskIds, [taskId]);
+
+    final edited = const GeneratedPackEditor().updatePack(
+      merged.file,
+      title: '补生成完成',
+    );
+    // Mirror the background run: a new ready snapshot arrives together
+    // with its refreshed encrypted work draft.
+    draftStore.draft = draftStore.draft!.copyWith(
+      latestFile: edited,
+      lastValidFile: edited,
+      updatedAt: clock.nowUtc(),
+    );
+    store.snapshot = store.snapshot!.copyWith(
+      phase: LearningGenerationTaskPhase.ready,
+      readyFileJson: encodeLearningContent(edited),
+      skippedWords: const [],
+      skippedChunks: const [],
+    );
+    background.emitPhase(LearningGenerationTaskPhase.ready);
+
+    await _waitUntil(
+      () =>
+          controller.state.snapshot?.phase == LearningGenerationTaskPhase.ready,
+    );
+    expect(generation.state.draft?.file.packs.single.title, '补生成完成');
+    expect(
+      controller.state.snapshot!.readyFileJson,
+      encodeLearningContent(edited),
+    );
+    await controller.flushDraft();
+    await controller.closeDraftAutosave();
   });
 
   testWidgets('app lifecycle flush persists a pending edit', (tester) async {
@@ -469,6 +539,60 @@ LearningGenerationTaskSnapshot _awaitingMergeSnapshot({
     completedChunks: completed,
     progress: const LearningGenerationTaskProgress(
       completedChunks: 2,
+      totalChunks: 2,
+      activeChunks: 0,
+      stage: LearningGenerationStage.generating,
+    ),
+  );
+}
+
+LearningGenerationTaskSnapshot _gapReadySnapshot({
+  required String taskId,
+  required String packId,
+  required String readyFileJson,
+}) {
+  final now = DateTime.utc(2026, 10, 28, 12);
+  final completed = _completed(0).draft;
+  return LearningGenerationTaskSnapshot(
+    taskId: taskId,
+    packId: packId,
+    phase: LearningGenerationTaskPhase.ready,
+    createdAt: now,
+    updatedAt: now,
+    exportedAt: now,
+    model: LearningGenerationTaskModelSnapshot.fromProfile(_profile()),
+    source: _source(),
+    sourceFileName: 'notes.txt',
+    chunks: _chunks(),
+    readyFileJson: readyFileJson,
+    chunkCheckpoints: [
+      GenerationChunkCheckpoint(
+        index: 0,
+        reviewedDraft: completed,
+        wordStates: [
+          GenerationWordCheckpoint(
+            word: const ExtractedWord(headword: 'word0'),
+            reviewed: completed.reviewed.words.single,
+            status: GenerationWordStatus.completed,
+          ),
+          GenerationWordCheckpoint(
+            word: const ExtractedWord(headword: 'gap'),
+            status: GenerationWordStatus.skipped,
+            skipReason: WordSkipReason.coreInvalid,
+          ),
+        ],
+      ),
+    ],
+    skippedWords: const [
+      SkippedGeneratedWord(
+        headword: 'gap',
+        chunkIndex: 0,
+        stage: LearningGenerationStage.generating,
+        reason: WordSkipReason.coreInvalid,
+      ),
+    ],
+    progress: const LearningGenerationTaskProgress(
+      completedChunks: 1,
       totalChunks: 2,
       activeChunks: 0,
       stage: LearningGenerationStage.generating,
