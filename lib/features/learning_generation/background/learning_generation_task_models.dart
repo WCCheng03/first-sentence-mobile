@@ -331,6 +331,8 @@ List<GenerationChunkCheckpoint> _mergeLegacyCompletedChunks(
   }
   for (final completed in completedChunks) {
     final existing = byIndex[completed.index];
+    final existingStates = existing?.wordStates ?? const [];
+    final seedFromDraft = existingStates.isEmpty;
     byIndex[completed.index] = GenerationChunkCheckpoint(
       index: completed.index,
       initialDraft: existing?.initialDraft ?? completed.draft.initial,
@@ -342,8 +344,12 @@ List<GenerationChunkCheckpoint> _mergeLegacyCompletedChunks(
       networkAutoRetriesUsed: existing?.networkAutoRetriesUsed ?? 0,
       failure: existing?.failure,
       nextAutoRetryAt: existing?.nextAutoRetryAt,
-      extraction: existing?.extraction,
-      wordStates: existing?.wordStates ?? const [],
+      extraction:
+          existing?.extraction ??
+          (seedFromDraft ? _legacyExtraction(completed.draft) : null),
+      wordStates: seedFromDraft
+          ? _legacyWordStates(completed.draft)
+          : existingStates,
       extractAttempts: existing?.extractAttempts ?? 0,
       extractNetworkAutoRetriesUsed:
           existing?.extractNetworkAutoRetriesUsed ?? 0,
@@ -351,6 +357,35 @@ List<GenerationChunkCheckpoint> _mergeLegacyCompletedChunks(
     );
   }
   return _denseCheckpoints(byIndex, chunkCount);
+}
+
+/// Legacy completed chunks predate the per-word checkpoint model. Their
+/// reviewed draft is the only record of which words were actually generated,
+/// so it seeds the states used by progress and the minimum gate.
+List<GenerationWordCheckpoint> _legacyWordStates(ReviewedChunkDraft draft) {
+  final reviewedWords = draft.reviewed.words;
+  final initialWords = draft.initial.words;
+  return [
+    for (var index = 0; index < reviewedWords.length; index++)
+      GenerationWordCheckpoint(
+        word: ExtractedWord(headword: reviewedWords[index].headword),
+        initial: index < initialWords.length ? initialWords[index] : null,
+        reviewed: reviewedWords[index],
+        status: GenerationWordStatus.completed,
+      ),
+  ];
+}
+
+WordExtraction _legacyExtraction(ReviewedChunkDraft draft) {
+  return WordExtraction(
+    title: draft.reviewed.title,
+    description: draft.reviewed.description,
+    language: draft.reviewed.language,
+    words: [
+      for (final word in draft.reviewed.words)
+        ExtractedWord(headword: word.headword),
+    ],
+  );
 }
 
 List<GenerationChunkCheckpoint> _denseCheckpoints(

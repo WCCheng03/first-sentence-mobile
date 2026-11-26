@@ -2097,6 +2097,48 @@ void main() {
   });
 
   test(
+    'decoded legacy completed-only snapshot bypasses the sparse gate',
+    () async {
+      const readyFile = '{"retained":"ready"}';
+      final legacyJson = _snapshot(total: 1).toJson();
+      legacyJson.remove('chunkCheckpoints');
+      legacyJson.remove('schemaVersion');
+      legacyJson['phase'] = LearningGenerationTaskPhase.running.name;
+      legacyJson['completedChunks'] = [
+        CompletedLearningChunk(index: 0, draft: _reviewed(0)).toJson(),
+      ];
+      legacyJson['progress'] = <String, Object?>{
+        ...(legacyJson['progress'] as Map).cast<String, Object?>(),
+        'completedChunks': 1,
+        'completedWords': 0,
+        'totalWords': 0,
+      };
+      legacyJson['readyFileJson'] = readyFile;
+      final decoded = LearningGenerationTaskSnapshot.fromJson(legacyJson);
+      final generator = _TestGenerator();
+      final cancelToken = CancelToken();
+
+      final result = await scheduler.run(
+        snapshot: decoded,
+        generator: generator,
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: cancelToken,
+      );
+
+      expect(decoded.chunkCheckpoints.single.wordStates, hasLength(1));
+      expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+      expect(result.failureKind, isNull);
+      expect(result.readyFileJson, readyFile);
+      expect(result.progress.completedWords, 1);
+      expect(result.progress.totalWords, 1);
+      expect(generator.extractCalls, 0);
+      expect(generator.generateWordCalls, 0);
+    },
+  );
+
+  test(
     'partial question output keeps valid questions and requests only gaps',
     () async {
       final core = _coreWithForms('word0');

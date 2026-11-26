@@ -105,6 +105,41 @@ void main() {
     expect(migrated.chunkCheckpoints[1].reviewedDraft, isNotNull);
   });
 
+  test('legacy completed chunks seed completed word states', () {
+    final migrated = LearningGenerationTaskSnapshot.fromJson(
+      _v1FailedJson(completed: [reviewedChunk(index: 1)]),
+    );
+
+    final states = migrated.chunkCheckpoints[1].wordStates;
+    expect(states, hasLength(1));
+    expect(states.single.word.headword, 'commute');
+    expect(states.single.reviewed?.headword, 'commute');
+    expect(states.single.status, GenerationWordStatus.completed);
+  });
+
+  test('legacy completed chunk does not duplicate existing word states', () {
+    final completed = reviewedChunk(index: 0);
+    final existing = GenerationWordCheckpoint(
+      word: const ExtractedWord(headword: 'existing'),
+      reviewed: completed.draft.reviewed.words.first,
+      status: GenerationWordStatus.completed,
+    );
+    final snapshot = testTaskSnapshot().copyWith(
+      chunkCheckpoints: [
+        GenerationChunkCheckpoint(
+          index: 0,
+          reviewedDraft: completed.draft,
+          wordStates: [existing],
+        ),
+      ],
+      completedChunks: [completed],
+    );
+
+    final states = snapshot.chunkCheckpoints.first.wordStates;
+    expect(states, hasLength(1));
+    expect(states.single.word.headword, 'existing');
+  });
+
   test('v1 failed task without completed chunks remains failed', () {
     final migrated = LearningGenerationTaskSnapshot.fromJson(_v1FailedJson());
 
