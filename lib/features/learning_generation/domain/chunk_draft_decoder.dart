@@ -4,6 +4,7 @@ import '../../local_learning/domain/canonical_words.dart';
 import '../../local_learning/domain/learning_errors.dart';
 import '../../local_learning/domain/learning_models.dart';
 import 'chunk_draft_models.dart';
+import 'word_question_coverage.dart';
 
 const Set<String> _rootFields = {'title', 'description', 'language', 'words'};
 const Set<String> _languageFields = {'code', 'name', 'nativeName'};
@@ -684,15 +685,11 @@ class _ChunkDraftValidator {
     List<LearningForm> forms,
     String path,
   ) {
-    final hasPlayableGeneralQuestion = questions.any(
-      (question) =>
-          question.formKey == null &&
-          !isExcludedStudyQuestionType(
-            question.type,
-            formKey: question.formKey,
-          ),
+    final coverage = inspectQuestionCoverage(
+      forms: forms,
+      questions: questions,
     );
-    if (!hasPlayableGeneralQuestion) {
+    if (!coverage.hasPlayableGeneralQuestion) {
       _error(
         path,
         'Must contain at least one playable general question without a formKey.',
@@ -700,59 +697,27 @@ class _ChunkDraftValidator {
     }
 
     for (final form in forms) {
-      final signatures = <String>{};
-      final firstIndexBySignature = <String, int>{};
-      int? duplicateIndex;
-      int? duplicateFirstIndex;
-      for (var index = 0; index < questions.length; index++) {
-        final question = questions[index];
-        if (question.formKey != form.key) {
-          continue;
-        }
-        if (isExcludedStudyQuestionType(
-          question.type,
-          formKey: question.formKey,
-        )) {
-          continue;
-        }
-        final signature = canonicalQuestionKey(_learningQuestion(question));
-        if (signatures.add(signature)) {
-          firstIndexBySignature[signature] = index;
-        } else {
-          duplicateIndex ??= index;
-          duplicateFirstIndex ??= firstIndexBySignature[signature];
-        }
+      final gap = coverage.gapFor(form.key);
+      if (gap == null) {
+        continue;
       }
-      if (signatures.length < 2) {
-        if (duplicateIndex != null) {
-          final duplicatePath = '$path[$duplicateIndex]';
-          _error(
-            duplicatePath,
-            'Form "${form.key}" needs at least two distinct playable '
-            'questions. Duplicate question signature at $duplicatePath; '
-            'first declared at $path[$duplicateFirstIndex].',
-          );
-        } else {
-          _error(
-            path,
-            'Form "${form.key}" needs at least two distinct playable questions.',
-          );
-        }
+      final duplicate = coverage.duplicateFor(form.key);
+      if (duplicate != null) {
+        final duplicatePath = '$path[${duplicate.duplicateIndex}]';
+        _error(
+          duplicatePath,
+          'Form "${form.key}" needs at least two distinct playable '
+          'questions. Duplicate question signature at $duplicatePath; '
+          'first declared at $path[${duplicate.firstIndex}].',
+        );
+      } else {
+        _error(
+          path,
+          'Form "${form.key}" needs at least two distinct playable questions.',
+        );
       }
     }
   }
-
-  LearningQuestion _learningQuestion(ChunkQuestionDraft question) =>
-      LearningQuestion(
-        id: '',
-        type: question.type,
-        stem: question.stem,
-        answers: question.answers,
-        options: question.options,
-        explanation: question.explanation,
-        caseSensitive: question.caseSensitive,
-        formKey: question.formKey,
-      );
 
   List<String> _requiredStringArray(
     Map<String, Object?> map,
