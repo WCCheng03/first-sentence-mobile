@@ -487,6 +487,7 @@ void main() {
       'questions',
       'review',
       'repairContexts',
+      'componentRepairResumeCounts',
       'status',
       'skipReason',
     });
@@ -816,6 +817,10 @@ void main() {
               questions: questions,
               review: review,
               repairContexts: const [repair],
+              componentRepairResumeCounts: const {
+                WordGenerationComponent.core: 1,
+                WordGenerationComponent.questions: 2,
+              },
               status: GenerationWordStatus.skipped,
               skipReason: WordSkipReason.questionCoverageInvalid,
             ),
@@ -848,6 +853,10 @@ void main() {
       '{"questions": "invalid"}',
     );
     expect(state.repairContexts.single.targetFormKeys, {'thirdPerson'});
+    expect(state.componentRepairResumeCounts, {
+      WordGenerationComponent.core: 1,
+      WordGenerationComponent.questions: 2,
+    });
     expect(state.status, GenerationWordStatus.skipped);
     expect(state.skipReason, WordSkipReason.questionCoverageInvalid);
   });

@@ -822,12 +822,13 @@ class _SchedulerRun {
             ),
           );
         },
-        persistRepair: (repair) async {
+        persistRepair: (repair, resumeCount) async {
           _setComponentRepair(
             index,
             wordIndex,
             WordGenerationComponent.core,
             repair,
+            resumeCount: resumeCount,
           );
           await _persist();
         },
@@ -969,12 +970,13 @@ class _SchedulerRun {
           ),
         );
       },
-      persistRepair: (repair) async {
+      persistRepair: (repair, resumeCount) async {
         _setComponentRepair(
           index,
           wordIndex,
           WordGenerationComponent.core,
           repair,
+          resumeCount: resumeCount,
         );
         await _persist();
       },
@@ -1075,12 +1077,13 @@ class _SchedulerRun {
             ),
           );
         },
-        persistRepair: (repair) async {
+        persistRepair: (repair, resumeCount) async {
           _setComponentRepair(
             index,
             wordIndex,
             WordGenerationComponent.questions,
             repair,
+            resumeCount: resumeCount,
           );
           await _persist();
         },
@@ -1162,12 +1165,13 @@ class _SchedulerRun {
             ),
           );
         },
-        persistRepair: (repair) async {
+        persistRepair: (repair, resumeCount) async {
           _setComponentRepair(
             index,
             wordIndex,
             WordGenerationComponent.questions,
             repair,
+            resumeCount: resumeCount,
           );
           await _persist();
         },
@@ -1230,16 +1234,35 @@ class _SchedulerRun {
     required Set<String> repairTargetKeys,
     required Future<_ComponentAttempt<T>> Function(WordComponentRepair? repair)
     call,
-    required Future<void> Function(WordComponentRepair? repair) persistRepair,
+    required Future<void> Function(WordComponentRepair? repair, int resumeCount)
+    persistRepair,
   }) async {
     var repair = initialRepair;
     var repairUsed = repair != null;
     var freshUsed = false;
+    var resumeCount =
+        _checkpoints[index]!
+            .wordStates[wordIndex]
+            .componentRepairResumeCounts[component] ??
+        0;
+    if (repair == null) {
+      if (resumeCount != 0) {
+        await persistRepair(null, 0);
+        resumeCount = 0;
+      }
+    } else if (resumeCount >= _maxResumeRepairAttempts) {
+      await persistRepair(null, 0);
+      repair = null;
+      freshUsed = true;
+    } else {
+      resumeCount++;
+      await persistRepair(repair, resumeCount);
+    }
     while (true) {
       final attempt = await call(repair);
       if (attempt.failure == null) {
         if (repair != null) {
-          await persistRepair(null);
+          await persistRepair(null, 0);
         }
         return attempt.value;
       }
@@ -1249,7 +1272,7 @@ class _SchedulerRun {
       }
       _accumulateValidationIssues(error.issues);
       if (repair != null) {
-        await persistRepair(null);
+        await persistRepair(null, 0);
         repair = null;
         if (freshUsed) {
           return null;
@@ -1267,7 +1290,7 @@ class _SchedulerRun {
           errors: error.issues,
           targetFormKeys: Set<String>.of(repairTargetKeys),
         );
-        await persistRepair(repair);
+        await persistRepair(repair, 0);
         continue;
       }
       if (freshUsed) {
@@ -1426,19 +1449,27 @@ class _SchedulerRun {
     int index,
     int wordIndex,
     WordGenerationComponent component,
-    WordComponentRepair? repair,
-  ) {
-    _setWordState(
-      index,
-      wordIndex,
-      (state) => state.copyWith(
+    WordComponentRepair? repair, {
+    int resumeCount = 0,
+  }) {
+    _setWordState(index, wordIndex, (state) {
+      final resumeCounts = Map<WordGenerationComponent, int>.of(
+        state.componentRepairResumeCounts,
+      );
+      if (repair == null || resumeCount <= 0) {
+        resumeCounts.remove(component);
+      } else {
+        resumeCounts[component] = resumeCount;
+      }
+      return state.copyWith(
         repairContexts: [
           for (final existing in state.repairContexts)
             if (existing.component != component) existing,
           if (repair != null) repair,
         ],
-      ),
-    );
+        componentRepairResumeCounts: resumeCounts,
+      );
+    });
   }
 
   void _bumpGenerationAttempt(int index, int wordIndex) {

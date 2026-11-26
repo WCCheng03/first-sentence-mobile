@@ -151,6 +151,7 @@ class GenerationWordCheckpoint {
     this.questions = const [],
     this.review,
     this.repairContexts = const [],
+    this.componentRepairResumeCounts = const {},
     this.status = GenerationWordStatus.pending,
     this.skipReason,
     this.attempts = 0,
@@ -169,6 +170,7 @@ class GenerationWordCheckpoint {
   final List<ChunkQuestionDraft> questions;
   final WordReviewResult? review;
   final List<WordComponentRepair> repairContexts;
+  final Map<WordGenerationComponent, int> componentRepairResumeCounts;
   final GenerationWordStatus status;
   final WordSkipReason? skipReason;
 
@@ -189,6 +191,7 @@ class GenerationWordCheckpoint {
     WordReviewResult? review,
     bool clearReview = false,
     List<WordComponentRepair>? repairContexts,
+    Map<WordGenerationComponent, int>? componentRepairResumeCounts,
     GenerationWordStatus? status,
     WordSkipReason? skipReason,
     bool clearSkipReason = false,
@@ -208,6 +211,8 @@ class GenerationWordCheckpoint {
       questions: questions ?? this.questions,
       review: clearReview ? null : (review ?? this.review),
       repairContexts: repairContexts ?? this.repairContexts,
+      componentRepairResumeCounts:
+          componentRepairResumeCounts ?? this.componentRepairResumeCounts,
       status: status ?? this.status,
       skipReason: clearSkipReason ? null : (skipReason ?? this.skipReason),
       attempts: attempts ?? this.attempts,

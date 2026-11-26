@@ -510,6 +510,184 @@ void main() {
   );
 
   test(
+    'persisted component repair resumes up to cap through JSON restart',
+    () async {
+      const repair = WordComponentRepair(
+        component: WordGenerationComponent.core,
+        invalidRawText: 'not json',
+        errors: [
+          LearningValidationError(path: 'core', message: 'Invalid word core.'),
+        ],
+      );
+      final initial = _snapshot(
+        total: 1,
+        checkpoints: [
+          GenerationChunkCheckpoint(
+            index: 0,
+            extraction: _extractionWith(['word0']),
+            wordStates: [
+              const GenerationWordCheckpoint(
+                word: ExtractedWord(headword: 'word0'),
+                repairContexts: [repair],
+              ),
+            ],
+          ),
+        ],
+      );
+
+      final first = await scheduler.run(
+        snapshot: initial,
+        generator: _TestGenerator(
+          coreFailures: [LearningGenerationFailureKind.server],
+        ),
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: CancelToken(),
+      );
+      expect(first.phase, LearningGenerationTaskPhase.paused);
+      expect(_firstWordJson(first)['componentRepairResumeCounts'], {'core': 1});
+
+      final second = await scheduler.run(
+        snapshot: LearningGenerationTaskSnapshot.fromJson(first.toJson()),
+        generator: _TestGenerator(
+          coreFailures: [LearningGenerationFailureKind.server],
+        ),
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: CancelToken(),
+      );
+      expect(second.phase, LearningGenerationTaskPhase.paused);
+      expect(_firstWordJson(second)['componentRepairResumeCounts'], {
+        'core': 2,
+      });
+      expect(
+        second.chunkCheckpoints.single.wordStates.single.repairContexts,
+        isNotEmpty,
+      );
+    },
+  );
+
+  test('capped component repair clears before the next fresh retry', () async {
+    final initial = _snapshotWithResumeCount(
+      _snapshot(
+        total: 1,
+        checkpoints: [
+          GenerationChunkCheckpoint(
+            index: 0,
+            extraction: _extractionWith(['word0']),
+            wordStates: [
+              const GenerationWordCheckpoint(
+                word: ExtractedWord(headword: 'word0'),
+                repairContexts: [
+                  WordComponentRepair(
+                    component: WordGenerationComponent.core,
+                    invalidRawText: 'not json',
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+      wordIndex: 0,
+      counts: const {'core': 2},
+    );
+    final generator = _TestGenerator();
+
+    final result = await scheduler.run(
+      snapshot: initial,
+      generator: generator,
+      store: _MemoryTaskStore(),
+      control: LearningGenerationTaskControl(),
+      onProgress: (_) {},
+      cancelToken: CancelToken(),
+    );
+
+    expect(generator.coreRepairCalls, 0);
+    expect(generator.coreAttempts, 1);
+    expect(result.phase, LearningGenerationTaskPhase.awaitingMerge);
+    expect(result.skippedWords, isEmpty);
+    final word = result.chunkCheckpoints.single.wordStates.single;
+    expect(word.status, GenerationWordStatus.completed);
+    expect(word.repairContexts, isEmpty);
+    expect(word.componentRepairResumeCounts, isEmpty);
+  });
+
+  test(
+    'resume-cap cleanup preserves completed and skipped neighbors',
+    () async {
+      final completed = _word('alpha');
+      final initial = _snapshotWithResumeCount(
+        _snapshot(
+          total: 1,
+          checkpoints: [
+            GenerationChunkCheckpoint(
+              index: 0,
+              extraction: _extractionWith(['alpha', 'beta', 'gamma']),
+              wordStates: [
+                GenerationWordCheckpoint(
+                  word: const ExtractedWord(headword: 'alpha'),
+                  initial: completed,
+                  reviewed: completed,
+                  status: GenerationWordStatus.completed,
+                ),
+                const GenerationWordCheckpoint(
+                  word: ExtractedWord(headword: 'beta'),
+                  repairContexts: [
+                    WordComponentRepair(
+                      component: WordGenerationComponent.core,
+                      invalidRawText: 'not json',
+                    ),
+                  ],
+                ),
+                const GenerationWordCheckpoint(
+                  word: ExtractedWord(headword: 'gamma'),
+                  status: GenerationWordStatus.skipped,
+                  skipReason: WordSkipReason.coreInvalid,
+                ),
+              ],
+            ),
+          ],
+        ),
+        wordIndex: 1,
+        counts: const {'core': 2},
+      );
+      final generator = _TestGenerator();
+
+      final result = await scheduler.run(
+        snapshot: initial,
+        generator: generator,
+        store: _MemoryTaskStore(),
+        control: LearningGenerationTaskControl(),
+        onProgress: (_) {},
+        cancelToken: CancelToken(),
+      );
+
+      expect(generator.callLog, isNot(contains('generate 0:alpha')));
+      expect(generator.callLog, isNot(contains('generate 0:gamma')));
+      expect(generator.callLog, ['generate 0:beta', 'review 0:beta']);
+      expect(generator.coreRepairCalls, 0);
+
+      final states = result.chunkCheckpoints.single.wordStates;
+      expect(states[0].status, GenerationWordStatus.completed);
+      expect(states[0].reviewed?.headword, 'alpha');
+      expect(states[1].status, GenerationWordStatus.completed);
+      expect(states[1].reviewed?.headword, 'beta');
+      expect(states[1].componentRepairResumeCounts, isEmpty);
+      expect(states[2].status, GenerationWordStatus.skipped);
+      expect(states[2].skipReason, WordSkipReason.coreInvalid);
+      expect(
+        result.completedChunks.single.draft.reviewed.words.map(
+          (word) => word.headword,
+        ),
+        ['alpha', 'beta'],
+      );
+    },
+  );
+
+  test(
     'repeated generation repair failures stop repeating the same repair',
     () async {
       const repair = WordComponentRepair(
@@ -2061,6 +2239,29 @@ LearningGenerationTaskSnapshot _snapshot({
               ]),
     runningChunkIndices: runningChunkIndices,
   );
+}
+
+Map<String, Object?> _firstWordJson(LearningGenerationTaskSnapshot snapshot) {
+  final checkpoints = snapshot.toJson()['chunkCheckpoints']! as List;
+  final checkpoint = checkpoints.first as Map;
+  final wordStates = checkpoint['wordStates']! as List;
+  return (wordStates.first as Map).cast<String, Object?>();
+}
+
+LearningGenerationTaskSnapshot _snapshotWithResumeCount(
+  LearningGenerationTaskSnapshot snapshot, {
+  required int wordIndex,
+  required Map<String, int> counts,
+}) {
+  final json = snapshot.toJson();
+  final checkpoints = json['chunkCheckpoints']! as List;
+  final checkpoint = checkpoints.first as Map;
+  final wordStates = checkpoint['wordStates']! as List;
+  final word = wordStates[wordIndex] as Map;
+  word['componentRepairResumeCounts'] = {
+    for (final entry in counts.entries) entry.key: entry.value,
+  };
+  return LearningGenerationTaskSnapshot.fromJson(json);
 }
 
 ChunkDraft _draft(int index) {

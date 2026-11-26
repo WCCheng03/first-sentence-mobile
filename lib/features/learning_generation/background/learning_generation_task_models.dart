@@ -1093,6 +1093,10 @@ Map<String, Object?> _wordCheckpointToJson(GenerationWordCheckpoint state) {
       for (final repair in state.repairContexts)
         _wordComponentRepairToJson(repair),
     ],
+    'componentRepairResumeCounts': {
+      for (final entry in state.componentRepairResumeCounts.entries)
+        entry.key.name: entry.value,
+    },
     'status': state.status.name,
     'skipReason': state.skipReason?.name,
     'attempts': state.attempts,
@@ -1149,6 +1153,11 @@ GenerationWordCheckpoint? _wordCheckpointFromJson(
     repairContexts: isLegacyWordState
         ? const []
         : _wordComponentRepairsFromJson(json['repairContexts']),
+    componentRepairResumeCounts: isLegacyWordState
+        ? const {}
+        : _componentRepairResumeCountsFromJson(
+            json['componentRepairResumeCounts'],
+          ),
     status: status,
     skipReason: isLegacyWordState
         ? null
@@ -1479,6 +1488,29 @@ List<WordComponentRepair> _wordComponentRepairsFromJson(Object? raw) {
   return List.unmodifiable(
     raw.map(_wordComponentRepairFromJson).whereType<WordComponentRepair>(),
   );
+}
+
+Map<WordGenerationComponent, int> _componentRepairResumeCountsFromJson(
+  Object? raw,
+) {
+  if (raw is! Map) {
+    return const {};
+  }
+  final counts = <WordGenerationComponent, int>{};
+  for (final entry in raw.entries) {
+    final key = entry.key;
+    final value = entry.value;
+    if (key is! String || value is! int || value <= 0) {
+      continue;
+    }
+    for (final component in WordGenerationComponent.values) {
+      if (component.name == key) {
+        counts[component] = value;
+        break;
+      }
+    }
+  }
+  return Map.unmodifiable(counts);
 }
 
 Map<String, Object?> _questionDraftToJson(ChunkQuestionDraft question) {
