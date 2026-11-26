@@ -21,6 +21,39 @@ void main() {
       expect(parsed?.containsKey('example'), isFalse);
     });
 
+    test('finds an object after unmatched prose quotes', () {
+      const parser = LlmJsonObjectParser();
+      const raw = 'Unclosed quote: "then {"headword":"commute"}';
+
+      final parsed = parser.parse(raw, expectedRootKeys: {'headword'});
+
+      expect(parsed, {'headword': 'commute'});
+    });
+
+    test('recovers from a malformed string in a failed candidate', () {
+      const parser = LlmJsonObjectParser();
+      const raw = '{"draft":"broken {"headword":"commute"}';
+
+      final parsed = parser.parse(raw, expectedRootKeys: {'headword'});
+
+      expect(parsed, {'headword': 'commute'});
+    });
+
+    test('scores think-block objects in the same candidate pass', () {
+      const parser = LlmJsonObjectParser();
+      const raw =
+          '<think>{"headword":"inside","definitions":["travel"]}</think>\n'
+          '{"headword":"outside"}';
+
+      final parsed = parser.parse(
+        raw,
+        expectedRootKeys: {'headword', 'definitions'},
+      );
+
+      expect(parsed?['headword'], 'inside');
+      expect(parsed?.containsKey('definitions'), isTrue);
+    });
+
     test('strips a BOM before decoding a fenced object', () {
       const parser = LlmJsonObjectParser();
 

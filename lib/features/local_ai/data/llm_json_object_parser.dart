@@ -4,25 +4,15 @@ import 'dart:convert';
 class LlmJsonObjectParser {
   const LlmJsonObjectParser();
 
-  /// Reasoning-model tags such as `<think>...</think>` may wrap or precede
-  /// the answer. They are only stripped when the raw text cannot be decoded
-  /// as-is, so valid JSON that legitimately contains a `<think>` literal is
-  /// never corrupted.
-  static final RegExp _thinkBlock = RegExp(
-    r'<think>[\s\S]*?</think>',
-    caseSensitive: false,
-  );
-
   /// Returns a JSON object, or null for arrays, scalars and invalid JSON.
   ///
   /// Tolerated shapes, in order:
   /// 1. A leading BOM and surrounding whitespace are ignored.
   /// 2. A bare JSON object, optionally wrapped in a single Markdown code
   ///    fence, with no other non-whitespace text around it.
-  /// 3. The same shape after removing `<think>...</think>` blocks.
-  /// 4. The highest-scoring balanced JSON object found anywhere else in the
-  ///    text, using [expectedRootKeys]. Equal scores select the later object.
-  ///
+  /// 3. The highest-scoring balanced JSON object found anywhere else in the
+  ///    raw text, including prose and think blocks, using [expectedRootKeys].
+  ///    Equal scores select the later object.
   Map<String, Object?>? parse(
     String raw, {
     Set<String> expectedRootKeys = const {},
@@ -34,14 +24,6 @@ class LlmJsonObjectParser {
     final direct = _decodeObject(_stripMarkdownFence(cleaned));
     if (direct != null) {
       return direct;
-    }
-
-    final stripped = cleaned.replaceAll(_thinkBlock, '').trim();
-    if (stripped != cleaned) {
-      final fromStripped = _decodeObject(_stripMarkdownFence(stripped));
-      if (fromStripped != null) {
-        return fromStripped;
-      }
     }
 
     return _bestEmbeddedObject(cleaned, expectedRootKeys);
@@ -92,57 +74,75 @@ class LlmJsonObjectParser {
     return raw.substring(openingEnd + 1, closingStart).trim();
   }
 
-  /// Scans [raw] for balanced `{...}` objects, ignoring braces and quotes
-  /// inside JSON strings. Candidates that fail to decode are skipped so
-  /// scanning can continue past them.
+  /// Scores every decoded candidate in [raw] and returns the best one.
   Map<String, Object?>? _bestEmbeddedObject(
     String raw,
     Set<String> expectedRootKeys,
   ) {
     Map<String, Object?>? best;
     var bestScore = -1;
-    var depth = 0;
-    var inString = false;
-    var escaped = false;
-    var start = -1;
-    for (var i = 0; i < raw.length; i++) {
-      final char = raw[i];
-      if (inString) {
-        if (escaped) {
-          escaped = false;
-        } else if (char == r'\') {
-          escaped = true;
-        } else if (char == '"') {
-          inString = false;
-        }
-        continue;
-      }
-      if (char == '"') {
-        inString = true;
-      } else if (char == '{') {
-        if (depth == 0) {
-          start = i;
-        }
-        depth++;
-      } else if (char == '}') {
-        if (depth == 0) {
-          continue;
-        }
-        depth--;
-        if (depth == 0 && start >= 0) {
-          final candidate = _decodeObject(raw.substring(start, i + 1));
-          if (candidate != null) {
-            final score = _expectedKeyScore(candidate, expectedRootKeys);
-            if (score >= bestScore) {
-              best = candidate;
-              bestScore = score;
-            }
-          }
-          start = -1;
-        }
+    for (final candidate in _decodeEmbeddedObjects(raw)) {
+      final score = _expectedKeyScore(candidate.value, expectedRootKeys);
+      if (score >= bestScore) {
+        best = candidate.value;
+        bestScore = score;
       }
     }
     return best;
+  }
+
+  /// Decodes balanced `{...}` objects in [raw], each with its own string
+  /// state. A nested candidate is kept only when its enclosing candidate
+  /// cannot be decoded, so a malformed object cannot hide a valid one.
+  List<_ObjectCandidate> _decodeEmbeddedObjects(String raw) {
+    final candidates = <_ObjectCandidate>[];
+    for (var start = 0; start < raw.length; start++) {
+      if (raw[start] != '{') {
+        continue;
+      }
+      var depth = 0;
+      var inString = false;
+      var escaped = false;
+      for (var i = start; i < raw.length; i++) {
+        final char = raw[i];
+        if (inString) {
+          if (escaped) {
+            escaped = false;
+          } else if (char == r'\') {
+            escaped = true;
+          } else if (char == '"') {
+            inString = false;
+          }
+          continue;
+        }
+        if (char == '"') {
+          inString = true;
+        } else if (char == '{') {
+          depth++;
+        } else if (char == '}') {
+          depth--;
+          if (depth == 0) {
+            final value = _decodeObject(raw.substring(start, i + 1));
+            if (value != null) {
+              candidates.add(_ObjectCandidate(start, i + 1, value));
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    final topLevel = <_ObjectCandidate>[];
+    for (final candidate in candidates) {
+      final nested = topLevel.any(
+        (accepted) =>
+            accepted.start < candidate.start && accepted.end >= candidate.end,
+      );
+      if (!nested) {
+        topLevel.add(candidate);
+      }
+    }
+    return topLevel;
   }
 
   int _expectedKeyScore(
@@ -157,4 +157,12 @@ class LlmJsonObjectParser {
     }
     return score;
   }
+}
+
+class _ObjectCandidate {
+  const _ObjectCandidate(this.start, this.end, this.value);
+
+  final int start;
+  final int end;
+  final Map<String, Object?> value;
 }
