@@ -740,7 +740,87 @@ void main() {
       expect(missingKeys, isNot(contains('base')));
       expect(user, isNot(contains('<missing_form_keys>\nbase')));
       expect(user, contains(baseQuestion.stem));
-      expect(user, contains('只补齐'));
+      expect(user, contains('请只输出 <missing_form_keys> 中的目标 formKey 题目'));
+    });
+
+    test(
+      'question gap scope counts existing questions and restricts emitted keys',
+      () {
+        const prompts = LearningMaterialPrompts();
+        final messages = prompts.questionGap(
+          chunk: generationTestChunk,
+          core: promptWordCore(),
+          targetFormKeys: const {'past'},
+          existingQuestions: const [promptQuestionFixture],
+        );
+        final system = messages.first.content;
+        final user = messages.last.content;
+
+        for (final phrase in promptGapScopePhrases) {
+          expect(system, contains(phrase));
+        }
+        expect(
+          user,
+          contains(
+            '请只输出 <missing_form_keys> 中的目标 formKey 题目；'
+            '<existing_questions> 计入整体覆盖，不要重发或生成非目标词形题目。',
+          ),
+        );
+      },
+    );
+
+    test(
+      'question repair scope counts existing questions and restricts keys',
+      () {
+        const prompts = LearningMaterialPrompts();
+        final messages = prompts.questionRepair(
+          invalidOutput: '{"questions":[{"formKey":"Base"}]}',
+          errors: const [
+            LearningValidationError(
+              path: 'questions[0].formKey',
+              message: 'Unknown form key.',
+            ),
+          ],
+          chunk: generationTestChunk,
+          core: promptWordCore(),
+          targetFormKeys: const {'past'},
+          existingQuestions: const [promptQuestionFixture],
+        );
+        final system = messages.first.content;
+        final user = messages.last.content;
+
+        for (final phrase in promptGapScopePhrases) {
+          expect(system, contains(phrase));
+        }
+        expect(
+          user,
+          contains(
+            '请只输出 <missing_form_keys> 中的目标 formKey 修复题目；'
+            '<existing_questions> 计入整体覆盖，不要重发或生成非目标词形题目。',
+          ),
+        );
+      },
+    );
+
+    test('full question batch keeps its complete-coverage scope', () {
+      const prompts = LearningMaterialPrompts();
+      final messages = prompts.questionBatch(
+        chunk: generationTestChunk,
+        core: promptWordCore(),
+        existingQuestions: const [promptQuestionFixture],
+      );
+      final system = messages.first.content;
+      final user = messages.last.content;
+
+      expect(system, contains('题目覆盖硬性要求（输出前逐词形清点，缺一不可）'));
+      expect(system, contains('每个词至少一道 formKey 为 null 的可作答题'));
+      expect(system, contains('base 词形至少两道不同且可作答的题目'));
+      expect(system, contains('题目不足时必须先补齐再输出'));
+      for (final phrase in promptGapScopePhrases) {
+        expect(system, isNot(contains(phrase)));
+      }
+      expect(user, contains('请严格按系统指令只输出题目批次 JSON。'));
+      expect(user, isNot(contains('计入整体覆盖')));
     });
 
     test('question repair carries only local validation issues', () {
@@ -914,8 +994,8 @@ void main() {
         systemOf(wordCoreRepairB).content,
       );
       expect(systemOf(batchA).content, systemOf(batchB).content);
-      expect(systemOf(batchA).content, systemOf(gapA).content);
       expect(systemOf(gapA).content, systemOf(gapB).content);
+      expect(systemOf(gapA).content, isNot(systemOf(batchA).content));
       expect(
         systemOf(questionRepairA).content,
         systemOf(questionRepairB).content,
@@ -1074,6 +1154,14 @@ const ChunkQuestionDraft promptQuestionFixture = ChunkQuestionDraft(
   options: ['通勤', '预订'],
   answers: ['通勤'],
 );
+
+const List<String> promptGapScopePhrases = <String>[
+  '<existing_questions> 计入整体覆盖清点',
+  '本次输出 questions 与已有题目合并后才需要满足下方完整覆盖要求',
+  '本次输出的 questions 数组只允许包含 <missing_form_keys> 列出的目标 formKey',
+  '不要重发 <existing_questions> 中的题目',
+  '不得为非目标词形生成新题目',
+];
 
 ChunkQuestionDraft promptBaseQuestion() => promptQuestionFixture;
 

@@ -141,6 +141,16 @@ class LearningMaterialPrompts {
   - fill_blank 和 dictation 题的 options 必须为 null；caseSensitive 可填 true 或 false，缺省按 false 处理。
   - senseKey 为 1–64 位，只能含小写字母、数字、点、下划线、连字符，且以字母或数字开头；formKey 为 1–32 位，只能含小写字母、数字、下划线，且以字母开头（不含点、连字符）。''';
 
+  /// Scope override for narrow gap and repair batches. The full coverage
+  /// checklist is retained below, but applies to the union of existing and
+  /// emitted questions instead of to the emitted batch alone.
+  static const String _gapCoverageSection = '''
+- 覆盖清点范围：<existing_questions> 计入整体覆盖清点；本次输出 questions 与已有题目合并后才需要满足下方完整覆盖要求，不得要求本次输出单独完整覆盖。
+- 输出范围：本次输出的 questions 数组只允许包含 <missing_form_keys> 列出的目标 formKey；每题 formKey 必须等于其中一个目标键，不得为 null。
+- 禁止重复与越界：不要重发 <existing_questions> 中的题目；不得为非目标词形生成新题目，包括 base 和 formKey 为 null 的一般释义题。
+- 已由已有题目满足覆盖的目标词形不得再次输出新题。
+$_questionCoverageSection''';
+
   /// Notice appended after every structural example so the model replaces
   /// placeholder values instead of copying the template.
   static const String _templateNotice = '''
@@ -579,17 +589,48 @@ $_templateNotice
 只输出一个 JSON 对象，不要输出 Markdown、代码围栏、注释或对象之外的说明。
 </output_format>''';
 
-  static const String _questionRepairSystem =
+  static const String _questionGapSystem =
       '''
 <role>
-你是题目批次 JSON 修复器。你的目标不是重写词义，而是让非法题目通过严格校验。
+你是词形缺口补齐器，只为 <word_core> 输出缺失词形题目批次 JSON。
+</role>
+
+<workflow>
+按顺序完成以下步骤：
+1. 通读 <source_chunk>、<word_core>、<existing_questions> 和 <missing_form_keys>；只使用原文与当前词形编写题目。
+2. 按覆盖清点范围合并已有题目与本次输出，确认哪些目标 formKey 仍缺题。
+3. 只为目标 formKey 补题；已覆盖的目标词形和所有非目标词形都不再输出。
+4. 按 <output_format> 只输出题目批次 JSON，输出前逐题核对格式与 formKey 范围。
+</workflow>
+
+<constraints>
+- 输出根对象必须只包含 questions；不得附带词条、词形、释义、语言或分段字段。
+- 每题必须包含 type、stem、options、answers、explanation、caseSensitive、formKey；没有值时必须显式填 null。
+$_gapCoverageSection
+$_questionFormatSection
+- 题目只允许 choice、fill_blank、dictation；不得生成 id、packId、source、schemaVersion、contentHash 或 tags。
+- 题干、答案和解析默认使用简体中文；formKey 使用小写 ASCII。
+</constraints>
+$_componentSecuritySection
+
+<output_format>
+题目批次 JSON 格式模板（仅说明结构，必须替换所有示例值）：
+$_questionTemplate
+$_templateNotice
+只输出一个 JSON 对象，不要输出 Markdown、代码围栏、注释或对象之外的说明。
+</output_format>''';
+
+  static const String _questionGapRepairSystem =
+      '''
+<role>
+你是词形缺口题目批次 JSON 修复器。你的目标不是重写词义，而是让目标词形题目通过严格校验。
 </role>
 
 <workflow>
 按顺序完成以下步骤：
 1. 逐条阅读 <validation_errors>，按 path 定位每个错误；任何一条都不能忽略。
-2. 结合 <source_chunk>、<word_core>、<existing_questions>、<missing_form_keys> 和 <invalid_output>，修复 JSON 语法、字段、类型、题目格式与词形绑定。
-3. 如果输出被截断或不是合法 JSON，基于可恢复内容重建完整题目批次；不要输出残缺 JSON。
+2. 结合 <source_chunk>、<word_core>、<existing_questions>、<missing_form_keys> 和 <invalid_output>，修复 JSON 语法、字段、类型、题目格式与目标词形绑定。
+3. 按覆盖清点范围合并已有题目与本次输出，只修复目标 formKey 的题目；不得重建非目标题目或重发已有题目。
 4. 按 <output_format> 只输出修复后的题目批次 JSON。
 </workflow>
 
@@ -597,9 +638,9 @@ $_templateNotice
 - 必须消除 <validation_errors> 中的每一个错误，尤其是 path 指向的字段。
 - 输出根对象必须只包含 questions；不得附带词条、词形、释义、语言或分段字段。
 - 每题必须包含 type、stem、options、answers、explanation、caseSensitive、formKey；没有值时必须显式填 null。
-$_questionCoverageSection
+$_gapCoverageSection
 $_questionFormatSection
-- 只修复错误和补全结构，不得重发 <existing_questions> 中已有的题目，不得编造原文不支持的事实。
+- 只修复错误和补全结构，不得编造原文不支持的事实。
 </constraints>
 $_componentSecuritySection
 
@@ -994,7 +1035,7 @@ $_templateNotice
       ..writeln('目标词：${core.headword}')
       ..writeln('输出目标：题目批次 JSON');
     return <LlmMessage>[
-      LlmMessage(LlmRole.system, _questionSystem),
+      LlmMessage(LlmRole.system, _questionGapSystem),
       LlmMessage(
         LlmRole.user,
         _userMessage(<String>[
@@ -1003,7 +1044,8 @@ $_templateNotice
           _tagged('word_core', _coreJsonText(core)),
           _tagged('missing_form_keys', _formKeyText(targetFormKeys)),
           _tagged('existing_questions', _questionJsonText(existingQuestions)),
-          '请只补齐 <missing_form_keys> 中列出的缺失词形题目，不要重发已有题目。',
+          '请只输出 <missing_form_keys> 中的目标 formKey 题目；'
+              '<existing_questions> 计入整体覆盖，不要重发或生成非目标词形题目。',
         ]),
       ),
     ];
@@ -1025,7 +1067,7 @@ $_templateNotice
       ..writeln('输出目标：题目批次 JSON')
       ..writeln('必须修复的错误数：${errors.isEmpty ? 1 : errors.length}');
     return <LlmMessage>[
-      LlmMessage(LlmRole.system, _questionRepairSystem),
+      LlmMessage(LlmRole.system, _questionGapRepairSystem),
       LlmMessage(
         LlmRole.user,
         _userMessage(<String>[
@@ -1039,7 +1081,8 @@ $_templateNotice
             _validationErrorText(errors, '- 输出不是可解析的题目批次 JSON。'),
           ),
           _tagged('invalid_output', invalidOutput.trim()),
-          '请逐条修复上述错误，只返回修复后的题目批次 JSON。',
+          '请只输出 <missing_form_keys> 中的目标 formKey 修复题目；'
+              '<existing_questions> 计入整体覆盖，不要重发或生成非目标词形题目。',
         ]),
       ),
     ];
