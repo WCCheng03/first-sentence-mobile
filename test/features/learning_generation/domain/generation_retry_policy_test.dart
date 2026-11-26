@@ -81,5 +81,13 @@ void main() {
       expect(decoded.maxNetworkAutoRetriesPerChunk, 1);
       expect(decoded.retryDelay, const Duration(seconds: 8));
     });
+
+    test('exposes fixed component recovery budgets and success threshold', () {
+      const policy = GenerationRetryPolicy();
+
+      expect(policy.formatRepairAttempts, 1);
+      expect(policy.formatFreshRetryAttempts, 1);
+      expect(policy.minimumSuccessRatio, 0.5);
+    });
   });
 }

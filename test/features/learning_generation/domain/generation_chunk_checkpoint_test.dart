@@ -1,9 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/chunk_draft_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_generator.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_failure.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
 void main() {
   test('word retry prefers the failed word counter', () {
@@ -63,5 +68,68 @@ void main() {
     );
 
     expect(checkpoint.pendingNetworkAutoRetriesUsed, 1);
+  });
+
+  test('word checkpoint defaults component state to pending', () {
+    const state = GenerationWordCheckpoint(
+      word: ExtractedWord(headword: 'alpha'),
+    );
+
+    expect(state.status, GenerationWordStatus.pending);
+    expect(state.core, isNull);
+    expect(state.questions, isEmpty);
+    expect(state.review, isNull);
+    expect(state.repairContexts, isEmpty);
+    expect(state.skipReason, isNull);
+  });
+
+  test('word checkpoint copyWith preserves component state', () {
+    const core = WordCoreDraft(
+      headword: 'alpha',
+      definitions: ['first'],
+      examples: [],
+      senseKey: 'alpha',
+      baseForm: LearningForm(key: 'base', text: 'alpha'),
+      alternateForms: [],
+    );
+    const questions = [
+      ChunkQuestionDraft(
+        type: LearningQuestionType.choice,
+        stem: 'Which one?',
+        options: ['first', 'second'],
+        answers: ['first'],
+      ),
+    ];
+    const review = WordReviewResult(
+      verdict: WordReviewVerdict.fixable,
+      findings: [WordReviewFinding(code: WordReviewFindingCode.formMismatch)],
+    );
+    const repair = WordComponentRepair(
+      component: WordGenerationComponent.core,
+      invalidRawText: '{"headword": "unknown"}',
+    );
+    final state = GenerationWordCheckpoint(
+      word: const ExtractedWord(headword: 'alpha'),
+      core: core,
+      questions: questions,
+      review: review,
+      repairContexts: const [repair],
+      status: GenerationWordStatus.skipped,
+      skipReason: WordSkipReason.coreInvalid,
+    );
+
+    final copied = state.copyWith(
+      questions: const [],
+      status: GenerationWordStatus.pending,
+      clearSkipReason: true,
+    );
+
+    expect(copied.word, same(state.word));
+    expect(copied.core, same(core));
+    expect(copied.questions, isEmpty);
+    expect(copied.review, same(review));
+    expect(copied.repairContexts, same(state.repairContexts));
+    expect(copied.status, GenerationWordStatus.pending);
+    expect(copied.skipReason, isNull);
   });
 }

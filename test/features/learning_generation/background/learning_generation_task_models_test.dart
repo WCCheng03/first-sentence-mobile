@@ -4,6 +4,7 @@ import 'package:first_sentence_mobile/features/learning_generation/data/learning
 import 'package:first_sentence_mobile/features/learning_generation/domain/chunk_draft_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_call_counts.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_chunk_checkpoint.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/generation_gap_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_failure.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/word_extraction_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generation_retry_policy.dart';
@@ -12,8 +13,11 @@ import 'package:first_sentence_mobile/features/learning_generation/domain/learni
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/reviewed_chunk_draft.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_component_repair.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/word_generation_contracts.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_errors.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
@@ -80,7 +84,7 @@ void main() {
   test('new non-terminal task expires after thirty days', () {
     final snapshot = testTaskSnapshot(updatedAt: DateTime.utc(2026, 10, 1));
 
-    expect(snapshot.schemaVersion, 2);
+    expect(snapshot.schemaVersion, 3);
     expect(
       snapshot.expiresAt,
       snapshot.updatedAt.add(const Duration(days: 30)),
@@ -94,7 +98,7 @@ void main() {
       _v1FailedJson(completed: [reviewedChunk(index: 1)]),
     );
 
-    expect(migrated.schemaVersion, 2);
+    expect(migrated.schemaVersion, 3);
     expect(migrated.retryPolicy.networkAutoRetryEnabled, isFalse);
     expect(migrated.expiresAt, migrated.updatedAt.add(const Duration(days: 7)));
     expect(migrated.phase, LearningGenerationTaskPhase.paused);
@@ -324,7 +328,7 @@ void main() {
 
     final decoded = LearningGenerationTaskSnapshot.fromJson(snapshot.toJson());
 
-    expect(decoded.schemaVersion, 2);
+    expect(decoded.schemaVersion, 3);
     expect(decoded.expiresAt, snapshot.expiresAt);
     expect(decoded.retryPolicy.networkAutoRetryEnabled, isTrue);
     expect(decoded.draftFileId, 'draft.test');
@@ -479,6 +483,12 @@ void main() {
       'networkAutoRetriesUsed',
       'failure',
       'nextAutoRetryAt',
+      'core',
+      'questions',
+      'review',
+      'repairContexts',
+      'status',
+      'skipReason',
     });
     expect(wordStateJson['attempts'], 2);
     expect(wordStateJson['networkAutoRetriesUsed'], 1);
@@ -548,6 +558,298 @@ void main() {
     expect(checkpoint.extractAttempts, 0);
     expect(checkpoint.extractNetworkAutoRetriesUsed, 0);
     expect(checkpoint.extractRepair, isNull);
+  });
+
+  test('v2 snapshot migrates without dropping completed words', () {
+    final completed = reviewedChunk(index: 0);
+    final v2Json = testTaskSnapshot(updatedAt: DateTime.utc(2026, 10, 1))
+        .copyWith(
+          schemaVersion: 2,
+          chunks: const [
+            LearningMaterialChunk(index: 0, text: 'She commutes by train.'),
+          ],
+          chunkCheckpoints: [
+            GenerationChunkCheckpoint(
+              index: 0,
+              reviewedDraft: completed.draft,
+              wordStates: [
+                GenerationWordCheckpoint(
+                  word: const ExtractedWord(headword: 'commute'),
+                  reviewed: completed.draft.reviewed.words.first,
+                ),
+              ],
+            ),
+          ],
+        )
+        .toJson();
+    for (final key in const [
+      'structuredOutputModes',
+      'skippedWords',
+      'skippedChunks',
+    ]) {
+      v2Json.remove(key);
+    }
+
+    final migrated = LearningGenerationTaskSnapshot.fromJson(v2Json);
+    final checkpoint = migrated.chunkCheckpoints.single;
+
+    expect(migrated.schemaVersion, 3);
+    expect(migrated.taskId, 'learning.test');
+    expect(migrated.packId, 'generated.test');
+    expect(checkpoint.reviewedDraft, isNotNull);
+    expect(checkpoint.wordStates.single.reviewed, isNotNull);
+    expect(checkpoint.wordStates.single.status, GenerationWordStatus.completed);
+    expect(migrated.structuredOutputModes, isEmpty);
+    expect(migrated.skippedWords, isEmpty);
+    expect(migrated.skippedChunks, isEmpty);
+    expect(migrated.retryPolicy.networkAutoRetryEnabled, isTrue);
+    expect(
+      migrated.expiresAt,
+      migrated.updatedAt.add(const Duration(days: 30)),
+    );
+  });
+
+  test(
+    'old initial-only word does not reuse the large JSON repair contract',
+    () {
+      final draft = reviewedChunk(index: 0).draft;
+      final v2Json = testTaskSnapshot()
+          .copyWith(
+            schemaVersion: 2,
+            chunks: const [
+              LearningMaterialChunk(index: 0, text: 'She commutes by train.'),
+            ],
+            chunkCheckpoints: [
+              GenerationChunkCheckpoint(
+                index: 0,
+                initialDraft: draft.initial,
+                wordStates: [
+                  GenerationWordCheckpoint(
+                    word: const ExtractedWord(headword: 'commute'),
+                    initial: draft.initial.words.first,
+                    repair: const ChunkRepairCheckpoint(
+                      target: ChunkRepairTarget.generation,
+                      invalidRawText: 'large legacy full-word JSON',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          )
+          .toJson();
+      for (final key in const [
+        'structuredOutputModes',
+        'skippedWords',
+        'skippedChunks',
+      ]) {
+        v2Json.remove(key);
+      }
+
+      final state = LearningGenerationTaskSnapshot.fromJson(v2Json)
+          .chunkCheckpoints
+          .single
+          .wordStates
+          .single;
+
+      expect(state.status, GenerationWordStatus.pending);
+      expect(state.initial, isNull);
+      expect(state.core, isNull);
+      expect(state.questions, isEmpty);
+      expect(state.repair, isNull);
+      expect(state.repairContexts, isEmpty);
+    },
+  );
+
+  test('skipped word state survives JSON round trip', () {
+    final snapshot = testTaskSnapshot().copyWith(
+      skippedWords: const [
+        SkippedGeneratedWord(
+          headword: 'commute',
+          senseHint: 'regular travel',
+          chunkIndex: 1,
+          stage: LearningGenerationStage.generating,
+          reason: WordSkipReason.coreInvalid,
+        ),
+      ],
+      skippedChunks: const [
+        SkippedGeneratedChunk(
+          chunkIndex: 2,
+          stage: LearningGenerationStage.extracting,
+          reason: 'extractionInvalid',
+        ),
+      ],
+    );
+
+    final json = snapshot.toJson();
+    expect(json['skippedWords'], [
+      {
+        'headword': 'commute',
+        'senseHint': 'regular travel',
+        'chunkIndex': 1,
+        'stage': 'generating',
+        'reason': 'coreInvalid',
+      },
+    ]);
+    expect(json['skippedChunks'], [
+      {'chunkIndex': 2, 'stage': 'extracting', 'reason': 'extractionInvalid'},
+    ]);
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+    expect(restored.skippedWords.single.headword, 'commute');
+    expect(restored.skippedWords.single.senseHint, 'regular travel');
+    expect(restored.skippedWords.single.chunkIndex, 1);
+    expect(
+      restored.skippedWords.single.stage,
+      LearningGenerationStage.generating,
+    );
+    expect(restored.skippedWords.single.reason, WordSkipReason.coreInvalid);
+    expect(restored.skippedChunks.single.chunkIndex, 2);
+    expect(
+      restored.skippedChunks.single.stage,
+      LearningGenerationStage.extracting,
+    );
+    expect(restored.skippedChunks.single.reason, 'extractionInvalid');
+  });
+
+  test('skip models round trip through their own codecs', () {
+    const word = SkippedGeneratedWord(
+      headword: 'commute',
+      chunkIndex: 3,
+      stage: LearningGenerationStage.reviewing,
+      reason: WordSkipReason.assemblyInvalid,
+    );
+    const chunk = SkippedGeneratedChunk(
+      chunkIndex: 4,
+      stage: LearningGenerationStage.extracting,
+      reason: 'extractionInvalid',
+    );
+
+    final decodedWord = SkippedGeneratedWord.fromJson(word.toJson());
+    final decodedChunk = SkippedGeneratedChunk.fromJson(chunk.toJson());
+
+    expect(decodedWord.headword, 'commute');
+    expect(decodedWord.senseHint, isNull);
+    expect(decodedWord.chunkIndex, 3);
+    expect(decodedWord.stage, LearningGenerationStage.reviewing);
+    expect(decodedWord.reason, WordSkipReason.assemblyInvalid);
+    expect(decodedChunk.chunkIndex, 4);
+    expect(decodedChunk.stage, LearningGenerationStage.extracting);
+    expect(decodedChunk.reason, 'extractionInvalid');
+  });
+
+  test('structured output mode cache survives JSON round trip', () {
+    final snapshot = testTaskSnapshot().copyWith(
+      structuredOutputModes: const {
+        'learning_word_core': StructuredOutputMode.toolCall,
+      },
+    );
+
+    final json = snapshot.toJson();
+    expect(json['structuredOutputModes'], {'learning_word_core': 'toolCall'});
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+    expect(restored.structuredOutputModes, {
+      'learning_word_core': StructuredOutputMode.toolCall,
+    });
+  });
+
+  test('unknown structured output modes are discarded on load', () {
+    final json = testTaskSnapshot().toJson();
+    json['structuredOutputModes'] = <String, Object?>{
+      'learning_word_core': 'toolCall',
+      'unknown': 'provider response text',
+      'wrongType': 42,
+    };
+
+    final restored = LearningGenerationTaskSnapshot.fromJson(json);
+
+    expect(restored.structuredOutputModes, {
+      'learning_word_core': StructuredOutputMode.toolCall,
+    });
+  });
+
+  test('per-word component state survives JSON round trip', () {
+    const core = WordCoreDraft(
+      headword: 'commute',
+      definitions: ['travel regularly'],
+      examples: [],
+      senseKey: 'commute',
+      baseForm: LearningForm(key: 'base', text: 'commute'),
+      alternateForms: [LearningForm(key: 'thirdPerson', text: 'commutes')],
+    );
+    const questions = [
+      ChunkQuestionDraft(
+        type: LearningQuestionType.choice,
+        stem: 'commute means?',
+        options: ['travel', 'stay'],
+        answers: ['travel'],
+      ),
+    ];
+    const review = WordReviewResult(
+      verdict: WordReviewVerdict.fixable,
+      findings: [
+        WordReviewFinding(
+          code: WordReviewFindingCode.formMismatch,
+          formKey: 'thirdPerson',
+        ),
+      ],
+    );
+    const repair = WordComponentRepair(
+      component: WordGenerationComponent.questions,
+      invalidRawText: '{"questions": "invalid"}',
+      errors: [
+        LearningValidationError(
+          path: 'questions',
+          message: 'Must be an array.',
+        ),
+      ],
+      targetFormKeys: {'thirdPerson'},
+    );
+    final snapshot = testTaskSnapshot().copyWith(
+      chunkCheckpoints: [
+        GenerationChunkCheckpoint(
+          index: 0,
+          wordStates: [
+            GenerationWordCheckpoint(
+              word: const ExtractedWord(headword: 'commute'),
+              core: core,
+              questions: questions,
+              review: review,
+              repairContexts: const [repair],
+              status: GenerationWordStatus.skipped,
+              skipReason: WordSkipReason.questionCoverageInvalid,
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final state = LearningGenerationTaskSnapshot.fromJson(snapshot.toJson())
+        .chunkCheckpoints
+        .first
+        .wordStates
+        .single;
+
+    expect(state.core?.headword, 'commute');
+    expect(state.core?.baseForm.text, 'commute');
+    expect(state.core?.alternateForms.single.key, 'thirdPerson');
+    expect(state.questions.single.stem, 'commute means?');
+    expect(state.review?.verdict, WordReviewVerdict.fixable);
+    expect(
+      state.review?.findings.single.code,
+      WordReviewFindingCode.formMismatch,
+    );
+    expect(
+      state.repairContexts.single.component,
+      WordGenerationComponent.questions,
+    );
+    expect(
+      state.repairContexts.single.invalidRawText,
+      '{"questions": "invalid"}',
+    );
+    expect(state.repairContexts.single.targetFormKeys, {'thirdPerson'});
+    expect(state.status, GenerationWordStatus.skipped);
+    expect(state.skipReason, WordSkipReason.questionCoverageInvalid);
   });
 }
 

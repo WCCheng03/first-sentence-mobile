@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../local_ai/domain/llm_provider_models.dart';
 import '../../local_ai/domain/space_id.dart';
+import '../../local_ai/domain/structured_llm_models.dart';
 import '../../local_learning/data/learning_library_repository.dart';
 import '../../local_learning/domain/learning_errors.dart';
 import '../../local_learning/domain/learning_models.dart';
@@ -9,6 +10,7 @@ import '../data/learning_material_generator.dart';
 import '../domain/chunk_draft_models.dart';
 import '../domain/generation_call_counts.dart';
 import '../domain/generation_chunk_checkpoint.dart';
+import '../domain/generation_gap_models.dart';
 import '../domain/generation_failure.dart';
 import '../domain/generation_retry_policy.dart';
 import '../domain/validation_issue_counts.dart';
@@ -17,6 +19,8 @@ import '../domain/learning_generation_errors.dart';
 import '../domain/learning_material_chunker.dart';
 import '../domain/learning_material_models.dart';
 import '../domain/reviewed_chunk_draft.dart';
+import '../domain/word_component_repair.dart';
+import '../domain/word_generation_contracts.dart';
 import '../domain/word_extraction_models.dart';
 import 'chunk_draft_json_codec.dart';
 
@@ -317,6 +321,11 @@ List<GenerationChunkCheckpoint> _mergeLegacyCompletedChunks(
       networkAutoRetriesUsed: checkpoint.networkAutoRetriesUsed,
       failure: checkpoint.failure,
       nextAutoRetryAt: checkpoint.nextAutoRetryAt,
+      extraction: checkpoint.extraction,
+      wordStates: checkpoint.wordStates,
+      extractAttempts: checkpoint.extractAttempts,
+      extractNetworkAutoRetriesUsed: checkpoint.extractNetworkAutoRetriesUsed,
+      extractRepair: checkpoint.extractRepair,
     );
   }
   for (final completed in completedChunks) {
@@ -332,6 +341,12 @@ List<GenerationChunkCheckpoint> _mergeLegacyCompletedChunks(
       networkAutoRetriesUsed: existing?.networkAutoRetriesUsed ?? 0,
       failure: existing?.failure,
       nextAutoRetryAt: existing?.nextAutoRetryAt,
+      extraction: existing?.extraction,
+      wordStates: existing?.wordStates ?? const [],
+      extractAttempts: existing?.extractAttempts ?? 0,
+      extractNetworkAutoRetriesUsed:
+          existing?.extractNetworkAutoRetriesUsed ?? 0,
+      extractRepair: existing?.extractRepair,
     );
   }
   return _denseCheckpoints(byIndex, chunkCount);
@@ -356,7 +371,7 @@ List<GenerationChunkCheckpoint> _denseCheckpoints(
   ]);
 }
 
-const int _currentSnapshotSchemaVersion = 2;
+const int _currentSnapshotSchemaVersion = 3;
 const Duration _schemaV1Retention = Duration(days: 7);
 const Duration _schemaV2Retention = Duration(days: 30);
 
@@ -391,6 +406,9 @@ class LearningGenerationTaskSnapshot {
     Map<String, int> wordChunkIndex = const {},
     this.reviewChangedCount = 0,
     Map<String, PackConflictChoice> conflictChoices = const {},
+    Map<String, StructuredOutputMode> structuredOutputModes = const {},
+    List<SkippedGeneratedWord> skippedWords = const [],
+    List<SkippedGeneratedChunk> skippedChunks = const [],
   }) : chunks = List.unmodifiable(chunks),
        chunkCheckpoints = List.unmodifiable(
          _mergeLegacyCompletedChunks(
@@ -402,16 +420,17 @@ class LearningGenerationTaskSnapshot {
        expiresAt =
            expiresAt ??
            updatedAt.add(
-             schemaVersion < _currentSnapshotSchemaVersion
-                 ? _schemaV1Retention
-                 : _schemaV2Retention,
+             schemaVersion < 2 ? _schemaV1Retention : _schemaV2Retention,
            ),
        runningChunkIndices = Set.unmodifiable(runningChunkIndices),
        failedChunkIndices = Set.unmodifiable(failedChunkIndices),
        failureIssues = normalizeLearningGenerationIssues(failureIssues),
        notices = List.unmodifiable(notices),
        wordChunkIndex = Map.unmodifiable(wordChunkIndex),
-       conflictChoices = Map.unmodifiable(conflictChoices);
+       conflictChoices = Map.unmodifiable(conflictChoices),
+       structuredOutputModes = Map.unmodifiable(structuredOutputModes),
+       skippedWords = List.unmodifiable(skippedWords),
+       skippedChunks = List.unmodifiable(skippedChunks);
 
   final String taskId;
   final String packId;
@@ -494,6 +513,15 @@ class LearningGenerationTaskSnapshot {
   final int reviewChangedCount;
   final Map<String, PackConflictChoice> conflictChoices;
 
+  /// Successful structured-output mode per schema name, scoped to this task.
+  final Map<String, StructuredOutputMode> structuredOutputModes;
+
+  /// Privacy-safe summary of words that could not be generated.
+  final List<SkippedGeneratedWord> skippedWords;
+
+  /// Privacy-safe summary of chunks that produced no usable words.
+  final List<SkippedGeneratedChunk> skippedChunks;
+
   LearningGenerationTaskSnapshot copyWith({
     LearningGenerationTaskPhase? phase,
     DateTime? updatedAt,
@@ -525,6 +553,9 @@ class LearningGenerationTaskSnapshot {
     Map<String, int>? wordChunkIndex,
     int? reviewChangedCount,
     Map<String, PackConflictChoice>? conflictChoices,
+    Map<String, StructuredOutputMode>? structuredOutputModes,
+    List<SkippedGeneratedWord>? skippedWords,
+    List<SkippedGeneratedChunk>? skippedChunks,
   }) {
     final nextUpdatedAt = updatedAt ?? this.updatedAt;
     final nextExpiresAt =
@@ -567,6 +598,10 @@ class LearningGenerationTaskSnapshot {
       wordChunkIndex: wordChunkIndex ?? this.wordChunkIndex,
       reviewChangedCount: reviewChangedCount ?? this.reviewChangedCount,
       conflictChoices: conflictChoices ?? this.conflictChoices,
+      structuredOutputModes:
+          structuredOutputModes ?? this.structuredOutputModes,
+      skippedWords: skippedWords ?? this.skippedWords,
+      skippedChunks: skippedChunks ?? this.skippedChunks,
     );
   }
 
@@ -648,11 +683,17 @@ class LearningGenerationTaskSnapshot {
     'conflictChoices': conflictChoices.map(
       (key, value) => MapEntry(key, value.name),
     ),
+    'structuredOutputModes': structuredOutputModes.map(
+      (key, value) => MapEntry(key, value.name),
+    ),
+    'skippedWords': [for (final word in skippedWords) word.toJson()],
+    'skippedChunks': [for (final chunk in skippedChunks) chunk.toJson()],
   };
 
   factory LearningGenerationTaskSnapshot.fromJson(Map<String, Object?> json) {
     final source = json['source'];
     final decodedSchemaVersion = json['schemaVersion'] as int? ?? 1;
+    final isV1 = decodedSchemaVersion < 2;
     final isLegacy = decodedSchemaVersion < _currentSnapshotSchemaVersion;
     final createdAt = DateTime.parse(json['createdAt'] as String);
     final updatedAt = DateTime.parse(json['updatedAt'] as String);
@@ -670,8 +711,10 @@ class LearningGenerationTaskSnapshot {
     final checkpoints = rawCheckpoints is List
         ? rawCheckpoints
               .map(
-                (raw) =>
-                    _checkpointFromJson((raw as Map).cast<String, Object?>()),
+                (raw) => _checkpointFromJson(
+                  (raw as Map).cast<String, Object?>(),
+                  isLegacySnapshot: isLegacy,
+                ),
               )
               .toList(growable: false)
         : <GenerationChunkCheckpoint>[];
@@ -682,6 +725,11 @@ class LearningGenerationTaskSnapshot {
           ),
         )
         .toList(growable: false);
+    final structuredOutputModes = _structuredOutputModesFromJson(
+      json['structuredOutputModes'],
+    );
+    final skippedWords = _skippedWordsFromJson(json['skippedWords']);
+    final skippedChunks = _skippedChunksFromJson(json['skippedChunks']);
     final savedPhase = LearningGenerationTaskPhase.values.byName(
       json['phase'] as String,
     );
@@ -695,12 +743,12 @@ class LearningGenerationTaskSnapshot {
         ? LearningGenerationTaskPhase.paused
         : savedPhase;
     final retryPolicyJson = json['retryPolicy'];
-    final retryPolicy = isLegacy || retryPolicyJson is! Map
+    final retryPolicy = isV1 || retryPolicyJson is! Map
         ? const GenerationRetryPolicy(networkAutoRetryEnabled: false)
         : GenerationRetryPolicy.fromJson(
             retryPolicyJson.cast<String, Object?>(),
           );
-    final expiresAt = isLegacy
+    final expiresAt = isV1
         ? updatedAt.add(_schemaV1Retention)
         : json['expiresAt'] is String
         ? DateTime.parse(json['expiresAt'] as String)
@@ -784,8 +832,54 @@ class LearningGenerationTaskSnapshot {
           PackConflictChoice.values.byName(value as String),
         ),
       ),
+      structuredOutputModes: structuredOutputModes,
+      skippedWords: skippedWords,
+      skippedChunks: skippedChunks,
     );
   }
+}
+
+Map<String, StructuredOutputMode> _structuredOutputModesFromJson(Object? raw) {
+  final modes = <String, StructuredOutputMode>{};
+  if (raw is! Map) {
+    return Map.unmodifiable(modes);
+  }
+  for (final entry in raw.entries) {
+    final name = entry.key;
+    final value = entry.value;
+    if (name is! String || value is! String) {
+      continue;
+    }
+    for (final mode in StructuredOutputMode.values) {
+      if (mode.name == value) {
+        modes[name] = mode;
+        break;
+      }
+    }
+  }
+  return Map.unmodifiable(modes);
+}
+
+List<SkippedGeneratedWord> _skippedWordsFromJson(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  return List.unmodifiable([
+    for (final entry in raw)
+      if (entry is Map)
+        SkippedGeneratedWord.fromJson(entry.cast<String, Object?>()),
+  ]);
+}
+
+List<SkippedGeneratedChunk> _skippedChunksFromJson(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  return List.unmodifiable([
+    for (final entry in raw)
+      if (entry is Map)
+        SkippedGeneratedChunk.fromJson(entry.cast<String, Object?>()),
+  ]);
 }
 
 Map<String, Object?> _languageToJson(LearningLanguage language) {
@@ -867,7 +961,10 @@ Map<String, Object?> _checkpointToJson(GenerationChunkCheckpoint checkpoint) {
   };
 }
 
-GenerationChunkCheckpoint _checkpointFromJson(Map<String, Object?> json) {
+GenerationChunkCheckpoint _checkpointFromJson(
+  Map<String, Object?> json, {
+  bool isLegacySnapshot = false,
+}) {
   const codec = ChunkDraftJsonCodec();
   final initialDraft = json['initialDraft'];
   final reviewedDraft = json['reviewedDraft'];
@@ -908,8 +1005,10 @@ GenerationChunkCheckpoint _checkpointFromJson(Map<String, Object?> json) {
         : _wordExtractionFromJson((extraction as Map).cast<String, Object?>()),
     wordStates: (json['wordStates'] as List? ?? const [])
         .map(
-          (raw) =>
-              _wordCheckpointFromJson((raw as Map).cast<String, Object?>()),
+          (raw) => _wordCheckpointFromJson(
+            (raw as Map).cast<String, Object?>(),
+            isLegacy: isLegacySnapshot,
+          ),
         )
         .toList(growable: false),
     extractAttempts: json['extractAttempts'] as int? ?? 0,
@@ -973,6 +1072,17 @@ Map<String, Object?> _wordCheckpointToJson(GenerationWordCheckpoint state) {
     'repair': state.repair == null
         ? null
         : _repairCheckpointToJson(state.repair!),
+    'core': state.core == null ? null : _wordCoreToJson(state.core!),
+    'questions': [
+      for (final question in state.questions) _questionDraftToJson(question),
+    ],
+    'review': state.review == null ? null : _wordReviewToJson(state.review!),
+    'repairContexts': [
+      for (final repair in state.repairContexts)
+        _wordComponentRepairToJson(repair),
+    ],
+    'status': state.status.name,
+    'skipReason': state.skipReason?.name,
     'attempts': state.attempts,
     'networkAutoRetriesUsed': state.networkAutoRetriesUsed,
     'failure': state.failure == null
@@ -982,23 +1092,49 @@ Map<String, Object?> _wordCheckpointToJson(GenerationWordCheckpoint state) {
   };
 }
 
-GenerationWordCheckpoint _wordCheckpointFromJson(Map<String, Object?> json) {
+GenerationWordCheckpoint _wordCheckpointFromJson(
+  Map<String, Object?> json, {
+  bool isLegacy = false,
+}) {
   final word = json['word'];
   final initial = json['initial'];
   final reviewed = json['reviewed'];
   final repair = json['repair'];
   final failure = json['failure'];
+  final decodedReviewed = reviewed == null
+      ? null
+      : _chunkWordFromJson((reviewed as Map).cast<String, Object?>());
+  // A v2 word state has no explicit status. Reviewed words stay completed;
+  // initial-only words must rerun through the small component contracts and
+  // must not reuse the incompatible large-JSON repair context.
+  final isLegacyWordState = isLegacy || !json.containsKey('status');
+  final legacyNeedsRerun = isLegacyWordState && decodedReviewed == null;
+  final status = isLegacyWordState
+      ? (decodedReviewed == null
+            ? GenerationWordStatus.pending
+            : GenerationWordStatus.completed)
+      : _wordStatusFromName(json['status']);
   return GenerationWordCheckpoint(
     word: _extractedWordFromJson((word as Map).cast<String, Object?>()),
-    initial: initial == null
+    initial: legacyNeedsRerun || initial == null
         ? null
         : _chunkWordFromJson((initial as Map).cast<String, Object?>()),
-    reviewed: reviewed == null
-        ? null
-        : _chunkWordFromJson((reviewed as Map).cast<String, Object?>()),
-    repair: repair == null
+    reviewed: decodedReviewed,
+    repair: legacyNeedsRerun || repair == null
         ? null
         : _repairCheckpointFromJson((repair as Map).cast<String, Object?>()),
+    core: isLegacyWordState ? null : _wordCoreFromJson(json['core']),
+    questions: isLegacyWordState
+        ? const []
+        : _questionDraftsFromJson(json['questions']),
+    review: isLegacyWordState ? null : _wordReviewFromJson(json['review']),
+    repairContexts: isLegacyWordState
+        ? const []
+        : _wordComponentRepairsFromJson(json['repairContexts']),
+    status: status,
+    skipReason: isLegacyWordState
+        ? null
+        : _skipReasonFromName(json['skipReason']),
     attempts: json['attempts'] as int? ?? 0,
     networkAutoRetriesUsed: json['networkAutoRetriesUsed'] as int? ?? 0,
     failure: failure == null
@@ -1008,6 +1144,319 @@ GenerationWordCheckpoint _wordCheckpointFromJson(Map<String, Object?> json) {
         ? null
         : DateTime.parse(json['nextAutoRetryAt'] as String),
   );
+}
+
+GenerationWordStatus _wordStatusFromName(Object? value) {
+  if (value is String) {
+    for (final status in GenerationWordStatus.values) {
+      if (status.name == value) {
+        return status;
+      }
+    }
+  }
+  return GenerationWordStatus.pending;
+}
+
+WordSkipReason? _skipReasonFromName(Object? value) {
+  if (value is String) {
+    for (final reason in WordSkipReason.values) {
+      if (reason.name == value) {
+        return reason;
+      }
+    }
+  }
+  return null;
+}
+
+Map<String, Object?> _wordCoreToJson(WordCoreDraft core) {
+  return <String, Object?>{
+    'headword': core.headword,
+    'reading': core.reading,
+    'partOfSpeech': core.partOfSpeech,
+    'definitions': core.definitions,
+    'examples': [for (final example in core.examples) _exampleToJson(example)],
+    'senseKey': core.senseKey,
+    'baseForm': _formToJson(core.baseForm),
+    'alternateForms': [
+      for (final form in core.alternateForms) _formToJson(form),
+    ],
+  };
+}
+
+WordCoreDraft? _wordCoreFromJson(Object? raw) {
+  if (raw is! Map) {
+    return null;
+  }
+  final json = raw.cast<String, Object?>();
+  final headword = json['headword'] as String?;
+  final senseKey = json['senseKey'] as String?;
+  final baseForm = _formFromJson(json['baseForm']);
+  if (headword == null || senseKey == null || baseForm == null) {
+    return null;
+  }
+  return WordCoreDraft(
+    headword: headword,
+    reading: json['reading'] as String?,
+    partOfSpeech: json['partOfSpeech'] as String?,
+    definitions: _stringList(json['definitions']),
+    examples: _examplesFromJson(json['examples']),
+    senseKey: senseKey,
+    baseForm: baseForm,
+    alternateForms: _formsFromJson(json['alternateForms']),
+  );
+}
+
+Map<String, Object?> _formToJson(LearningForm form) {
+  return <String, Object?>{
+    'key': form.key,
+    'text': form.text,
+    'label': form.label,
+  };
+}
+
+LearningForm? _formFromJson(Object? raw) {
+  if (raw is! Map) {
+    return null;
+  }
+  final json = raw.cast<String, Object?>();
+  final text = json['text'] as String?;
+  if (text == null) {
+    return null;
+  }
+  return LearningForm(
+    key: json['key'] as String? ?? 'base',
+    text: text,
+    label: json['label'] as String?,
+  );
+}
+
+List<LearningForm> _formsFromJson(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  return List.unmodifiable(raw.map(_formFromJson).whereType<LearningForm>());
+}
+
+Map<String, Object?> _exampleToJson(LearningExample example) {
+  return <String, Object?>{
+    'text': example.text,
+    'translation': example.translation,
+  };
+}
+
+List<LearningExample> _examplesFromJson(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  final examples = <LearningExample>[];
+  for (final entry in raw) {
+    if (entry is! Map) {
+      continue;
+    }
+    final json = entry.cast<String, Object?>();
+    final text = json['text'] as String?;
+    if (text == null) {
+      continue;
+    }
+    examples.add(
+      LearningExample(text: text, translation: json['translation'] as String?),
+    );
+  }
+  return List.unmodifiable(examples);
+}
+
+List<String> _stringList(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  return List.unmodifiable(raw.whereType<String>());
+}
+
+Map<String, Object?> _wordReviewToJson(WordReviewResult review) {
+  return <String, Object?>{
+    'verdict': review.verdict.name,
+    'findings': [
+      for (final finding in review.findings)
+        <String, Object?>{
+          'code': finding.code.name,
+          'formKey': finding.formKey,
+          'questionIndex': finding.questionIndex,
+        },
+    ],
+  };
+}
+
+WordReviewResult? _wordReviewFromJson(Object? raw) {
+  if (raw is! Map) {
+    return null;
+  }
+  final json = raw.cast<String, Object?>();
+  WordReviewVerdict? verdict;
+  final verdictName = json['verdict'] as String?;
+  for (final candidate in WordReviewVerdict.values) {
+    if (candidate.name == verdictName) {
+      verdict = candidate;
+      break;
+    }
+  }
+  if (verdict == null) {
+    return null;
+  }
+  final findings = <WordReviewFinding>[];
+  for (final entry
+      in json['findings'] is List
+          ? json['findings'] as List
+          : const <Object?>[]) {
+    if (entry is! Map) {
+      continue;
+    }
+    final findingJson = entry.cast<String, Object?>();
+    WordReviewFindingCode? code;
+    final codeName = findingJson['code'] as String?;
+    for (final candidate in WordReviewFindingCode.values) {
+      if (candidate.name == codeName) {
+        code = candidate;
+        break;
+      }
+    }
+    if (code == null) {
+      continue;
+    }
+    final rawIndex = findingJson['questionIndex'];
+    findings.add(
+      WordReviewFinding(
+        code: code,
+        formKey: findingJson['formKey'] as String?,
+        questionIndex: rawIndex is int && rawIndex >= 0 ? rawIndex : null,
+      ),
+    );
+  }
+  return WordReviewResult(
+    verdict: verdict,
+    findings: List.unmodifiable(findings),
+  );
+}
+
+Map<String, Object?> _wordComponentRepairToJson(WordComponentRepair repair) {
+  return <String, Object?>{
+    'component': repair.component.name,
+    'invalidRawText': repair.invalidRawText,
+    'invalidValue': repair.invalidValue,
+    'errors': [
+      for (final error in repair.errors)
+        <String, Object?>{'path': error.path, 'message': error.message},
+    ],
+    'targetFormKeys': repair.targetFormKeys.toList(growable: false)..sort(),
+  };
+}
+
+WordComponentRepair? _wordComponentRepairFromJson(Object? raw) {
+  if (raw is! Map) {
+    return null;
+  }
+  final json = raw.cast<String, Object?>();
+  WordGenerationComponent? component;
+  final componentName = json['component'] as String?;
+  for (final candidate in WordGenerationComponent.values) {
+    if (candidate.name == componentName) {
+      component = candidate;
+      break;
+    }
+  }
+  if (component == null) {
+    return null;
+  }
+  final invalidValue = json['invalidValue'];
+  final errors = <LearningValidationError>[];
+  for (final entry
+      in json['errors'] is List ? json['errors'] as List : const <Object?>[]) {
+    if (entry is! Map) {
+      continue;
+    }
+    final error = entry.cast<String, Object?>();
+    errors.add(
+      LearningValidationError(
+        path: error['path'] as String? ?? r'$',
+        message: error['message'] as String? ?? '',
+      ),
+    );
+  }
+  return WordComponentRepair(
+    component: component,
+    invalidRawText: json['invalidRawText'] as String? ?? '',
+    invalidValue: invalidValue is Map
+        ? invalidValue.cast<String, Object?>()
+        : null,
+    errors: List.unmodifiable(errors),
+    targetFormKeys: _stringList(json['targetFormKeys']).toSet(),
+  );
+}
+
+List<WordComponentRepair> _wordComponentRepairsFromJson(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  return List.unmodifiable(
+    raw.map(_wordComponentRepairFromJson).whereType<WordComponentRepair>(),
+  );
+}
+
+Map<String, Object?> _questionDraftToJson(ChunkQuestionDraft question) {
+  return <String, Object?>{
+    'type': question.type.jsonValue,
+    'stem': question.stem,
+    'options': question.type == LearningQuestionType.choice
+        ? question.options
+        : null,
+    'answers': question.answers,
+    'explanation': question.explanation,
+    'caseSensitive': question.type == LearningQuestionType.choice
+        ? null
+        : question.caseSensitive,
+    'formKey': question.formKey,
+  };
+}
+
+ChunkQuestionDraft? _questionDraftFromJson(Object? raw) {
+  if (raw is! Map) {
+    return null;
+  }
+  final json = raw.cast<String, Object?>();
+  final type = _questionTypeFromJsonValue(json['type'] as String?);
+  final stem = json['stem'] as String?;
+  if (type == null || stem == null) {
+    return null;
+  }
+  return ChunkQuestionDraft(
+    type: type,
+    stem: stem,
+    options: _stringList(json['options']),
+    answers: _stringList(json['answers']),
+    explanation: json['explanation'] as String?,
+    caseSensitive: json['caseSensitive'] as bool? ?? false,
+    formKey: json['formKey'] as String?,
+  );
+}
+
+List<ChunkQuestionDraft> _questionDraftsFromJson(Object? raw) {
+  if (raw is! List) {
+    return const [];
+  }
+  return List.unmodifiable(
+    raw.map(_questionDraftFromJson).whereType<ChunkQuestionDraft>(),
+  );
+}
+
+LearningQuestionType? _questionTypeFromJsonValue(Object? value) {
+  if (value is! String) {
+    return null;
+  }
+  for (final type in LearningQuestionType.values) {
+    if (type.jsonValue == value) {
+      return type;
+    }
+  }
+  return null;
 }
 
 Map<String, Object?> _repairCheckpointToJson(ChunkRepairCheckpoint repair) {
@@ -1093,39 +1542,14 @@ Map<String, Object?> _chunkWordToJson(ChunkWordDraft word) {
     'partOfSpeech': word.partOfSpeech,
     'definitions': word.definitions,
     'examples': word.examples
-        .map(
-          (example) => <String, Object?>{
-            'text': example.text,
-            'translation': example.translation,
-          },
-        )
+        .map((example) => _exampleToJson(example))
         .toList(growable: false),
     'senseKey': word.senseKey,
     'forms': word.forms
-        .map(
-          (form) => <String, Object?>{
-            'key': form.key,
-            'text': form.text,
-            'label': form.label,
-          },
-        )
+        .map((form) => _formToJson(form))
         .toList(growable: false),
     'questions': word.questions
-        .map(
-          (question) => <String, Object?>{
-            'type': question.type.jsonValue,
-            'stem': question.stem,
-            'options': question.type == LearningQuestionType.choice
-                ? question.options
-                : null,
-            'answers': question.answers,
-            'explanation': question.explanation,
-            'caseSensitive': question.type == LearningQuestionType.choice
-                ? null
-                : question.caseSensitive,
-            'formKey': question.formKey,
-          },
-        )
+        .map((question) => _questionDraftToJson(question))
         .toList(growable: false),
   };
 }
@@ -1145,36 +1569,27 @@ ChunkWordDraft _chunkWordFromJson(Map<String, Object?> json) {
         )
         .toList(growable: false),
     questions: (json['questions'] as List)
-        .map(
-          (raw) => ChunkQuestionDraft(
-            type: _questionTypeFromJsonValue((raw as Map)['type'] as String),
-            stem: raw['stem'] as String,
-            options: (raw['options'] as List? ?? const []).cast<String>(),
-            answers: (raw['answers'] as List).cast<String>(),
-            explanation: raw['explanation'] as String?,
-            caseSensitive: raw['caseSensitive'] as bool? ?? false,
-            formKey: raw['formKey'] as String?,
-          ),
-        )
+        .map((raw) => _questionDraftFromJson(raw)!)
         .toList(growable: false),
     reading: json['reading'] as String?,
     partOfSpeech: json['partOfSpeech'] as String?,
     examples: (json['examples'] as List? ?? const [])
-        .map(
-          (raw) => LearningExample(
-            text: (raw as Map)['text'] as String,
-            translation: raw['translation'] as String?,
-          ),
-        )
+        .map((raw) => _exampleFromJson(raw)!)
         .toList(growable: false),
   );
 }
 
-LearningQuestionType _questionTypeFromJsonValue(String value) {
-  for (final type in LearningQuestionType.values) {
-    if (type.jsonValue == value) {
-      return type;
-    }
+LearningExample? _exampleFromJson(Object? raw) {
+  if (raw is! Map) {
+    return null;
   }
-  throw FormatException('Unknown learning question type: $value');
+  final json = raw.cast<String, Object?>();
+  final text = json['text'] as String?;
+  if (text == null) {
+    return null;
+  }
+  return LearningExample(
+    text: text,
+    translation: json['translation'] as String?,
+  );
 }

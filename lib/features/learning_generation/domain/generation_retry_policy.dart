@@ -14,6 +14,14 @@ class GenerationRetryPolicy {
   final int maxNetworkAutoRetriesPerChunk;
   final Duration retryDelay;
 
+  /// Fixed budgets for one component's format-recovery ladder.
+  int get formatRepairAttempts => 1;
+
+  int get formatFreshRetryAttempts => 1;
+
+  /// Minimum completed-word ratio required before a task may be finalized.
+  double get minimumSuccessRatio => 0.5;
+
   bool canAutoRetry({
     required int usedRetries,
     required bool requestDefinitelyNotSent,

@@ -2,7 +2,10 @@ import '../../local_learning/domain/learning_errors.dart';
 import '../data/learning_material_generator.dart';
 import 'chunk_draft_models.dart';
 import 'generation_failure.dart';
+import 'generation_gap_models.dart';
 import 'reviewed_chunk_draft.dart';
+import 'word_component_repair.dart';
+import 'word_generation_contracts.dart';
 import 'word_extraction_models.dart';
 
 /// The model call whose invalid output must be repaired.
@@ -144,6 +147,12 @@ class GenerationWordCheckpoint {
     this.initial,
     this.reviewed,
     this.repair,
+    this.core,
+    this.questions = const [],
+    this.review,
+    this.repairContexts = const [],
+    this.status = GenerationWordStatus.pending,
+    this.skipReason,
     this.attempts = 0,
     this.networkAutoRetriesUsed = 0,
     this.failure,
@@ -154,6 +163,15 @@ class GenerationWordCheckpoint {
   final ChunkWordDraft? initial;
   final ChunkWordDraft? reviewed;
   final ChunkRepairCheckpoint? repair;
+
+  /// Decomposed component results for the small-contract word pipeline.
+  final WordCoreDraft? core;
+  final List<ChunkQuestionDraft> questions;
+  final WordReviewResult? review;
+  final List<WordComponentRepair> repairContexts;
+  final GenerationWordStatus status;
+  final WordSkipReason? skipReason;
+
   final int attempts;
   final int networkAutoRetriesUsed;
   final GenerationFailure? failure;
@@ -165,6 +183,15 @@ class GenerationWordCheckpoint {
     bool clearReviewed = false,
     ChunkRepairCheckpoint? repair,
     bool clearRepair = false,
+    WordCoreDraft? core,
+    bool clearCore = false,
+    List<ChunkQuestionDraft>? questions,
+    WordReviewResult? review,
+    bool clearReview = false,
+    List<WordComponentRepair>? repairContexts,
+    GenerationWordStatus? status,
+    WordSkipReason? skipReason,
+    bool clearSkipReason = false,
     int? attempts,
     int? networkAutoRetriesUsed,
     GenerationFailure? failure,
@@ -177,6 +204,12 @@ class GenerationWordCheckpoint {
       initial: initial ?? this.initial,
       reviewed: clearReviewed ? null : (reviewed ?? this.reviewed),
       repair: clearRepair ? null : (repair ?? this.repair),
+      core: clearCore ? null : (core ?? this.core),
+      questions: questions ?? this.questions,
+      review: clearReview ? null : (review ?? this.review),
+      repairContexts: repairContexts ?? this.repairContexts,
+      status: status ?? this.status,
+      skipReason: clearSkipReason ? null : (skipReason ?? this.skipReason),
       attempts: attempts ?? this.attempts,
       networkAutoRetriesUsed:
           networkAutoRetriesUsed ?? this.networkAutoRetriesUsed,
