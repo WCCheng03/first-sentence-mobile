@@ -95,6 +95,87 @@ void main() {
     );
     expect(adapter.completeCalls, 0);
   });
+
+  test('Anthropic ladder advances from toolCall to text JSON', () async {
+    final anthropicProfile = LlmProfile(
+      id: 'anthropic-profile',
+      spaceId: SpaceId.guest(),
+      displayName: 'Anthropic',
+      protocol: LlmProtocol.anthropicMessages,
+      baseUrl: 'https://api.anthropic.com/v1',
+      endpointPath: 'messages',
+      modelId: 'claude-test',
+      authHeaderName: 'x-api-key',
+      authValueTemplate: '{{apiKey}}',
+      createdAt: DateTime.utc(2026, 10, 28),
+      updatedAt: DateTime.utc(2026, 10, 28),
+    );
+    final adapter = _LadderFakeAdapter(
+      failures: {
+        StructuredOutputMode.toolCall: const LlmException(
+          LlmFailureKind.invalidResponse,
+          statusCode: 400,
+        ),
+      },
+      fallbackText: 'note {"title":"from-text","ok":true}',
+    );
+    final client = PinnedStructuredLlmClient(
+      profile: anthropicProfile,
+      apiKey: 'secret',
+      adapters: {anthropicProfile.protocol: adapter},
+    );
+    const schema = LlmJsonSchema(
+      name: 'review',
+      schema: {
+        'type': 'object',
+        'properties': {
+          'title': {'type': 'string'},
+          'ok': {'type': 'boolean'},
+        },
+      },
+    );
+    final cache = StructuredOutputModeCache();
+    final calls = <StructuredLlmCallKind>[];
+
+    final result = await client.completeStructured(
+      space: SpaceId.guest(),
+      messages: const [LlmMessage(LlmRole.user, 'hello')],
+      schema: schema,
+      modeCache: cache,
+      onCall: calls.add,
+    );
+
+    expect(result.value, {'title': 'from-text', 'ok': true});
+    expect(adapter.attemptedModes, [StructuredOutputMode.toolCall]);
+    expect(adapter.completeCalls, 1);
+    expect(calls, [
+      StructuredLlmCallKind.primary,
+      StructuredLlmCallKind.jsonOnlyFallback,
+    ]);
+    expect(cache.modeFor(schema.name), StructuredOutputMode.textJson);
+  });
+
+  test('cached OpenAI mode starts at that mode', () async {
+    final adapter = _LadderFakeAdapter();
+    final client = PinnedStructuredLlmClient(
+      profile: profile,
+      apiKey: 'secret',
+      adapters: {profile.protocol: adapter},
+    );
+    const schema = LlmJsonSchema(name: 'core', schema: {'type': 'object'});
+    final cache = StructuredOutputModeCache()
+      ..remember(schema.name, StructuredOutputMode.jsonObject);
+
+    await client.completeStructured(
+      space: SpaceId.guest(),
+      messages: const [LlmMessage(LlmRole.user, 'hello')],
+      schema: schema,
+      modeCache: cache,
+    );
+
+    expect(adapter.attemptedModes, [StructuredOutputMode.jsonObject]);
+    expect(cache.modeFor(schema.name), StructuredOutputMode.jsonObject);
+  });
 }
 
 class _FakeAdapter implements LlmProtocolAdapter, StructuredLlmProtocolAdapter {
@@ -151,4 +232,57 @@ class _FakeAdapter implements LlmProtocolAdapter, StructuredLlmProtocolAdapter {
     required List<LlmMessage> messages,
     CancelToken? cancelToken,
   }) => const Stream.empty();
+}
+
+class _LadderFakeAdapter
+    implements LlmProtocolAdapter, StructuredLlmProtocolAdapter {
+  _LadderFakeAdapter({
+    this.failures = const {},
+    this.fallbackText = '{"title":"fallback"}',
+  });
+
+  final Map<StructuredOutputMode, LlmException> failures;
+  final String fallbackText;
+  final List<StructuredOutputMode> attemptedModes = [];
+  int completeCalls = 0;
+
+  @override
+  Future<StructuredLlmResult> completeStructured({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    required LlmJsonSchema schema,
+    required StructuredOutputMode mode,
+    CancelToken? cancelToken,
+  }) async {
+    attemptedModes.add(mode);
+    final failure = failures[mode];
+    if (failure != null) {
+      throw failure;
+    }
+    return StructuredLlmResult(
+      value: {'title': 'structured'},
+      rawText: '{"title":"structured"}',
+      outputMode: mode,
+    );
+  }
+
+  @override
+  Future<String> complete({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async {
+    completeCalls++;
+    return fallbackText;
+  }
+
+  @override
+  Stream<String> stream({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) => const Stream<String>.empty();
 }

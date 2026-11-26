@@ -358,6 +358,244 @@ void main() {
       StructuredOutputMode.toolCall,
     );
   });
+
+  test('400 fallback is remembered for later calls in the same task', () async {
+    await repo.createProfile(space, _input());
+    await keyStore.write(space, (await repo.activeProfile(space))!.id, 'key');
+    final adapter = LadderStructuredAdapter(
+      failures: {
+        StructuredOutputMode.jsonSchema: const LlmException(
+          LlmFailureKind.invalidResponse,
+          statusCode: 400,
+        ),
+      },
+    );
+    final ladderClient = DefaultLlmClient(repo, keyStore, {
+      LlmProtocol.openAiChatCompletions: adapter,
+    });
+    const schema = LlmJsonSchema(
+      name: 'chunk_draft',
+      schema: {
+        'type': 'object',
+        'properties': {
+          'title': {'type': 'string'},
+        },
+      },
+    );
+    final cache = StructuredOutputModeCache();
+    final firstCalls = <StructuredLlmCallKind>[];
+    final secondCalls = <StructuredLlmCallKind>[];
+
+    await ladderClient.completeStructured(
+      space: space,
+      messages: messages,
+      schema: schema,
+      modeCache: cache,
+      onCall: firstCalls.add,
+    );
+    await ladderClient.completeStructured(
+      space: space,
+      messages: messages,
+      schema: schema,
+      modeCache: cache,
+      onCall: secondCalls.add,
+    );
+
+    expect(cache.modeFor(schema.name), StructuredOutputMode.toolCall);
+    expect(adapter.attemptedModes, [
+      StructuredOutputMode.jsonSchema,
+      StructuredOutputMode.toolCall,
+      StructuredOutputMode.toolCall,
+    ]);
+    expect(firstCalls, [
+      StructuredLlmCallKind.primary,
+      StructuredLlmCallKind.toolCallFallback,
+    ]);
+    expect(secondCalls, [StructuredLlmCallKind.primary]);
+  });
+
+  test('422 advances exactly one mode and caches that mode', () async {
+    await repo.createProfile(space, _input());
+    await keyStore.write(space, (await repo.activeProfile(space))!.id, 'key');
+    final adapter = LadderStructuredAdapter(
+      failures: {
+        StructuredOutputMode.jsonSchema: const LlmException(
+          LlmFailureKind.invalidResponse,
+          statusCode: 422,
+        ),
+      },
+    );
+    final ladderClient = DefaultLlmClient(repo, keyStore, {
+      LlmProtocol.openAiChatCompletions: adapter,
+    });
+    const schema = LlmJsonSchema(
+      name: 'chunk_draft',
+      schema: {'type': 'object'},
+    );
+    final cache = StructuredOutputModeCache();
+
+    await ladderClient.completeStructured(
+      space: space,
+      messages: messages,
+      schema: schema,
+      modeCache: cache,
+    );
+
+    expect(adapter.attemptedModes, [
+      StructuredOutputMode.jsonSchema,
+      StructuredOutputMode.toolCall,
+    ]);
+    expect(cache.modeFor(schema.name), StructuredOutputMode.toolCall);
+  });
+
+  test('OpenAI ladder reaches text JSON with schema root keys', () async {
+    await repo.createProfile(space, _input());
+    await keyStore.write(space, (await repo.activeProfile(space))!.id, 'key');
+    final adapter = LadderStructuredAdapter(
+      failures: {
+        StructuredOutputMode.jsonSchema: const LlmException(
+          LlmFailureKind.invalidResponse,
+          statusCode: 400,
+        ),
+        StructuredOutputMode.toolCall: const LlmException(
+          LlmFailureKind.invalidResponse,
+          statusCode: 400,
+        ),
+        StructuredOutputMode.jsonObject: const LlmException(
+          LlmFailureKind.invalidResponse,
+          statusCode: 422,
+        ),
+      },
+      fallbackText: 'chatter {"title":"decoy"} {"title":"chosen","ok":true}',
+    );
+    final ladderClient = DefaultLlmClient(repo, keyStore, {
+      LlmProtocol.openAiChatCompletions: adapter,
+    });
+    const schema = LlmJsonSchema(
+      name: 'chunk_draft',
+      schema: {
+        'type': 'object',
+        'properties': {
+          'title': {'type': 'string'},
+          'ok': {'type': 'boolean'},
+        },
+      },
+    );
+    final cache = StructuredOutputModeCache();
+    final calls = <StructuredLlmCallKind>[];
+
+    final result = await ladderClient.completeStructured(
+      space: space,
+      messages: messages,
+      schema: schema,
+      modeCache: cache,
+      onCall: calls.add,
+    );
+
+    expect(result.value, {'title': 'chosen', 'ok': true});
+    expect(adapter.attemptedModes, [
+      StructuredOutputMode.jsonSchema,
+      StructuredOutputMode.toolCall,
+      StructuredOutputMode.jsonObject,
+    ]);
+    expect(adapter.completeCalls, 1);
+    expect(calls, [
+      StructuredLlmCallKind.primary,
+      StructuredLlmCallKind.toolCallFallback,
+      StructuredLlmCallKind.jsonObjectFallback,
+      StructuredLlmCallKind.jsonOnlyFallback,
+    ]);
+    expect(cache.modeFor(schema.name), StructuredOutputMode.textJson);
+  });
+
+  test('cached textJson starts at the text-only path', () async {
+    await repo.createProfile(space, _input());
+    await keyStore.write(space, (await repo.activeProfile(space))!.id, 'key');
+    final adapter = LadderStructuredAdapter(fallbackText: '{"title":"cached"}');
+    final ladderClient = DefaultLlmClient(repo, keyStore, {
+      LlmProtocol.openAiChatCompletions: adapter,
+    });
+    const schema = LlmJsonSchema(
+      name: 'chunk_draft',
+      schema: {'type': 'object'},
+    );
+    final cache = StructuredOutputModeCache()
+      ..remember(schema.name, StructuredOutputMode.textJson);
+    final calls = <StructuredLlmCallKind>[];
+
+    final result = await ladderClient.completeStructured(
+      space: space,
+      messages: messages,
+      schema: schema,
+      modeCache: cache,
+      onCall: calls.add,
+    );
+
+    expect(result.value, {'title': 'cached'});
+    expect(adapter.attemptedModes, isEmpty);
+    expect(adapter.completeCalls, 1);
+    expect(calls, [StructuredLlmCallKind.primary]);
+  });
+
+  test('non-compatibility failures never advance the mode ladder', () async {
+    await repo.createProfile(space, _input());
+    await keyStore.write(space, (await repo.activeProfile(space))!.id, 'key');
+    const schema = LlmJsonSchema(
+      name: 'chunk_draft',
+      schema: {'type': 'object'},
+    );
+
+    for (final failure in [
+      const LlmException(LlmFailureKind.unauthorized, statusCode: 401),
+      const LlmException(
+        LlmFailureKind.modelOrEndpointNotFound,
+        statusCode: 404,
+      ),
+      const LlmException(LlmFailureKind.rateLimited, statusCode: 429),
+      const LlmException(LlmFailureKind.server, statusCode: 500),
+      const LlmException(LlmFailureKind.network),
+      const LlmException(LlmFailureKind.cancelled),
+    ]) {
+      final adapter = LadderStructuredAdapter(
+        failures: {StructuredOutputMode.jsonSchema: failure},
+      );
+      final ladderClient = DefaultLlmClient(repo, keyStore, {
+        LlmProtocol.openAiChatCompletions: adapter,
+      });
+      final cache = StructuredOutputModeCache();
+
+      await expectLater(
+        ladderClient.completeStructured(
+          space: space,
+          messages: messages,
+          schema: schema,
+          modeCache: cache,
+        ),
+        throwsA(same(failure)),
+      );
+      expect(adapter.attemptedModes, [StructuredOutputMode.jsonSchema]);
+      expect(adapter.completeCalls, 0);
+      expect(cache.modeFor(schema.name), isNull);
+    }
+  });
+
+  test('mode cache round-trips through JSON', () {
+    final cache = StructuredOutputModeCache()
+      ..remember('core', StructuredOutputMode.toolCall)
+      ..remember('review', StructuredOutputMode.textJson);
+
+    final encoded = cache.toJson();
+    expect(encoded, {'core': 'toolCall', 'review': 'textJson'});
+
+    final restored = StructuredOutputModeCache.fromJson(encoded);
+    expect(restored.modeFor('core'), StructuredOutputMode.toolCall);
+    expect(restored.modeFor('review'), StructuredOutputMode.textJson);
+    expect(
+      StructuredOutputModeCache.fromJson(const {'core': 'unknown'})
+          .modeFor('core'),
+      isNull,
+    );
+  });
 }
 
 class RecordingProtocolAdapter implements LlmProtocolAdapter {
@@ -462,6 +700,60 @@ class FailingStructuredAdapter
     completeCalls++;
     lastCompleteMessages = messages;
     return '{"title":"fallback"}';
+  }
+
+  @override
+  Stream<String> stream({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) => const Stream<String>.empty();
+}
+
+/// Records every attempted structured mode and fails only selected modes.
+class LadderStructuredAdapter
+    implements LlmProtocolAdapter, StructuredLlmProtocolAdapter {
+  LadderStructuredAdapter({
+    this.failures = const {},
+    this.fallbackText = '{"title":"fallback"}',
+  });
+
+  final Map<StructuredOutputMode, LlmException> failures;
+  final String fallbackText;
+  final List<StructuredOutputMode> attemptedModes = [];
+  int completeCalls = 0;
+
+  @override
+  Future<StructuredLlmResult> completeStructured({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    required LlmJsonSchema schema,
+    required StructuredOutputMode mode,
+    CancelToken? cancelToken,
+  }) async {
+    attemptedModes.add(mode);
+    final failure = failures[mode];
+    if (failure != null) {
+      throw failure;
+    }
+    return StructuredLlmResult(
+      value: {'title': 'structured'},
+      rawText: '{"title":"structured"}',
+      outputMode: mode,
+    );
+  }
+
+  @override
+  Future<String> complete({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async {
+    completeCalls++;
+    return fallbackText;
   }
 
   @override

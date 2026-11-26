@@ -80,10 +80,52 @@ class StructuredLlmResult {
 }
 
 /// The model request a structured completion is about to issue.
-enum StructuredLlmCallKind { primary, jsonOnlyFallback }
+enum StructuredLlmCallKind {
+  primary,
+  toolCallFallback,
+  jsonObjectFallback,
+  jsonOnlyFallback,
+}
 
 /// Called immediately before a structured-completion request is sent.
 typedef StructuredLlmCallObserver = void Function(StructuredLlmCallKind kind);
+
+/// Remembers the structured-output mode that worked for each schema.
+///
+/// The cache is scoped to one generation task and contains only enum names,
+/// never provider output. Unknown persisted values are discarded.
+class StructuredOutputModeCache {
+  final Map<String, StructuredOutputMode> _modes = {};
+
+  StructuredOutputModeCache();
+
+  StructuredOutputMode? modeFor(String schemaName) => _modes[schemaName];
+
+  void remember(String schemaName, StructuredOutputMode mode) {
+    _modes[schemaName] = mode;
+  }
+
+  Map<String, Object?> toJson() => {
+    for (final entry in _modes.entries) entry.key: entry.value.name,
+  };
+
+  factory StructuredOutputModeCache.fromJson(Map<String, Object?> json) {
+    final cache = StructuredOutputModeCache();
+    for (final entry in json.entries) {
+      final value = entry.value;
+      if (value is! String) {
+        continue;
+      }
+      for (final mode in StructuredOutputMode.values) {
+        if (mode.name == value) {
+          cache.remember(entry.key, mode);
+          break;
+        }
+      }
+    }
+    return cache;
+  }
+}
 
 /// Vendor-neutral structured JSON entry point.
 abstract interface class StructuredLlmClient {

@@ -3,12 +3,11 @@ import 'package:dio/dio.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/space_id.dart';
 import '../domain/structured_llm_models.dart';
-import 'llm_json_object_parser.dart';
 import 'llm_protocol_adapter.dart';
 import 'llm_provider_key_store.dart';
 import 'think_tag_filter.dart';
 import 'llm_provider_repository.dart';
-import 'structured_llm_protocol_adapter.dart';
+import 'structured_llm_completion_runner.dart';
 
 /// Vendor-neutral text LLM entry point used by every feature.
 abstract interface class LlmClient {
@@ -92,68 +91,20 @@ class DefaultLlmClient implements LlmClient, StructuredLlmClient {
     required LlmJsonSchema schema,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
   }) async {
     final request = await _resolveRequest(space);
     final adapter = _adapterFor(request.profile.protocol);
-
-    if (adapter is StructuredLlmProtocolAdapter) {
-      final structuredAdapter = adapter as StructuredLlmProtocolAdapter;
-      onCall?.call(StructuredLlmCallKind.primary);
-      try {
-        return await structuredAdapter.completeStructured(
-          profile: request.profile,
-          apiKey: request.apiKey,
-          messages: messages,
-          schema: schema,
-          mode: _structuredModeFor(request.profile.protocol),
-          cancelToken: cancelToken,
-        );
-      } on LlmException catch (error) {
-        if (!_shouldRetryAsPlainJson(error)) {
-          rethrow;
-        }
-      }
-      onCall?.call(StructuredLlmCallKind.jsonOnlyFallback);
-    } else {
-      onCall?.call(StructuredLlmCallKind.primary);
-    }
-
-    return _completeWithJsonOnlyPrompt(
-      adapter: adapter,
+    return StructuredLlmCompletionRunner(
       profile: request.profile,
       apiKey: request.apiKey,
+      adapter: adapter,
+    ).run(
       messages: messages,
+      schema: schema,
       cancelToken: cancelToken,
-    );
-  }
-
-  static bool _shouldRetryAsPlainJson(LlmException error) =>
-      error.statusCode == 400 || error.statusCode == 422;
-
-  Future<StructuredLlmResult> _completeWithJsonOnlyPrompt({
-    required LlmProtocolAdapter adapter,
-    required LlmProfile profile,
-    required String? apiKey,
-    required List<LlmMessage> messages,
-    required CancelToken? cancelToken,
-  }) async {
-    const jsonOnlyPrompt =
-        'Return only one valid JSON object. '
-        'Do not include Markdown fences, commentary, or text outside the '
-        'JSON object.';
-    final fallbackMessages = [
-      ...messages,
-      const LlmMessage(LlmRole.system, jsonOnlyPrompt),
-    ];
-    final rawText = await adapter.complete(
-      profile: profile,
-      apiKey: apiKey,
-      messages: fallbackMessages,
-      cancelToken: cancelToken,
-    );
-    return StructuredLlmResult(
-      value: const LlmJsonObjectParser().parse(rawText),
-      rawText: rawText,
+      onCall: onCall,
+      modeCache: modeCache,
     );
   }
 
@@ -193,9 +144,3 @@ class _ResolvedLlmRequest {
   final LlmProfile profile;
   final String? apiKey;
 }
-
-StructuredOutputMode _structuredModeFor(LlmProtocol protocol) =>
-    switch (protocol) {
-      LlmProtocol.anthropicMessages => StructuredOutputMode.toolCall,
-      LlmProtocol.openAiChatCompletions => StructuredOutputMode.jsonSchema,
-    };
