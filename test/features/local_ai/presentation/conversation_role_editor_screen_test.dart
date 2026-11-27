@@ -17,6 +17,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -59,8 +60,11 @@ void main() {
 
   Widget editorApp({
     String? templateId,
+    String? styleId,
     String? name,
     String? brief,
+    String? customIdentity,
+    String? customStyle,
     bool audition = false,
     String? roleId,
     List<Override> extraOverrides = const [],
@@ -73,8 +77,11 @@ void main() {
           space: SpaceId.guest(),
           roleId: roleId,
           templateId: templateId,
+          styleId: styleId,
           name: name,
           brief: brief,
+          customIdentity: customIdentity,
+          customStyle: customStyle,
           startInAudition: audition,
         ),
       ),
@@ -142,6 +149,71 @@ void main() {
     expect(saved.first.name, 'Mia');
     expect(saved.first.tagline, '伦敦设计学生');
     expect(saved.first.templateId, 'peer_roommate');
+  });
+
+  testWidgets('preset quick-create composes the selected conversation style', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'peer_roommate',
+        styleId: 'dramatic_expressive',
+        name: 'Mia',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('试演'), findsOneWidget);
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+    expect(find.text('对话风格'), findsOneWidget);
+  });
+
+  testWidgets('custom identity and style populate prompt and director fields', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    const customIdentity = '书店老板';
+    const customStyle = '偶尔冷幽默';
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: customIdentityTemplateId,
+        styleId: customStyleTemplateId,
+        name: 'Mia',
+        customIdentity: customIdentity,
+        customStyle: customStyle,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('试演'), findsOneWidget);
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+
+    final prompt = tester
+        .widget<TextField>(find.byKey(const Key('director-prompt')))
+        .controller!
+        .text;
+    expect(prompt, contains(customIdentity));
+    expect(prompt, contains(customStyle));
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConversationRoleEditorScreen)),
+    );
+    final state = container.read(
+      conversationRoleEditorControllerProvider(SpaceId.guest()),
+    );
+    expect(state.draft.directorFields.identity, customIdentity);
+    expect(state.draft.directorFields.conversationStyle, customStyle);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('director-identity')))
+          .initialValue,
+      customIdentity,
+    );
   });
 
   testWidgets('tab=audition opens the audition tab and edit stays reachable', (

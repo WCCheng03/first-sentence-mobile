@@ -1297,7 +1297,7 @@ void main() {
     ) async {
       await _pumpScreen(tester, _fixture.session);
 
-      expect(find.textContaining('默认语伴 · 温柔、慢一点'), findsOneWidget);
+      expect(find.textContaining('默认语伴 · 学习搭子 · 轻松平常'), findsOneWidget);
     });
 
     testWidgets('old sessions without a role snapshot show 旧版音色', (

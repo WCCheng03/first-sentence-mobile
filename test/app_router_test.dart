@@ -22,6 +22,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_reposit
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_library_screen.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_stats_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
@@ -552,6 +553,41 @@ void main() {
     expect(find.text('对话角色'), findsOneWidget);
     expect(find.text('声音偏好'), findsNothing);
   });
+
+  testWidgets(
+    'conversation role editor route forwards identity and style values',
+    (tester) async {
+      useTallSurface(tester, size: const Size(1000, 2200));
+      await tester.pumpWidget(appWithLocalOverrides());
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FirstSentenceApp)),
+      );
+      final editorUri = Uri(
+        path: '/local-ai/conversation-role-editor',
+        queryParameters: {
+          'templateId': 'peer_roommate',
+          'styleId': 'humorous_banter',
+          'name': 'Mia',
+          'customIdentity': '书店老板',
+          'customStyle': '偶尔冷幽默',
+        },
+      );
+      container.read(routerProvider).go(editorUri.toString());
+      await tester.pumpAndSettle();
+
+      final screen = tester.widget<ConversationRoleEditorScreen>(
+        find.byType(ConversationRoleEditorScreen),
+      );
+      expect(screen.templateId, 'peer_roommate');
+      expect(screen.styleId, 'humorous_banter');
+      expect(screen.name, 'Mia');
+      expect(screen.customIdentity, '书店老板');
+      expect(screen.customStyle, '偶尔冷幽默');
+    },
+  );
+
   testWidgets('home opens local learning and starts the local session', (
     tester,
   ) async {

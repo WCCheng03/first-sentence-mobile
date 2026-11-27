@@ -158,8 +158,11 @@ final routerProvider = Provider<GoRouter>((ref) {
           return ConversationRoleEditorScreen(
             roleId: _queryValue(state, 'roleId'),
             templateId: _queryValue(state, 'templateId'),
+            styleId: _queryValue(state, 'styleId'),
             name: _queryValue(state, 'name'),
             brief: _queryValue(state, 'brief'),
+            customIdentity: _queryValue(state, 'customIdentity'),
+            customStyle: _queryValue(state, 'customStyle'),
             startInAudition: _queryValue(state, 'tab') == 'audition',
           );
         },

@@ -64,8 +64,11 @@ class _ConversationRoleLibraryScreenState
         path: conversationRoleEditorRoute,
         queryParameters: {
           'templateId': request.templateId,
+          'styleId': request.styleId,
           'name': request.name,
           'brief': request.brief,
+          'customIdentity': request.customIdentity,
+          'customStyle': request.customStyle,
           'tab': 'audition',
         },
       ).toString(),

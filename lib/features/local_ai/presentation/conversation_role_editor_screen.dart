@@ -7,6 +7,7 @@ import '../../../core/ui/state_views.dart';
 import '../application/conversation_role_editor_controller.dart';
 import '../application/local_ai_providers.dart';
 import '../domain/conversation_role.dart';
+import '../domain/conversation_style.dart';
 import '../domain/space_id.dart';
 import 'llm_provider_settings_screen.dart';
 import 'widgets/conversation_role_audition_view.dart';
@@ -24,16 +25,22 @@ class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
     this.space,
     this.roleId,
     this.templateId,
+    this.styleId,
     this.name,
     this.brief,
+    this.customIdentity,
+    this.customStyle,
     this.startInAudition = false,
   });
 
   final SpaceId? space;
   final String? roleId;
   final String? templateId;
+  final String? styleId;
   final String? name;
   final String? brief;
+  final String? customIdentity;
+  final String? customStyle;
   final bool startInAudition;
 
   @override
@@ -59,31 +66,27 @@ class _ConversationRoleEditorScreenState
   void initState() {
     super.initState();
     _space = widget.space ?? ref.read(spaceIdProvider);
-    final quickCreate =
-        widget.roleId == null &&
-        widget.templateId != null &&
-        (widget.name?.trim().isNotEmpty ?? false);
+    final quickCreate = _canStartQuickCreate;
     _tabController = TabController(
       length: 2,
       vsync: this,
       initialIndex: widget.startInAudition || quickCreate ? 1 : 0,
     );
-    final template = _template;
+    final identity = _template;
     final passedName = widget.name?.trim() ?? '';
     final passedBrief = widget.brief?.trim() ?? '';
     _quickName.text = passedName.isNotEmpty
         ? passedName
-        : conversationRoleTemplateTitles[widget.templateId ?? ''] ?? '';
-    _quickBrief.text = passedBrief.isNotEmpty
-        ? passedBrief
-        : template?.tagline ?? '';
+        : identity?.title ??
+              (widget.templateId == customIdentityTemplateId ? '自定义身份' : '');
+    _quickBrief.text = passedBrief;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
       }
       if (widget.roleId != null) {
         _loadRole(widget.roleId!);
-      } else if ((widget.startInAudition || quickCreate) && _template != null) {
+      } else if (quickCreate) {
         // The template sheet already collected the name and brief. Compose the
         // deterministic draft immediately so quick-create lands on audition
         // without an extra LLM call or a manual draft-generation step.
@@ -94,6 +97,43 @@ class _ConversationRoleEditorScreenState
 
   ConversationRoleTemplate? get _template =>
       conversationRoleTemplateById(widget.templateId ?? '');
+
+  bool get _isCustomIdentity => widget.templateId == customIdentityTemplateId;
+
+  bool get _hasValidIdentitySource {
+    final templateId = widget.templateId;
+    if (templateId == null) {
+      return false;
+    }
+    if (templateId == customIdentityTemplateId) {
+      final length = widget.customIdentity?.trim().runes.length ?? 0;
+      return length > 0 && length <= conversationRoleCreationTextMaxLength;
+    }
+    return conversationRoleTemplateById(templateId) != null;
+  }
+
+  String get _effectiveStyleId {
+    final passedStyleId = widget.styleId?.trim() ?? '';
+    return passedStyleId.isEmpty ? relaxedCasualStyleId : passedStyleId;
+  }
+
+  bool get _hasValidStyleSource {
+    final styleId = _effectiveStyleId;
+    if (styleId == customStyleTemplateId) {
+      final length = widget.customStyle?.trim().runes.length ?? 0;
+      return length > 0 && length <= conversationRoleCreationTextMaxLength;
+    }
+    return conversationStyleTemplateById(styleId) != null;
+  }
+
+  bool get _canStartQuickCreate {
+    final nameLength = widget.name?.trim().runes.length ?? 0;
+    return widget.roleId == null &&
+        nameLength > 0 &&
+        nameLength <= conversationRoleNameMaxLength &&
+        _hasValidIdentitySource &&
+        _hasValidStyleSource;
+  }
 
   ConversationRoleEditorController get _controller =>
       ref.read(conversationRoleEditorControllerProvider(_space).notifier);
@@ -111,14 +151,22 @@ class _ConversationRoleEditorScreenState
   Future<void> _startCreate() async {
     final templateId = widget.templateId;
     if (templateId == null ||
-        conversationRoleTemplateById(templateId) == null) {
+        !_hasValidIdentitySource ||
+        !_hasValidStyleSource) {
       return;
     }
     try {
       await _controller.startCreate(
         templateId: templateId,
+        styleId: _effectiveStyleId,
         name: _quickName.text.trim(),
         brief: _quickBrief.text.trim(),
+        customIdentity: _isCustomIdentity
+            ? widget.customIdentity?.trim() ?? ''
+            : '',
+        customStyle: _effectiveStyleId == customStyleTemplateId
+            ? widget.customStyle?.trim() ?? ''
+            : '',
       );
       if (!mounted) {
         return;
@@ -331,7 +379,8 @@ class _ConversationRoleEditorScreenState
         nameController: _quickName,
         briefController: _quickBrief,
         templateTitle:
-            conversationRoleTemplateTitles[widget.templateId ?? ''] ?? '',
+            _template?.title ??
+            (widget.templateId == customIdentityTemplateId ? '自定义身份' : ''),
         onGenerate: _startCreate,
       );
     }
@@ -412,6 +461,25 @@ class _ConversationRoleEditorScreenState
           onOpenSettings: _openSettings,
         ),
         const SizedBox(height: AppSpacing.md),
+        if (draft.directorFields.conversationStyle.isNotEmpty)
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '对话风格',
+                  style: AppType.headline.copyWith(color: tokens.ink),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  draft.directorFields.conversationStyle,
+                  style: AppType.caption.copyWith(color: tokens.inkSoft),
+                ),
+              ],
+            ),
+          ),
+        if (draft.directorFields.conversationStyle.isNotEmpty)
+          const SizedBox(height: AppSpacing.md),
         ConversationRoleDirectorSection(
           fields: draft.directorFields,
           isPromptStale: draft.isDirectorPromptStale,
