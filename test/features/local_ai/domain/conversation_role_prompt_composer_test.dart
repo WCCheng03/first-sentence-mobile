@@ -1,101 +1,231 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role_prompt_composer.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 
 void main() {
   group('RolePromptComposer.compose', () {
-    test('all built-in templates produce valid prompts', () {
+    test('composes a built-in identity and style', () {
+      final result = RolePromptComposer().compose(
+        templateId: 'peer_roommate',
+        styleId: 'humorous_banter',
+        name: 'Mia',
+      );
+
+      final template = conversationRoleTemplateById('peer_roommate')!;
+      final style = conversationStyleTemplateById('humorous_banter')!;
+      expect(result.directorFields.identity, contains('同龄朋友'));
+      expect(result.directorFields.identity, template.identity);
+      expect(result.directorFields.conversationStyle, style.prompt);
+      expect(result.tagline, '同龄室友 · 幽默打趣');
+      expect(result.voiceDesignPrompt, template.voiceSeed);
+      expect(result.directorPrompt, contains('【对话风格】'));
+      expect(
+        result.directorPrompt,
+        contains('以下风格优先于其他段落中关于语气、节奏、幽默、施压、纠错和追问的描述。'),
+      );
+      expect(
+        result.directorPrompt.indexOf('【角色】'),
+        lessThan(result.directorPrompt.indexOf('【对话风格】')),
+      );
+      expect(
+        result.directorPrompt.indexOf('【对话风格】'),
+        lessThan(result.directorPrompt.indexOf('【说话习惯】')),
+      );
+    });
+
+    test('all built-in identity and style combinations are valid', () {
       const composer = RolePromptComposer();
 
       for (final template in conversationRoleTemplates) {
-        final composed = composer.compose(
-          template: template,
-          name: 'Mia',
-          brief: '',
-        );
-
-        expect(composed.voiceDesignPrompt, template.voiceSeed);
-        expect(
-          composer.validateRoleDraft(
+        for (final style in conversationStyleTemplates) {
+          final composed = composer.compose(
+            templateId: template.id,
+            styleId: style.id,
             name: 'Mia',
-            tagline: composed.tagline,
-            voiceDesignPrompt: composed.voiceDesignPrompt,
-            directorPrompt: composed.directorPrompt,
-          ),
-          isNull,
-          reason: '${template.id} should produce a valid role draft',
-        );
+          );
+
+          expect(
+            composer.validateRoleDraft(
+              name: 'Mia',
+              tagline: composed.tagline,
+              voiceDesignPrompt: composed.voiceDesignPrompt,
+              directorPrompt: composed.directorPrompt,
+            ),
+            isNull,
+            reason: '${template.id} with ${style.id} should be valid',
+          );
+        }
       }
     });
 
-    test('combines the template seed with a user brief', () {
+    test('uses a built-in identity brief and truncates its tagline', () {
       final template = conversationRoleTemplateById('peer_roommate')!;
-      const brief = '在伦敦读设计的中国留学生室友';
+      final brief = List.filled(81, '😀').join();
 
       final composed = RolePromptComposer().compose(
-        template: template,
+        templateId: template.id,
+        styleId: 'relaxed_casual',
         name: 'Mia',
         brief: brief,
       );
 
-      expect(composed.voiceDesignPrompt, template.voiceSeed);
-      expect(composed.tagline, brief);
       expect(
         composed.directorFields.identity,
         '${template.identity}\n用户补充：$brief',
       );
-      expect(composed.directorFields.speechHabits, template.speechHabits);
-      expect(composed.directorFields.performance, template.performance);
-      expect(
-        composed.directorFields.languagePractice,
-        template.languagePractice,
-      );
       expect(composed.directorFields.userBrief, brief);
-
-      final prompt = composed.directorPrompt;
-      expect(prompt, contains('【角色】'));
-      expect(prompt, contains('Mia'));
-      expect(prompt, contains('用户补充：$brief'));
-      expect(prompt, contains('【说话习惯】'));
-      expect(prompt, contains('【表演】'));
-      expect(prompt, contains('【语言练习】'));
-      expect(prompt.indexOf('【角色】'), lessThan(prompt.indexOf('【说话习惯】')));
-      expect(prompt.indexOf('【说话习惯】'), lessThan(prompt.indexOf('【表演】')));
-      expect(prompt.indexOf('【表演】'), lessThan(prompt.indexOf('【语言练习】')));
-    });
-
-    test('uses the template identity and tagline when the brief is empty', () {
-      final template = conversationRoleTemplateById('patient_tutor')!;
-
-      final composed = RolePromptComposer().compose(
-        template: template,
-        name: '小夏',
-        brief: '',
-      );
-
-      expect(composed.tagline, template.tagline);
-      expect(composed.directorFields.identity, template.identity);
-      expect(composed.directorFields.userBrief, isEmpty);
-      expect(composed.directorPrompt, isNot(contains('用户补充：')));
-    });
-
-    test('truncates a non-empty tagline to the first 80 runes', () {
-      final brief = List.filled(81, '😀').join();
-
-      final composed = RolePromptComposer().compose(
-        template: conversationRoleTemplateById('storyteller')!,
-        name: '阿远',
-        brief: brief,
-      );
-
       expect(composed.tagline, List.filled(80, '😀').join());
-      expect(composed.tagline.runes.length, 80);
-      expect(composed.directorFields.identity, endsWith('用户补充：$brief'));
+      expect(composed.directorPrompt, contains('用户补充：$brief'));
+    });
+
+    test(
+      'composes custom identity and style without neutral filler sections',
+      () {
+        final custom = RolePromptComposer().compose(
+          templateId: customIdentityTemplateId,
+          styleId: customStyleTemplateId,
+          name: 'Mia',
+          customIdentity: '一位在伦敦生活的独立书店老板。',
+          customStyle: '像老朋友一样直接，偶尔冷幽默。',
+        );
+
+        expect(custom.directorFields.identity, '一位在伦敦生活的独立书店老板。');
+        expect(custom.directorFields.conversationStyle, '像老朋友一样直接，偶尔冷幽默。');
+        expect(custom.tagline, '自定义身份 · 自定义风格');
+        expect(custom.directorPrompt, isNot(contains('【说话习惯】')));
+        expect(custom.directorPrompt, isNot(contains('【表演】')));
+        expect(custom.directorPrompt, isNot(contains('【语言练习】')));
+        expect(custom.voiceDesignPrompt, '自然、清晰、贴近真实对话的声音，语速中等，不播音腔。');
+      },
+    );
+
+    test('does not append an identity brief for a custom identity', () {
+      final custom = RolePromptComposer().compose(
+        templateId: customIdentityTemplateId,
+        styleId: 'calm_analytical',
+        name: 'Mia',
+        brief: '这段补充不应进入自定义身份',
+        customIdentity: '一位独立书店老板。',
+      );
+
+      expect(custom.directorFields.identity, '一位独立书店老板。');
+      expect(custom.directorPrompt, isNot(contains('用户补充：')));
+      expect(custom.directorPrompt, isNot(contains('这段补充不应进入自定义身份')));
+    });
+  });
+
+  group('RolePromptComposer.validateCreationInput', () {
+    const composer = RolePromptComposer();
+
+    test('accepts valid built-in, custom, and upper-bound inputs', () {
+      expect(
+        composer.validateCreationInput(
+          templateId: 'patient_tutor',
+          styleId: 'relaxed_casual',
+          brief: List.filled(300, '补').join(),
+        ),
+        isNull,
+      );
+      expect(
+        composer.validateCreationInput(
+          templateId: customIdentityTemplateId,
+          styleId: customStyleTemplateId,
+          customIdentity: List.filled(300, '身').join(),
+          customStyle: List.filled(300, '风').join(),
+        ),
+        isNull,
+      );
+    });
+
+    test('rejects empty, whitespace-only, or overlong custom identity', () {
+      for (final customIdentity in ['', '   ', List.filled(301, '身').join()]) {
+        expect(
+          composer.validateCreationInput(
+            templateId: customIdentityTemplateId,
+            styleId: 'calm_analytical',
+            customIdentity: customIdentity,
+          ),
+          isNotNull,
+          reason:
+              'custom identity should be invalid: ${customIdentity.runes.length}',
+        );
+      }
+    });
+
+    test('rejects empty, whitespace-only, or overlong custom style', () {
+      for (final customStyle in ['', '   ', List.filled(301, '风').join()]) {
+        expect(
+          composer.validateCreationInput(
+            templateId: 'peer_roommate',
+            styleId: customStyleTemplateId,
+            customStyle: customStyle,
+          ),
+          isNotNull,
+          reason: 'custom style should be invalid: ${customStyle.runes.length}',
+        );
+      }
+    });
+
+    test('rejects an identity brief longer than 300 runes', () {
+      expect(
+        composer.validateCreationInput(
+          templateId: 'peer_roommate',
+          styleId: 'humorous_banter',
+          brief: List.filled(301, '补').join(),
+        ),
+        isNotNull,
+      );
+    });
+
+    test('rejects unknown identity and style ids', () {
+      expect(
+        composer.validateCreationInput(
+          templateId: 'missing_identity',
+          styleId: 'humorous_banter',
+        ),
+        isNotNull,
+      );
+      expect(
+        composer.validateCreationInput(
+          templateId: 'peer_roommate',
+          styleId: 'missing_style',
+        ),
+        isNotNull,
+      );
+    });
+
+    test('compose rejects unknown ids and invalid custom input', () {
+      expect(
+        () => composer.compose(
+          templateId: 'missing_identity',
+          styleId: 'humorous_banter',
+          name: 'Mia',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => composer.compose(
+          templateId: 'peer_roommate',
+          styleId: 'missing_style',
+          name: 'Mia',
+        ),
+        throwsArgumentError,
+      );
+      expect(
+        () => composer.compose(
+          templateId: 'peer_roommate',
+          styleId: customStyleTemplateId,
+          name: 'Mia',
+          customStyle: '   ',
+        ),
+        throwsArgumentError,
+      );
     });
   });
 
   group('RolePromptComposer.buildDirectorPrompt', () {
-    test('emits the four sections in the required order', () {
+    test('keeps the legacy four-section output byte-for-byte unchanged', () {
       const fields = DirectorFields(
         identity: '一位在中国生活的朋友。',
         speechHabits: '短句，先回应再追问。',
@@ -122,6 +252,32 @@ void main() {
         '\n'
         '【语言练习】\n'
         '用目标语言，每次纠一个表达。',
+      );
+    });
+
+    test('places style after the role and omits every empty section', () {
+      const fields = DirectorFields(
+        identity: '一位独立书店老板。',
+        speechHabits: '',
+        performance: '',
+        languagePractice: '',
+        conversationStyle: '直接，偶尔冷幽默。',
+      );
+
+      final prompt = RolePromptComposer().buildDirectorPrompt(
+        name: 'Mia',
+        fields: fields,
+      );
+
+      expect(
+        prompt,
+        '【角色】\n'
+        'Mia\n'
+        '一位独立书店老板。\n'
+        '\n'
+        '【对话风格】\n'
+        '以下风格优先于其他段落中关于语气、节奏、幽默、施压、纠错和追问的描述。\n'
+        '直接，偶尔冷幽默。',
       );
     });
   });
