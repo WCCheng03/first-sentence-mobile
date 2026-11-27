@@ -17,6 +17,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.dart';
@@ -192,6 +193,10 @@ void main() {
       expect(controller.state.draft.name, 'Mia');
       expect(controller.state.draft.voiceDesignPrompt, contains('二十岁出头'));
       expect(controller.state.draft.directorFields.userBrief, '在伦敦读设计');
+      expect(
+        controller.state.draft.directorFields.conversationStyle,
+        conversationStyleTemplateById(relaxedCasualStyleId)!.prompt,
+      );
 
       controller.setDirectorPrompt(
         '${controller.state.draft.directorPrompt}手动补充',
@@ -209,6 +214,79 @@ void main() {
       expect(stored!.designPrompt, contains('二十岁出头'));
     },
   );
+
+  test('built-in identity combines with the selected style', () async {
+    final controller = fixture.controller(
+      FakeTtsSynthesizer(const []),
+      RecordingAudioOutput(),
+      RecordingLlmClient(''),
+    );
+
+    await controller.startCreate(
+      templateId: 'peer_roommate',
+      styleId: 'pressure_strict',
+      name: 'Mia',
+    );
+
+    expect(controller.state.draft.templateId, 'peer_roommate');
+    expect(
+      controller.state.draft.directorFields.conversationStyle,
+      conversationStyleTemplateById('pressure_strict')!.prompt,
+    );
+    expect(controller.state.draft.directorPrompt, contains('【对话风格】'));
+  });
+
+  test('custom identity and style persist after save and reload', () async {
+    final controller = fixture.controller(
+      FakeTtsSynthesizer(const []),
+      RecordingAudioOutput(),
+      RecordingLlmClient(''),
+    );
+
+    await controller.startCreate(
+      templateId: customIdentityTemplateId,
+      styleId: customStyleTemplateId,
+      name: 'Mia',
+      customIdentity: '一位在伦敦生活的独立书店老板。',
+      customStyle: '像老朋友一样直接，偶尔冷幽默。',
+    );
+
+    expect(controller.state.draft.templateId, customIdentityTemplateId);
+    expect(controller.state.draft.directorFields.identity, contains('书店老板'));
+    expect(
+      controller.state.draft.directorFields.conversationStyle,
+      contains('冷幽默'),
+    );
+
+    final saved = await controller.save();
+    expect(saved, isNotNull);
+
+    await controller.loadRole(saved!.id);
+    expect(controller.state.draft.directorFields.identity, contains('书店老板'));
+    expect(
+      controller.state.draft.directorFields.conversationStyle,
+      contains('冷幽默'),
+    );
+  });
+
+  test('custom style rejects whitespace', () async {
+    final controller = fixture.controller(
+      FakeTtsSynthesizer(const []),
+      RecordingAudioOutput(),
+      RecordingLlmClient(''),
+    );
+
+    await expectLater(
+      controller.startCreate(
+        templateId: customIdentityTemplateId,
+        styleId: customStyleTemplateId,
+        name: 'Mia',
+        customIdentity: '一位在伦敦生活的独立书店老板。',
+        customStyle: '   ',
+      ),
+      throwsArgumentError,
+    );
+  });
 
   test('guided edits keep manual text until regenerate is called', () async {
     final controller = fixture.controller(

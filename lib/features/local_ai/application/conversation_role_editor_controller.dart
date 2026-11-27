@@ -12,6 +12,7 @@ import '../data/mimo_tts_client.dart';
 import '../data/voice_asset_repository.dart';
 import '../domain/conversation_role.dart';
 import '../domain/conversation_role_prompt_composer.dart';
+import '../domain/conversation_style.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/mimo_exception.dart';
@@ -252,26 +253,29 @@ class ConversationRoleEditorController
   /// and audition work can detect that its result is stale.
   int _generation = 0;
 
-  /// Starts a new draft from a built-in template. The composed director prompt
-  /// and voice seed are editable afterwards; no LLM is involved.
+  /// Starts a new draft from a built-in or custom identity and style. The
+  /// composed director prompt and voice seed are editable afterwards; no LLM
+  /// is involved.
   Future<void> startCreate({
     required String templateId,
+    String styleId = relaxedCasualStyleId,
     String? name,
     String brief = '',
+    String customIdentity = '',
+    String customStyle = '',
   }) async {
-    final template = conversationRoleTemplateById(templateId);
-    if (template == null) {
-      throw ArgumentError.value(templateId, 'templateId', 'unknown template');
-    }
     final composed = _composer.compose(
-      template: template,
+      templateId: templateId,
+      styleId: styleId,
       name: name?.trim() ?? '',
       brief: brief,
+      customIdentity: customIdentity,
+      customStyle: customStyle,
     );
     _resetPlaybackState();
     state = ConversationRoleEditorState(
       draft: ConversationRoleDraft(
-        templateId: template.id,
+        templateId: templateId,
         name: name?.trim() ?? '',
         tagline: composed.tagline,
         voiceDesignPrompt: composed.voiceDesignPrompt,
