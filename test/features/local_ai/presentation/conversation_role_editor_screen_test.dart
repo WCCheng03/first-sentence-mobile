@@ -151,6 +151,90 @@ void main() {
     expect(saved.first.templateId, 'peer_roommate');
   });
 
+  testWidgets('overlong legacy quick-create brief stays in quick setup', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia', brief: '补' * 301),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('快速开始'), findsOneWidget);
+    expect(find.text('身份补充不能超过 300 个字'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('legacy quick setup gates overlong name and brief values', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('role-brief')), '补' * 301);
+    await tester.pumpAndSettle();
+    expect(find.text('身份补充不能超过 300 个字'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(find.byKey(const Key('role-brief')), '在伦敦读设计');
+    await tester.enterText(find.byKey(const Key('role-quick-name')), '名' * 41);
+    await tester.pumpAndSettle();
+    expect(find.text('角色名称不能超过 40 个字'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.enterText(find.byKey(const Key('role-quick-name')), '名' * 40);
+    await tester.pumpAndSettle();
+    expect(find.text('角色名称不能超过 40 个字'), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('unknown legacy style explains and disables generation', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'peer_roommate',
+        styleId: 'missing_style',
+        name: 'Mia',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('快速开始'), findsOneWidget);
+    expect(find.text('对话风格模板不存在'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
+          .onPressed,
+      isNull,
+    );
+  });
+
   testWidgets('preset quick-create composes the selected conversation style', (
     tester,
   ) async {

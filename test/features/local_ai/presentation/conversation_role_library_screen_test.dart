@@ -503,6 +503,63 @@ void main() {
     );
   });
 
+  testWidgets(
+    'switching to custom identity ignores a retained overlong brief',
+    (tester) async {
+      useTallSurface(tester);
+
+      await tester.pumpWidget(app(router: routerWithScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新建对话角色'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('同龄室友'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-template-next')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('role-template-brief')),
+        '补' * 301,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-template-back')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('role-template-custom-identity')),
+        '书店老板',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-template-next')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('幽默打趣'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('role-template-name')),
+        'Mia',
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('role-template-brief')), findsNothing);
+      final continueButton = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '继续'),
+      );
+      expect(continueButton.onPressed, isNotNull);
+      await tester.tap(find.widgetWithText(FilledButton, '继续'));
+      await tester.pumpAndSettle();
+
+      final destination = editorDestinationText(tester);
+      expect(destination, contains('templateId=custom_identity;'));
+      expect(destination, contains('styleId=humorous_banter;'));
+      expect(destination, contains('name=Mia;'));
+      expect(destination, contains('brief=;'));
+      expect(destination, contains('customIdentity=书店老板;'));
+    },
+  );
+
   testWidgets('style cards use a two-column wrap on a narrow sheet', (
     tester,
   ) async {

@@ -105,7 +105,7 @@ class _ConversationRoleTemplateSheetState
       _identityIsValid &&
       _styleId != null &&
       _nameIsValid &&
-      _briefIsValid &&
+      (_isCustomIdentity || _briefIsValid) &&
       _customStyleIsValid;
 
   void _selectIdentity(String identityId) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
@@ -100,16 +101,22 @@ class _ConversationRoleEditorScreenState
 
   bool get _isCustomIdentity => widget.templateId == customIdentityTemplateId;
 
-  bool get _hasValidIdentitySource {
+  String? get _identitySourceError {
     final templateId = widget.templateId;
     if (templateId == null) {
-      return false;
+      return '请选择角色模板';
     }
     if (templateId == customIdentityTemplateId) {
-      final length = widget.customIdentity?.trim().runes.length ?? 0;
-      return length > 0 && length <= conversationRoleCreationTextMaxLength;
+      final customIdentity = widget.customIdentity?.trim() ?? '';
+      if (customIdentity.isEmpty) {
+        return '自定义身份不能为空';
+      }
+      if (customIdentity.runes.length > conversationRoleCreationTextMaxLength) {
+        return '自定义身份不能超过 300 个字符';
+      }
+      return null;
     }
-    return conversationRoleTemplateById(templateId) != null;
+    return conversationRoleTemplateById(templateId) == null ? '身份模板不存在' : null;
   }
 
   String get _effectiveStyleId {
@@ -117,22 +124,52 @@ class _ConversationRoleEditorScreenState
     return passedStyleId.isEmpty ? relaxedCasualStyleId : passedStyleId;
   }
 
-  bool get _hasValidStyleSource {
+  String? get _styleSourceError {
     final styleId = _effectiveStyleId;
     if (styleId == customStyleTemplateId) {
-      final length = widget.customStyle?.trim().runes.length ?? 0;
-      return length > 0 && length <= conversationRoleCreationTextMaxLength;
+      final customStyle = widget.customStyle?.trim() ?? '';
+      if (customStyle.isEmpty) {
+        return '自定义风格不能为空';
+      }
+      if (customStyle.runes.length > conversationRoleCreationTextMaxLength) {
+        return '自定义风格不能超过 300 个字符';
+      }
+      return null;
     }
-    return conversationStyleTemplateById(styleId) != null;
+    return conversationStyleTemplateById(styleId) == null ? '对话风格模板不存在' : null;
+  }
+
+  String? _quickCreateValidationError({
+    required String name,
+    required String brief,
+  }) {
+    final identityError = _identitySourceError;
+    if (identityError != null) {
+      return identityError;
+    }
+    final styleError = _styleSourceError;
+    if (styleError != null) {
+      return styleError;
+    }
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty ||
+        trimmedName.runes.length > conversationRoleNameMaxLength) {
+      return '角色名不能为空且不能超过 40 个字符';
+    }
+    if (!_isCustomIdentity &&
+        brief.runes.length > conversationRoleCreationTextMaxLength) {
+      return '身份补充不能超过 300 个字符';
+    }
+    return null;
   }
 
   bool get _canStartQuickCreate {
-    final nameLength = widget.name?.trim().runes.length ?? 0;
     return widget.roleId == null &&
-        nameLength > 0 &&
-        nameLength <= conversationRoleNameMaxLength &&
-        _hasValidIdentitySource &&
-        _hasValidStyleSource;
+        _quickCreateValidationError(
+              name: widget.name ?? '',
+              brief: widget.brief?.trim() ?? '',
+            ) ==
+            null;
   }
 
   ConversationRoleEditorController get _controller =>
@@ -150,9 +187,14 @@ class _ConversationRoleEditorScreenState
 
   Future<void> _startCreate() async {
     final templateId = widget.templateId;
-    if (templateId == null ||
-        !_hasValidIdentitySource ||
-        !_hasValidStyleSource) {
+    final validationError = _quickCreateValidationError(
+      name: _quickName.text,
+      brief: _quickBrief.text.trim(),
+    );
+    if (templateId == null || validationError != null) {
+      if (mounted) {
+        setState(() => _loadError = validationError ?? '请选择角色模板');
+      }
       return;
     }
     try {
@@ -175,9 +217,14 @@ class _ConversationRoleEditorScreenState
         _draftCreated = true;
         _dirty = true;
       });
-    } on ArgumentError {
+    } on ArgumentError catch (error) {
       if (mounted) {
-        setState(() => _loadError = '请选择角色模板');
+        final message = error.message?.toString().trim();
+        setState(
+          () => _loadError = message == null || message.isEmpty
+              ? '角色参数无效'
+              : message,
+        );
       }
     }
   }
@@ -381,6 +428,7 @@ class _ConversationRoleEditorScreenState
         templateTitle:
             _template?.title ??
             (widget.templateId == customIdentityTemplateId ? '自定义身份' : ''),
+        sourceError: _identitySourceError ?? _styleSourceError,
         onGenerate: _startCreate,
       );
     }
@@ -590,12 +638,14 @@ class _QuickSetupCard extends StatefulWidget {
     required this.nameController,
     required this.briefController,
     required this.templateTitle,
+    required this.sourceError,
     required this.onGenerate,
   });
 
   final TextEditingController nameController;
   final TextEditingController briefController;
   final String templateTitle;
+  final String? sourceError;
   final VoidCallback onGenerate;
 
   @override
@@ -607,6 +657,13 @@ class _QuickSetupCardState extends State<_QuickSetupCard> {
       widget.nameController.text.trim().isNotEmpty &&
       widget.nameController.text.trim().runes.length <=
           conversationRoleNameMaxLength;
+
+  bool get _briefIsValid =>
+      widget.briefController.text.trim().runes.length <=
+      conversationRoleCreationTextMaxLength;
+
+  bool get _canGenerate =>
+      _nameIsValid && _briefIsValid && widget.sourceError == null;
 
   @override
   void initState() {
@@ -646,8 +703,14 @@ class _QuickSetupCardState extends State<_QuickSetupCard> {
     final nameController = widget.nameController;
     final briefController = widget.briefController;
     final templateTitle = widget.templateTitle;
+    final sourceError = widget.sourceError;
     final onGenerate = widget.onGenerate;
     final tokens = context.tokens;
+    final nameTooLong =
+        nameController.text.trim().runes.length > conversationRoleNameMaxLength;
+    final briefTooLong =
+        briefController.text.trim().runes.length >
+        conversationRoleCreationTextMaxLength;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: [
@@ -665,8 +728,12 @@ class _QuickSetupCardState extends State<_QuickSetupCard> {
               TextField(
                 key: const Key('role-quick-name'),
                 controller: nameController,
-                maxLength: 40,
-                decoration: const InputDecoration(labelText: '角色名称'),
+                maxLength: conversationRoleNameMaxLength,
+                maxLengthEnforcement: MaxLengthEnforcement.none,
+                decoration: InputDecoration(
+                  labelText: '角色名称',
+                  errorText: nameTooLong ? '角色名称不能超过 40 个字' : null,
+                ),
               ),
               const SizedBox(height: AppSpacing.md),
               TextField(
@@ -674,14 +741,26 @@ class _QuickSetupCardState extends State<_QuickSetupCard> {
                 controller: briefController,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(
+                maxLength: conversationRoleCreationTextMaxLength,
+                maxLengthEnforcement: MaxLengthEnforcement.none,
+                decoration: InputDecoration(
                   labelText: '你想和谁聊？',
                   alignLabelWithHint: true,
+                  errorText: briefTooLong ? '身份补充不能超过 300 个字' : null,
                 ),
               ),
+              if (sourceError != null) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  sourceError,
+                  key: const Key('role-quick-source-error'),
+                  style: AppType.caption.copyWith(color: tokens.redText),
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               FilledButton(
-                onPressed: _nameIsValid ? onGenerate : null,
+                key: const Key('role-quick-generate'),
+                onPressed: _canGenerate ? onGenerate : null,
                 child: const Text('生成初稿'),
               ),
             ],
