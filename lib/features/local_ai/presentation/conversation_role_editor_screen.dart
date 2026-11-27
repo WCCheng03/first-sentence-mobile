@@ -78,8 +78,7 @@ class _ConversationRoleEditorScreenState
     final passedBrief = widget.brief?.trim() ?? '';
     _quickName.text = passedName.isNotEmpty
         ? passedName
-        : identity?.title ??
-              (widget.templateId == customIdentityTemplateId ? '自定义身份' : '');
+        : identity?.title ?? '';
     _quickBrief.text = passedBrief;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
@@ -425,6 +424,7 @@ class _ConversationRoleEditorScreenState
       return _QuickSetupCard(
         nameController: _quickName,
         briefController: _quickBrief,
+        showBrief: !_isCustomIdentity,
         templateTitle:
             _template?.title ??
             (widget.templateId == customIdentityTemplateId ? '自定义身份' : ''),
@@ -509,25 +509,6 @@ class _ConversationRoleEditorScreenState
           onOpenSettings: _openSettings,
         ),
         const SizedBox(height: AppSpacing.md),
-        if (draft.directorFields.conversationStyle.isNotEmpty)
-          AppCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '对话风格',
-                  style: AppType.headline.copyWith(color: tokens.ink),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  draft.directorFields.conversationStyle,
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
-                ),
-              ],
-            ),
-          ),
-        if (draft.directorFields.conversationStyle.isNotEmpty)
-          const SizedBox(height: AppSpacing.md),
         ConversationRoleDirectorSection(
           fields: draft.directorFields,
           isPromptStale: draft.isDirectorPromptStale,
@@ -637,6 +618,7 @@ class _QuickSetupCard extends StatefulWidget {
   const _QuickSetupCard({
     required this.nameController,
     required this.briefController,
+    required this.showBrief,
     required this.templateTitle,
     required this.sourceError,
     required this.onGenerate,
@@ -644,6 +626,7 @@ class _QuickSetupCard extends StatefulWidget {
 
   final TextEditingController nameController;
   final TextEditingController briefController;
+  final bool showBrief;
   final String templateTitle;
   final String? sourceError;
   final VoidCallback onGenerate;
@@ -659,8 +642,9 @@ class _QuickSetupCardState extends State<_QuickSetupCard> {
           conversationRoleNameMaxLength;
 
   bool get _briefIsValid =>
+      !widget.showBrief ||
       widget.briefController.text.trim().runes.length <=
-      conversationRoleCreationTextMaxLength;
+          conversationRoleCreationTextMaxLength;
 
   bool get _canGenerate =>
       _nameIsValid && _briefIsValid && widget.sourceError == null;
@@ -735,20 +719,22 @@ class _QuickSetupCardState extends State<_QuickSetupCard> {
                   errorText: nameTooLong ? '角色名称不能超过 40 个字' : null,
                 ),
               ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const Key('role-brief'),
-                controller: briefController,
-                minLines: 2,
-                maxLines: 4,
-                maxLength: conversationRoleCreationTextMaxLength,
-                maxLengthEnforcement: MaxLengthEnforcement.none,
-                decoration: InputDecoration(
-                  labelText: '你想和谁聊？',
-                  alignLabelWithHint: true,
-                  errorText: briefTooLong ? '身份补充不能超过 300 个字' : null,
+              if (widget.showBrief) ...[
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  key: const Key('role-brief'),
+                  controller: briefController,
+                  minLines: 2,
+                  maxLines: 4,
+                  maxLength: conversationRoleCreationTextMaxLength,
+                  maxLengthEnforcement: MaxLengthEnforcement.none,
+                  decoration: InputDecoration(
+                    labelText: '你想和谁聊？',
+                    alignLabelWithHint: true,
+                    errorText: briefTooLong ? '身份补充不能超过 300 个字' : null,
+                  ),
                 ),
-              ),
+              ],
               if (sourceError != null) ...[
                 const SizedBox(height: AppSpacing.sm),
                 Text(

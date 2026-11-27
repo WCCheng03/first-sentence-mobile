@@ -171,6 +171,45 @@ void main() {
     );
   });
 
+  testWidgets('legacy custom identity quick setup leaves name empty', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: customIdentityTemplateId,
+        styleId: relaxedCasualStyleId,
+        customIdentity: '书店老板',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final nameField = tester.widget<TextField>(
+      find.byKey(const Key('role-quick-name')),
+    );
+    expect(nameField.controller!.text, isEmpty);
+  });
+
+  testWidgets('legacy custom identity quick setup hides ignored brief field', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: customIdentityTemplateId,
+        styleId: relaxedCasualStyleId,
+        customIdentity: '书店老板',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('快速开始'), findsOneWidget);
+    expect(find.byKey(const Key('role-brief')), findsNothing);
+    expect(find.text('你想和谁聊？'), findsNothing);
+  });
+
   testWidgets('legacy quick setup gates overlong name and brief values', (
     tester,
   ) async {
@@ -252,7 +291,7 @@ void main() {
     expect(find.text('试演'), findsOneWidget);
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    expect(find.text('对话风格'), findsWidgets);
+    expect(find.text('对话风格'), findsOneWidget);
   });
 
   testWidgets('custom identity and style populate prompt and director fields', (

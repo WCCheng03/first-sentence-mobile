@@ -368,6 +368,45 @@ void main() {
     );
   });
 
+  testWidgets(
+    'identity selection prefills built-in name and clears custom name',
+    (tester) async {
+      useTallSurface(tester);
+
+      await tester.pumpWidget(app(router: routerWithScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新建对话角色'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('同龄室友'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-template-next')));
+      await tester.pumpAndSettle();
+
+      final builtInName = tester.widget<TextField>(
+        find.byKey(const Key('role-template-name')),
+      );
+      expect(builtInName.controller!.text, '同龄室友');
+
+      await tester.tap(find.byKey(const Key('role-template-back')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('role-template-custom-identity')),
+        '书店老板',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-template-next')));
+      await tester.pumpAndSettle();
+
+      final customName = tester.widget<TextField>(
+        find.byKey(const Key('role-template-name')),
+      );
+      expect(customName.controller!.text, isEmpty);
+    },
+  );
+
   testWidgets('custom identity and style reach the editor route decoded', (
     tester,
   ) async {

@@ -109,7 +109,11 @@ class _ConversationRoleTemplateSheetState
       _customStyleIsValid;
 
   void _selectIdentity(String identityId) {
-    setState(() => _identityId = identityId);
+    final identity = conversationRoleTemplateById(identityId);
+    setState(() {
+      _identityId = identityId;
+      _name.text = identity?.title ?? '';
+    });
   }
 
   void _selectStyle(String styleId) {
