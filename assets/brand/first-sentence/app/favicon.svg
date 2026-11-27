@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">第一句 favicon</title>
+  <desc>Small-size three-ring cut on a deep-ink tile.</desc>
+<rect width="256" height="256" rx="56" fill="#0C2842"/>
+  <path d="M38.00 156.00a50.00 50.00 0 1 0 100.00 0a50.00 50.00 0 1 0 -100.00 0ZM66.00 156.00a22.00 22.00 0 1 1 44.00 0a22.00 22.00 0 1 1 -44.00 0Z" fill="#59D2CE" fill-opacity="0.52" fill-rule="evenodd"/>
+  <path d="M78.00 122.00a50.00 50.00 0 1 0 100.00 0a50.00 50.00 0 1 0 -100.00 0ZM106.00 122.00a22.00 22.00 0 1 1 44.00 0a22.00 22.00 0 1 1 -44.00 0Z" fill="#F2A15A" fill-opacity="0.72" fill-rule="evenodd"/>
+  <path d="M118.00 88.00a50.00 50.00 0 1 0 100.00 0a50.00 50.00 0 1 0 -100.00 0ZM146.00 88.00a22.00 22.00 0 1 1 44.00 0a22.00 22.00 0 1 1 -44.00 0Z" fill="#F5E7D1" fill-opacity="0.98" fill-rule="evenodd"/>
+</svg>

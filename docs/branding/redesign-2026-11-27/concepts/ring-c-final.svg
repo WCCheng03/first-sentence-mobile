@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">第一句 ring logo: overlapping rings and sentence point</title>
+  <desc id="desc">Three circular rings step diagonally into depth, with a circular sentence point at the lower right. No closed infinity loop, no numeral one.</desc>
+  <path fill="#C7C7C7" fill-rule="evenodd" d="M36 156a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM65 156a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z"/>
+  <path fill="#7A7A7A" fill-rule="evenodd" d="M68 128a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM97 128a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z"/>
+  <path fill="#1A1A1A" fill-rule="evenodd" d="M100 100a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM129 100a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z"/>
+  <circle cx="209" cy="162" r="11" fill="#1A1A1A"/>
+</svg>

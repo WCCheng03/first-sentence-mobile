@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">第一句 logo concept A: stacked speech cards</title>
+  <desc id="desc">Three study cards overlap diagonally; the front card opens into a speech tail and carries a sentence period.</desc>
+  <rect x="38" y="70" width="110" height="140" rx="24" fill="#C7C7C7"/>
+  <rect x="72" y="54" width="110" height="140" rx="24" fill="#7A7A7A"/>
+  <path fill="#1A1A1A" fill-rule="evenodd" d="M132 38H192Q218 38 218 64V150Q218 176 192 176H150L132 198Q126 204 129 190L135 176H132Q106 176 106 150V64Q106 38 132 38ZM190 136A10 10 0 1 0 190 156A10 10 0 1 0 190 136Z"/>
+</svg>

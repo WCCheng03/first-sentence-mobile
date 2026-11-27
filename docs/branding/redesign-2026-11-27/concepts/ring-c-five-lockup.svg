@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 220" role="img" aria-labelledby="title">
+  <title id="title">第一句 five-ring transparent logo lockup</title>
+  <defs><g id="ring-mark"><path d="M28 170a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM52 170a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z" fill="#2FC8C3" fill-opacity="0.2" fill-rule="evenodd"/><path d="M56 146a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM80 146a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z" fill="#F29B4C" fill-opacity="0.32" fill-rule="evenodd"/><path d="M84 122a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM108 122a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z" fill="#2FC8C3" fill-opacity="0.46" fill-rule="evenodd"/><path d="M112 98a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM136 98a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z" fill="#F29B4C" fill-opacity="0.64" fill-rule="evenodd"/><path d="M140 74a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM164 74a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z" fill="#0C2842" fill-opacity="0.96" fill-rule="evenodd"/></g></defs>
+  <use href="#ring-mark" transform="translate(22 28) scale(0.64)"/>
+  <text x="218" y="106" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="72" font-weight="700" letter-spacing="2">第一句</text>
+  <text x="221" y="142" fill="#5A6B78" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="16" font-weight="600" letter-spacing="4">FIRST SENTENCE</text>
+</svg>

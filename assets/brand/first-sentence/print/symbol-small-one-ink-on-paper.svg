@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">第一句 small one-ink symbol — paper</title>
+  <desc>Three-ring one-ink fallback for small print and embroidery.</desc>
+<rect width="256" height="256" fill="#F8F2E8"/>
+  <path d="M32.00 156.00a56.00 56.00 0 1 0 112.00 0a56.00 56.00 0 1 0 -112.00 0ZM72.00 156.00a16.00 16.00 0 1 1 32.00 0a16.00 16.00 0 1 1 -32.00 0Z" fill="#F8F2E8" fill-rule="evenodd"/>
+  <path d="M38.00 156.00a50.00 50.00 0 1 0 100.00 0a50.00 50.00 0 1 0 -100.00 0ZM66.00 156.00a22.00 22.00 0 1 1 44.00 0a22.00 22.00 0 1 1 -44.00 0Z" fill="#0C2842" fill-rule="evenodd"/>
+  <path d="M72.00 122.00a56.00 56.00 0 1 0 112.00 0a56.00 56.00 0 1 0 -112.00 0ZM112.00 122.00a16.00 16.00 0 1 1 32.00 0a16.00 16.00 0 1 1 -32.00 0Z" fill="#F8F2E8" fill-rule="evenodd"/>
+  <path d="M78.00 122.00a50.00 50.00 0 1 0 100.00 0a50.00 50.00 0 1 0 -100.00 0ZM106.00 122.00a22.00 22.00 0 1 1 44.00 0a22.00 22.00 0 1 1 -44.00 0Z" fill="#0C2842" fill-rule="evenodd"/>
+  <path d="M112.00 88.00a56.00 56.00 0 1 0 112.00 0a56.00 56.00 0 1 0 -112.00 0ZM152.00 88.00a16.00 16.00 0 1 1 32.00 0a16.00 16.00 0 1 1 -32.00 0Z" fill="#F8F2E8" fill-rule="evenodd"/>
+  <path d="M118.00 88.00a50.00 50.00 0 1 0 100.00 0a50.00 50.00 0 1 0 -100.00 0ZM146.00 88.00a22.00 22.00 0 1 1 44.00 0a22.00 22.00 0 1 1 -44.00 0Z" fill="#0C2842" fill-rule="evenodd"/>
+</svg>

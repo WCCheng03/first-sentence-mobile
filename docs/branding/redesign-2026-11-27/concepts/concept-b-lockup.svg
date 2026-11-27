@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 220" role="img" aria-labelledby="title">
+  <title id="title">Concept B lockup</title>
+  <defs>
+    <g id="mark">
+      <g transform="translate(10 -26)">
+        <path transform="translate(-44 40)" fill="#C7C7C7" d="M190 60H112Q80 60 80 92V172Q80 204 112 204H190Q204 204 204 192Q204 180 190 180H116Q104 180 104 168V98Q104 86 116 86H190Q204 86 204 74Q204 62 190 60Z"/>
+        <path transform="translate(-22 20)" fill="#7A7A7A" d="M190 60H112Q80 60 80 92V172Q80 204 112 204H190Q204 204 204 192Q204 180 190 180H116Q104 180 104 168V98Q104 86 116 86H190Q204 86 204 74Q204 62 190 60Z"/>
+        <path fill="#1A1A1A" d="M190 60H112Q80 60 80 92V172Q80 204 112 204H190Q204 204 204 192Q204 180 190 180H116Q104 180 104 168V98Q104 86 116 86H190Q204 86 204 74Q204 62 190 60Z"/>
+      </g>
+    </g>
+  </defs>
+  <use href="#mark" transform="translate(22 28) scale(0.64)"/>
+  <text x="208" y="106" fill="#1A1A1A" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="72" font-weight="600" letter-spacing="5">第一句</text>
+  <text x="211" y="142" fill="#5B5B5B" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="16" font-weight="600" letter-spacing="4">FIRST SENTENCE</text>
+</svg>

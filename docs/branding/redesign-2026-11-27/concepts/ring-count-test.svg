@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 500">
+  <rect width="1080" height="500" fill="#F5F0E7"/>
+  <text x="40" y="54" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="30" font-weight="700">圆环数量测试</text>
+  <text x="42" y="82" fill="#526875" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="14">四环到六环；后环依次降低不透明度，前环保持清晰，不使用圆点。</text>
+  <g transform="translate(40 112)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <g transform="translate(22 22) scale(1.0)"><path d="M32 164a48 48 0 1 0 96 0a48 48 0 1 0 -96 0ZM61 164a19 19 0 1 1 38 0a19 19 0 1 1 -38 0Z" fill="#59D2CE" fill-opacity="0.38" fill-rule="evenodd"/><path d="M61 139a48 48 0 1 0 96 0a48 48 0 1 0 -96 0ZM90 139a19 19 0 1 1 38 0a19 19 0 1 1 -38 0Z" fill="#F2A15A" fill-opacity="0.52" fill-rule="evenodd"/><path d="M90 114a48 48 0 1 0 96 0a48 48 0 1 0 -96 0ZM119 114a19 19 0 1 1 38 0a19 19 0 1 1 -38 0Z" fill="#59D2CE" fill-opacity="0.72" fill-rule="evenodd"/><path d="M119 89a48 48 0 1 0 96 0a48 48 0 1 0 -96 0ZM148 89a19 19 0 1 1 38 0a19 19 0 1 1 -38 0Z" fill="#F5E7D1" fill-opacity="0.97" fill-rule="evenodd"/></g>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">4 RINGS</text>
+    </g><g transform="translate(380 112)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <g transform="translate(22 22) scale(1.0)"><path d="M34 162a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM63 162a15 15 0 1 1 30 0a15 15 0 1 1 -30 0Z" fill="#59D2CE" fill-opacity="0.26" fill-rule="evenodd"/><path d="M59 140a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM88 140a15 15 0 1 1 30 0a15 15 0 1 1 -30 0Z" fill="#F2A15A" fill-opacity="0.38" fill-rule="evenodd"/><path d="M84 118a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM113 118a15 15 0 1 1 30 0a15 15 0 1 1 -30 0Z" fill="#59D2CE" fill-opacity="0.52" fill-rule="evenodd"/><path d="M109 96a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM138 96a15 15 0 1 1 30 0a15 15 0 1 1 -30 0Z" fill="#F2A15A" fill-opacity="0.7" fill-rule="evenodd"/><path d="M134 74a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM163 74a15 15 0 1 1 30 0a15 15 0 1 1 -30 0Z" fill="#F5E7D1" fill-opacity="0.97" fill-rule="evenodd"/></g>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">5 RINGS</text>
+    </g><g transform="translate(720 112)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <g transform="translate(22 22) scale(1.0)"><path d="M36 158a40 40 0 1 0 80 0a40 40 0 1 0 -80 0ZM65 158a11 11 0 1 1 22 0a11 11 0 1 1 -22 0Z" fill="#59D2CE" fill-opacity="0.2" fill-rule="evenodd"/><path d="M58 139a40 40 0 1 0 80 0a40 40 0 1 0 -80 0ZM87 139a11 11 0 1 1 22 0a11 11 0 1 1 -22 0Z" fill="#F2A15A" fill-opacity="0.3" fill-rule="evenodd"/><path d="M80 120a40 40 0 1 0 80 0a40 40 0 1 0 -80 0ZM109 120a11 11 0 1 1 22 0a11 11 0 1 1 -22 0Z" fill="#59D2CE" fill-opacity="0.41" fill-rule="evenodd"/><path d="M102 101a40 40 0 1 0 80 0a40 40 0 1 0 -80 0ZM131 101a11 11 0 1 1 22 0a11 11 0 1 1 -22 0Z" fill="#F2A15A" fill-opacity="0.54" fill-rule="evenodd"/><path d="M124 82a40 40 0 1 0 80 0a40 40 0 1 0 -80 0ZM153 82a11 11 0 1 1 22 0a11 11 0 1 1 -22 0Z" fill="#59D2CE" fill-opacity="0.72" fill-rule="evenodd"/><path d="M146 63a40 40 0 1 0 80 0a40 40 0 1 0 -80 0ZM175 63a11 11 0 1 1 22 0a11 11 0 1 1 -22 0Z" fill="#F5E7D1" fill-opacity="0.97" fill-rule="evenodd"/></g>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">6 RINGS</text>
+    </g>
+</svg>

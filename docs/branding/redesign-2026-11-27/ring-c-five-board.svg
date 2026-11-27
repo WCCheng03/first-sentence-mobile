@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" role="img" aria-labelledby="title desc">
+  <title id="title">第一句 direction C five-ring revision</title>
+  <desc id="desc">Five transparent rings overlap diagonally with increasing opacity. No dot. Five rings add a stronger sense of continuation while remaining legible at small sizes.</desc>
+  <defs>
+    <path id="r0" fill-rule="evenodd" d="M28 170a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM52 170a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z"/><path id="r1" fill-rule="evenodd" d="M56 146a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM80 146a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z"/><path id="r2" fill-rule="evenodd" d="M84 122a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM108 122a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z"/><path id="r3" fill-rule="evenodd" d="M112 98a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM136 98a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z"/><path id="r4" fill-rule="evenodd" d="M140 74a44 44 0 1 0 88 0a44 44 0 1 0 -88 0ZM164 74a20 20 0 1 1 40 0a20 20 0 1 1 -40 0Z"/>
+    <g id="mark-dark"><use href="#r0" fill="#59D2CE" fill-opacity="0.2"/><use href="#r1" fill="#F2A15A" fill-opacity="0.32"/><use href="#r2" fill="#59D2CE" fill-opacity="0.46"/><use href="#r3" fill="#F2A15A" fill-opacity="0.64"/><use href="#r4" fill="#F5E7D1" fill-opacity="0.96"/></g>
+    <g id="mark-light"><use href="#r0" fill="#2FC8C3" fill-opacity="0.2"/><use href="#r1" fill="#F29B4C" fill-opacity="0.32"/><use href="#r2" fill="#2FC8C3" fill-opacity="0.46"/><use href="#r3" fill="#F29B4C" fill-opacity="0.64"/><use href="#r4" fill="#0C2842" fill-opacity="0.96"/></g>
+  </defs>
+
+  <rect width="1600" height="1000" fill="#F5F0E7"/>
+  <text x="70" y="88" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="48" font-weight="700" letter-spacing="1">方向 C · 五环透明叠层</text>
+  <text x="72" y="128" fill="#506675" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="19" font-weight="400" letter-spacing="1">不使用圆点 · 圆环数量增加 · 后环更透，前环更实</text>
+  <text x="1530" y="88" text-anchor="end" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="3">OVERLAP / CONTINUE / DEPTH</text>
+
+  <rect x="60" y="168" width="740" height="772" rx="42" fill="#0C2842"/>
+  <text x="104" y="218" fill="#AAB9C6" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="14" font-weight="600" letter-spacing="4">DARK APP ICON</text>
+  <rect x="165" y="235" width="530" height="530" rx="116" fill="#102F4C"/>
+  <use href="#mark-dark" transform="translate(174 234) scale(2.0)"/>
+  <text x="104" y="820" fill="#AAB9C6" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="14" font-weight="600" letter-spacing="3">SIZE TEST</text>
+  <g transform="translate(110 842)">
+    <use href="#mark-dark" transform="scale(0.25)" />
+    <use href="#mark-dark" transform="translate(82 16) scale(0.125)" />
+    <use href="#mark-dark" transform="translate(133 24) scale(0.0625)" />
+  </g>
+  <text x="270" y="900" fill="#718695" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="13" font-weight="500" letter-spacing="2">64 / 32 / 16 PX</text>
+
+  <rect x="830" y="168" width="710" height="772" rx="42" fill="#FFFDF8" stroke="#E3D8C8"/>
+  <text x="874" y="218" fill="#506675" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="14" font-weight="600" letter-spacing="4">PRIMARY / LIGHT</text>
+  <use href="#mark-light" transform="translate(884 274) scale(0.88)"/>
+  <text x="1112" y="402" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="76" font-weight="700" letter-spacing="2">第一句</text>
+  <text x="1115" y="438" fill="#5A6B78" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="16" font-weight="600" letter-spacing="4">FIRST SENTENCE</text>
+
+  <line x1="874" y1="514" x2="1496" y2="514" stroke="#E3D8C8"/>
+  <text x="874" y="565" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="22" font-weight="700">五环连续叠出，仍然保持一个清晰终点</text>
+  <text x="874" y="608" fill="#4F6472" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="17" font-weight="400">透明度从 20% 递进到 96%，前环最实、后环最轻。</text>
+  <text x="874" y="642" fill="#4F6472" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="17" font-weight="400">交叠区自然混色，形成连续的深度，而不是封闭的循环。</text>
+  <text x="874" y="676" fill="#4F6472" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="17" font-weight="400">没有圆点；圆环本身就是完整的品牌符号。</text>
+
+  <text x="874" y="726" fill="#506675" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="13" font-weight="600" letter-spacing="3">OPACITY STACK</text>
+  <text x="874" y="757" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="20" font-weight="700" letter-spacing="1">20 → 32 → 46 → 64 → 96%</text>
+  <text x="874" y="792" fill="#6A7A86" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="13" font-weight="400">五环比六环更稳；16px 图标正式制作时精简为三环。</text>
+
+  <text x="874" y="842" fill="#506675" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="13" font-weight="600" letter-spacing="3">COLOR</text>
+  <g font-family="'Segoe UI','Noto Sans',sans-serif">
+    <rect x="874" y="860" width="74" height="54" rx="14" fill="#59D2CE"/>
+    <text x="874" y="931" fill="#506675" font-size="12" font-weight="600">#59D2CE</text>
+    <rect x="962" y="860" width="74" height="54" rx="14" fill="#F2A15A"/>
+    <text x="962" y="931" fill="#506675" font-size="12" font-weight="600">#F2A15A</text>
+    <rect x="1050" y="860" width="74" height="54" rx="14" fill="#F5E7D1"/>
+    <text x="1050" y="931" fill="#506675" font-size="12" font-weight="600">#F5E7D1</text>
+    <rect x="1138" y="860" width="74" height="54" rx="14" fill="#0C2842"/>
+    <text x="1138" y="931" fill="#506675" font-size="12" font-weight="600">#0C2842</text>
+  </g>
+  <text x="1240" y="878" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="14" font-weight="700">深底：纸色前环</text>
+  <text x="1240" y="902" fill="#6A7A86" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="13" font-weight="400">浅底：墨色前环</text>
+  <text x="1240" y="926" fill="#6A7A86" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="13" font-weight="400">后层保留青绿与橙色</text>
+</svg>

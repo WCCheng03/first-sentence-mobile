@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/first-sentence/png/lockup-horizontal-dark-transparent-1200.png">
+    <img src="assets/brand/first-sentence/png/lockup-horizontal-light-transparent-1200.png" alt="第一句 — First Sentence" width="520">
+  </picture>
+</p>
+
 # 第一句
 
 > 一个本地优先、可自带模型的 Android/Flutter 语言学习客户端。

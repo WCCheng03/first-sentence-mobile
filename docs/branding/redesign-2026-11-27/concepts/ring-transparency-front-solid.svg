@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 500">
+  <rect width="1080" height="500" fill="#F5F0E7"/>
+  <text x="40" y="54" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="30" font-weight="700">透明叠环：前景实色测试</text>
+  <text x="42" y="82" fill="#526875" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="14">前景保持清晰实色，后层通过透明度退后，重叠关系更干净。</text>
+  <g transform="translate(40 115)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <path d="M44 154a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM73 154a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#59D2CE" fill-opacity="0.45" fill-rule="evenodd"/>
+      <path d="M76 126a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM105 126a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F2A15A" fill-opacity="0.65" fill-rule="evenodd"/>
+      <path d="M108 98a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM137 98a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F5E7D1" fill-opacity="1.0" fill-rule="evenodd"/>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">A · FRONT SOLID</text>
+    </g><g transform="translate(380 115)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <path d="M44 154a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM73 154a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#59D2CE" fill-opacity="0.6" fill-rule="evenodd"/>
+      <path d="M76 126a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM105 126a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F2A15A" fill-opacity="1.0" fill-rule="evenodd"/>
+      <path d="M108 98a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM137 98a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F5E7D1" fill-opacity="0.75" fill-rule="evenodd"/>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">B · MID SOLID</text>
+    </g><g transform="translate(720 115)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <path d="M44 154a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM73 154a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#59D2CE" fill-opacity="0.35" fill-rule="evenodd"/>
+      <path d="M76 126a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM105 126a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F2A15A" fill-opacity="0.52" fill-rule="evenodd"/>
+      <path d="M108 98a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM137 98a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F5E7D1" fill-opacity="0.96" fill-rule="evenodd"/>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">C · THIN ECHO</text>
+    </g>
+</svg>

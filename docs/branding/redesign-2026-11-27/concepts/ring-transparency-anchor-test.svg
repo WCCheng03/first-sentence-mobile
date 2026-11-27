@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 500">
+  <rect width="1080" height="500" fill="#F5F0E7"/>
+  <text x="40" y="54" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="30" font-weight="700">透明叠环：实色锚点测试</text>
+  <text x="42" y="82" fill="#526875" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="14">保留一只实色环作锚点，前面的透明环负责重叠与深度。</text>
+  <g transform="translate(40 115)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <path d="M44 154a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM73 154a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F2A15A" fill-opacity="1.0" fill-rule="evenodd"/>
+      <path d="M76 126a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM105 126a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#59D2CE" fill-opacity="0.72" fill-rule="evenodd"/>
+      <path d="M108 98a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM137 98a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F5E7D1" fill-opacity="0.6" fill-rule="evenodd"/>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">A · ORANGE ANCHOR</text>
+    </g><g transform="translate(380 115)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <path d="M44 154a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM73 154a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#59D2CE" fill-opacity="1.0" fill-rule="evenodd"/>
+      <path d="M76 126a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM105 126a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F2A15A" fill-opacity="0.72" fill-rule="evenodd"/>
+      <path d="M108 98a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM137 98a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F5E7D1" fill-opacity="0.58" fill-rule="evenodd"/>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">B · TEAL ANCHOR</text>
+    </g><g transform="translate(720 115)">
+      <rect width="300" height="300" rx="68" fill="#0C2842"/>
+      <path d="M44 154a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM73 154a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#59D2CE" fill-opacity="0.48" fill-rule="evenodd"/>
+      <path d="M76 126a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM105 126a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#F2A15A" fill-opacity="0.86" fill-rule="evenodd"/>
+      <path d="M108 98a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM137 98a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z" fill="#59D2CE" fill-opacity="0.62" fill-rule="evenodd"/>
+      <text x="0" y="338" fill="#0C2842" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="2">C · TWO HUE GLASS</text>
+    </g>
+</svg>

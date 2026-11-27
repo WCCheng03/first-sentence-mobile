@@ -1,0 +1,38 @@
+{
+  "brand": "第一句",
+  "tagline": "从第一句开始，一直学下去。",
+  "brief": "为重视本地数据、能自带模型的自学者设计的语言学习客户端。五环透明叠层表达句子的连续生长与记忆深度；不做闭环，也不依赖独立圆点。",
+  "adjectives": ["本地优先", "安静", "层叠", "可信", "有温度"],
+  "criteria": "五环向右上连续叠出，透明度建立前后层次；16px 使用三环精简版；所有版本不使用圆点和数字。",
+  "industry": "education",
+  "mockups": ["app-icon", "website", "social", "badge", "tshirt", "business-card"],
+  "nav": ["学习", "本地 AI", "数据"],
+  "brand_color": "#0C2842",
+  "tile_color": "#0C2842",
+  "greyscale": false,
+  "final": true,
+  "round": 1,
+  "designer": "第一句 brand",
+  "concepts": [
+    {
+      "name": "五环透明叠层",
+      "symbol": "../logo/symbol-light.svg",
+      "lockup": "../logo/lockup-horizontal-light.svg",
+      "stacked": "../logo/lockup-stacked-light.svg",
+      "avatar": "../app/app-icon-rounded.svg",
+      "symbol_on_tile": "../logo/symbol-dark.svg",
+      "lockup_on_tile": "../logo/lockup-horizontal-dark.svg",
+      "stacked_on_tile": "../logo/lockup-stacked-dark.svg",
+      "symbol_on_dark": "../logo/symbol-dark.svg",
+      "lockup_on_dark": "../logo/lockup-horizontal-dark.svg",
+      "stacked_on_dark": "../logo/lockup-stacked-dark.svg",
+      "idea": "五只圆环向右上连续叠出，用透明度收束第一句。",
+      "rationale": [
+        "保留现有圆环语汇，同时彻底摆脱左右对称的循环读法",
+        "后透前实，叠层本身就是识别点；五环比三环更像持续生长",
+        "三环小尺寸切图与单色印刷版保证落地"
+      ]
+    }
+  ],
+  "recommendation": "五环透明叠层：保留圆环资产，用方向与透明度建立‘一直叠下去’的品牌动作。"
+}

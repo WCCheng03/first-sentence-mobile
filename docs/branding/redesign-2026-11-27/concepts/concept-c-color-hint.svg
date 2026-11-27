@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+  <title id="title">第一句 direction C color hint</title>
+  <desc id="desc">The layered numeral one appears in a light lockup colorway and a reversed app-icon colorway.</desc>
+  <rect width="1200" height="760" fill="#F7F2E9"/>
+  <text x="70" y="84" fill="#0C2842" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="40" font-weight="700" letter-spacing="1">方向 C · 色彩提示</text>
+  <text x="72" y="120" fill="#49606F" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="18" font-weight="400" letter-spacing="1">结构不依赖颜色；浅底与深底通过明暗切换保持同一叠层逻辑。</text>
+  <rect x="70" y="166" width="500" height="500" rx="36" fill="#FFFDF8" stroke="#E4DACB"/>
+  <text x="100" y="620" fill="#5D6A74" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="3">LIGHT · INK FRONT</text>
+  <g transform="translate(238 284) scale(1.0)">
+    <use href="#one-shape" transform="translate(-44 36)" fill="#59D2CE"/>
+    <use href="#one-shape" transform="translate(-22 18)" fill="#F2A15A"/>
+    <use href="#one-shape" fill="#0C2842"/>
+    <circle cx="196" cy="180" r="10" fill="#0C2842"/>
+  </g>
+  <rect x="630" y="166" width="500" height="500" rx="56" fill="#0C2842"/>
+  <text x="660" y="620" fill="#A9B8C4" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="15" font-weight="600" letter-spacing="3">DARK · PAPER FRONT</text>
+  <g transform="translate(798 284) scale(1.0)">
+    <use href="#one-shape" transform="translate(-44 36)" fill="#59D2CE"/>
+    <use href="#one-shape" transform="translate(-22 18)" fill="#F2A15A"/>
+    <use href="#one-shape" fill="#F5E7D1"/>
+    <circle cx="196" cy="180" r="10" fill="#F2A15A"/>
+  </g>
+  <defs><g id="one-shape"><path d="M76 82Q74 74 82 70L108 56Q116 52 116 62V96Q116 104 108 107L84 121Q76 125 76 117Z"/><rect x="110" y="58" width="36" height="132" rx="18"/><rect x="82" y="168" width="96" height="24" rx="12"/></g></defs>
+</svg>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
+  <title id="title">第一句 logo concept C: echoing numeral one</title>
+  <desc id="desc">Three overlapping numeral ones step backwards and down, like a first sentence carried into memory.</desc>
+  <defs>
+    <g id="one-shape">
+      <path d="M76 82Q74 74 82 70L108 56Q116 52 116 62V96Q116 104 108 107L84 121Q76 125 76 117Z"/>
+      <rect x="110" y="58" width="36" height="132" rx="18"/>
+      <rect x="82" y="168" width="96" height="24" rx="12"/>
+    </g>
+  </defs>
+  <g transform="translate(24 -8)">
+    <use href="#one-shape" transform="translate(-44 36)" fill="#C7C7C7"/>
+    <use href="#one-shape" transform="translate(-22 18)" fill="#7A7A7A"/>
+    <use href="#one-shape" fill="#1A1A1A"/>
+  </g>
+</svg>
