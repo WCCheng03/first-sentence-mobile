@@ -4,7 +4,7 @@ import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
 import '../../domain/conversation_role.dart';
 
-/// The 导演设定 card: four guided fields plus a manual rebuild button. Editing
+/// The 导演设定 card: five guided fields plus a manual rebuild button. Editing
 /// the fields never overwrites the compiled prompt until the user asks for it.
 class ConversationRoleDirectorSection extends StatelessWidget {
   const ConversationRoleDirectorSection({
@@ -22,6 +22,7 @@ class ConversationRoleDirectorSection extends StatelessWidget {
 
   static const List<(String, String, String)> _fieldSpecs = [
     ('director-identity', '身份设定', 'identity'),
+    ('director-conversation-style', '对话风格', 'conversationStyle'),
     ('director-speech-habits', '说话习惯', 'speechHabits'),
     ('director-performance', '表演方式', 'performance'),
     ('director-language-practice', '语言练习', 'languagePractice'),
@@ -86,6 +87,7 @@ class _GuidedField extends StatelessWidget {
     final (key, label, property) = spec;
     final value = switch (property) {
       'identity' => fields.identity,
+      'conversationStyle' => fields.conversationStyle,
       'speechHabits' => fields.speechHabits,
       'performance' => fields.performance,
       _ => fields.languagePractice,
@@ -102,6 +104,9 @@ class _GuidedField extends StatelessWidget {
         onChanged: (text) => onFieldsChanged(
           DirectorFields(
             identity: property == 'identity' ? text : fields.identity,
+            conversationStyle: property == 'conversationStyle'
+                ? text
+                : fields.conversationStyle,
             speechHabits: property == 'speechHabits'
                 ? text
                 : fields.speechHabits,

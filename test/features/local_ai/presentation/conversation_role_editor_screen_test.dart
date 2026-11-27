@@ -252,7 +252,7 @@ void main() {
     expect(find.text('试演'), findsOneWidget);
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    expect(find.text('对话风格'), findsOneWidget);
+    expect(find.text('对话风格'), findsWidgets);
   });
 
   testWidgets('custom identity and style populate prompt and director fields', (
@@ -435,6 +435,10 @@ void main() {
       find.byKey(const Key('director-identity')),
       '你是用户的专属配音导演。',
     );
+    await tester.enterText(
+      find.byKey(const Key('director-conversation-style')),
+      '像朋友一样直接，偶尔冷幽默。',
+    );
     await tester.pumpAndSettle();
 
     final afterEdit = tester.widget<TextField>(
@@ -450,6 +454,8 @@ void main() {
       find.byKey(const Key('director-prompt')),
     );
     expect(afterRegenerate.controller!.text, contains('专属配音导演'));
+    expect(afterRegenerate.controller!.text, contains('【对话风格】'));
+    expect(afterRegenerate.controller!.text, contains('像朋友一样直接，偶尔冷幽默。'));
     expect(find.text('导演字段已修改，可重新生成完整提示词'), findsNothing);
   });
 
