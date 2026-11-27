@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/voice_preset_catalog.dart';
@@ -189,6 +190,38 @@ void main() {
       expect((await repo.getDefaultRole(space))!.id, second.id);
     });
 
+    test('round-trips a custom conversationStyle through storage', () async {
+      const customStyle = '像老朋友一样直接，偶尔冷幽默。';
+      const fields = DirectorFields(
+        identity: '你是一位独立书店老板。',
+        speechHabits: '先回应，再顺着话题聊。',
+        performance: '语速自然，停顿放松。',
+        languagePractice: '用目标语言交流。',
+        conversationStyle: customStyle,
+      );
+      final role = await repo.createRole(
+        space,
+        _draft(name: 'Bookseller', directorFields: fields),
+      );
+
+      expect(role.directorFields.conversationStyle, customStyle);
+      expect(
+        (await repo.getRole(space, role.id))!.directorFields.conversationStyle,
+        customStyle,
+      );
+
+      final updated = await repo.updateRole(
+        space,
+        role.id,
+        _draft(name: 'Bookseller updated', directorFields: fields),
+      );
+      expect(updated.directorFields.conversationStyle, customStyle);
+      expect(
+        (await repo.getRole(space, role.id))!.directorFields.conversationStyle,
+        customStyle,
+      );
+    });
+
     test(
       'lists roles most recently updated first and scopes by space',
       () async {
@@ -284,12 +317,15 @@ void main() {
     test('ensureDefaultRole creates the required default role once', () async {
       final role = await repo.ensureDefaultRole(space);
       final template = conversationRoleTemplateById('patient_tutor')!;
+      final relaxed = conversationStyleTemplateById(relaxedCasualStyleId)!;
 
       expect(role.name, '默认语伴');
       expect(role.templateId, 'patient_tutor');
-      expect(role.tagline, template.tagline);
       expect(role.directorFields.identity, template.identity);
+      expect(role.directorFields.conversationStyle, relaxed.prompt);
       expect(role.directorPrompt, contains('【角色】'));
+      expect(role.directorPrompt, contains('【对话风格】'));
+      expect(role.tagline, '学习搭子 · 轻松平常');
       expect(role.revision, 1);
       expect(role.sourceKind, VoiceSourceKind.presetCopy);
       expect(role.presetVoiceId, defaultSystemVoiceId);

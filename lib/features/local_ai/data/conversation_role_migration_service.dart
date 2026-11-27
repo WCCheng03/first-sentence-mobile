@@ -3,6 +3,7 @@ import 'package:drift/drift.dart' as drift;
 import '../../../core/db/app_database.dart' as app_db;
 import '../domain/conversation_role.dart';
 import '../domain/conversation_role_prompt_composer.dart';
+import '../domain/conversation_style.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import 'conversation_role_repository.dart';
@@ -150,9 +151,9 @@ class ConversationRoleMigrationService {
   }
 
   _ComposedLegacyRole _composeLegacyRole(ConversationRole role) {
-    final template = conversationRoleTemplateById(_defaultTemplateId)!;
     final base = _composer.compose(
-      template: template,
+      templateId: _defaultTemplateId,
+      styleId: relaxedCasualStyleId,
       name: role.name,
       brief: '',
     );
@@ -173,6 +174,7 @@ class ConversationRoleMigrationService {
       speechHabits: base.directorFields.speechHabits,
       performance: performance,
       languagePractice: base.directorFields.languagePractice,
+      conversationStyle: base.directorFields.conversationStyle,
       userBrief: base.directorFields.userBrief,
     );
 
@@ -187,16 +189,16 @@ class ConversationRoleMigrationService {
   }
 
   ConversationRoleDraft _defaultDraftFromSnapshot(VoiceSnapshot snapshot) {
-    final template = conversationRoleTemplateById(_defaultTemplateId)!;
     final composed = _composer.compose(
-      template: template,
+      templateId: _defaultTemplateId,
+      styleId: relaxedCasualStyleId,
       name: _defaultRoleName,
       brief: '',
     );
     return ConversationRoleDraft(
       name: _defaultRoleName,
       tagline: composed.tagline,
-      templateId: template.id,
+      templateId: _defaultTemplateId,
       directorPrompt: composed.directorPrompt,
       directorFields: composed.directorFields,
       sourceKind: snapshot.sourceKind,

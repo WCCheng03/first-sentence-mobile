@@ -10,6 +10,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/legacy_local_space_
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
@@ -174,10 +175,12 @@ void main() {
       expect(role.directorFields.performance, contains('温柔'));
       expect(role.directorFields.performance, contains('老师'));
       expect(role.directorFields.performance, contains('句尾轻'));
-      expect(
-        role.tagline,
-        conversationRoleTemplateById('patient_tutor')!.tagline,
-      );
+      final template = conversationRoleTemplateById('patient_tutor')!;
+      final relaxed = conversationStyleTemplateById(relaxedCasualStyleId)!;
+      expect(role.directorFields.identity, template.identity);
+      expect(role.directorFields.conversationStyle, relaxed.prompt);
+      expect(role.directorPrompt, contains('【对话风格】'));
+      expect(role.tagline, '学习搭子 · 轻松平常');
       expect((await fixture.roles.getDefaultRole(space))!.id, role.id);
       expect((await _migrationMarker(fixture))?.value, 'true');
       expect(
@@ -264,6 +267,11 @@ void main() {
     final role = roles.single;
     expect(role.name, '默认语伴');
     expect(role.templateId, 'patient_tutor');
+    expect(
+      role.directorFields.conversationStyle,
+      conversationStyleTemplateById(relaxedCasualStyleId)!.prompt,
+    );
+    expect(role.directorPrompt, contains('【对话风格】'));
     expect(role.sourceKind, VoiceSourceKind.presetCopy);
     expect(role.presetVoiceId, '冰糖');
     expect(role.style.playbackRate, 0.9);

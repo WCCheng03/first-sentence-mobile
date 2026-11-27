@@ -7,6 +7,7 @@ import '../../../core/db/app_database.dart' as app_db;
 import '../../../core/state/app_data_change.dart';
 import '../domain/conversation_role.dart';
 import '../domain/conversation_role_prompt_composer.dart';
+import '../domain/conversation_style.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/voice_preset_catalog.dart';
@@ -339,16 +340,16 @@ class ConversationRoleRepository {
   }
 
   _CanonicalRoleDraft _buildDefaultDraft() {
-    final template = conversationRoleTemplateById(_defaultTemplateId)!;
     final composed = _composer.compose(
-      template: template,
+      templateId: _defaultTemplateId,
+      styleId: relaxedCasualStyleId,
       name: _defaultRoleName,
       brief: '',
     );
     return _CanonicalRoleDraft(
       name: _defaultRoleName,
       tagline: composed.tagline,
-      templateId: template.id,
+      templateId: _defaultTemplateId,
       directorPrompt: composed.directorPrompt,
       directorFields: composed.directorFields,
       sourceKind: VoiceSourceKind.presetCopy,
