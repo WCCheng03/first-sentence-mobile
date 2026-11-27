@@ -590,10 +590,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(
-      find.byKey(const Key('learning-setup-add-language')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('learning-setup-add-language')), findsNothing);
+    expect(find.byKey(const Key('learning-setup-import')), findsOneWidget);
+    expect(find.text('已添加 1 种语言'), findsOneWidget);
 
     final pack = LearningPack(
       id: 'import.pack',

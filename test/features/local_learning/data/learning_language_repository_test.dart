@@ -154,6 +154,24 @@ void main() {
   });
 
   group('add and rename', () {
+    test('seedFromLibrary seeds English into an empty catalog', () async {
+      await repository.seedFromLibrary();
+
+      final languages = await repository.listLanguages();
+      expect(languages, hasLength(1));
+      expect(languages.single.code, 'en');
+      expect(languages.single.name, '英语');
+      expect(languages.single.nativeName, 'English');
+    });
+
+    test('seedFromLibrary does not restore deleted English', () async {
+      await repository.seedFromLibrary();
+      await repository.deleteLanguage('en');
+
+      await repository.seedFromLibrary();
+
+      expect(await repository.listLanguages(), isEmpty);
+    });
     test('addLanguage inserts only the language row', () async {
       await repository.addLanguage(code: 'fr', name: '法语');
 

@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../../../core/db/app_database.dart';
 import '../domain/canonical_words.dart';
 import '../domain/config_transfer.dart';
+import '../domain/language_catalog.dart';
 import '../domain/learning_clock.dart';
 import '../domain/learning_language_errors.dart';
 import '../domain/learning_models.dart';
@@ -30,6 +31,9 @@ class LearningLanguageSummary {
 class LearningLanguageRepository {
   LearningLanguageRepository(this._database, {LearningClock? clock})
     : _clock = clock ?? const SystemLearningClock();
+
+  static const _defaultLanguageSeededKey =
+      'local_learning.default_language_seeded.v1';
 
   final AppDatabase _database;
   final LearningClock _clock;
@@ -213,16 +217,52 @@ class LearningLanguageRepository {
 
   /// Registers every language found in resource-material packs.
   ///
+  /// An empty catalog starts with English so the first-run plan and AI chat
+  /// flows always have a language to choose. The one-time marker ensures a
+  /// user can later delete English without it being seeded again.
   /// Insert-or-ignore keeps user renames. Re-running is a no-op.
   Future<void> seedFromLibrary() async {
     if (!await _tableExists('learning_packs')) return;
+    final now = _clock.nowUtc();
+    // Partial migration fixtures may not have sync_state yet. In that case the
+    // normal app bootstrap runs the default seed once the full schema exists.
+    if (await _tableExists('sync_state')) {
+      final defaultSeedMarker =
+          await (_database.select(_database.syncState)
+                ..where((row) => row.key.equals(_defaultLanguageSeededKey)))
+              .getSingleOrNull();
+      if (defaultSeedMarker == null) {
+        await _database.transaction(() async {
+          final firstLanguage = await (_database.select(
+            _database.learningLanguages,
+          )..limit(1)).getSingleOrNull();
+          if (firstLanguage == null) {
+            await _ensureLanguage(
+              defaultLearningLanguage.code,
+              defaultLearningLanguage.name,
+              now,
+              nativeName: defaultLearningLanguage.nativeName,
+            );
+          }
+          await _database
+              .into(_database.syncState)
+              .insert(
+                SyncStateCompanion.insert(
+                  key: _defaultLanguageSeededKey,
+                  value: const Value('done'),
+                  updatedAt: Value(now),
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        });
+      }
+    }
     final packs =
         await (_database.select(_database.learningPacks)..orderBy([
               (row) => OrderingTerm(expression: row.createdAt),
               (row) => OrderingTerm(expression: row.id),
             ]))
             .get();
-    final now = _clock.nowUtc();
     final languageNames = <String, String>{};
     for (final pack in packs) {
       final code = normalizeLanguageCode(pack.languageCode);
@@ -465,7 +505,12 @@ class LearningLanguageRepository {
     return rows.isNotEmpty;
   }
 
-  Future<void> _ensureLanguage(String code, String name, DateTime now) async {
+  Future<void> _ensureLanguage(
+    String code,
+    String name,
+    DateTime now, {
+    String? nativeName,
+  }) async {
     // Insert-or-ignore keeps user renames: seeding only registers NEW
     // languages and never overwrites an existing display name.
     await _database
@@ -474,6 +519,7 @@ class LearningLanguageRepository {
           LearningLanguagesCompanion.insert(
             code: code,
             name: name,
+            nativeName: Value(nativeName),
             createdAt: now,
             updatedAt: now,
           ),
