@@ -23,24 +23,30 @@ class FeatureGuideScreen extends StatelessWidget {
           ),
           children: [
             Text(
-              '学习记录保存在本机，AI 只在你主动使用时联网。',
+              '学习记录保存在本机；只有你主动使用 AI 生成、对话或语音时才会联网。',
               style: AppType.body.copyWith(color: tokens.inkSoft),
             ),
             const SizedBox(height: AppSpacing.lg),
             const _FeatureCard(
               icon: Icons.school_outlined,
               title: '本地学习',
-              summary: '用本机资料完成每日新词、到期复习和学习统计。',
+              summary: '用本机资料完成每日新词、到期复习、发音练习和统计。',
               items: [
-                _GuideItem(title: '每日学习', body: '新词学习后立即练习，部分完成后可从原位置继续。'),
-                _GuideItem(title: '到期复习', body: '旧词只在到期时进入强化，答错的题会回到队尾。'),
-                _GuideItem(title: '资料与统计', body: '导入或生成学习资料，并查看已学、已掌握和待复习数量。'),
                 _GuideItem(
-                  title: '资料入口',
+                  title: '学习准备',
                   body:
-                      '“导入学习资料”添加单词和题目；'
-                      '“AI 生成学习资料”从文本或 PDF 生成；'
-                      '“导入配置”迁移整套本机设置。',
+                      '默认提供英语，也可以添加其他语言；'
+                      '可导入 JSON / SQLite 资料，或用 AI 从 PDF / TXT / Markdown 生成。',
+                ),
+                _GuideItem(
+                  title: '每日学习',
+                  body:
+                      '按计划学习新词和到期复习，三种题型自动判题；'
+                      '当天未完成可继续，并支持标记已掌握和朗读单词。',
+                ),
+                _GuideItem(
+                  title: '排程与统计',
+                  body: 'FSRS 在本机安排复习；结算页和学习统计展示新学、复习、已掌握与待复习情况。',
                 ),
               ],
             ),
@@ -48,13 +54,39 @@ class FeatureGuideScreen extends StatelessWidget {
             const _FeatureCard(
               icon: Icons.forum_outlined,
               title: 'AI 对话',
-              summary: '用可复用的角色进行普通聊天或结构化场景练习。',
+              summary: '用自带模型和可复用角色进行聊天或口语场景练习。',
               items: [
-                _GuideItem(title: '对话角色', body: '角色保存声音和导演提示词，可编辑、试演并设为默认。'),
-                _GuideItem(title: '两种模式', body: '普通聊天自由交流；结构化模式先生成场景，再开始对话。'),
                 _GuideItem(
-                  title: '语音',
-                  body: '文本聊天可用后，配置 MiMo Key 可启用语音输入和回复。',
+                  title: '模型配置',
+                  body: '支持 OpenAI / Anthropic 兼容端点，回复流式显示；API Key 保存在设备安全存储。',
+                ),
+                _GuideItem(
+                  title: '对话角色',
+                  body: '按身份和说话风格两步创建角色，可编辑导演设定、音色并试演，也能设为默认。',
+                ),
+                _GuideItem(
+                  title: '两种模式',
+                  body: '普通聊天自由交流；结构化模式先设定语言和水平，再生成场景并开始对话。',
+                ),
+                _GuideItem(
+                  title: '消息与语音',
+                  body: '可按需翻译成中文；配置 MiMo Key 后支持按住说话、语音回复和文字同步高亮。',
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            const _FeatureCard(
+              icon: Icons.notifications_outlined,
+              title: '学习提醒',
+              summary: '每天在设定时间提醒未完成的学习或对话。',
+              items: [
+                _GuideItem(
+                  title: '提醒规则',
+                  body: '先提醒当天未完成的学习；学习完成后，再提醒尚未进行的 AI 对话。',
+                ),
+                _GuideItem(
+                  title: '本地调度',
+                  body: '使用系统定时和通知，不依赖业务服务器；可检查通知权限与后台送达状态。',
                 ),
               ],
             ),
@@ -62,14 +94,24 @@ class FeatureGuideScreen extends StatelessWidget {
             const _FeatureCard(
               icon: Icons.inventory_2_outlined,
               title: '数据与隐私',
-              summary: '学习资料、进度、角色和设置都保存在本机。',
+              summary: '学习资料、进度、角色、模型和聊天记录默认保存在本机。',
               items: [
-                _GuideItem(title: '本地优先', body: '学习、复习、统计和备份不需要账号或业务服务器。'),
+                _GuideItem(
+                  title: '本地优先',
+                  body: '学习、判题、排程、统计、导入导出和备份都不需要账号或业务服务器。',
+                ),
                 _GuideItem(
                   title: '统一迁移',
-                  body: '数据库快照可携带资料、进度、AI 设置、角色、音色、语言和聊天记录。',
+                  body: '数据库快照支持整库或按类别导出与恢复，可携带资料、进度、模型配置、角色、音色、语言和聊天记录。',
                 ),
-                _GuideItem(title: '主动联网', body: 'AI 对话、生成资料和语音只在你发起时访问外部服务。'),
+                _GuideItem(
+                  title: '密钥保护',
+                  body: 'API Key 默认不写入快照；需要迁移时可设置口令加密密钥信封。',
+                ),
+                _GuideItem(
+                  title: '主动联网',
+                  body: 'AI 对话、生成资料、翻译和语音只在你发起时访问外部服务。',
+                ),
               ],
             ),
           ],
