@@ -962,7 +962,10 @@ void main() {
 
     final wordOnlyReset = reset.chunkCheckpoints[1];
     expect(wordOnlyReset.extraction?.words.single.headword, 'gap');
-    expect(wordOnlyReset.wordStates.single.status, GenerationWordStatus.pending);
+    expect(
+      wordOnlyReset.wordStates.single.status,
+      GenerationWordStatus.pending,
+    );
 
     final chunkReset = reset.chunkCheckpoints[2];
     expect(chunkReset.extraction, isNull);
@@ -1312,8 +1315,7 @@ void main() {
     expect(states.last.failure, isNull);
     expect(states.last.nextAutoRetryAt, isNull);
     expect(
-      states.last
-          .componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
+      states.last.componentNetworkAutoRetriesUsed[WordGenerationComponent.core],
       1,
     );
     expect(restored.progress.nextAutoRetryAt, isNull);
@@ -1408,10 +1410,14 @@ void main() {
 
     expect(restored.chunkCheckpoints.first.reviewedDraft, isNotNull);
     expect(restored.chunkCheckpoints.last.reviewedDraft, isNull);
-    expect(restored.chunkCheckpoints.last.extraction?.words.single.headword,
-        'reserve');
-    expect(restored.chunkCheckpoints.last.wordStates.single.word.headword,
-        'reserve');
+    expect(
+      restored.chunkCheckpoints.last.extraction?.words.single.headword,
+      'reserve',
+    );
+    expect(
+      restored.chunkCheckpoints.last.wordStates.single.word.headword,
+      'reserve',
+    );
   });
 
   test('unrecognized skipped chunk reasons are normalized on load', () {

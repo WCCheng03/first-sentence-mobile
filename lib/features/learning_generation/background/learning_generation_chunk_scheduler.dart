@@ -215,7 +215,8 @@ class _SchedulerRun {
         final checkpoint = _checkpoints[index]!;
         final extraction = checkpoint.extraction;
         final reviewed = checkpoint.reviewedDraft?.reviewed;
-        final language = extraction?.language ??
+        final language =
+            extraction?.language ??
             (reviewed?.words.isEmpty ?? true ? null : reviewed!.language);
         if (language == null || language.code.trim().isEmpty) {
           continue;
@@ -467,9 +468,7 @@ class _SchedulerRun {
     // public generator API (repairDraft only resumes draft targets), so any
     // resume discards it and runs a fresh extraction below.
     final recovery = await recoverWordComponent<WordExtraction>(
-      initialRepair: _wordRepairFromExtractCheckpoint(
-        checkpoint.extractRepair,
-      ),
+      initialRepair: _wordRepairFromExtractCheckpoint(checkpoint.extractRepair),
       resumeCount: checkpoint.extractRepairResumeCount,
       maxResumeRepairAttempts: _maxResumeRepairAttempts,
       component: WordGenerationComponent.extraction,
@@ -1178,58 +1177,58 @@ class _SchedulerRun {
       await _persist();
       final questionRecovery =
           await recoverWordComponent<QuestionBatchDecodeResult>(
-        initialRepair: fullBatch
-            ? null
-            : WordComponentRepair(
-                component: WordGenerationComponent.questions,
-                invalidRawText: '',
-                errors: _reviewRepairErrors(review.findings),
-                targetFormKeys: targetFormKeys,
-              ),
-        resumeCount: 0,
-        maxResumeRepairAttempts: 0,
-        component: WordGenerationComponent.questions,
-        repairTargetKeys: targetFormKeys,
-        allowTargetedRepair: false,
-        allowFreshRetry: false,
-        persistRepair: (repair, resumeCount) async {},
-        onFormatFailure: _accumulateValidationIssues,
-        call: (repair, kind) async {
-          _bumpGenerationAttempt(index, wordIndex);
-          await _persist();
-          final attempt =
-              await _runComponentAttempt<QuestionBatchDecodeResult>(
-            index: index,
-            wordIndex: wordIndex,
-            initialStage: repair == null
-                ? LearningGenerationStage.generating
-                : LearningGenerationStage.repairing,
-            category: GenerationCallCategory.wordReviewCorrection,
-            networkCategory: fullBatch
-                ? GenerationCallCategory.wordQuestions
-                : GenerationCallCategory.wordQuestionsRepair,
-            call: (onCall, onResult) => generator.generateQuestions(
-              chunk: chunk,
-              core: correctedCore,
-              targetFormKeys: targetFormKeys,
-              existingQuestions: existingQuestions,
-              cancelToken: ct,
-              onCall: onCall,
-              onResult: onResult,
-              repair: repair,
-            ),
+            initialRepair: fullBatch
+                ? null
+                : WordComponentRepair(
+                    component: WordGenerationComponent.questions,
+                    invalidRawText: '',
+                    errors: _reviewRepairErrors(review.findings),
+                    targetFormKeys: targetFormKeys,
+                  ),
+            resumeCount: 0,
+            maxResumeRepairAttempts: 0,
+            component: WordGenerationComponent.questions,
+            repairTargetKeys: targetFormKeys,
+            allowTargetedRepair: false,
+            allowFreshRetry: false,
+            persistRepair: (repair, resumeCount) async {},
+            onFormatFailure: _accumulateValidationIssues,
+            call: (repair, kind) async {
+              _bumpGenerationAttempt(index, wordIndex);
+              await _persist();
+              final attempt =
+                  await _runComponentAttempt<QuestionBatchDecodeResult>(
+                    index: index,
+                    wordIndex: wordIndex,
+                    initialStage: repair == null
+                        ? LearningGenerationStage.generating
+                        : LearningGenerationStage.repairing,
+                    category: GenerationCallCategory.wordReviewCorrection,
+                    networkCategory: fullBatch
+                        ? GenerationCallCategory.wordQuestions
+                        : GenerationCallCategory.wordQuestionsRepair,
+                    call: (onCall, onResult) => generator.generateQuestions(
+                      chunk: chunk,
+                      core: correctedCore,
+                      targetFormKeys: targetFormKeys,
+                      existingQuestions: existingQuestions,
+                      cancelToken: ct,
+                      onCall: onCall,
+                      onResult: onResult,
+                      repair: repair,
+                    ),
+                  );
+              final failure = attempt.failure;
+              if (failure != null && !_isFormatFailure(failure.error)) {
+                throw failure;
+              }
+              return WordComponentCallResult<QuestionBatchDecodeResult>(
+                value: attempt.value,
+                failure: failure?.error,
+                result: attempt.result,
+              );
+            },
           );
-          final failure = attempt.failure;
-          if (failure != null && !_isFormatFailure(failure.error)) {
-            throw failure;
-          }
-          return WordComponentCallResult<QuestionBatchDecodeResult>(
-            value: attempt.value,
-            failure: failure?.error,
-            result: attempt.result,
-          );
-        },
-      );
       final batch = questionRecovery.value;
       if (batch == null) {
         return null;
@@ -1541,7 +1540,10 @@ class _SchedulerRun {
         );
       },
     );
-    return _RecoveredComponent<T>(recovered.value, _privateAttemptKind(recovered.kind));
+    return _RecoveredComponent<T>(
+      recovered.value,
+      _privateAttemptKind(recovered.kind),
+    );
   }
 
   Future<_ComponentAttempt<T>> _runComponentAttempt<T>({
@@ -1969,7 +1971,8 @@ class _SchedulerRun {
   ChunkRepairCheckpoint? _extractCheckpointFromWordRepair(
     WordComponentRepair? repair,
   ) {
-    if (repair == null || repair.component != WordGenerationComponent.extraction) {
+    if (repair == null ||
+        repair.component != WordGenerationComponent.extraction) {
       return null;
     }
     return ChunkRepairCheckpoint(
@@ -2173,13 +2176,14 @@ class _SchedulerRun {
                       ? checkpoint.wordStates[i].copyWith(
                           networkAutoRetriesUsed: component == null
                               ? checkpoint
-                                      .wordStates[i]
-                                      .networkAutoRetriesUsed +
-                                  1
+                                        .wordStates[i]
+                                        .networkAutoRetriesUsed +
+                                    1
                               : checkpoint.wordStates[i].networkAutoRetriesUsed,
                           componentNetworkAutoRetriesUsed: component == null
-                              ? checkpoint.wordStates[i]
-                                  .componentNetworkAutoRetriesUsed
+                              ? checkpoint
+                                    .wordStates[i]
+                                    .componentNetworkAutoRetriesUsed
                               : {
                                   ...checkpoint
                                       .wordStates[i]
@@ -2187,9 +2191,8 @@ class _SchedulerRun {
                                   component:
                                       (checkpoint
                                               .wordStates[i]
-                                              .componentNetworkAutoRetriesUsed[
-                                          component] ??
-                                      0) +
+                                              .componentNetworkAutoRetriesUsed[component] ??
+                                          0) +
                                       1,
                                 },
                           failure: failureDetail,

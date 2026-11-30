@@ -200,10 +200,10 @@ void main() {
     expect(retried, 1);
   });
 
-  testWidgets('word and chunk counts keep the exact scoped copy', (tester) async {
-    await tester.pumpWidget(
-      harness(skippedWordCount: 3, skippedChunkCount: 1),
-    );
+  testWidgets('word and chunk counts keep the exact scoped copy', (
+    tester,
+  ) async {
+    await tester.pumpWidget(harness(skippedWordCount: 3, skippedChunkCount: 1));
 
     expect(find.text('已跳过 3 个词'), findsOneWidget);
     expect(find.text('已跳过 1 段'), findsOneWidget);
@@ -228,8 +228,9 @@ void main() {
     expect(tester.takeException(), isNull);
 
     final summaryBottom = tester.getBottomLeft(find.text('已跳过 2 个词')).dy;
-    final actionTop =
-        tester.getTopLeft(find.byKey(const Key('view-skipped-units'))).dy;
+    final actionTop = tester
+        .getTopLeft(find.byKey(const Key('view-skipped-units')))
+        .dy;
     expect(actionTop, greaterThan(summaryBottom));
   });
 }

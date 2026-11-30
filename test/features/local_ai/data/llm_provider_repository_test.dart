@@ -272,6 +272,50 @@ void main() {
     );
   });
 
+  test(
+    'rejects literal auth values and credential-like query values',
+    () async {
+      await expectLater(
+        repo.createProfile(
+          SpaceId.guest(),
+          _input(
+            authHeaderName: 'x-api-key',
+            authValueTemplate: 'literal-secret',
+          ),
+        ),
+        throwsArgumentError,
+      );
+      for (final extraQuery in [
+        const {'api_key': 'literal-secret'},
+        const {'access_token': 'literal-secret'},
+        const {'tenant': 'sk-live-literal-secret'},
+      ]) {
+        await expectLater(
+          repo.createProfile(SpaceId.guest(), _input(extraQuery: extraQuery)),
+          throwsArgumentError,
+        );
+      }
+    },
+  );
+
+  test('credential-like extra headers require the api key template', () async {
+    await expectLater(
+      repo.createProfile(
+        SpaceId.guest(),
+        _input(extraHeaders: const {'x-auth-token': 'literal-secret'}),
+      ),
+      throwsArgumentError,
+    );
+
+    final profile = await repo.createProfile(
+      SpaceId.guest(),
+      _input(extraHeaders: const {'x-auth-token': '{{apiKey}}'}),
+    );
+
+    expect(profile.extraHeaders, const {'x-auth-token': '{{apiKey}}'});
+    expect(profile.extraHeaders.values, isNot(contains('literal-secret')));
+  });
+
   test('rejects auth headers in extra headers case-insensitively', () async {
     for (final extraHeaders in [
       const {'Authorization': 'other'},

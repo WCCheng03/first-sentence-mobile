@@ -131,7 +131,9 @@ class GenerationChunkCheckpoint {
   }
 
   static int _wordNetworkRetriesUsed(GenerationWordCheckpoint word) {
-    final component = networkComponentForCallCategory(word.failure?.callCategory);
+    final component = networkComponentForCallCategory(
+      word.failure?.callCategory,
+    );
     if (component == null) {
       return word.networkAutoRetriesUsed;
     }

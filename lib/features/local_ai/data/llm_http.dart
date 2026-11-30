@@ -2,13 +2,13 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 
+import '../domain/llm_credential_policy.dart';
 import '../domain/llm_provider_models.dart';
 
 /// Shared URL, header and error handling for LLM protocol adapters.
 class LlmHttp {
   const LlmHttp._();
 
-  static const String _apiKeyPlaceholder = '{{apiKey}}';
   static const int maxExtraParameters = 30;
   static final RegExp _headerNamePattern = RegExp(
     r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$",
@@ -43,8 +43,10 @@ class LlmHttp {
     }
     for (final entry in extraQuery.entries) {
       if (entry.key.trim().isEmpty ||
-          entry.key.contains(_apiKeyPlaceholder) ||
-          entry.value.contains(_apiKeyPlaceholder)) {
+          entry.key.contains(llmApiKeyPlaceholder) ||
+          entry.value.contains(llmApiKeyPlaceholder) ||
+          llmNameLooksCredentialBearing(entry.key) ||
+          llmValueLooksCredential(entry.value)) {
         throw _configurationFailure();
       }
     }
@@ -81,8 +83,7 @@ class LlmHttp {
     final authHeaderName = rawAuthHeaderName?.trim();
     final authValueTemplate = profile.authValueTemplate;
     final hasAuthHeader = authHeaderName != null && authHeaderName.isNotEmpty;
-    final templateUsesKey =
-        authValueTemplate?.contains(_apiKeyPlaceholder) ?? false;
+    final templateUsesKey = llmTemplateUsesApiKey(authValueTemplate);
 
     if (templateUsesKey && (apiKey == null || apiKey.isEmpty)) {
       throw _configurationFailure();
@@ -93,12 +94,18 @@ class LlmHttp {
     if (!hasAuthHeader && authValueTemplate != null && templateUsesKey) {
       throw _configurationFailure();
     }
+    if (hasAuthHeader && !templateUsesKey) {
+      throw _configurationFailure();
+    }
+    if (!hasAuthHeader && authValueTemplate != null) {
+      throw _configurationFailure();
+    }
 
     final headers = <String, String>{};
     if (hasAuthHeader) {
       _validateHeaderName(authHeaderName);
       final value = authValueTemplate!.replaceAll(
-        _apiKeyPlaceholder,
+        llmApiKeyPlaceholder,
         apiKey ?? '',
       );
       _validateHeaderValue(value);
@@ -124,8 +131,18 @@ class LlmHttp {
       if (name.isEmpty) {
         throw _configurationFailure();
       }
-      _validateHeaderValue(entry.value);
-      headers[name] = entry.value;
+      final usesKey = llmTemplateUsesApiKey(entry.value);
+      if (usesKey && (apiKey == null || apiKey.isEmpty)) {
+        throw _configurationFailure();
+      }
+      if (!usesKey &&
+          (llmNameLooksCredentialBearing(name) ||
+              llmValueLooksCredential(entry.value))) {
+        throw _configurationFailure();
+      }
+      final value = entry.value.replaceAll(llmApiKeyPlaceholder, apiKey ?? '');
+      _validateHeaderValue(value);
+      headers[name] = value;
     }
 
     return Map.unmodifiable(headers);

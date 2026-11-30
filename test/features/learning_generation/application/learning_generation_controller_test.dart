@@ -658,7 +658,9 @@ void main() {
       );
       generator.coreErrors = [
         LearningGenerationException(LearningGenerationFailureKind.invalidJson),
-        LearningGenerationException(LearningGenerationFailureKind.schemaInvalid),
+        LearningGenerationException(
+          LearningGenerationFailureKind.schemaInvalid,
+        ),
       ];
 
       await controller.reReviewWord(0);

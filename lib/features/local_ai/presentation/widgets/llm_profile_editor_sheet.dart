@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme.dart';
 import '../../application/llm_settings_controller.dart';
 import '../../application/local_ai_providers.dart';
+import '../../domain/llm_credential_policy.dart';
 import '../../domain/llm_provider_models.dart';
 import '../../domain/space_id.dart';
 
@@ -51,7 +52,7 @@ const int _maxNameLength = 40;
 const int _maxExtraParameters = 30;
 const int _minMaxOutputTokens = 1;
 const int _maxMaxOutputTokens = 1000000;
-const String _apiKeyPlaceholder = '{{apiKey}}';
+const String _apiKeyPlaceholder = llmApiKeyPlaceholder;
 const String _storedApiKeyMask = '••••••••••••';
 
 /// Header names that must be configured through the dedicated auth fields, so
@@ -748,14 +749,17 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
   }
 
   String? _authHeaderProblem(String? name, String? template) {
-    if (name == null) {
+    if (name == null && template == null) {
       return null;
     }
-    if (template == null) {
-      return '填写认证头名称时，认证值模板不能为空';
+    if (name == null || template == null) {
+      return '认证头名称和认证值模板必须同时填写';
     }
     if (!_headerNamePattern.hasMatch(name)) {
       return '认证头名称含有非法字符';
+    }
+    if (!llmTemplateUsesApiKey(template)) {
+      return '认证值模板必须包含 $_apiKeyPlaceholder';
     }
     return null;
   }
@@ -779,7 +783,8 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
     }
     final authKey = authHeaderName?.toLowerCase();
     final seen = <String>{};
-    for (final name in entries.keys) {
+    for (final entry in entries.entries) {
+      final name = entry.key;
       if (!_headerNamePattern.hasMatch(name)) {
         return '请求头名称“$name”含有非法字符';
       }
@@ -789,6 +794,11 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
       }
       if (!seen.add(lower)) {
         return '请求头名称“$name”重复';
+      }
+      if (!llmTemplateUsesApiKey(entry.value) &&
+          (llmNameLooksCredentialBearing(name) ||
+              llmValueLooksCredential(entry.value))) {
+        return '认证类请求头必须使用 $_apiKeyPlaceholder';
       }
     }
     return null;
@@ -802,6 +812,10 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
       if (entry.key.contains(_apiKeyPlaceholder) ||
           entry.value.contains(_apiKeyPlaceholder)) {
         return '额外 query 不允许包含 $_apiKeyPlaceholder';
+      }
+      if (llmNameLooksCredentialBearing(entry.key) ||
+          llmValueLooksCredential(entry.value)) {
+        return '额外 query 不允许包含字面量认证信息';
       }
     }
     return null;
@@ -1009,7 +1023,8 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
                     controller: _authValueTemplate,
                     label: '认证值模板',
                     hint: 'Bearer {{apiKey}}',
-                    helper: '可用 $_apiKeyPlaceholder 占位',
+                    helper: '必须包含 $_apiKeyPlaceholder；只保存模板',
+                    errorText: _authHeaderError,
                   ),
                   if (isAnthropic)
                     _textField(
@@ -1042,7 +1057,7 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
                     fieldKey: const Key('llm-extra-query'),
                     controller: _extraQuery,
                     label: '额外 query',
-                    hint: '每行一个 name=value，不允许 $_apiKeyPlaceholder',
+                    hint: '每行一个 name=value；认证信息请使用认证头模板',
                     maxLines: 4,
                     errorText: _extraQueryError,
                   ),

@@ -452,6 +452,29 @@ void main() {
     expect(await repo.listProfiles(SpaceId.guest()), isEmpty);
   });
 
+  testWidgets('literal auth values are rejected before the profile is saved', (
+    tester,
+  ) async {
+    await pumpSettings(tester);
+    await openAddProfile(tester);
+    await fillProfile(tester, name: 'Unsafe', model: 'model-x');
+    await openAdvancedSettings(tester);
+    await tester.enterText(
+      find.byKey(const Key('llm-auth-header')),
+      'x-api-key',
+    );
+    await tester.enterText(
+      find.byKey(const Key('llm-auth-template')),
+      'literal-secret',
+    );
+
+    await tester.tap(find.byKey(const Key('llm-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('{{apiKey}}'), findsWidgets);
+    expect(await repo.listProfiles(SpaceId.guest()), isEmpty);
+  });
+
   testWidgets('advanced settings stay collapsed until requested', (
     tester,
   ) async {

@@ -514,10 +514,7 @@ class FakeLearningMaterialGenerator implements LearningMaterialGenerator {
           )
         : handler(chunk);
     onResult?.call(
-      const StructuredLlmResult(
-        value: {'words': []},
-        rawText: '{"words":[]}',
-      ),
+      const StructuredLlmResult(value: {'words': []}, rawText: '{"words":[]}'),
     );
     return extraction;
   }

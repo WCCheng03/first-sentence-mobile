@@ -392,10 +392,7 @@ void main() {
       ).copyWith(skippedChunks: chunks),
     );
     await tester.pumpWidget(
-      confirmHarness(
-        skippedChunks: chunks,
-        taskController: taskController,
-      ),
+      confirmHarness(skippedChunks: chunks, taskController: taskController),
     );
     await tester.pump();
 

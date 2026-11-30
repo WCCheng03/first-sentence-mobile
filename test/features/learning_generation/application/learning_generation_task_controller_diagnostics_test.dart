@@ -430,7 +430,10 @@ void main() {
   });
 
   test('phase events use the latest persisted call counts', () async {
-    await controller.start(file: _file('private source text'), profile: _profile());
+    await controller.start(
+      file: _file('private source text'),
+      profile: _profile(),
+    );
     final taskId = store.snapshot!.taskId;
     final latest = _diagnosticSnapshot(taskId).copyWith(
       callCounts: const GenerationCallCounts().increment(

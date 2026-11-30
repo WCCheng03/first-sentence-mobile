@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:share_plus/share_plus.dart';
@@ -11,6 +9,29 @@ class PickedDeviceFile {
 
   final String fileName;
   final Uint8List bytes;
+}
+
+Future<PickedDeviceFile> readPickedDeviceFileWithinLimit(
+  PlatformFile file, {
+  required int maxBytes,
+}) async {
+  final reportedSize = await file.length();
+  if (reportedSize != null && reportedSize > maxBytes) {
+    throw TransferFileTooLargeException(
+      fileName: file.name,
+      byteLength: reportedSize,
+      maxBytes: maxBytes,
+    );
+  }
+  final bytes = await file.readAsBytes();
+  if (bytes.length > maxBytes) {
+    throw TransferFileTooLargeException(
+      fileName: file.name,
+      byteLength: bytes.length,
+      maxBytes: maxBytes,
+    );
+  }
+  return PickedDeviceFile(fileName: file.name, bytes: bytes);
 }
 
 abstract interface class DeviceFileGateway {
@@ -72,26 +93,10 @@ class PluginDeviceFileGateway implements DeviceFileGateway, TransferFilePicker {
     if (file == null) {
       return null;
     }
-    final path = file.path;
-    if (path != null) {
-      final reportedSize = File(path).lengthSync();
-      if (reportedSize > maxTransferFileBytes) {
-        throw TransferFileTooLargeException(
-          fileName: file.name,
-          byteLength: reportedSize,
-          maxBytes: maxTransferFileBytes,
-        );
-      }
-    }
-    final bytes = await file.readAsBytes();
-    if (bytes.length > maxTransferFileBytes) {
-      throw TransferFileTooLargeException(
-        fileName: file.name,
-        byteLength: bytes.length,
-        maxBytes: maxTransferFileBytes,
-      );
-    }
-    return PickedDeviceFile(fileName: file.name, bytes: bytes);
+    return readPickedDeviceFileWithinLimit(
+      file,
+      maxBytes: maxTransferFileBytes,
+    );
   }
 
   @override
@@ -103,26 +108,10 @@ class PluginDeviceFileGateway implements DeviceFileGateway, TransferFilePicker {
     if (file == null) {
       return null;
     }
-    final path = file.path;
-    if (path != null) {
-      final reportedSize = File(path).lengthSync();
-      if (reportedSize > maxJsonTransferFileBytes) {
-        throw TransferFileTooLargeException(
-          fileName: file.name,
-          byteLength: reportedSize,
-          maxBytes: maxJsonTransferFileBytes,
-        );
-      }
-    }
-    final bytes = await file.readAsBytes();
-    if (bytes.length > maxJsonTransferFileBytes) {
-      throw TransferFileTooLargeException(
-        fileName: file.name,
-        byteLength: bytes.length,
-        maxBytes: maxJsonTransferFileBytes,
-      );
-    }
-    return PickedDeviceFile(fileName: file.name, bytes: bytes);
+    return readPickedDeviceFileWithinLimit(
+      file,
+      maxBytes: maxJsonTransferFileBytes,
+    );
   }
 
   @override
@@ -134,9 +123,9 @@ class PluginDeviceFileGateway implements DeviceFileGateway, TransferFilePicker {
     if (file == null) {
       return null;
     }
-    return PickedDeviceFile(
-      fileName: file.name,
-      bytes: await file.readAsBytes(),
+    return readPickedDeviceFileWithinLimit(
+      file,
+      maxBytes: maxCloneAudioFileBytes,
     );
   }
 

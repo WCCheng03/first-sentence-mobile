@@ -140,6 +140,32 @@ void main() {
     expect(() => LlmHttp.buildHeaders(custom, null), configurationFailure());
   });
 
+  test('extra header templates render the api key without storing it', () {
+    final custom = profile(
+      authHeaderName: 'Authorization',
+      authValueTemplate: 'Bearer {{apiKey}}',
+      extraHeaders: const {'x-auth-token': '{{apiKey}}'},
+    );
+
+    expect(
+      LlmHttp.buildHeaders(custom, 'secret'),
+      containsPair('x-auth-token', 'secret'),
+    );
+    expect(custom.extraHeaders['x-auth-token'], '{{apiKey}}');
+  });
+
+  test('literal auth templates fail instead of sending persisted secrets', () {
+    final custom = profile(
+      authHeaderName: 'x-api-key',
+      authValueTemplate: 'literal-secret',
+    );
+
+    expect(
+      () => LlmHttp.buildHeaders(custom, 'secret'),
+      configurationFailure(),
+    );
+  });
+
   test('empty auth header sends no auth and allows null key', () {
     final keyless = profile(authHeaderName: null, authValueTemplate: null);
     expect(

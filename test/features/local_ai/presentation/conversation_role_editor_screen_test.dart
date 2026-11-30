@@ -8,6 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
+import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
+import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
+import 'package:first_sentence_mobile/core/io/transfer_file_limits.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_audition_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_editor_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
@@ -521,6 +524,31 @@ void main() {
     expect(find.text('选择文件'), findsOneWidget);
   });
 
+  testWidgets('oversized clone samples are reported without crashing', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'peer_roommate',
+        extraOverrides: [
+          deviceFileGatewayProvider.overrideWithValue(_OversizedAudioGateway()),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await generateDraft(tester);
+    await tester.tap(find.text('声音克隆'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('选择文件'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('克隆音频过大，请换一个更小的样本'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('imported playback rates outside the preset list render safely', (
     tester,
   ) async {
@@ -785,4 +813,24 @@ role_repo.ConversationRoleDraft _savedDraft(
     designPrompt: '清晰自然的测试音色',
     style: style,
   );
+}
+
+final class _OversizedAudioGateway implements DeviceFileGateway {
+  @override
+  Future<PickedDeviceFile?> pickAudioFile() {
+    throw const TransferFileTooLargeException(
+      fileName: 'large.wav',
+      byteLength: 9 * 1024 * 1024,
+      maxBytes: 8 * 1024 * 1024,
+    );
+  }
+
+  @override
+  Future<PickedDeviceFile?> pickJsonFile() async => null;
+
+  @override
+  Future<void> shareFile({
+    required String fileName,
+    required Uint8List bytes,
+  }) async {}
 }

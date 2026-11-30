@@ -328,87 +328,10 @@ void main() {
     expect(generator.questionCalls, isEmpty);
   });
 
-  test('manual correction retries cleanly after a targeted repair fails',
-      () async {
-    final original = _fixtureWord();
-    final generator = _ReReviewGenerator(
-      reviewResponses: [
-        const WordReviewResult(
-          verdict: WordReviewVerdict.fixable,
-          findings: [
-            WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
-          ],
-        ),
-        const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
-      ],
-      core: _copyCore(_coreFrom(original), definitions: ['clean retry result']),
-      fullBatchQuestions: original.questions,
-      coreErrors: [
-        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
-      ],
-    );
-    final service = WordReReviewService(generator: generator);
-
-    final outcome = await service.reReview(chunk: chunk, word: original);
-
-    expect(outcome.reviewUnavailable, isFalse);
-    expect(outcome.word.definitions.first, 'clean retry result');
-    expect(generator.coreCalls, 2);
-    expect(generator.coreRepairFlags, [true, false]);
-  });
-
-  test('continued question format failure keeps the corrected core and warns',
-      () async {
-    final original = _fixtureWord();
-    final generator = _ReReviewGenerator(
-      reviewResponses: [
-        const WordReviewResult(
-          verdict: WordReviewVerdict.fixable,
-          findings: [
-            WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
-            WordReviewFinding(
-              code: WordReviewFindingCode.answerMismatch,
-              questionIndex: 1,
-            ),
-          ],
-        ),
-        const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
-      ],
-      core: _copyCore(_coreFrom(original), definitions: ['corrected meaning']),
-      fullBatchQuestions: original.questions,
-      repairQuestions: [original.questions[1]],
-      questionErrors: [
-        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
-        LearningGenerationException(LearningGenerationFailureKind.schemaInvalid),
-        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
-      ],
-    );
-    final service = WordReReviewService(generator: generator);
-
-    final outcome = await service.reReview(chunk: chunk, word: original);
-
-    expect(outcome.word.definitions.first, 'corrected meaning');
-    expect(outcome.word.questions, original.questions);
-    expect(
-      generator.questionCalls,
-      hasLength(3),
-      reason: 'repairFlags=${generator.questionRepairFlags}',
-    );
-    expect(outcome.reviewUnavailable, isTrue);
-    expect(outcome.correctionFormatFailure, isTrue);
-    expect(generator.questionRepairFlags, [false, true, false]);
-  });
-
   test(
-    'failed questions after core identity change leaves the original word unchanged',
+    'manual correction retries cleanly after a targeted repair fails',
     () async {
       final original = _fixtureWord();
-      final changedIdentity = _copyCore(
-        _coreFrom(original),
-        definitions: const ['corrected definition'],
-        headword: 'changed',
-        senseKey: 'changed.sense',
-      );
       final generator = _ReReviewGenerator(
         reviewResponses: [
           const WordReviewResult(
@@ -417,27 +340,121 @@ void main() {
               WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
             ],
           ),
+          const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
         ],
-        core: changedIdentity,
+        core: _copyCore(
+          _coreFrom(original),
+          definitions: ['clean retry result'],
+        ),
         fullBatchQuestions: original.questions,
-        questionErrors: [
-          LearningGenerationException(LearningGenerationFailureKind.invalidJson),
-          LearningGenerationException(LearningGenerationFailureKind.schemaInvalid),
-          LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+        coreErrors: [
+          LearningGenerationException(
+            LearningGenerationFailureKind.invalidJson,
+          ),
         ],
       );
       final service = WordReReviewService(generator: generator);
 
       final outcome = await service.reReview(chunk: chunk, word: original);
 
-      expect(outcome.word.headword, original.headword);
-      expect(outcome.word.senseKey, original.senseKey);
-      expect(outcome.reviewUnavailable, isTrue);
-      expect(outcome.correctionFormatFailure, isTrue);
-      expect(generator.questionCalls, hasLength(3));
-      expect(generator.reviewCalls, 1);
+      expect(outcome.reviewUnavailable, isFalse);
+      expect(outcome.word.definitions.first, 'clean retry result');
+      expect(generator.coreCalls, 2);
+      expect(generator.coreRepairFlags, [true, false]);
     },
   );
+
+  test(
+    'continued question format failure keeps the corrected core and warns',
+    () async {
+      final original = _fixtureWord();
+      final generator = _ReReviewGenerator(
+        reviewResponses: [
+          const WordReviewResult(
+            verdict: WordReviewVerdict.fixable,
+            findings: [
+              WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+              WordReviewFinding(
+                code: WordReviewFindingCode.answerMismatch,
+                questionIndex: 1,
+              ),
+            ],
+          ),
+          const WordReviewResult(verdict: WordReviewVerdict.ok, findings: []),
+        ],
+        core: _copyCore(
+          _coreFrom(original),
+          definitions: ['corrected meaning'],
+        ),
+        fullBatchQuestions: original.questions,
+        repairQuestions: [original.questions[1]],
+        questionErrors: [
+          LearningGenerationException(
+            LearningGenerationFailureKind.invalidJson,
+          ),
+          LearningGenerationException(
+            LearningGenerationFailureKind.schemaInvalid,
+          ),
+          LearningGenerationException(
+            LearningGenerationFailureKind.invalidJson,
+          ),
+        ],
+      );
+      final service = WordReReviewService(generator: generator);
+
+      final outcome = await service.reReview(chunk: chunk, word: original);
+
+      expect(outcome.word.definitions.first, 'corrected meaning');
+      expect(outcome.word.questions, original.questions);
+      expect(
+        generator.questionCalls,
+        hasLength(3),
+        reason: 'repairFlags=${generator.questionRepairFlags}',
+      );
+      expect(outcome.reviewUnavailable, isTrue);
+      expect(outcome.correctionFormatFailure, isTrue);
+      expect(generator.questionRepairFlags, [false, true, false]);
+    },
+  );
+
+  test('failed questions after core identity change leaves the original word unchanged', () async {
+    final original = _fixtureWord();
+    final changedIdentity = _copyCore(
+      _coreFrom(original),
+      definitions: const ['corrected definition'],
+      headword: 'changed',
+      senseKey: 'changed.sense',
+    );
+    final generator = _ReReviewGenerator(
+      reviewResponses: [
+        const WordReviewResult(
+          verdict: WordReviewVerdict.fixable,
+          findings: [
+            WordReviewFinding(code: WordReviewFindingCode.meaningMismatch),
+          ],
+        ),
+      ],
+      core: changedIdentity,
+      fullBatchQuestions: original.questions,
+      questionErrors: [
+        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+        LearningGenerationException(
+          LearningGenerationFailureKind.schemaInvalid,
+        ),
+        LearningGenerationException(LearningGenerationFailureKind.invalidJson),
+      ],
+    );
+    final service = WordReReviewService(generator: generator);
+
+    final outcome = await service.reReview(chunk: chunk, word: original);
+
+    expect(outcome.word.headword, original.headword);
+    expect(outcome.word.senseKey, original.senseKey);
+    expect(outcome.reviewUnavailable, isTrue);
+    expect(outcome.correctionFormatFailure, isTrue);
+    expect(generator.questionCalls, hasLength(3));
+    expect(generator.reviewCalls, 1);
+  });
 
   test('provider availability failure during correction is rethrown', () async {
     final original = _fixtureWord();
@@ -582,9 +599,7 @@ class _ReReviewGenerator extends FakeLearningMaterialGenerator {
     this.coreError,
     List<Object>? coreErrors,
     List<Object>? questionErrors,
-  }) : coreErrors = coreErrors == null
-            ? const []
-            : List<Object>.of(coreErrors),
+  }) : coreErrors = coreErrors == null ? const [] : List<Object>.of(coreErrors),
        questionErrors = questionErrors == null
            ? const []
            : List<Object>.of(questionErrors),

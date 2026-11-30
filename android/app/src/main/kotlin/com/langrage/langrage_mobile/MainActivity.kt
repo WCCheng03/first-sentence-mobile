@@ -23,6 +23,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        PdfTextChannelHandler.attach(flutterEngine, this)
         LearningReminderScheduler.captureLaunchIntent(this, intent)
         val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

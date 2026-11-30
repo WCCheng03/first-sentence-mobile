@@ -159,56 +159,54 @@ void main() {
     expect(store.snapshot?.structuredOutputModes, isEmpty);
   });
 
-  test('bootstrap hydrates the foreground mode cache from the snapshot',
-      () async {
-    await store.writeSnapshot(
-      _snapshot(phase: LearningGenerationTaskPhase.ready).copyWith(
-        structuredOutputModes: const {
-          'learning_word_core': StructuredOutputMode.jsonObject,
-        },
-      ),
-    );
-
-    await controller.bootstrap();
-
-    expect(
-      outputModes.modeFor('learning_word_core'),
-      StructuredOutputMode.jsonObject,
-    );
-  });
-
   test(
-    'live runner completion hydrates the foreground mode cache before re-review',
+    'bootstrap hydrates the foreground mode cache from the snapshot',
     () async {
-      store.snapshot = _snapshot(
-        phase: LearningGenerationTaskPhase.running,
-        source: _source(),
-        chunks: _chunks(),
-        completedChunks: [_completed(0)],
+      await store.writeSnapshot(
+        _snapshot(phase: LearningGenerationTaskPhase.ready).copyWith(
+          structuredOutputModes: const {
+            'learning_word_core': StructuredOutputMode.jsonObject,
+          },
+        ),
       );
-      await controller.bootstrap();
-      outputModes.clear();
 
-      store.snapshot = store.snapshot!.copyWith(
-        phase: LearningGenerationTaskPhase.awaitingMerge,
-        completedChunks: [_completed(0), _completed(1)],
-        structuredOutputModes: const {
-          'learning_word_core': StructuredOutputMode.textJson,
-        },
-      );
-      background.emitPhase(LearningGenerationTaskPhase.awaitingMerge);
-      await _waitUntil(
-        () =>
-            controller.state.snapshot?.phase ==
-            LearningGenerationTaskPhase.ready,
-      );
+      await controller.bootstrap();
 
       expect(
         outputModes.modeFor('learning_word_core'),
-        StructuredOutputMode.textJson,
+        StructuredOutputMode.jsonObject,
       );
     },
   );
+
+  test('live runner completion hydrates the foreground mode cache before re-review', () async {
+    store.snapshot = _snapshot(
+      phase: LearningGenerationTaskPhase.running,
+      source: _source(),
+      chunks: _chunks(),
+      completedChunks: [_completed(0)],
+    );
+    await controller.bootstrap();
+    outputModes.clear();
+
+    store.snapshot = store.snapshot!.copyWith(
+      phase: LearningGenerationTaskPhase.awaitingMerge,
+      completedChunks: [_completed(0), _completed(1)],
+      structuredOutputModes: const {
+        'learning_word_core': StructuredOutputMode.textJson,
+      },
+    );
+    background.emitPhase(LearningGenerationTaskPhase.awaitingMerge);
+    await _waitUntil(
+      () =>
+          controller.state.snapshot?.phase == LearningGenerationTaskPhase.ready,
+    );
+
+    expect(
+      outputModes.modeFor('learning_word_core'),
+      StructuredOutputMode.textJson,
+    );
+  });
 
   test(
     'start returns failed and leaves no partial task on store failure',
@@ -744,11 +742,19 @@ void main() {
     expect(snapshot.chunkCheckpoints[1].wordStates, isEmpty);
     expect(snapshot.chunkCheckpoints[1].reviewedDraft, isNull);
     expect(
-      snapshot.chunkCheckpoints[0].reviewedDraft?.reviewed.words.single.headword,
+      snapshot
+          .chunkCheckpoints[0]
+          .reviewedDraft
+          ?.reviewed
+          .words
+          .single
+          .headword,
       'word0',
     );
-    expect(snapshot.chunkCheckpoints[0].extraction?.words.single.headword,
-        'word0');
+    expect(
+      snapshot.chunkCheckpoints[0].extraction?.words.single.headword,
+      'word0',
+    );
     expect(snapshot.skippedWords, isEmpty);
     expect(snapshot.skippedChunks, isEmpty);
   });

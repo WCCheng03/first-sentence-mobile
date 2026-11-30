@@ -176,12 +176,13 @@ first-sentence-mobile/
 
 ### 文本模型配置
 
-一个配置 = 协议 + Base URL + 端点路径 + 模型 ID + 可选认证头 + 可选额外头 / 查询参数。当前只能有一个「当前配置」；切换在下一次请求生效，已发出的请求保持原配置。删除当前配置会清空选择，而不是回退到其他配置，因此文本 AI 会保持阻塞直到重新选择。
+一个配置 = 协议 + Base URL + 端点路径 + 模型 ID + 可选认证头 + 可选额外头 / 查询参数。认证值模板必须包含 `{{apiKey}}`；认证类额外 header 也保存模板并在请求时替换。额外 query 不允许保存字面量认证信息。当前只能有一个「当前配置」；切换在下一次请求生效，已发出的请求保持原配置。删除当前配置会清空选择，而不是回退到其他配置，因此文本 AI 会保持阻塞直到重新选择。
 
 ### 数据与隐私
 
 - 所有学习和 AI 数据都在固定 `guest` 空间；没有登录，也没有账号级隔离。
 - API Key 明文只存平台安全存储，不写 Drift 正式表、日志、诊断或聊天记录。
+- 认证头模板和认证类额外 header 只保存 `{{apiKey}}` 占位符；仓库安全脚本会阻止签名材料和常见密钥模式进入 Git。
 - DB 快照导出的 API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
 - DB 快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；全量导入在替换数据库文件前删除该表，旧快照缺表时按无密钥处理。
 - SQLite 数据库为平台文档目录下的 `langrage.sqlite`。
@@ -219,7 +220,9 @@ flutter build apk --debug
 
 CI 在 push 到 `main` 和所有 PR 上运行：
 
-- 格式检查、`flutter analyze`、`flutter test --concurrency=1`；
+- 仓库安全脚本、格式检查、`flutter analyze`、`flutter test --concurrency=1`；
+- Android `testDebugUnitTest` 与安全依赖版本守卫；
+- OSV 扫描 Pub 与 Android release runtime 依赖；
 - Android debug APK 构建；
 - R8 release 构建守卫：临时生成一次性签名密钥，验证 `flutter build apk --release` 和 `apksigner verify`。
 
@@ -245,6 +248,7 @@ flutter build apk --debug
 - [ ] 检查默认模型地址、MiMo 后端地址、权限、备份规则和 `network_security_config.xml`；公开发行建议 HTTPS。
 - [ ] 真机安装 release 包冒烟：学习、AI、语音、发音、导入导出、升级覆盖安装。
 - [ ] 跑完格式 / analyze / test / CI。
+- [ ] 运行 `dart run scripts/check_repository_safety.dart`，确认当前文件和历史均无签名材料或密钥。
 
 ## 贡献
 

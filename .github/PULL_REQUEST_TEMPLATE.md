@@ -7,6 +7,7 @@
 - [ ] `dart format --output=none --set-exit-if-changed lib test`
 - [ ] `flutter analyze`
 - [ ] `flutter test --concurrency=1`
+- [ ] `dart run scripts/check_repository_safety.dart`
 - [ ] 真机验证（涉及 UI、Android 原生或 release 构建时）
 
 ## 兼容性影响

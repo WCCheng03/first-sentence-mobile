@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/diagnostics/diagnostics_providers.dart';
 import '../../../core/io/device_file_gateway.dart';
+import '../../../core/io/transfer_file_limits.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui/state_views.dart';
 import '../../local_ai/domain/llm_provider_models.dart';
@@ -307,6 +308,19 @@ class _ModelReadyBodyState extends ConsumerState<_ModelReadyBody> {
     setState(() => _isPickingFile = true);
     try {
       file = await gateway.pickLearningMaterialFile();
+    } on TransferFileTooLargeException catch (error, stackTrace) {
+      ref
+          .read(appDiagnosticsProvider)
+          .record(error, stackTrace, source: 'learning-generation');
+      if (context.mounted) {
+        _showMessage(
+          context,
+          learningGenerationSafeMessage(
+            LearningGenerationFailureKind.fileTooLarge,
+          ),
+        );
+      }
+      return;
     } on Object catch (error, stackTrace) {
       // Keep the raw error for diagnostics; the user only ever sees the
       // fixed safe copy.

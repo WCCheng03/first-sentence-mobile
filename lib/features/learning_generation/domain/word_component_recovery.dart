@@ -95,7 +95,10 @@ Future<WordComponentRecovery<T>> recoverWordComponent<T>({
       await persistRepair(null, 0);
       repair = null;
       if (freshUsed || !allowFreshRetry) {
-        return const WordComponentRecovery(null, WordComponentAttemptKind.initial);
+        return const WordComponentRecovery(
+          null,
+          WordComponentAttemptKind.initial,
+        );
       }
       freshUsed = true;
       kind = WordComponentAttemptKind.freshRetry;
@@ -117,7 +120,10 @@ Future<WordComponentRecovery<T>> recoverWordComponent<T>({
       continue;
     }
     if (freshUsed || !allowFreshRetry) {
-      return const WordComponentRecovery(null, WordComponentAttemptKind.initial);
+      return const WordComponentRecovery(
+        null,
+        WordComponentAttemptKind.initial,
+      );
     }
     repairUsed = true;
     freshUsed = true;
@@ -150,12 +156,12 @@ class WordReviewCorrectionPlan {
 
   factory WordReviewCorrectionPlan.fullBatch() =>
       const WordReviewCorrectionPlan._(
-    regenerateCore: false,
-    regenerateQuestions: true,
-    fullQuestionBatch: true,
-    targetFormKeys: <String>{},
-    existingQuestions: <ChunkQuestionDraft>[],
-  );
+        regenerateCore: false,
+        regenerateQuestions: true,
+        fullQuestionBatch: true,
+        targetFormKeys: <String>{},
+        existingQuestions: <ChunkQuestionDraft>[],
+      );
 
   final bool regenerateCore;
   final bool regenerateQuestions;
@@ -226,8 +232,7 @@ WordReviewCorrectionPlan planWordReviewCorrection(
             existingQuestions: <ChunkQuestionDraft>[],
           );
         }
-        if (finding.formKey != null &&
-            finding.formKey != indexed.formKey) {
+        if (finding.formKey != null && finding.formKey != indexed.formKey) {
           return const WordReviewCorrectionPlan._(
             regenerateCore: false,
             regenerateQuestions: true,

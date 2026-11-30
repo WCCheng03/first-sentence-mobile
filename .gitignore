@@ -10,6 +10,13 @@ android/app/.cxx/
 android/key.properties
 *.jks
 *.keystore
+*.pem
+*.key
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
 **/GeneratedPluginRegistrant.java
 devtools_options.yaml
 # Widget Preview related

@@ -89,12 +89,87 @@ android {
 }
 
 dependencies {
+    constraints {
+        // PDFBox pins these older Bouncy Castle modules. Keep the resolved
+        // runtime above the versions affected by the OSV advisories.
+        implementation("org.bouncycastle:bcprov-jdk15to18:1.87")
+        implementation("org.bouncycastle:bcpkix-jdk15to18:1.87")
+        implementation("org.bouncycastle:bcutil-jdk15to18:1.87")
+        // Media3 still requests 33.0.0-android transitively.
+        implementation("com.google.guava:guava:33.8.0-android")
+    }
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     testImplementation("junit:junit:4.13.2")
 }
 
 kotlin { jvmToolchain(17) }
 flutter { source = "../.." }
+
+fun versionAtLeast(actual: String, minimum: String): Boolean {
+    fun parts(value: String): List<Int> = value
+        .split('.', '-', '+')
+        .mapNotNull { it.toIntOrNull() }
+    val actualParts = parts(actual)
+    val minimumParts = parts(minimum)
+    repeat(maxOf(actualParts.size, minimumParts.size)) { index ->
+        val actualPart = actualParts.getOrElse(index) { 0 }
+        val minimumPart = minimumParts.getOrElse(index) { 0 }
+        if (actualPart != minimumPart) return actualPart > minimumPart
+    }
+    return true
+}
+
+tasks.register("verifySecurityDependencies") {
+    doLast {
+        val required = mapOf(
+            "org.bouncycastle:bcprov-jdk15to18" to "1.85",
+            "org.bouncycastle:bcpkix-jdk15to18" to "1.85",
+            "org.bouncycastle:bcutil-jdk15to18" to "1.85",
+            "com.google.guava:guava" to "33.7.2",
+        )
+        val resolved = configurations.getByName("releaseRuntimeClasspath")
+            .incoming
+            .resolutionResult
+            .allComponents
+            .mapNotNull { it.moduleVersion }
+            .associate { "${it.group}:${it.name}" to it.version }
+        required.forEach { (coordinate, minimum) ->
+            val actual = resolved[coordinate]
+                ?: throw GradleException(
+                    "Security dependency $coordinate is missing from releaseRuntimeClasspath.",
+                )
+            if (!versionAtLeast(actual, minimum)) {
+                throw GradleException(
+                    "Security dependency $coordinate resolved to $actual; " +
+                        "minimum allowed version is $minimum.",
+                )
+            }
+        }
+    }
+}
+
+val resolvedRuntimeReport = layout.buildDirectory.file(
+    "reports/resolved-release-runtime-dependencies.txt",
+)
+
+tasks.register("printResolvedRuntimeDependencies") {
+    outputs.file(resolvedRuntimeReport)
+    doLast {
+        val components = configurations.getByName("releaseRuntimeClasspath")
+            .incoming
+            .resolutionResult
+            .allComponents
+            .mapNotNull { it.moduleVersion }
+            .filter { it.group.isNotEmpty() }
+            .map { "${it.group}:${it.name}:${it.version}" }
+            .distinct()
+            .sorted()
+        val report = resolvedRuntimeReport.get().asFile
+        report.parentFile.mkdirs()
+        report.writeText(components.joinToString("\n"))
+    }
+}
 
 // AGP 9.1 writes its extracted default ProGuard files under Flutter's relocated
 // build directory, but minifyReleaseWithR8 still resolves them from

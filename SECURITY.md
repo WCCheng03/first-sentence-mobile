@@ -17,3 +17,4 @@
 - DB 快照导出默认不含密钥；显式携带密钥时必须使用用户口令加密。
 - 诊断和日志经脱敏处理，不应包含 API Key、聊天内容或学习内容。
 - Android network security config 当前允许明文 HTTP，以支持自托管或内网网关；配置在线服务时建议优先使用 HTTPS。
+- `dart run scripts/check_repository_safety.dart` 会检查当前跟踪文件和 Git 历史中的签名材料与高置信度密钥模式；CI 会执行同一检查。

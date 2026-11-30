@@ -1,6 +1,7 @@
 import 'package:file_picker/file_picker.dart';
 
 import 'device_file_gateway.dart';
+import 'transfer_file_limits.dart';
 
 /// File selection boundary for learning-material generation.
 abstract interface class LearningMaterialFileGateway {
@@ -18,9 +19,9 @@ class PluginLearningMaterialFileGateway implements LearningMaterialFileGateway {
     if (file == null) {
       return null;
     }
-    return PickedDeviceFile(
-      fileName: file.name,
-      bytes: await file.readAsBytes(),
+    return readPickedDeviceFileWithinLimit(
+      file,
+      maxBytes: maxLearningMaterialFileBytes,
     );
   }
 }

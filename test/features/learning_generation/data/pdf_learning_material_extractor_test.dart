@@ -1,13 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
+import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_reader.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/pdf_learning_material_extractor.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('pdfBytesContainEncryptionDictionary', () {
     test('detects an indirect encryption dictionary reference', () {
       final bytes = Uint8List.fromList(
@@ -88,7 +91,7 @@ void main() {
     },
   );
 
-  test('flutter_pdf_text extractor reads text from a one-page PDF', () async {
+  test('PDFBox extractor reads text from a one-page PDF', () async {
     final bytes = File('test/fixtures/learning_generation/text-material.pdf')
         .readAsBytesSync();
     final result = await FlutterPdfTextLearningMaterialExtractor().extract(
@@ -97,4 +100,66 @@ void main() {
     expect(result.pageCount, 1);
     expect(result.text, contains('learning'));
   }, skip: !Platform.isAndroid);
+
+  test(
+    'PDF extraction stops before reading pages past the text limit',
+    () async {
+      const channel = MethodChannel('pdf_text');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final requestedPages = <int>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'initDoc':
+            return <String, Object?>{'length': 3, 'info': <String, Object?>{}};
+          case 'getDocPageText':
+            final arguments = call.arguments as Map<Object?, Object?>;
+            final number = arguments['number']! as int;
+            requestedPages.add(number);
+            return List.filled(600000, number == 1 ? 'a' : 'b').join();
+          default:
+            throw UnsupportedError(call.method);
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final reader = DefaultLearningMaterialReader(
+        pdfExtractor: FlutterPdfTextLearningMaterialExtractor(),
+      );
+      final bytes = Uint8List.fromList(latin1.encode('%PDF-1.7\n%%EOF\n'));
+
+      await expectLater(
+        reader.read(PickedDeviceFile(fileName: 'large.pdf', bytes: bytes)),
+        throwsA(
+          isA<LearningGenerationException>().having(
+            (error) => error.kind,
+            'kind',
+            LearningGenerationFailureKind.textTooLong,
+          ),
+        ),
+      );
+      expect(requestedPages, [1, 2]);
+    },
+  );
+
+  test('native page text limit maps to a safe text-too-long failure', () async {
+    const channel = MethodChannel('pdf_text');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      throw PlatformException(code: 'TEXT_TOO_LONG');
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await expectLater(
+      MethodChannelPdfTextPlatform().readPage('/tmp/large.pdf', 1),
+      throwsA(
+        isA<LearningGenerationException>().having(
+          (error) => error.kind,
+          'kind',
+          LearningGenerationFailureKind.textTooLong,
+        ),
+      ),
+    );
+  });
 }

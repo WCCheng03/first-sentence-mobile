@@ -677,14 +677,14 @@ void main() {
     );
     addTearDown(backfillContainer.dispose);
 
-    final merged = await GeneratedPackMerger(
-      library: backfillGeneration.fakeLibrary,
-    ).merge(
-      source: _source(),
-      chunks: [_completed(0).draft],
-      packId: 'generated.chunkbackfill',
-      exportedAt: DateTime.utc(2026, 10, 28, 12),
-    );
+    final merged =
+        await GeneratedPackMerger(library: backfillGeneration.fakeLibrary)
+            .merge(
+              source: _source(),
+              chunks: [_completed(0).draft],
+              packId: 'generated.chunkbackfill',
+              exportedAt: DateTime.utc(2026, 10, 28, 12),
+            );
     backfillStore.snapshot = _chunkOnlyReadySnapshot(
       taskId: 'learning.chunkbackfill',
       packId: 'generated.chunkbackfill',

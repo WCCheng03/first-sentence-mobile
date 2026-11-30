@@ -87,19 +87,21 @@ void main() {
         expectedRootKeys: {'headword', 'definitions'},
       );
 
-      expect(parsed, {'headword': 'nested', 'definitions': ['travel']});
+      expect(parsed, {
+        'headword': 'nested',
+        'definitions': ['travel'],
+      });
     });
 
-    test('does not return a score-zero candidate when root keys are expected',
-        () {
-      const parser = LlmJsonObjectParser();
-      const raw = '{"other":true} {"another":false}';
+    test(
+      'does not return a score-zero candidate when root keys are expected',
+      () {
+        const parser = LlmJsonObjectParser();
+        const raw = '{"other":true} {"another":false}';
 
-      expect(
-        parser.parse(raw, expectedRootKeys: {'headword'}),
-        isNull,
-      );
-    });
+        expect(parser.parse(raw, expectedRootKeys: {'headword'}), isNull);
+      },
+    );
 
     test('breaks equal candidate scores by selecting the later object', () {
       const parser = LlmJsonObjectParser();

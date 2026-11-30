@@ -1086,13 +1086,9 @@ GenerationChunkCheckpoint _checkpointFromJson(
     reviewAttempts: json['reviewAttempts'] as int? ?? 0,
     repairAttempts: json['repairAttempts'] as int? ?? 0,
     networkAutoRetriesUsed: json['networkAutoRetriesUsed'] as int? ?? 0,
-    failure: failure == null
-        ? null
-        : _decodeGenerationFailure(failure),
+    failure: failure == null ? null : _decodeGenerationFailure(failure),
     nextAutoRetryAt: _retryAtFromJson(json['nextAutoRetryAt']),
-    extraction: extraction == null
-        ? null
-        : _wordExtractionFromJson(extraction),
+    extraction: extraction == null ? null : _wordExtractionFromJson(extraction),
     wordStates: (json['wordStates'] as List? ?? const [])
         .map(
           (raw) => raw is Map
@@ -1321,10 +1317,9 @@ GenerationWordCheckpoint? _wordCheckpointFromJson(
     networkAutoRetriesUsed: json['networkAutoRetriesUsed'] is int
         ? json['networkAutoRetriesUsed'] as int
         : 0,
-    componentNetworkAutoRetriesUsed:
-        _componentNetworkRetryCountsFromJson(
-          json['componentNetworkAutoRetriesUsed'],
-        ),
+    componentNetworkAutoRetriesUsed: _componentNetworkRetryCountsFromJson(
+      json['componentNetworkAutoRetriesUsed'],
+    ),
     failure: _decodeGenerationFailure(_stringKeyedMap(failure) ?? const {}),
     nextAutoRetryAt: _retryAtFromJson(json['nextAutoRetryAt']),
   );
@@ -1362,8 +1357,7 @@ GenerationChunkCheckpoint _resetSkippedCheckpoint(
     (word) => word.status == GenerationWordStatus.skipped,
   );
   final isSkippedChunk = skippedChunkIndices.contains(checkpoint.index);
-  final clearReviewedDraft =
-      isSkippedChunk || hasSkippedWord;
+  final clearReviewedDraft = isSkippedChunk || hasSkippedWord;
   if (!clearReviewedDraft && !hasSkippedWord) {
     return checkpoint;
   }

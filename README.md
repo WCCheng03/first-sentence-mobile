@@ -109,7 +109,7 @@ AI 服务是**运行时配置**，不是编译期写死在 APK 里的。
 要点：
 
 - 文本模型可以指向任何 OpenAI 兼容或 Anthropic 兼容端点。
-- 认证头的值支持 `{{apiKey}}` 模板。
+- 认证头的值必须包含 `{{apiKey}}` 模板；额外请求头中的认证类值也只保存模板。额外 query 不允许保存字面量认证信息。
 - 每个配置有自己的 API Key，保存在平台安全存储中；编辑器默认显示掩码，只有主动点开才明文显示。
 - API Key 明文不会进入 Drift 数据库、日志、异常、状态行或诊断文件；DB 快照导出可选择携带用户口令加密的密钥信封。
 - DB 快照导出是唯一可能包含 Key 的路径，并且必须显式选择；勾选后必须设置至少 8 个字符的口令，使用 AES-256-GCM 加密，没有口令无法还原。
@@ -273,7 +273,7 @@ $apksigner = (Get-ChildItem "$env:ANDROID_HOME\build-tools" -Recurse -Filter apk
 
 #### 发布提醒
 
-- Release 构建启用 R8 压缩和混淆，发布前务必真机安装 release 包做一次冒烟测试。
+- Release 构建启用 R8 压缩和资源收缩；当前为兼容插件栈暂时关闭名称混淆，发布前务必真机安装 release 包做一次冒烟测试。
 - `.github/workflows/ci.yml` 里的 `android-release-build-guard` 会生成一个**一次性** CI 密钥来验证 release 构建，它不能用于正式发布。
 - 发布到 Play 商店，或给已有用户发升级包时，必须使用同一个原始 upload keystore。换密钥会导致签名不一致，用户无法覆盖安装。
 - 当前网络安全配置允许明文 HTTP；公开发行建议改回 HTTPS 或收紧 `network_security_config.xml`。
@@ -288,9 +288,9 @@ $apksigner = (Get-ChildItem "$env:ANDROID_HOME\build-tools" -Recurse -Filter apk
 
 当前 `build_runner` 已移除该参数。改用 `dart run build_runner build`；且只有改了 Drift 表定义才需要跑。
 
-**构建提示 Kotlin Gradle Plugin 将被 Flutter 未来版本拒绝？**
+**构建提示 Android Gradle Plugin / Kotlin 配置弃用？**
 
-当前 `flutter_pdf_text` 仍会应用 KGP，Flutter 会给出弃用警告。它不影响本次构建，但后续升级 Flutter 前需关注插件是否迁移到 Built-in Kotlin。
+项目仍保留 Flutter 迁移期的 `android.builtInKotlin=false` / `android.newDsl=false` 兼容开关。它不影响当前构建，但后续升级 Flutter 或 AGP 前需要迁移到 Built-in Kotlin。
 
 **构建提示 `CupertinoIcons` 字体缺失？**
 

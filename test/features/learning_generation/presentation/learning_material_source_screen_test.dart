@@ -10,6 +10,7 @@ import 'package:first_sentence_mobile/core/db/app_database.dart'
     hide VoiceProfile, ConversationRole, LlmProfile;
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/io/learning_material_file_gateway.dart';
+import 'package:first_sentence_mobile/core/io/transfer_file_limits.dart';
 import 'package:first_sentence_mobile/core/state/app_data_change.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/learning_generation/application/generation_source_matcher.dart';
@@ -23,6 +24,7 @@ import 'package:first_sentence_mobile/features/learning_generation/data/generati
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_generation_service.dart';
 import 'package:first_sentence_mobile/features/learning_generation/data/learning_material_reader.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/generated_pack_merger.dart';
+import 'package:first_sentence_mobile/features/learning_generation/domain/learning_generation_errors.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_chunker.dart';
 import 'package:first_sentence_mobile/features/learning_generation/domain/learning_material_models.dart';
 import 'package:first_sentence_mobile/features/learning_generation/presentation/learning_generation_task_progress_screen.dart';
@@ -49,6 +51,18 @@ class _RecordingLearningMaterialFileGateway
   Future<PickedDeviceFile?> pickLearningMaterialFile() async {
     pickCalls++;
     return next;
+  }
+}
+
+class _OversizedLearningMaterialFileGateway
+    implements LearningMaterialFileGateway {
+  @override
+  Future<PickedDeviceFile?> pickLearningMaterialFile() {
+    throw const TransferFileTooLargeException(
+      fileName: 'large.pdf',
+      byteLength: maxLearningMaterialFileBytes + 1,
+      maxBytes: maxLearningMaterialFileBytes,
+    );
   }
 }
 
@@ -879,6 +893,36 @@ void main() {
       find.descendant(
         of: find.byType(BottomSheet),
         matching: find.text('当前模型：本地模型'),
+      ),
+      findsOneWidget,
+    );
+    expect(controller.startCalls, 0);
+  });
+
+  testWidgets('oversized learning materials show the size limit message', (
+    tester,
+  ) async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final controller = _RecordingGenerationController(database);
+
+    await tester.pumpWidget(
+      _sourceHarness(
+        controller: controller,
+        activeProfile: _profile(),
+        gateway: _OversizedLearningMaterialFileGateway(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('pick-learning-material')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        learningGenerationSafeMessage(
+          LearningGenerationFailureKind.fileTooLarge,
+        ),
       ),
       findsOneWidget,
     );

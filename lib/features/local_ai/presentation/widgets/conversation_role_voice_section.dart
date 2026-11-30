@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
+import '../../../../core/io/device_file_gateway.dart';
 import '../../../../core/io/device_file_gateway_provider.dart';
+import '../../../../core/io/transfer_file_limits.dart';
 import '../../application/conversation_role_editor_controller.dart';
 import '../../data/mimo_tts_client.dart';
 import '../../domain/local_ai_models.dart';
@@ -64,7 +66,20 @@ class _ConversationRoleVoiceSectionState
   String? _clonePickError;
 
   Future<void> _pickCloneSample() async {
-    final picked = await ref.read(deviceFileGatewayProvider).pickAudioFile();
+    final PickedDeviceFile? picked;
+    try {
+      picked = await ref.read(deviceFileGatewayProvider).pickAudioFile();
+    } on TransferFileTooLargeException {
+      if (mounted) {
+        setState(() => _clonePickError = '克隆音频过大，请换一个更小的样本');
+      }
+      return;
+    } on Object {
+      if (mounted) {
+        setState(() => _clonePickError = '无法读取音频文件，请重试');
+      }
+      return;
+    }
     if (!mounted || picked == null) {
       return;
     }

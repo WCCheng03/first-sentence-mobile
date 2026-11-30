@@ -10,6 +10,7 @@
 dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test --concurrency=1
+dart run scripts/check_repository_safety.dart
 ```
 
 修改 Drift 表定义后，还需要运行 `dart run build_runner build` 并提交生成的 `lib/core/db/app_database.g.dart`。数据库 schema 必须递增版本号，并补充可重放的升级迁移和测试。

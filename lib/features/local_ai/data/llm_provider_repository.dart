@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/db/app_database.dart' as app_db;
 import '../../local_learning/domain/config_transfer.dart';
+import '../domain/llm_credential_policy.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/space_id.dart';
 
@@ -601,6 +602,19 @@ class LlmProviderRepository {
     }
 
     final authHeaderName = _trimToNull(input.authHeaderName);
+    final authValueTemplate = _trimToNull(input.authValueTemplate);
+    if ((authHeaderName == null) != (authValueTemplate == null)) {
+      throw ArgumentError(
+        'authHeaderName and authValueTemplate must be configured together',
+      );
+    }
+    if (authHeaderName != null && !llmTemplateUsesApiKey(authValueTemplate)) {
+      throw ArgumentError.value(
+        authValueTemplate,
+        'authValueTemplate',
+        'must contain $llmApiKeyPlaceholder',
+      );
+    }
     final authHeaderKey = authHeaderName?.toLowerCase();
     final extraHeaders = <String, String>{};
     final extraHeaderKeys = <String>{};
@@ -629,6 +643,15 @@ class LlmProviderRepository {
           'duplicate header name after trimming',
         );
       }
+      if (!llmTemplateUsesApiKey(entry.value) &&
+          (llmNameLooksCredentialBearing(key) ||
+              llmValueLooksCredential(entry.value))) {
+        throw ArgumentError.value(
+          entry.value,
+          'extraHeaders',
+          'credential-like values must use $llmApiKeyPlaceholder',
+        );
+      }
       extraHeaders[key] = entry.value;
     }
 
@@ -643,6 +666,14 @@ class LlmProviderRepository {
           entry.key,
           'extraQuery',
           'query parameters must not contain the api key placeholder',
+        );
+      }
+      if (llmNameLooksCredentialBearing(key) ||
+          llmValueLooksCredential(entry.value)) {
+        throw ArgumentError.value(
+          entry.key,
+          'extraQuery',
+          'query parameters must not contain literal credentials',
         );
       }
       if (extraQuery.containsKey(key)) {
@@ -663,7 +694,7 @@ class LlmProviderRepository {
       endpointPath: endpointPath,
       modelId: modelId,
       authHeaderName: authHeaderName,
-      authValueTemplate: _trimToNull(input.authValueTemplate),
+      authValueTemplate: authValueTemplate,
       anthropicVersion: _trimToNull(input.anthropicVersion),
       maxOutputTokens: input.maxOutputTokens,
       extraHeaders: extraHeaders,
