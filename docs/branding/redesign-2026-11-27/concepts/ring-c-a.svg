@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title desc">
-  <title id="title">第一句 ring concept A: overlapping ring echo with end period</title>
-  <desc id="desc">Three circular rings overlap diagonally, suggesting continuous layers, with a solid period at the open end.</desc>
-  <path fill="#C7C7C7" fill-rule="evenodd" d="M38 146a48 48 0 1 0 96 0a48 48 0 1 0 -96 0ZM65 146a21 21 0 1 1 42 0a21 21 0 1 1 -42 0Z"/>
-  <path fill="#7A7A7A" fill-rule="evenodd" d="M66 122a48 48 0 1 0 96 0a48 48 0 1 0 -96 0ZM93 122a21 21 0 1 1 42 0a21 21 0 1 1 -42 0Z"/>
-  <path fill="#1A1A1A" fill-rule="evenodd" d="M94 98a48 48 0 1 0 96 0a48 48 0 1 0 -96 0ZM121 98a21 21 0 1 1 42 0a21 21 0 1 1 -42 0Z"/>
-  <circle cx="204" cy="98" r="9" fill="#1A1A1A"/>
-</svg>

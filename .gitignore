@@ -27,6 +27,11 @@ tool/
 test/build_dictionary_sqlite_test.dart
 integration_test/
 
+# Brand kits, design concepts, and generation tooling
+assets/brand/
+docs/branding/
+scripts/build_brand_kit.py
+
 # Validation script output
 validation.log
 

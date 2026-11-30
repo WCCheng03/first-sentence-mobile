@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 220" role="img" aria-labelledby="title">
-  <title id="title">第一句 ring logo lockup</title>
-  <defs><g id="ring-mark"><path fill="#C7C7C7" fill-rule="evenodd" d="M36 156a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM65 156a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z"/>
-  <path fill="#7A7A7A" fill-rule="evenodd" d="M68 128a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM97 128a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z"/>
-  <path fill="#1A1A1A" fill-rule="evenodd" d="M100 100a52 52 0 1 0 104 0a52 52 0 1 0 -104 0ZM129 100a23 23 0 1 1 46 0a23 23 0 1 1 -46 0Z"/><circle cx="209" cy="162" r="11" fill="#1A1A1A"/></g></defs>
-  <use href="#ring-mark" transform="translate(22 28) scale(0.64)"/>
-  <text x="208" y="106" fill="#1A1A1A" font-family="'Microsoft YaHei UI','Microsoft YaHei','Noto Sans SC',sans-serif" font-size="72" font-weight="700" letter-spacing="2">第一句</text>
-  <text x="211" y="142" fill="#5B5B5B" font-family="'Segoe UI','Noto Sans',sans-serif" font-size="16" font-weight="600" letter-spacing="4">FIRST SENTENCE</text>
-</svg>
