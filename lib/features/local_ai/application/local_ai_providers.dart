@@ -12,6 +12,7 @@ import 'conversation_role_audition_service.dart';
 import 'conversation_role_editor_controller.dart';
 import 'conversation_role_library_controller.dart';
 import '../data/conversation_role_repository.dart';
+import '../data/fish_tts_key_store.dart';
 import '../data/local_ai_file_store.dart';
 import '../data/legacy_local_space_migration.dart';
 import '../data/local_session_repository.dart';
@@ -52,6 +53,10 @@ final secureValueStoreProvider = Provider<SecureValueStore>(
 
 final mimoKeyStoreProvider = Provider<MimoKeyStore>(
   (ref) => MimoKeyStore(ref.watch(secureValueStoreProvider)),
+);
+
+final fishTtsKeyStoreProvider = Provider<FishTtsKeyStore>(
+  (ref) => FishTtsKeyStore(ref.watch(secureValueStoreProvider)),
 );
 
 final mimoDioProvider = Provider<Dio>((ref) {

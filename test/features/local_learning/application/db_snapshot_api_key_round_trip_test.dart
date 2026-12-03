@@ -7,6 +7,7 @@ import 'package:first_sentence_mobile/core/db/database_snapshot_providers.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/io/snapshot_file_gateway.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
@@ -37,7 +38,7 @@ final class _CapturingSnapshotGateway implements SnapshotFileGateway {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('DB snapshot round trip restores model and voice keys after provider rebuild', () async {
+  test('DB snapshot round trip restores model, voice, and Fish keys', () async {
     final databaseFile = await resolveDatabaseFile();
     await databaseFile.parent.create(recursive: true);
     for (final file in [databaseFile, File('${databaseFile.path}.backup')]) {
@@ -73,8 +74,10 @@ void main() {
     );
     final llmKeys = LlmProviderKeyStore(secure);
     final voiceKeys = MimoKeyStore(secure);
+    final fishKeys = FishTtsKeyStore(secure);
     await llmKeys.write(SpaceId.guest(), profile.id, 'model-secret');
     await voiceKeys.write(SpaceId.guest(), 'voice-secret');
+    await fishKeys.write(SpaceId.guest(), 'fish-secret');
 
     const password = 'correct horse battery staple';
     final configService = container.read(configTransferServiceProvider);
@@ -115,6 +118,7 @@ void main() {
 
     expect(await llmKeys.read(SpaceId.guest(), 'profile-1'), 'model-secret');
     expect(await voiceKeys.read(SpaceId.guest()), 'voice-secret');
+    expect(await fishKeys.read(SpaceId.guest()), 'fish-secret');
     await container.read(configTransferPostImportRefreshProvider)();
     expect(
       await container.read(llmTextReadinessProvider(SpaceId.guest()).future),

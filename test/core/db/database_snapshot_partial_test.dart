@@ -114,6 +114,86 @@ void main() {
     );
   });
 
+  test('partial AI-services snapshot carries Fish settings', () async {
+    await db
+        .into(db.ttsSettings)
+        .insert(
+          TtsSettingsCompanion.insert(
+            spaceId: 'guest',
+            fishReferenceId: const Value('fish-voice'),
+            fishModel: const Value('s2-pro'),
+            updatedAt: _now,
+          ),
+        );
+
+    await service.exportPartialSnapshot({SnapshotSection.aiServices});
+
+    final liveFile = await resolveDatabaseFile();
+    final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+    addTearDown(live.close);
+    await live
+        .into(live.ttsSettings)
+        .insert(
+          TtsSettingsCompanion.insert(
+            spaceId: 'guest',
+            fishReferenceId: const Value('local-voice'),
+            fishModel: const Value('s3-pro'),
+            updatedAt: _now,
+          ),
+        );
+
+    await DatabaseSnapshotService(
+      database: live,
+      gateway: gateway,
+    ).importPartialSnapshot(gateway.sharedBytes!, {SnapshotSection.aiServices});
+
+    final settings = (await live.select(live.ttsSettings).get()).single;
+    expect(settings.fishReferenceId, 'fish-voice');
+    expect(settings.fishModel, 's2-pro');
+  });
+
+  test(
+    'v21 partial snapshot without Fish settings preserves local settings',
+    () async {
+      await service.exportPartialSnapshot({SnapshotSection.aiServices});
+      final tempDir = await Directory.systemTemp.createTemp(
+        'partial-v21-fish-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final oldFile = File('${tempDir.path}/v21.sqlite')
+        ..writeAsBytesSync(gateway.sharedBytes!);
+      final raw = sqlite3.open(oldFile.path);
+      raw.execute('DROP TABLE IF EXISTS tts_settings');
+      raw.execute('PRAGMA user_version = 21');
+      raw.close();
+
+      final liveFile = await resolveDatabaseFile();
+      final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+      addTearDown(live.close);
+      await live
+          .into(live.ttsSettings)
+          .insert(
+            TtsSettingsCompanion.insert(
+              spaceId: 'guest',
+              fishReferenceId: const Value('local-voice'),
+              fishModel: const Value('s3-pro'),
+              updatedAt: _now,
+            ),
+          );
+
+      await DatabaseSnapshotService(
+        database: live,
+        gateway: gateway,
+      ).importPartialSnapshot(oldFile.readAsBytesSync(), {
+        SnapshotSection.aiServices,
+      });
+
+      final settings = (await live.select(live.ttsSettings).get()).single;
+      expect(settings.fishReferenceId, 'local-voice');
+      expect(settings.fishModel, 's3-pro');
+    },
+  );
+
   test('partial import replaces the selected category only', () async {
     final liveFile = await resolveDatabaseFile();
     final live = AppDatabase.forTesting(NativeDatabase(liveFile));

@@ -57,6 +57,7 @@ class SnapshotPreview {
 const Set<String> _optionalTablesForOlderSnapshots = <String>{
   'learning_reminder_settings',
   'local_ai_activity_days',
+  'tts_settings',
 };
 
 const String apiKeyTableName = 'langrage_transfer_api_keys';
@@ -574,7 +575,11 @@ class DatabaseSnapshotService {
         db.questionProgress,
       ],
       SnapshotSection.languageCatalog => [db.learningLanguages],
-      SnapshotSection.aiServices => [db.llmProfiles, db.llmActiveProfiles],
+      SnapshotSection.aiServices => [
+        db.llmProfiles,
+        db.llmActiveProfiles,
+        db.ttsSettings,
+      ],
       SnapshotSection.conversationRoles => [
         db.conversationRoles,
         db.conversationRoleSettings,

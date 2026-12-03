@@ -1,5 +1,6 @@
 import '../../local_learning/domain/config_transfer.dart';
 import '../domain/space_id.dart';
+import 'fish_tts_key_store.dart';
 import 'llm_provider_repository.dart';
 import 'mimo_key_store.dart';
 
@@ -160,15 +161,22 @@ class AiSettingsTransferStore {
     required LlmProviderRepository profiles,
     required LlmProviderKeyStore llmKeys,
     required MimoKeyStore voiceKeys,
+    required FishTtsKeyStore fishKeys,
   }) {
-    return AiSettingsTransferStore._(profiles, llmKeys, voiceKeys);
+    return AiSettingsTransferStore._(profiles, llmKeys, voiceKeys, fishKeys);
   }
 
-  AiSettingsTransferStore._(this._profiles, this._llmKeys, this._voiceKeys);
+  AiSettingsTransferStore._(
+    this._profiles,
+    this._llmKeys,
+    this._voiceKeys,
+    this._fishKeys,
+  );
 
   final LlmProviderRepository _profiles;
   final LlmProviderKeyStore _llmKeys;
   final MimoKeyStore _voiceKeys;
+  final FishTtsKeyStore _fishKeys;
   final Map<String, _AiSettingsRestoreContext> _restoreContexts = {};
 
   Future<TransferAiSettings> snapshotAiSettings(SpaceId space) =>
@@ -181,7 +189,12 @@ class AiSettingsTransferStore {
       profiles.map((profile) => profile.id),
     );
     final voiceKey = _trimToNull(await _voiceKeys.read(space));
-    return TransferApiKeys(llmProfiles: llmKeys, voiceApiKey: voiceKey);
+    final fishKey = _trimToNull(await _fishKeys.read(space));
+    return TransferApiKeys(
+      llmProfiles: llmKeys,
+      fishApiKey: fishKey,
+      voiceApiKey: voiceKey,
+    );
   }
 
   /// Captures profile ids whose secure-storage keys belong to this space.
@@ -190,10 +203,11 @@ class AiSettingsTransferStore {
     return Set<String>.unmodifiable(profiles.map((profile) => profile.id));
   }
 
-  /// Clears secure-storage keys for previously known profile ids and voice.
+  /// Clears secure-storage keys for profiles, MiMo voice, and Fish Audio.
   Future<void> clearApiKeys(SpaceId space, Iterable<String> profileIds) async {
     await _llmKeys.clearAll(space, profileIds);
     await _voiceKeys.clear(space);
+    await _fishKeys.clear(space);
   }
 
   Future<void> restoreAiSettings({
@@ -235,12 +249,16 @@ class AiSettingsTransferStore {
       allowedProfileIds: importedIds,
     );
     final voiceKey = _trimToNull(keys.voiceApiKey);
+    final fishKey = _trimToNull(keys.fishApiKey);
 
     final llmWrites = <String, String>{};
     final llmDeletes = <String>{};
     var voiceWrite = false;
     var voiceDelete = false;
+    var fishWrite = false;
+    var fishDelete = false;
     String? previousVoice;
+    String? previousFish;
 
     switch (mode) {
       case TransferConflictMode.mergeKeepLocal:
@@ -256,6 +274,10 @@ class AiSettingsTransferStore {
           previousVoice = _trimToNull(await _voiceKeys.read(space));
           voiceWrite = previousVoice == null;
         }
+        if (fishKey != null) {
+          previousFish = _trimToNull(await _fishKeys.read(space));
+          fishWrite = previousFish == null;
+        }
       case TransferConflictMode.mergeUseImport:
         llmWrites.addAll(importedKeys);
         llmDeletes.addAll(
@@ -266,6 +288,9 @@ class AiSettingsTransferStore {
         previousVoice = _trimToNull(await _voiceKeys.read(space));
         voiceWrite = voiceKey != null;
         voiceDelete = voiceKey == null && previousVoice != null;
+        previousFish = _trimToNull(await _fishKeys.read(space));
+        fishWrite = fishKey != null;
+        fishDelete = fishKey == null && previousFish != null;
       case TransferConflictMode.replaceCategory:
         llmWrites.addAll(importedKeys);
         llmDeletes.addAll(
@@ -274,6 +299,9 @@ class AiSettingsTransferStore {
         previousVoice = _trimToNull(await _voiceKeys.read(space));
         voiceWrite = voiceKey != null;
         voiceDelete = voiceKey == null && previousVoice != null;
+        previousFish = _trimToNull(await _fishKeys.read(space));
+        fishWrite = fishKey != null;
+        fishDelete = fishKey == null && previousFish != null;
     }
 
     final changedLlmIds = <String>{...llmWrites.keys, ...llmDeletes};
@@ -292,6 +320,11 @@ class AiSettingsTransferStore {
       } else if (voiceDelete) {
         await _voiceKeys.clear(space);
       }
+      if (fishWrite) {
+        await _fishKeys.write(space, fishKey!);
+      } else if (fishDelete) {
+        await _fishKeys.clear(space);
+      }
     } catch (_) {
       await _llmKeys._restoreValues(space, previousLlm);
       if (voiceWrite || voiceDelete) {
@@ -303,6 +336,17 @@ class AiSettingsTransferStore {
           }
         } catch (_) {
           // Voice rollback is best effort; the original error remains primary.
+        }
+      }
+      if (fishWrite || fishDelete) {
+        try {
+          if (previousFish == null) {
+            await _fishKeys.clear(space);
+          } else {
+            await _fishKeys.write(space, previousFish);
+          }
+        } catch (_) {
+          // Fish rollback is best effort; the original error is primary.
         }
       }
       rethrow;

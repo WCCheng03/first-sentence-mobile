@@ -1,6 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
@@ -44,6 +45,7 @@ Future<
     LlmProviderRepository profiles,
     LlmProviderKeyStore llmKeys,
     MimoKeyStore voiceKeys,
+    FishTtsKeyStore fishKeys,
   })
 >
 _createService() async {
@@ -52,11 +54,13 @@ _createService() async {
   final profiles = LlmProviderRepository(db, now: () => _clockTime);
   final llmKeys = LlmProviderKeyStore(secure);
   final voiceKeys = MimoKeyStore(secure);
+  final fishKeys = FishTtsKeyStore(secure);
   final service = ConfigTransferService(
     aiSettings: AiSettingsTransferStore(
       profiles: profiles,
       llmKeys: llmKeys,
       voiceKeys: voiceKeys,
+      fishKeys: fishKeys,
     ),
     cipher: ConfigTransferCipher(),
   );
@@ -66,6 +70,7 @@ _createService() async {
     profiles: profiles,
     llmKeys: llmKeys,
     voiceKeys: voiceKeys,
+    fishKeys: fishKeys,
   );
 }
 
@@ -90,6 +95,7 @@ void main() {
     try {
       final profileId = await _createProfile(h.profiles);
       await h.llmKeys.write(SpaceId.guest(), profileId, 'snapshot-secret');
+      await h.fishKeys.write(SpaceId.guest(), 'snapshot-fish-secret');
 
       final envelopeJson = await h.service.encryptApiKeysForSnapshot(
         SpaceId.guest(),
@@ -101,6 +107,7 @@ void main() {
       );
 
       expect(keys.llmProfiles[profileId], 'snapshot-secret');
+      expect(keys.fishApiKey, 'snapshot-fish-secret');
     } finally {
       await h.db.close();
     }
@@ -130,7 +137,7 @@ void main() {
     }
   });
 
-  test('restoreApiKeysForSnapshot writes text and voice keys', () async {
+  test('restoreApiKeysForSnapshot writes text, voice, and Fish keys', () async {
     final h = await _createService();
     try {
       final profileId = await _createProfile(h.profiles);
@@ -139,6 +146,7 @@ void main() {
         SpaceId.guest(),
         keys: TransferApiKeys(
           llmProfiles: {profileId: 'text-secret'},
+          fishApiKey: 'fish-secret',
           voiceApiKey: 'voice-secret',
         ),
         mode: TransferConflictMode.replaceCategory,
@@ -146,6 +154,7 @@ void main() {
 
       expect(await h.llmKeys.read(SpaceId.guest(), profileId), 'text-secret');
       expect(await h.voiceKeys.read(SpaceId.guest()), 'voice-secret');
+      expect(await h.fishKeys.read(SpaceId.guest()), 'fish-secret');
     } finally {
       await h.db.close();
     }
@@ -157,6 +166,7 @@ void main() {
       final profileId = await _createProfile(h.profiles);
       await h.llmKeys.write(SpaceId.guest(), profileId, 'stale-secret');
       await h.voiceKeys.write(SpaceId.guest(), 'stale-voice');
+      await h.fishKeys.write(SpaceId.guest(), 'stale-fish');
 
       final profileIds = await h.service.snapshotApiKeyProfileIds(
         SpaceId.guest(),
@@ -170,6 +180,7 @@ void main() {
 
       expect(await h.llmKeys.read(SpaceId.guest(), profileId), isNull);
       expect(await h.voiceKeys.read(SpaceId.guest()), isNull);
+      expect(await h.fishKeys.read(SpaceId.guest()), isNull);
     } finally {
       await h.db.close();
     }

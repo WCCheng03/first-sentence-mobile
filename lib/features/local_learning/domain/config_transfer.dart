@@ -52,15 +52,17 @@ class TransferApiKeys {
   const TransferApiKeys({
     this.llmProfiles = const <String, String>{},
     this.voiceApiKey,
+    this.fishApiKey,
   });
 
   final Map<String, String> llmProfiles;
   final String? voiceApiKey;
+  final String? fishApiKey;
 
   factory TransferApiKeys.fromJson(Map<String, Object?> json) {
     _rejectUnknownKeys(
       json,
-      const <String>{'llmProfiles', 'voiceApiKey'},
+      const <String>{'llmProfiles', 'voiceApiKey', 'fishApiKey'},
       'invalidApiKeys',
       r'$.apiKeys.keys',
     );
@@ -94,14 +96,25 @@ class TransferApiKeys {
       );
     }
 
+    final fishApiKey = json['fishApiKey'];
+    if (fishApiKey != null && fishApiKey is! String) {
+      throw const ConfigTransferFormatException(
+        ConfigTransferFormatException.invalidApiKeysCode,
+        'fishApiKey must be a string or null.',
+        path: r'$.apiKeys.keys.fishApiKey',
+      );
+    }
+
     return TransferApiKeys(
       llmProfiles: Map<String, String>.unmodifiable(profiles),
+      fishApiKey: fishApiKey as String?,
       voiceApiKey: voiceApiKey as String?,
     );
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
     'llmProfiles': llmProfiles,
+    'fishApiKey': fishApiKey,
     'voiceApiKey': voiceApiKey,
   };
 }

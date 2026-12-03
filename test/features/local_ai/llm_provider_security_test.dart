@@ -12,6 +12,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/llm_connecti
 import 'package:first_sentence_mobile/features/local_ai/application/llm_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/anthropic_messages_adapter.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
@@ -20,6 +21,8 @@ import 'package:first_sentence_mobile/features/local_ai/data/openai_chat_complet
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provider_settings_screen.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/config_transfer_cipher.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/config_transfer_service.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
 
 import '../../support/fakes.dart';
@@ -43,6 +46,11 @@ final class _FailOnceForKeyStore extends MemorySecureValueStore {
     }
     await super.write(key, value);
   }
+}
+
+final class _FastConfigTransferCipher extends ConfigTransferCipher {
+  @override
+  int get iterations => 1000;
 }
 
 const _messages = [
@@ -307,6 +315,7 @@ void main() {
     late LlmProviderRepository repo;
     late LlmProviderKeyStore keyStore;
     late MimoKeyStore voiceKeyStore;
+    late FishTtsKeyStore fishKeyStore;
     late _FailOnceForKeyStore secure;
     late AiSettingsTransferStore transfer;
 
@@ -319,10 +328,12 @@ void main() {
       );
       keyStore = LlmProviderKeyStore(secure);
       voiceKeyStore = MimoKeyStore(secure);
+      fishKeyStore = FishTtsKeyStore(secure);
       transfer = AiSettingsTransferStore(
         profiles: repo,
         llmKeys: keyStore,
         voiceKeys: voiceKeyStore,
+        fishKeys: fishKeyStore,
       );
     });
 
@@ -330,7 +341,7 @@ void main() {
       await db.close();
     });
 
-    test('readApiKeys bundles all existing text and voice keys', () async {
+    test('readApiKeys bundles existing text, voice, and Fish keys', () async {
       final first = await repo.createProfile(space, _openAiInput());
       final second = await repo.createProfile(
         space,
@@ -338,18 +349,75 @@ void main() {
       );
       await keyStore.write(space, first.id, _textSecret);
       await voiceKeyStore.write(space, _voiceSecret);
+      await fishKeyStore.write(space, 'fish-transfer-secret');
 
       final keys = await transfer.readApiKeys(space);
 
       expect(keys.llmProfiles, {first.id: _textSecret});
       expect(keys.voiceApiKey, _voiceSecret);
+      expect(keys.fishApiKey, 'fish-transfer-secret');
       expect(keys.llmProfiles, isNot(contains(second.id)));
 
       final settings = await transfer.snapshotAiSettings(space);
       final snapshotText = jsonEncode(settings.toJson());
       expect(snapshotText, isNot(contains(_textSecret)));
       expect(snapshotText, isNot(contains(_voiceSecret)));
+      expect(snapshotText, isNot(contains('fish-transfer-secret')));
     });
+
+    test('older bundled keys without Fish remain readable', () {
+      final keys = TransferApiKeys.fromJson(const <String, Object?>{
+        'llmProfiles': <String, String>{'legacy-profile': 'legacy-text'},
+        'voiceApiKey': 'legacy-voice',
+      });
+
+      expect(keys.llmProfiles, {'legacy-profile': 'legacy-text'});
+      expect(keys.voiceApiKey, 'legacy-voice');
+      expect(keys.fishApiKey, isNull);
+    });
+
+    test(
+      'encrypted transfer round-trips Fish without plaintext exposure',
+      () async {
+        final profile = await repo.createProfile(
+          space,
+          _openAiInput(name: 'Fish transfer profile'),
+        );
+        await keyStore.write(space, profile.id, _textSecret);
+        await voiceKeyStore.write(space, _voiceSecret);
+        await fishKeyStore.write(space, 'fish-transfer-secret');
+        final service = ConfigTransferService(
+          aiSettings: transfer,
+          cipher: _FastConfigTransferCipher(),
+        );
+
+        final envelopeJson = await service.encryptApiKeysForSnapshot(
+          space,
+          password: 'fish transfer password',
+        );
+
+        expect(envelopeJson, isNot(contains('fish-transfer-secret')));
+        expect(envelopeJson, isNot(contains(_voiceSecret)));
+        expect(envelopeJson, isNot(contains(_textSecret)));
+
+        secure.values.clear();
+        final keys = await service.decryptApiKeysFromSnapshot(
+          envelopeJson,
+          password: 'fish transfer password',
+        );
+        expect(keys.fishApiKey, 'fish-transfer-secret');
+
+        await service.restoreApiKeysForSnapshot(
+          space,
+          keys: keys,
+          mode: TransferConflictMode.replaceCategory,
+        );
+
+        expect(await keyStore.read(space, profile.id), _textSecret);
+        expect(await voiceKeyStore.read(space), _voiceSecret);
+        expect(await fishKeyStore.read(space), 'fish-transfer-secret');
+      },
+    );
 
     test(
       'mergeKeepLocal imports new keys but preserves conflicting keys',
@@ -367,6 +435,7 @@ void main() {
         await keyStore.write(space, 'conflict', 'local-conflict-key');
         await keyStore.write(space, 'local-only', 'local-only-key');
         await voiceKeyStore.write(space, 'local-voice-key');
+        await fishKeyStore.write(space, 'local-fish-key');
 
         await transfer.restoreAiSettings(
           space: space,
@@ -398,6 +467,7 @@ void main() {
           'imported-only-key',
         );
         expect(await voiceKeyStore.read(space), 'local-voice-key');
+        expect(await fishKeyStore.read(space), 'local-fish-key');
       },
     );
 
@@ -424,11 +494,13 @@ void main() {
           space: space,
           keys: const TransferApiKeys(
             llmProfiles: {'conflict': 'imported-conflict-key'},
+            fishApiKey: 'imported-fish-key',
           ),
           mode: TransferConflictMode.mergeKeepLocal,
         );
 
         expect(await keyStore.read(space, 'conflict'), 'imported-conflict-key');
+        expect(await fishKeyStore.read(space), 'imported-fish-key');
       },
     );
 
@@ -446,6 +518,7 @@ void main() {
       await keyStore.write(space, 'conflict', 'local-conflict-key');
       await keyStore.write(space, 'local-only', 'local-only-key');
       await voiceKeyStore.write(space, 'local-voice-key');
+      await fishKeyStore.write(space, 'local-fish-key');
 
       await transfer.restoreAiSettings(
         space: space,
@@ -468,6 +541,7 @@ void main() {
       expect(await keyStore.read(space, 'conflict'), 'imported-conflict-key');
       expect(await keyStore.read(space, 'local-only'), 'local-only-key');
       expect(await voiceKeyStore.read(space), isNull);
+      expect(await fishKeyStore.read(space), isNull);
     });
 
     test(
@@ -486,6 +560,7 @@ void main() {
         await keyStore.write(space, 'local-one', 'local-one-key');
         await keyStore.write(space, 'local-two', 'local-two-key');
         await voiceKeyStore.write(space, 'local-voice-key');
+        await fishKeyStore.write(space, 'local-fish-key');
 
         await transfer.restoreAiSettings(
           space: space,
@@ -510,8 +585,36 @@ void main() {
         expect(await keyStore.read(space, 'local-two'), isNull);
         expect(await keyStore.read(space, 'imported-one'), 'imported-one-key');
         expect(await voiceKeyStore.read(space), 'imported-voice-key');
+        expect(await fishKeyStore.read(space), isNull);
       },
     );
+
+    test('replaceCategory replaces the local Fish key', () async {
+      await repo.createProfile(
+        space,
+        _openAiInput(name: 'Local profile'),
+        id: 'local-profile',
+      );
+      await fishKeyStore.write(space, 'local-fish-key');
+
+      await transfer.restoreAiSettings(
+        space: space,
+        settings: TransferAiSettings(
+          profiles: [
+            _transferProfileMap(id: 'imported-profile', name: 'Imported'),
+          ],
+          activeProfileId: 'imported-profile',
+        ),
+        mode: TransferConflictMode.replaceCategory,
+      );
+      await transfer.restoreApiKeys(
+        space: space,
+        keys: const TransferApiKeys(fishApiKey: 'imported-fish-key'),
+        mode: TransferConflictMode.replaceCategory,
+      );
+
+      expect(await fishKeyStore.read(space), 'imported-fish-key');
+    });
 
     test(
       'voice write failure rolls back imported and removed text keys',
@@ -559,6 +662,50 @@ void main() {
         expect(await voiceKeyStore.read(space), 'local-voice-key');
       },
     );
+
+    test('Fish write failure rolls back text, voice, and Fish keys', () async {
+      await repo.createProfile(
+        space,
+        _openAiInput(name: 'Local profile'),
+        id: 'local-profile',
+      );
+      await keyStore.write(space, 'local-profile', 'local-profile-key');
+      await voiceKeyStore.write(space, 'local-voice-key');
+      await fishKeyStore.write(space, 'local-fish-key');
+
+      await transfer.restoreAiSettings(
+        space: space,
+        settings: TransferAiSettings(
+          profiles: [
+            _transferProfileMap(id: 'imported-profile', name: 'Imported'),
+          ],
+          activeProfileId: 'imported-profile',
+        ),
+        mode: TransferConflictMode.replaceCategory,
+      );
+      secure.failKeyFragment = 'fish_tts_api_key';
+
+      Object? failure;
+      try {
+        await transfer.restoreApiKeys(
+          space: space,
+          keys: const TransferApiKeys(
+            llmProfiles: {'imported-profile': 'imported-key'},
+            voiceApiKey: 'imported-voice',
+            fishApiKey: 'imported-fish',
+          ),
+          mode: TransferConflictMode.replaceCategory,
+        );
+      } catch (error) {
+        failure = error;
+      }
+
+      expect(failure, isA<FishTtsKeyStorageException>());
+      expect(await keyStore.read(space, 'local-profile'), 'local-profile-key');
+      expect(await keyStore.read(space, 'imported-profile'), isNull);
+      expect(await voiceKeyStore.read(space), 'local-voice-key');
+      expect(await fishKeyStore.read(space), 'local-fish-key');
+    });
 
     test(
       'rejects keys for profiles outside imported settings before writing',
