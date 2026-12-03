@@ -7,14 +7,15 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
+import 'tts_gateway.dart';
 import '../data/local_ai_file_store.dart';
-import '../data/mimo_key_store.dart';
-import '../data/mimo_tts_client.dart';
+import '../data/mimo_tts_client.dart' as mimo;
 import '../data/voice_asset_repository.dart';
 import '../domain/local_ai_models.dart';
-import '../domain/mimo_exception.dart';
 import '../domain/performance_sentence_splitter.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_exception.dart';
+import '../domain/tts_provider.dart';
 
 abstract interface class AudioOutput {
   Future<void> playFile(String path, {required double speed});
@@ -344,16 +345,14 @@ class AsyncTaskLimiter {
   }
 }
 
-/// Owns the voice credential so no caller ever handles a MiMo key: the chat
-/// controller only decides *when* a segment is synthesized, never *with which
-/// key*.
+/// Owns segment synthesis and storage without exposing provider credentials to
+/// chat callers.
 class SegmentAudioService {
   SegmentAudioService({
     required this.space,
     required this._tts,
     required this._assets,
     required this._files,
-    required this._voiceKeys,
     Future<void> Function(Duration)? delay,
     this._retryBaseDelay = const Duration(milliseconds: 300),
   }) : _delay = delay ?? _defaultDelay;
@@ -362,7 +361,6 @@ class SegmentAudioService {
   final TtsSynthesizer _tts;
   final VoiceAssetRepository _assets;
   final LocalAiFileStore _files;
-  final MimoKeyStore _voiceKeys;
   final Future<void> Function(Duration) _delay;
   final Duration _retryBaseDelay;
 
@@ -373,9 +371,11 @@ class SegmentAudioService {
     required int seq,
     required String text,
     required String directorPrompt,
+    TtsExecutionContext context = const TtsExecutionContext.mimo(),
     CancelToken? cancelToken,
   }) async {
     final bytes = await _synthesizeBytes(
+      context: context,
       voice: voice,
       text: text,
       directorPrompt: directorPrompt,
@@ -400,9 +400,11 @@ class SegmentAudioService {
     required int seq,
     required String text,
     required String directorPrompt,
+    TtsExecutionContext context = const TtsExecutionContext.mimo(),
     CancelToken? cancelToken,
   }) async {
     final bytes = await _synthesizeBytes(
+      context: context,
       voice: voice,
       text: text,
       directorPrompt: directorPrompt,
@@ -417,7 +419,7 @@ class SegmentAudioService {
     );
     String? anchorAssetId;
     final encodedLength = ((bytes.length + 2) ~/ 3) * 4;
-    if (encodedLength <= MimoTtsRequestBuilder.maxCloneBase64Length) {
+    if (encodedLength <= mimo.MimoTtsRequestBuilder.maxCloneBase64Length) {
       try {
         final asset = await _assets.createCloneAsset(
           space: space,
@@ -436,31 +438,32 @@ class SegmentAudioService {
   }
 
   Future<Uint8List> _synthesizeBytes({
+    required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
     required String directorPrompt,
     CancelToken? cancelToken,
   }) async {
     String? cloneSampleBase64;
-    if (voice.sourceKind == VoiceSourceKind.clone) {
+    if (context.provider == TtsProviderKind.mimo &&
+        voice.sourceKind == VoiceSourceKind.clone) {
       final sampleAssetId = voice.sampleAssetId?.trim();
       if (sampleAssetId == null || sampleAssetId.isEmpty) {
-        throw const MimoException(
-          MimoFailureKind.invalidResponse,
+        throw const TtsException(
+          TtsFailureKind.invalidResponse,
           message: '音色克隆样本无效',
         );
       }
       final sample = await _assets.readCloneSample(space, sampleAssetId);
       if (sample == null || sample.isEmpty) {
-        throw const MimoException(
-          MimoFailureKind.invalidResponse,
+        throw const TtsException(
+          TtsFailureKind.invalidResponse,
           message: '音色克隆样本无效',
         );
       }
       cloneSampleBase64 = base64Encode(sample);
     }
 
-    final apiKey = await _voiceKeys.read(space) ?? '';
     final taglessText = stripPerformanceTags(text);
     var requestText = text;
     var taglessRetryAttempted = false;
@@ -468,7 +471,7 @@ class SegmentAudioService {
     while (true) {
       try {
         final bytes = await _tts.synthesize(
-          apiKey: apiKey,
+          context: context,
           voice: voice,
           text: requestText,
           directorPrompt: directorPrompt,
@@ -476,24 +479,29 @@ class SegmentAudioService {
           cancelToken: cancelToken,
         );
         if (bytes.isEmpty) {
-          throw const MimoException(
-            MimoFailureKind.invalidResponse,
+          throw const TtsException(
+            TtsFailureKind.invalidResponse,
             message: 'MiMo 返回了空音频',
           );
         }
         return bytes;
-      } on MimoException catch (error) {
+      } on TtsException catch (error) {
         if (cancelToken?.isCancelled == true) {
           rethrow;
         }
+        // Fish owns its single tagless retry inside the gateway. Do not
+        // duplicate Fish 429, 5xx, transport, or unusable-audio requests here.
+        if (context.provider == TtsProviderKind.fish) {
+          rethrow;
+        }
         if (!taglessRetryAttempted &&
-            error.kind == MimoFailureKind.invalidResponse &&
+            error.kind == TtsFailureKind.invalidResponse &&
             taglessText != text) {
           taglessRetryAttempted = true;
           requestText = taglessText;
           continue;
         }
-        if (!_isRetryable(error.kind) || retry >= 2) {
+        if (!_isRetryable(error) || retry >= 2) {
           rethrow;
         }
         await _delay(
@@ -504,10 +512,10 @@ class SegmentAudioService {
     }
   }
 
-  bool _isRetryable(MimoFailureKind kind) {
-    return kind == MimoFailureKind.rateLimited ||
-        kind == MimoFailureKind.server ||
-        kind == MimoFailureKind.network;
+  bool _isRetryable(TtsException error) {
+    return error.kind == TtsFailureKind.rateLimited ||
+        error.kind == TtsFailureKind.server ||
+        error.kind == TtsFailureKind.network;
   }
 }
 

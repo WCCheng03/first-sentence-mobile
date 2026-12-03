@@ -120,7 +120,10 @@ class MimoTtsRequestBuilder {
       MimoException(MimoFailureKind.invalidResponse, message: message);
 }
 
-abstract interface class TtsSynthesizer {
+/// Low-level MiMo transport contract. It still takes a provider key so tests
+/// and legacy consumers can use the client directly until they move to
+/// `TtsGateway`.
+abstract interface class MimoTtsSynthesizer {
   Future<Uint8List> synthesize({
     required String apiKey,
     required VoiceSnapshot voice,
@@ -131,7 +134,11 @@ abstract interface class TtsSynthesizer {
   });
 }
 
-class MimoTtsClient implements TtsSynthesizer {
+/// Compatibility name for existing low-level call sites. New app-facing code
+/// imports `TtsSynthesizer` from `tts_gateway.dart`.
+typedef TtsSynthesizer = MimoTtsSynthesizer;
+
+class MimoTtsClient implements MimoTtsSynthesizer {
   MimoTtsClient(this._dio, {MimoTtsRequestBuilder? requestBuilder})
     : _requestBuilder = requestBuilder ?? MimoTtsRequestBuilder();
 

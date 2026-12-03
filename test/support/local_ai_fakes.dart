@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/audio_pipeline.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.dart'
+    as gateway;
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_asr_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
@@ -11,6 +13,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/voice_recorder.dart
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 import 'fakes.dart';
 
@@ -90,6 +93,64 @@ class FakeTtsSynthesizer implements TtsSynthesizer {
   }) async {
     final index = calls;
     calls++;
+    texts.add(text);
+    voices.add(voice);
+    directorPrompts.add(directorPrompt);
+    cloneSamples.add(cloneSampleBase64);
+    cancelTokens.add(cancelToken);
+    active++;
+    if (active > peak) {
+      peak = active;
+    }
+    try {
+      if (index >= responses.length) {
+        throw StateError('no fake TTS response at index $index');
+      }
+      final response = responses[index];
+      if (response is Uint8List) {
+        return response;
+      }
+      if (response is Future<Uint8List>) {
+        return await response;
+      }
+      if (response is Exception) {
+        throw response;
+      }
+      throw StateError(
+        'unsupported fake TTS response: ${response.runtimeType}',
+      );
+    } finally {
+      active--;
+    }
+  }
+}
+
+class FakeGatewayTtsSynthesizer implements gateway.TtsSynthesizer {
+  FakeGatewayTtsSynthesizer(this.responses);
+
+  final List<Object> responses;
+  int calls = 0;
+  int active = 0;
+  int peak = 0;
+  final List<TtsExecutionContext> contexts = [];
+  final List<String> texts = [];
+  final List<VoiceSnapshot> voices = [];
+  final List<String> directorPrompts = [];
+  final List<String?> cloneSamples = [];
+  final List<CancelToken?> cancelTokens = [];
+
+  @override
+  Future<Uint8List> synthesize({
+    required TtsExecutionContext context,
+    required VoiceSnapshot voice,
+    required String text,
+    required String directorPrompt,
+    String? cloneSampleBase64,
+    CancelToken? cancelToken,
+  }) async {
+    final index = calls;
+    calls++;
+    contexts.add(context);
     texts.add(text);
     voices.add(voice);
     directorPrompts.add(directorPrompt);

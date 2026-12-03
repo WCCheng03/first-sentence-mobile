@@ -9,7 +9,6 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_chat_c
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -67,10 +66,9 @@ void main() {
       llm: ControllableLlmClient(),
       audioService: SegmentAudioService(
         space: SpaceId.guest(),
-        tts: FakeTtsSynthesizer(const []),
+        tts: FakeGatewayTtsSynthesizer(const []),
         assets: VoiceAssetRepository(db, files),
         files: files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         delay: (_) async {},
       ),
       files: files,

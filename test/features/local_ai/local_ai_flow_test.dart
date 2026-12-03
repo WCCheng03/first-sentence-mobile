@@ -335,7 +335,7 @@ void main() {
     final sessionId = await home.createGeneralChat();
 
     final llm = ControllableLlmClient();
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([1, 2, 3]),
       Uint8List.fromList([4, 5, 6]),
     ]);
@@ -350,7 +350,6 @@ void main() {
         tts: tts,
         assets: assets,
         files: files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         delay: (_) async {},
       ),
       files: files,
@@ -420,10 +419,9 @@ void main() {
       llm: llm,
       audioService: SegmentAudioService(
         space: SpaceId.guest(),
-        tts: FakeTtsSynthesizer([]),
+        tts: FakeGatewayTtsSynthesizer([]),
         assets: assets,
         files: files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
       ),
       files: files,
       incrementalPlayback: IncrementalPlaybackQueue(RecordingAudioOutput()),
@@ -457,7 +455,7 @@ void main() {
     final sessionId = await home.createGeneralChat();
 
     final llm = ControllableLlmClient();
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([7, 8, 9]),
     ]);
     final output = RecordingAudioOutput();
@@ -471,7 +469,6 @@ void main() {
         tts: tts,
         assets: assets,
         files: files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         delay: (_) async {},
       ),
       files: files,
@@ -532,10 +529,9 @@ void main() {
         llm: ControllableLlmClient(),
         audioService: SegmentAudioService(
           space: SpaceId.guest(),
-          tts: FakeTtsSynthesizer([]),
+          tts: FakeGatewayTtsSynthesizer([]),
           assets: assets,
           files: files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
           delay: (_) async {},
         ),
         files: files,
@@ -668,10 +664,9 @@ void main() {
         llm: llm,
         audioService: SegmentAudioService(
           space: SpaceId.guest(),
-          tts: FakeTtsSynthesizer([]),
+          tts: FakeGatewayTtsSynthesizer([]),
           assets: assets,
           files: files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         ),
         files: files,
         incrementalPlayback: IncrementalPlaybackQueue(RecordingAudioOutput()),
@@ -715,12 +710,11 @@ void main() {
       llm: llm,
       audioService: SegmentAudioService(
         space: SpaceId.guest(),
-        tts: FakeTtsSynthesizer(
+        tts: FakeGatewayTtsSynthesizer(
           List.filled(4, Uint8List.fromList([1]), growable: false),
         ),
         assets: assets,
         files: files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         delay: (_) async {},
       ),
       files: files,

@@ -15,7 +15,6 @@ import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
@@ -292,7 +291,7 @@ void main() {
   LocalChatController sceneChatController(
     LocalSession session,
     LlmClient llm, [
-    FakeTtsSynthesizer? tts,
+    FakeGatewayTtsSynthesizer? tts,
   ]) {
     final output = RecordingAudioOutput();
     return LocalChatController(
@@ -304,12 +303,11 @@ void main() {
         space: SpaceId.guest(),
         tts:
             tts ??
-            FakeTtsSynthesizer(
+            FakeGatewayTtsSynthesizer(
               List.filled(4, Uint8List.fromList([1]), growable: true),
             ),
         assets: fixture.assets,
         files: fixture.files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         delay: (_) async {},
       ),
       files: fixture.files,
@@ -321,7 +319,7 @@ void main() {
   LocalChatController generalChatController({
     required LlmClient llm,
     LocalSessionRepository? sessionsOverride,
-    FakeTtsSynthesizer? tts,
+    FakeGatewayTtsSynthesizer? tts,
     RecordingAudioOutput? output,
     String? sessionId,
   }) {
@@ -333,10 +331,9 @@ void main() {
       llm: llm,
       audioService: SegmentAudioService(
         space: SpaceId.guest(),
-        tts: tts ?? FakeTtsSynthesizer([]),
+        tts: tts ?? FakeGatewayTtsSynthesizer([]),
         assets: fixture.assets,
         files: fixture.files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         delay: (_) async {},
       ),
       files: fixture.files,
@@ -481,10 +478,9 @@ void main() {
         llm: ControllableLlmClient(),
         audioService: SegmentAudioService(
           space: space,
-          tts: FakeTtsSynthesizer([]),
+          tts: FakeGatewayTtsSynthesizer([]),
           assets: fixture.assets,
           files: fixture.files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
           delay: (_) async {},
         ),
         files: _ThrowingResolveFileStore(fixture.root),
@@ -504,7 +500,7 @@ void main() {
   test('generated speech completion reveals its matching text', () async {
     final llm = ControllableLlmClient();
     final speech = Completer<Uint8List>();
-    final tts = FakeTtsSynthesizer([speech.future]);
+    final tts = FakeGatewayTtsSynthesizer([speech.future]);
     final output = RecordingAudioOutput();
     await fixture.sessions.setAutoPlay(
       SpaceId.guest(),
@@ -521,7 +517,6 @@ void main() {
         tts: tts,
         assets: fixture.assets,
         files: fixture.files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         delay: (_) async {},
       ),
       files: fixture.files,
@@ -551,7 +546,7 @@ void main() {
     'bubble inserts a display space after punctuation hidden by a tag',
     () async {
       final llm = ControllableLlmClient();
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([1]),
       ]);
       final output = RecordingAudioOutput();
@@ -578,7 +573,7 @@ void main() {
     'bubble inserts a display space across tagged sentence segments',
     () async {
       final llm = ControllableLlmClient();
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([1]),
         Uint8List.fromList([2]),
       ]);
@@ -606,7 +601,7 @@ void main() {
     'bubble keeps spaces when a sentence has more than two TTS tags',
     () async {
       final llm = ControllableLlmClient();
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([1]),
       ]);
       final output = RecordingAudioOutput();
@@ -634,7 +629,7 @@ void main() {
   );
   test('trims trailing whitespace after removed performance tags', () async {
     final llm = ControllableLlmClient();
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([1]),
     ]);
     final output = RecordingAudioOutput();
@@ -661,7 +656,7 @@ void main() {
       final llm = RecordingLlmClient(
         '[表演:低声]I am[表演:轻声]tired. [表演:轻笑]But okay.',
       );
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([1]),
         Uint8List.fromList([2]),
       ]);
@@ -707,10 +702,9 @@ void main() {
         llm: llm,
         audioService: SegmentAudioService(
           space: SpaceId.guest(),
-          tts: FakeTtsSynthesizer([]),
+          tts: FakeGatewayTtsSynthesizer([]),
           assets: fixture.assets,
           files: fixture.files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
           delay: (_) async {},
         ),
         files: fixture.files,
@@ -755,7 +749,7 @@ void main() {
       expect(legacy?.roleSnapshot, isNull);
 
       final llm = ControllableLlmClient();
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([3]),
       ]);
       final output = RecordingAudioOutput();
@@ -783,7 +777,7 @@ void main() {
 
   test('complete reply is split into sentence audio segments', () async {
     final llm = RecordingLlmClient('Once upon a time. The end.');
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([1]),
       Uint8List.fromList([2]),
     ]);
@@ -817,10 +811,9 @@ void main() {
       llm: llm,
       audioService: SegmentAudioService(
         space: SpaceId.guest(),
-        tts: FakeTtsSynthesizer([]),
+        tts: FakeGatewayTtsSynthesizer([]),
         assets: fixture.assets,
         files: fixture.files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
       ),
       files: fixture.files,
       incrementalPlayback: IncrementalPlaybackQueue(output),
@@ -848,10 +841,9 @@ void main() {
       llm: llm,
       audioService: SegmentAudioService(
         space: SpaceId.guest(),
-        tts: FakeTtsSynthesizer([]),
+        tts: FakeGatewayTtsSynthesizer([]),
         assets: fixture.assets,
         files: fixture.files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
       ),
       files: fixture.files,
       incrementalPlayback: IncrementalPlaybackQueue(output),
@@ -881,10 +873,9 @@ void main() {
         llm: llm,
         audioService: SegmentAudioService(
           space: SpaceId.guest(),
-          tts: FakeTtsSynthesizer([]),
+          tts: FakeGatewayTtsSynthesizer([]),
           assets: fixture.assets,
           files: fixture.files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         ),
         files: fixture.files,
         incrementalPlayback: IncrementalPlaybackQueue(output),
@@ -921,10 +912,9 @@ void main() {
         llm: llm,
         audioService: SegmentAudioService(
           space: SpaceId.guest(),
-          tts: FakeTtsSynthesizer([]),
+          tts: FakeGatewayTtsSynthesizer([]),
           assets: fixture.assets,
           files: fixture.files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         ),
         files: fixture.files,
         incrementalPlayback: IncrementalPlaybackQueue(output),
@@ -963,12 +953,11 @@ void main() {
         llm: llm,
         audioService: SegmentAudioService(
           space: SpaceId.guest(),
-          tts: FakeTtsSynthesizer([
+          tts: FakeGatewayTtsSynthesizer([
             Uint8List.fromList([1]),
           ]),
           assets: fixture.assets,
           files: fixture.files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
           delay: (_) async {},
         ),
         files: fixture.files,
@@ -998,7 +987,7 @@ void main() {
     'legacy auto-play off still plays and replay uses cached audio',
     () async {
       final llm = ControllableLlmClient();
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([1]),
         Uint8List.fromList([2]),
       ]);
@@ -1013,7 +1002,6 @@ void main() {
           tts: tts,
           assets: fixture.assets,
           files: fixture.files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
           delay: (_) async {},
         ),
         files: fixture.files,
@@ -1063,10 +1051,9 @@ void main() {
       llm: llm,
       audioService: SegmentAudioService(
         space: SpaceId.guest(),
-        tts: FakeTtsSynthesizer([]),
+        tts: FakeGatewayTtsSynthesizer([]),
         assets: fixture.assets,
         files: fixture.files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
       ),
       files: fixture.files,
       incrementalPlayback: IncrementalPlaybackQueue(output),
@@ -1109,12 +1096,11 @@ void main() {
         llm: llm,
         audioService: SegmentAudioService(
           space: SpaceId.guest(),
-          tts: FakeTtsSynthesizer([
+          tts: FakeGatewayTtsSynthesizer([
             Uint8List.fromList([1]),
           ]),
           assets: fixture.assets,
           files: fixture.files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         ),
         files: fixture.files,
         incrementalPlayback: IncrementalPlaybackQueue(output),
@@ -1137,7 +1123,7 @@ void main() {
     final llm = RecordingLlmClient('One. Two. ');
     final first = Completer<Uint8List>();
     final second = Completer<Uint8List>();
-    final tts = FakeTtsSynthesizer([first.future, second.future]);
+    final tts = FakeGatewayTtsSynthesizer([first.future, second.future]);
     final output = RecordingAudioOutput();
     await fixture.sessions.setAutoPlay(
       SpaceId.guest(),
@@ -1154,7 +1140,6 @@ void main() {
         tts: tts,
         assets: fixture.assets,
         files: fixture.files,
-        voiceKeys: MimoKeyStore(MemorySecureValueStore()),
         delay: (_) async {},
       ),
       files: fixture.files,
@@ -1178,7 +1163,7 @@ void main() {
   test('design voice reuses one anchor across replies', () async {
     final session = await createDesignSession();
     final llm = RecordingLlmClient('[表演:低声]第一句。 [表演:轻笑]第二句。');
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([7, 8, 9]),
       Uint8List.fromList([10, 11, 12]),
     ]);
@@ -1514,7 +1499,7 @@ void main() {
 
     final llm = ControllableLlmClient();
     final counting = _CountingLlmClient(llm);
-    final tts = FakeTtsSynthesizer(
+    final tts = FakeGatewayTtsSynthesizer(
       List.filled(4, Uint8List.fromList([1]), growable: true),
     );
     final controller = sceneChatController(session, counting, tts);
@@ -1593,7 +1578,7 @@ void main() {
       'sendVoice stores one voice message and starts exactly one reply',
       () async {
         final llm = ControllableLlmClient();
-        final tts = FakeTtsSynthesizer([
+        final tts = FakeGatewayTtsSynthesizer([
           Uint8List.fromList([1]),
         ]);
         final output = RecordingAudioOutput();
@@ -1654,7 +1639,7 @@ void main() {
       'user recording replay uses the recording file and never calls TTS',
       () async {
         final llm = ControllableLlmClient();
-        final tts = FakeTtsSynthesizer([
+        final tts = FakeGatewayTtsSynthesizer([
           Uint8List.fromList([1]),
         ]);
         final output = RecordingAudioOutput();
@@ -1698,7 +1683,7 @@ void main() {
 
     test('missing recording file surfaces a non-fatal error', () async {
       final llm = ControllableLlmClient();
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([1]),
       ]);
       final output = RecordingAudioOutput();
@@ -1742,7 +1727,7 @@ void main() {
 
     test('starting user replay stops incremental playback', () async {
       final llm = ControllableLlmClient();
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([1]),
       ]);
       final output = RecordingAudioOutput(gateFirst: true);
@@ -1792,7 +1777,7 @@ void main() {
       'voice save failure restores composing and allows another attempt',
       () async {
         final llm = ControllableLlmClient();
-        final tts = FakeTtsSynthesizer([
+        final tts = FakeGatewayTtsSynthesizer([
           Uint8List.fromList([1]),
         ]);
         final output = RecordingAudioOutput();
@@ -1853,7 +1838,7 @@ void main() {
 
     test('corrupted recording playback marks that bubble unplayable', () async {
       final llm = ControllableLlmClient();
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList([1]),
       ]);
       final failing = <String>{};
@@ -1947,10 +1932,9 @@ void main() {
         llm: counting,
         audioService: SegmentAudioService(
           space: SpaceId.guest(),
-          tts: FakeTtsSynthesizer([]),
+          tts: FakeGatewayTtsSynthesizer([]),
           assets: fixture.assets,
           files: fixture.files,
-          voiceKeys: MimoKeyStore(MemorySecureValueStore()),
           delay: (_) async {},
         ),
         files: fixture.files,
@@ -2008,10 +1992,9 @@ void main() {
           llm: llm,
           audioService: SegmentAudioService(
             space: SpaceId.guest(),
-            tts: FakeTtsSynthesizer([]),
+            tts: FakeGatewayTtsSynthesizer([]),
             assets: fixture.assets,
             files: fixture.files,
-            voiceKeys: MimoKeyStore(MemorySecureValueStore()),
           ),
           files: fixture.files,
           incrementalPlayback: IncrementalPlaybackQueue(output),

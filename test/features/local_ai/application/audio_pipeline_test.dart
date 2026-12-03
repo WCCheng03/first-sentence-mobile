@@ -11,11 +11,11 @@ import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/application/audio_pipeline.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
-import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 import '../../../support/local_ai_fakes.dart';
 
@@ -45,7 +45,7 @@ final class _AudioFixture {
   final VoiceAssetRepository assets;
 
   SegmentAudioService service(
-    FakeTtsSynthesizer tts, {
+    FakeGatewayTtsSynthesizer tts, {
     Future<void> Function(Duration)? delay,
     SpaceId? space,
   }) {
@@ -54,7 +54,6 @@ final class _AudioFixture {
       tts: tts,
       assets: assets,
       files: files,
-      voiceKeys: MimoKeyStore(MemorySecureValueStore()),
       delay: delay,
     );
   }
@@ -248,9 +247,9 @@ void main() {
 
   test('429, 500 and network errors retry twice before succeeding', () async {
     final delays = <Duration>[];
-    final tts = FakeTtsSynthesizer([
-      const MimoException(MimoFailureKind.rateLimited),
-      const MimoException(MimoFailureKind.server),
+    final tts = FakeGatewayTtsSynthesizer([
+      const TtsException(TtsFailureKind.rateLimited),
+      const TtsException(TtsFailureKind.server),
       Uint8List.fromList([1, 2, 3]),
     ]);
     final service = fixture.service(
@@ -278,7 +277,7 @@ void main() {
 
   test('director prompt reaches TTS unchanged', () async {
     const directorPrompt = '【角色】\nMia\n\n【表演】克制，停半拍';
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([4]),
     ]);
 
@@ -295,11 +294,12 @@ void main() {
 
     expect(tts.directorPrompts, [directorPrompt]);
     expect(tts.texts, ['Hi']);
+    expect(tts.contexts.single.provider, TtsProviderKind.mimo);
   });
 
   test('network errors are retryable', () async {
-    final tts = FakeTtsSynthesizer([
-      const MimoException(MimoFailureKind.network),
+    final tts = FakeGatewayTtsSynthesizer([
+      const TtsException(TtsFailureKind.network),
       Uint8List.fromList([4]),
     ]);
     final service = fixture.service(tts, delay: (_) async {});
@@ -317,10 +317,10 @@ void main() {
   });
 
   test('retry stops after two attempts', () async {
-    final tts = FakeTtsSynthesizer([
-      const MimoException(MimoFailureKind.rateLimited),
-      const MimoException(MimoFailureKind.server),
-      const MimoException(MimoFailureKind.network),
+    final tts = FakeGatewayTtsSynthesizer([
+      const TtsException(TtsFailureKind.rateLimited),
+      const TtsException(TtsFailureKind.server),
+      const TtsException(TtsFailureKind.network),
       Uint8List.fromList([1]),
     ]);
     await expectLater(
@@ -334,14 +334,14 @@ void main() {
             text: 'Hi',
             directorPrompt: '',
           ),
-      throwsA(isA<MimoException>()),
+      throwsA(isA<TtsException>()),
     );
     expect(tts.calls, 3);
   });
 
   test('401 and invalid responses are not retried', () async {
-    final unauthorized = FakeTtsSynthesizer([
-      const MimoException(MimoFailureKind.unauthorized),
+    final unauthorized = FakeGatewayTtsSynthesizer([
+      const TtsException(TtsFailureKind.unauthorized),
     ]);
     await expectLater(
       fixture
@@ -354,12 +354,12 @@ void main() {
             text: 'Hi',
             directorPrompt: '',
           ),
-      throwsA(isA<MimoException>()),
+      throwsA(isA<TtsException>()),
     );
     expect(unauthorized.calls, 1);
 
-    final invalid = FakeTtsSynthesizer([
-      const MimoException(MimoFailureKind.invalidResponse),
+    final invalid = FakeGatewayTtsSynthesizer([
+      const TtsException(TtsFailureKind.invalidResponse),
     ]);
     await expectLater(
       fixture
@@ -372,7 +372,7 @@ void main() {
             text: 'Hi',
             directorPrompt: '',
           ),
-      throwsA(isA<MimoException>()),
+      throwsA(isA<TtsException>()),
     );
     expect(invalid.calls, 1);
   });
@@ -380,8 +380,8 @@ void main() {
   test(
     'tagged invalid response retries once without performance tags',
     () async {
-      final tts = FakeTtsSynthesizer([
-        const MimoException(MimoFailureKind.invalidResponse),
+      final tts = FakeGatewayTtsSynthesizer([
+        const TtsException(TtsFailureKind.invalidResponse),
         Uint8List.fromList([7, 8, 9]),
       ]);
       final delays = <Duration>[];
@@ -410,8 +410,8 @@ void main() {
     'cancelled tagged request is not retried without performance tags',
     () async {
       final token = CancelToken()..cancel('stopped');
-      final tts = FakeTtsSynthesizer([
-        const MimoException(MimoFailureKind.invalidResponse),
+      final tts = FakeGatewayTtsSynthesizer([
+        const TtsException(TtsFailureKind.invalidResponse),
       ]);
 
       await expectLater(
@@ -426,7 +426,7 @@ void main() {
               directorPrompt: '',
               cancelToken: token,
             ),
-        throwsA(isA<MimoException>()),
+        throwsA(isA<TtsException>()),
       );
 
       expect(tts.calls, 1);
@@ -441,7 +441,7 @@ void main() {
       mimeType: 'audio/wav',
       fileName: 'sample.wav',
     );
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([9, 8, 7]),
     ]);
     final token = CancelToken();
@@ -466,17 +466,14 @@ void main() {
   });
 
   test('segment audio service provider is bound to one space', () async {
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([5]),
     ]);
     final container = ProviderContainer(
       overrides: [
-        mimoTtsClientProvider.overrideWithValue(tts),
+        ttsGatewayProvider.overrideWith((ref, space) => tts),
         voiceAssetRepositoryProvider.overrideWithValue(fixture.assets),
         localAiFileStoreProvider.overrideWithValue(fixture.files),
-        mimoKeyStoreProvider.overrideWithValue(
-          MimoKeyStore(MemorySecureValueStore()),
-        ),
       ],
     );
     addTearDown(container.dispose);

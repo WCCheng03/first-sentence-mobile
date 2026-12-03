@@ -12,6 +12,7 @@ import 'conversation_role_audition_service.dart';
 import 'conversation_role_editor_controller.dart';
 import 'conversation_role_library_controller.dart';
 import '../data/conversation_role_repository.dart';
+import '../data/fish_tts_client.dart';
 import '../data/fish_tts_key_store.dart';
 import '../data/local_ai_file_store.dart';
 import '../data/legacy_local_space_migration.dart';
@@ -26,6 +27,7 @@ import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../../local_learning/application/local_learning_providers.dart';
 import 'audio_pipeline.dart';
+import 'tts_gateway.dart' as gateway;
 import 'context_summary_service.dart';
 import 'local_ai_home_controller.dart';
 import 'structured_chat_scene_designer.dart';
@@ -74,6 +76,37 @@ final mimoDioProvider = Provider<Dio>((ref) {
 final mimoTtsClientProvider = Provider<TtsSynthesizer>(
   (ref) => MimoTtsClient(ref.watch(mimoDioProvider)),
 );
+
+final fishTtsDioProvider = Provider<Dio>((ref) {
+  final dio = Dio(
+    BaseOptions(
+      baseUrl: FishTtsClient.baseUrl,
+      connectTimeout: const Duration(seconds: 20),
+      sendTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(seconds: 60),
+      followRedirects: false,
+    ),
+  );
+  ref.onDispose(() => dio.close(force: true));
+  return dio;
+});
+
+final fishTtsClientProvider = Provider<FishTtsClient>(
+  (ref) => FishTtsClient(ref.watch(fishTtsDioProvider)),
+);
+
+final ttsGatewayProvider = Provider.family<gateway.TtsSynthesizer, SpaceId>((
+  ref,
+  space,
+) {
+  return gateway.TtsGateway(
+    space: space,
+    mimoTts: ref.watch(mimoTtsClientProvider),
+    fishTts: ref.watch(fishTtsClientProvider),
+    mimoKeys: ref.watch(mimoKeyStoreProvider),
+    fishKeys: ref.watch(fishTtsKeyStoreProvider),
+  );
+});
 
 final mimoAsrClientProvider = Provider<SpeechTranscriber>(
   (ref) => MimoAsrClient(ref.watch(mimoDioProvider)),
@@ -173,10 +206,9 @@ final segmentAudioServiceProvider =
     Provider.family<SegmentAudioService, SpaceId>(
       (ref, space) => SegmentAudioService(
         space: space,
-        tts: ref.watch(mimoTtsClientProvider),
+        tts: ref.watch(ttsGatewayProvider(space)),
         assets: ref.watch(voiceAssetRepositoryProvider),
         files: ref.watch(localAiFileStoreProvider),
-        voiceKeys: ref.watch(mimoKeyStoreProvider),
       ),
     );
 final localSessionRepositoryProvider = Provider<LocalSessionRepository>(
