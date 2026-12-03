@@ -13,7 +13,7 @@ import '../domain/space_id.dart';
 import 'widgets/conversation_role_card.dart';
 import 'widgets/conversation_role_template_sheet.dart';
 
-/// “对话角色” library: every role lives in one list, the default first, with a
+/// “对话角色” library: every MiMo role lives in one recency-ordered list with a
 /// template-first creation sheet. The legacy voice library is no longer the
 /// primary route — /local-ai/voice redirects here.
 class ConversationRoleLibraryScreen extends ConsumerStatefulWidget {
@@ -94,20 +94,12 @@ class _ConversationRoleLibraryScreenState
   }
 
   Future<void> _confirmDelete(ConversationRole role) async {
-    final state = ref.read(conversationRoleLibraryControllerProvider(_space));
-    final replacement = state.roles
-        .where((candidate) => candidate.id != role.id)
-        .firstOrNull;
-    final deletesDefault = role.id == state.defaultRole?.id;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除角色？'),
         content: Text(
-          deletesDefault && replacement != null
-              ? '将删除“${role.name}”及其未被使用的克隆样本。'
-                    '删除后“${replacement.name}”将成为新的默认角色。'
-              : '将删除“${role.name}”及其未被使用的克隆样本。',
+          '将删除“${role.name}”及其未被使用的克隆样本。',
         ),
         actions: [
           TextButton(
@@ -160,14 +152,6 @@ class _ConversationRoleLibraryScreenState
             .load();
       });
     });
-    final defaultRole = state.defaultRole;
-    final otherRoles = state.roles
-        .where((role) => role.id != defaultRole?.id)
-        .toList(growable: false);
-    final entries = <ConversationRole>[
-      if (defaultRole != null) defaultRole,
-      ...otherRoles,
-    ];
 
     return Scaffold(
       appBar: AppBar(title: const Text('对话角色')),
@@ -182,23 +166,21 @@ class _ConversationRoleLibraryScreenState
             : ListView(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 children: [
+                  const _MimoOnlyRoleNotice(),
+                  const SizedBox(height: AppSpacing.md),
                   FilledButton.icon(
                     onPressed: _openTemplateSheet,
                     icon: const Icon(Icons.add),
                     label: const Text('新建对话角色'),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  for (final role in entries) ...[
+                  for (final role in state.roles) ...[
                     ConversationRoleCard(
                       key: Key('conversation-role-card-${role.id}'),
                       role: role,
-                      isDefault: role.id == defaultRole?.id,
                       onEdit: () => _openEditor(roleId: role.id),
                       onAudition: () =>
                           _openEditor(roleId: role.id, audition: true),
-                      onSetDefault: role.id == defaultRole?.id
-                          ? null
-                          : () => _controller.setDefault(role.id),
                       onDelete: state.roles.length <= 1
                           ? null
                           : () => _confirmDelete(role),
@@ -212,6 +194,39 @@ class _ConversationRoleLibraryScreenState
                     ),
                 ],
               ),
+      ),
+    );
+  }
+}
+
+class _MimoOnlyRoleNotice extends StatelessWidget {
+  const _MimoOnlyRoleNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Container(
+      key: const Key('conversation-role-mimo-only-notice'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.primary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 18, color: tokens.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              '对话角色仅用于 MiMo。Fish Audio 对话直接使用参考音频，不使用角色。',
+              style: AppType.caption.copyWith(color: tokens.inkSoft),
+            ),
+          ),
+        ],
       ),
     );
   }

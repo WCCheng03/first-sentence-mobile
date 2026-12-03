@@ -103,7 +103,7 @@ final class _FlakyListRolesRepository extends ConversationRoleRepository {
   @override
   Future<List<ConversationRole>> listRoles(SpaceId space) async {
     listCalls++;
-    if (listCalls > 1) {
+    if (listCalls > 2) {
       throw StateError('list boom');
     }
     return super.listRoles(space);
@@ -147,7 +147,7 @@ Future<VoiceAsset> _createCloneAsset(VoiceAssetRepository assets) {
 }
 
 void main() {
-  test('load repairs and exposes the default role', () async {
+  test('load creates one role when the library is empty', () async {
     final fixture = await _LibraryFixture.create();
     addTearDown(fixture.close);
 
@@ -158,45 +158,47 @@ void main() {
     expect(fixture.controller.state.loading, isFalse);
     expect(fixture.controller.state.errorMessage, isNull);
     expect(fixture.controller.state.roles, hasLength(1));
-    expect(fixture.controller.state.defaultRole, isNotNull);
-    expect(
-      fixture.controller.state.defaultRole!.id,
-      fixture.controller.state.roles.single.id,
-    );
+    expect(fixture.controller.state.roles.single.name, isNotEmpty);
   });
 
-  test('setDefault refreshes roles and the default role', () async {
+  test('load preserves the stored compatibility default', () async {
     final fixture = await _LibraryFixture.create();
     addTearDown(fixture.close);
 
-    await fixture.controller.load();
-    final second = await fixture.roles.createRole(
+    final first = await fixture.roles.createRole(
       SpaceId.guest(),
       _roleDraft('严格面试官'),
     );
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('故事讲述者'));
+    await fixture.roles.setDefaultRole(SpaceId.guest(), first.id);
 
-    await fixture.controller.setDefault(second.id);
+    await fixture.controller.load();
 
     expect(fixture.controller.state.errorMessage, isNull);
     expect(fixture.controller.state.roles, hasLength(2));
-    expect(fixture.controller.state.defaultRole!.id, second.id);
+    final setting = await fixture.db
+        .select(fixture.db.conversationRoleSettings)
+        .getSingle();
+    expect(setting.defaultRoleId, first.id);
   });
 
-  test('delete keeps a replacement default and refreshes', () async {
+  test('delete removes a role and keeps the remaining role', () async {
     final fixture = await _LibraryFixture.create();
     addTearDown(fixture.close);
 
     await fixture.controller.load();
-    final defaultRoleId = fixture.controller.state.defaultRole!.id;
-    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('故事讲述者'));
+    final deletedRoleId = fixture.controller.state.roles.single.id;
+    final remaining = await fixture.roles.createRole(
+      SpaceId.guest(),
+      _roleDraft('故事讲述者'),
+    );
     await fixture.controller.load();
 
-    await fixture.controller.delete(defaultRoleId);
+    await fixture.controller.delete(deletedRoleId);
 
     expect(fixture.controller.state.errorMessage, isNull);
     expect(fixture.controller.state.roles, hasLength(1));
-    expect(fixture.controller.state.defaultRole, isNotNull);
-    expect(fixture.controller.state.defaultRole!.id, isNot(defaultRoleId));
+    expect(fixture.controller.state.roles.single.id, remaining.id);
   });
 
   test('delete cleans up the orphaned clone sample', () async {
@@ -314,23 +316,29 @@ void main() {
     addTearDown(fixture.close);
 
     await fixture.controller.load();
-    final defaultRoleId = fixture.controller.state.defaultRole!.id;
+    final first = await fixture.roles.createRole(
+      SpaceId.guest(),
+      _roleDraft('第一角色'),
+    );
     final second = await fixture.roles.createRole(
       SpaceId.guest(),
       _roleDraft('故事讲述者'),
     );
+    await fixture.controller.load();
 
-    await fixture.controller.delete(defaultRoleId);
+    await fixture.controller.delete(first.id);
 
     expect(fixture.controller.state.errorMessage, isNull);
-    expect(fixture.controller.state.roles, hasLength(1));
-    expect(fixture.controller.state.roles.single.id, second.id);
-    expect(fixture.controller.state.defaultRole!.id, second.id);
-    expect(await fixture.roles.getRole(SpaceId.guest(), defaultRoleId), isNull);
+    expect(fixture.controller.state.roles, hasLength(2));
     expect(
-      (await fixture.roles.getDefaultRole(SpaceId.guest()))!.id,
-      second.id,
+      fixture.controller.state.roles.map((role) => role.id),
+      contains(second.id),
     );
+    expect(
+      fixture.controller.state.roles.map((role) => role.id),
+      isNot(contains(first.id)),
+    );
+    expect(await fixture.roles.getRole(SpaceId.guest(), first.id), isNull);
   });
 
   test('delete reports an error when the last role is removed', () async {
@@ -338,13 +346,12 @@ void main() {
     addTearDown(fixture.close);
 
     await fixture.controller.load();
-    final defaultRoleId = fixture.controller.state.defaultRole!.id;
+    final roleId = fixture.controller.state.roles.single.id;
 
-    await fixture.controller.delete(defaultRoleId);
+    await fixture.controller.delete(roleId);
 
     expect(fixture.controller.state.errorMessage, '至少保留一个对话角色');
     expect(fixture.controller.state.roles, hasLength(1));
-    expect(fixture.controller.state.defaultRole, isNotNull);
-    expect(fixture.controller.state.defaultRole!.id, defaultRoleId);
+    expect(fixture.controller.state.roles.single.id, roleId);
   });
 }

@@ -151,6 +151,18 @@ void main() {
     expect(saved.first.templateId, 'peer_roommate');
   });
 
+  testWidgets('editor explains that roles are MiMo-only', (tester) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('对话角色仅用于 MiMo。Fish Audio 对话直接使用参考音频，不使用角色。'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('overlong legacy quick-create brief stays in quick setup', (
     tester,
   ) async {

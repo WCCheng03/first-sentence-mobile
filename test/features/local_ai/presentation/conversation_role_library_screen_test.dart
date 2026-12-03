@@ -24,7 +24,7 @@ final class _FailingRolesRepository extends ConversationRoleRepository {
   _FailingRolesRepository(super.db);
 
   @override
-  Future<ConversationRole> ensureDefaultRole(SpaceId space) async {
+  Future<ConversationRole> ensureAtLeastOneRole(SpaceId space) async {
     throw StateError('repair boom');
   }
 }
@@ -34,7 +34,7 @@ void main() {
   late app_db.AppDatabase db;
   late LocalAiFileStore files;
   late ConversationRoleRepository roles;
-  late ConversationRole defaultRole;
+  late ConversationRole starterRole;
   late ConversationRole presetRole;
   late ConversationRole cloneRole;
 
@@ -139,7 +139,7 @@ void main() {
   }
 
   Future<void> seedRoles() async {
-    defaultRole = await roles.ensureDefaultRole(SpaceId.guest());
+    starterRole = await roles.ensureAtLeastOneRole(SpaceId.guest());
     presetRole = await roles.createRole(
       SpaceId.guest(),
       draft(
@@ -183,7 +183,7 @@ void main() {
     return tester.widget<Text>(find.textContaining('tab=')).data!;
   }
 
-  testWidgets('shows the role library, default badge, and template entry', (
+  testWidgets('shows the role library, MiMo notice, and template entry', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -193,49 +193,57 @@ void main() {
 
     expect(find.text('对话角色'), findsOneWidget);
     expect(find.text('声音偏好'), findsNothing);
-    expect(find.text('默认角色'), findsOneWidget);
+    expect(
+      find.text('对话角色仅用于 MiMo。Fish Audio 对话直接使用参考音频，不使用角色。'),
+      findsOneWidget,
+    );
+    expect(find.text('默认角色'), findsNothing);
+    expect(find.text('设为默认'), findsNothing);
     expect(find.text('新建对话角色'), findsOneWidget);
 
     await tester.tap(find.text('新建对话角色'));
     await tester.pumpAndSettle();
 
     expect(find.text('先选身份'), findsOneWidget);
-    expect(find.text('学习搭子'), findsOneWidget);
+    expect(
+      find.byKey(const Key('role-identity-patient_tutor')),
+      findsOneWidget,
+    );
     expect(find.text('面试官'), findsOneWidget);
     expect(find.text('同龄室友'), findsOneWidget);
     expect(find.text('故事讲述者'), findsOneWidget);
     expect(find.text('自定义身份'), findsOneWidget);
   });
 
-  testWidgets(
-    'lists the default role first with voice-source labels and actions',
-    (tester) async {
-      useTallSurface(tester);
-      await seedRoles();
+  testWidgets('lists roles by recency without a default badge or ordering', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await seedRoles();
 
-      await tester.pumpWidget(app());
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
 
-      final defaultCard = tester.getRect(cardOf(defaultRole));
-      final cloneCard = tester.getRect(cardOf(cloneRole));
-      final presetCard = tester.getRect(cardOf(presetRole));
-      expect(defaultCard.top, lessThan(cloneCard.top));
-      expect(cloneCard.top, lessThan(presetCard.top));
+    final starterCard = tester.getRect(cardOf(starterRole));
+    final cloneCard = tester.getRect(cardOf(cloneRole));
+    final presetCard = tester.getRect(cardOf(presetRole));
+    expect(cloneCard.top, lessThan(presetCard.top));
+    expect(presetCard.top, lessThan(starterCard.top));
 
-      // The factory default and the seeded preset-copy role both use 预置.
-      expect(find.text('预置'), findsNWidgets(2));
-      expect(find.text('克隆'), findsOneWidget);
-      expect(find.text('编辑'), findsNWidgets(3));
-      expect(find.text('试演'), findsNWidgets(3));
-      expect(find.text('删除'), findsNothing);
-      expect(find.text('设为默认'), findsNothing);
-      expect(find.byKey(Key('role-more-${defaultRole.id}')), findsOneWidget);
-      expect(find.byKey(Key('role-more-${cloneRole.id}')), findsOneWidget);
-      expect(find.byKey(Key('role-more-${presetRole.id}')), findsOneWidget);
-    },
-  );
+    // The starter role and the seeded preset-copy role both use 预置.
+    expect(find.text('预置'), findsNWidgets(2));
+    expect(find.text('克隆'), findsOneWidget);
+    expect(find.text('编辑'), findsNWidgets(3));
+    expect(find.text('试演'), findsNWidgets(3));
+    expect(find.text('删除'), findsNothing);
+    expect(find.text('默认角色'), findsNothing);
+    expect(find.text('设为默认'), findsNothing);
+    expect(find.byKey(Key('role-more-${starterRole.id}')), findsOneWidget);
+    expect(find.byKey(Key('role-more-${cloneRole.id}')), findsOneWidget);
+    expect(find.byKey(Key('role-more-${presetRole.id}')), findsOneWidget);
+  });
 
-  testWidgets('set default moves the badge to the chosen role', (tester) async {
+  testWidgets('role menu offers delete but no default action', (tester) async {
     useTallSurface(tester);
     await seedRoles();
 
@@ -244,15 +252,10 @@ void main() {
 
     await tester.tap(find.byKey(Key('role-more-${presetRole.id}')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('role-set-default-${presetRole.id}')));
-    await tester.pumpAndSettle();
 
-    expect(await roles.getDefaultRole(SpaceId.guest()), isNotNull);
-    expect((await roles.getDefaultRole(SpaceId.guest()))!.name, '面试陪练');
-    expect(
-      find.descendant(of: cardOf(presetRole), matching: find.text('默认角色')),
-      findsOneWidget,
-    );
+    expect(find.byKey(Key('role-delete-${presetRole.id}')), findsOneWidget);
+    expect(find.byKey(Key('role-set-default-${presetRole.id}')), findsNothing);
+    expect(find.text('设为默认'), findsNothing);
   });
 
   testWidgets('delete asks for confirmation and removes the role', (
@@ -285,7 +288,7 @@ void main() {
     expect(await roles.getRole(SpaceId.guest(), cloneRole.id), isNull);
   });
 
-  testWidgets('deleting the default names the replacement role', (
+  testWidgets('delete confirmation does not describe a replacement default', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -294,12 +297,13 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(Key('role-more-${defaultRole.id}')));
+    await tester.tap(find.byKey(Key('role-more-${starterRole.id}')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('role-delete-${defaultRole.id}')));
+    await tester.tap(find.byKey(Key('role-delete-${starterRole.id}')));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('删除后“口语搭子”将成为新的默认角色'), findsOneWidget);
+    expect(find.textContaining('成为新的默认角色'), findsNothing);
+    expect(find.text('将删除“学习搭子”及其未被使用的克隆样本。'), findsOneWidget);
   });
 
   testWidgets('last role delete is disabled with an explanation', (
@@ -313,13 +317,27 @@ void main() {
       find.byKey(const Key('role-delete-disabled-reason')),
       findsOneWidget,
     );
-    final role = await roles.ensureDefaultRole(SpaceId.guest());
+    final role = (await roles.listRoles(SpaceId.guest())).single;
     await tester.tap(find.byKey(Key('role-more-${role.id}')));
     await tester.pumpAndSettle();
     final deleteItem = tester.widget<PopupMenuItem<dynamic>>(
       find.byKey(Key('role-delete-${role.id}')),
     );
     expect(deleteItem.enabled, isFalse);
+  });
+
+  testWidgets('empty library creates one selectable role without a default', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+
+    final role = (await roles.listRoles(SpaceId.guest())).single;
+    expect(cardOf(role), findsOneWidget);
+    expect(find.text('默认角色'), findsNothing);
+    expect(find.text('设为默认'), findsNothing);
   });
 
   testWidgets('two-step quick-create routes built-in identity and style', (
@@ -334,7 +352,10 @@ void main() {
     await tester.tap(find.text('新建对话角色'));
     await tester.pumpAndSettle();
     expect(find.text('先选身份'), findsOneWidget);
-    expect(find.text('学习搭子'), findsOneWidget);
+    expect(
+      find.byKey(const Key('role-identity-patient_tutor')),
+      findsOneWidget,
+    );
     expect(find.text('自定义身份'), findsOneWidget);
 
     await tester.tap(find.text('同龄室友'));

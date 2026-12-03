@@ -82,6 +82,7 @@ class ConversationRoleRepository {
        _bus = bus ?? AppDataChangeBus.instance;
 
   static const String _defaultRoleName = '默认语伴';
+  static const String _starterRoleName = '学习搭子';
   static const String _defaultTemplateId = 'patient_tutor';
 
   final app_db.AppDatabase _database;
@@ -260,6 +261,22 @@ class ConversationRoleRepository {
     );
   }
 
+  /// Returns any existing role or creates the starter role for an empty space.
+  ///
+  /// This intentionally does not read or repair the legacy default-role setting;
+  /// persisted default rows remain compatibility data only.
+  Future<ConversationRole> ensureAtLeastOneRole(SpaceId space) {
+    return _database.transaction(() async {
+      final latest = await _findLatestRoleRow(space);
+      if (latest != null) {
+        return _roleFromRow(latest, space);
+      }
+
+      final role = await _insertRole(space, _buildStarterDraft(), _clock());
+      return role;
+    });
+  }
+
   Future<ConversationRole> ensureDefaultRole(SpaceId space) {
     return _database.transaction(() async {
       final setting = await _findSettingRow(space);
@@ -340,14 +357,22 @@ class ConversationRoleRepository {
   }
 
   _CanonicalRoleDraft _buildDefaultDraft() {
+    return _buildFallbackDraft(name: _defaultRoleName);
+  }
+
+  _CanonicalRoleDraft _buildStarterDraft() {
+    return _buildFallbackDraft(name: _starterRoleName);
+  }
+
+  _CanonicalRoleDraft _buildFallbackDraft({required String name}) {
     final composed = _composer.compose(
       templateId: _defaultTemplateId,
       styleId: relaxedCasualStyleId,
-      name: _defaultRoleName,
+      name: name,
       brief: '',
     );
     return _CanonicalRoleDraft(
-      name: _defaultRoleName,
+      name: name,
       tagline: composed.tagline,
       templateId: _defaultTemplateId,
       directorPrompt: composed.directorPrompt,

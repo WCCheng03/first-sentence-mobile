@@ -43,7 +43,6 @@ class LocalAiHomeState {
   const LocalAiHomeState({
     this.loading = true,
     this.designingScene = false,
-    this.defaultRole,
     this.sessions = const [],
     this.errorMessage,
   });
@@ -52,22 +51,18 @@ class LocalAiHomeState {
 
   /// True while the LLM scene designer is running before session creation.
   final bool designingScene;
-  final ConversationRole? defaultRole;
   final List<LocalSession> sessions;
   final String? errorMessage;
 
   LocalAiHomeState copyWith({
     bool? loading,
     bool? designingScene,
-    ConversationRole? defaultRole,
     List<LocalSession>? sessions,
     String? errorMessage,
-    bool clearDefaultRole = false,
   }) {
     return LocalAiHomeState(
       loading: loading ?? this.loading,
       designingScene: designingScene ?? this.designingScene,
-      defaultRole: clearDefaultRole ? null : (defaultRole ?? this.defaultRole),
       sessions: sessions ?? this.sessions,
       errorMessage: errorMessage,
     );
@@ -100,13 +95,8 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   Future<void> load() async {
     state = state.copyWith(loading: true, errorMessage: null);
     try {
-      final defaultRole = await _roles.ensureDefaultRole(space);
       final sessions = await _sessions.listSessions(space);
-      state = state.copyWith(
-        loading: false,
-        defaultRole: defaultRole,
-        sessions: sessions,
-      );
+      state = state.copyWith(loading: false, sessions: sessions);
     } catch (_) {
       state = state.copyWith(loading: false, errorMessage: '读取本地对话失败，请重试');
     }
@@ -122,14 +112,11 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       return;
     }
     try {
-      final defaultRole = await _roles.getDefaultRole(space);
       final sessions = await _sessions.listSessions(space);
       if (!mounted) {
         return;
       }
       state = state.copyWith(
-        defaultRole: defaultRole,
-        clearDefaultRole: defaultRole == null,
         sessions: sessions,
         errorMessage: null,
       );

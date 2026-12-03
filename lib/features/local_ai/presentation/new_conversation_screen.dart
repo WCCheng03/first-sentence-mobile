@@ -112,12 +112,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   List<ConversationRole> get _entries {
-    final state = _roleState;
-    final defaultRole = state.defaultRole;
-    return <ConversationRole>[
-      if (defaultRole != null) defaultRole,
-      ...state.roles.where((role) => role.id != defaultRole?.id),
-    ];
+    return _roleState.roles;
   }
 
   Future<void> _createGeneral() async {
@@ -472,7 +467,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                     key: Key('new-conversation-role-${role.id}'),
                     role: role,
                     selected: role.id == selectedId,
-                    isDefault: role.id == _roleState.defaultRole?.id,
                     onSelect: () => setState(() => _selectedRoleId = role.id),
                   ),
                   const SizedBox(height: AppSpacing.sm),
@@ -654,13 +648,11 @@ class _RoleOptionCard extends StatelessWidget {
     super.key,
     required this.role,
     required this.selected,
-    required this.isDefault,
     required this.onSelect,
   });
 
   final ConversationRole role;
   final bool selected;
-  final bool isDefault;
   final VoidCallback onSelect;
 
   @override
@@ -684,7 +676,6 @@ class _RoleOptionCard extends StatelessWidget {
               voiceSourceLabel(role.sourceKind),
               key: Key('new-conversation-role-source-${role.id}'),
             ),
-            if (isDefault) const Text('默认角色'),
           ],
         ),
         trailing: Radio<String>(

@@ -412,7 +412,7 @@ void main() {
   testWidgets('MiMo requires an explicit role and exposes role management', (
     tester,
   ) async {
-    final defaultRole = await fixture.roles.ensureDefaultRole(SpaceId.guest());
+    await fixture.roles.ensureAtLeastOneRole(SpaceId.guest());
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
 
@@ -436,7 +436,6 @@ void main() {
       find.byKey(const Key('new-conversation-next')),
     );
     expect(nextButton.onPressed, isNull);
-    expect(defaultRole, isNotNull);
   });
 
   testWidgets('role management shortcut opens the role library', (
@@ -452,10 +451,10 @@ void main() {
     expect(find.text('角色管理页'), findsOneWidget);
   });
 
-  testWidgets('selecting a role never changes the stored default', (
+  testWidgets('selecting a role only changes the current picker selection', (
     tester,
   ) async {
-    final defaultRole = await fixture.roles.ensureDefaultRole(SpaceId.guest());
+    await fixture.roles.ensureAtLeastOneRole(SpaceId.guest());
     final mia = await fixture.roles.createRole(
       SpaceId.guest(),
       _roleDraft('Mia', '留学生室友'),
@@ -470,11 +469,6 @@ void main() {
           .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
           .groupValue,
       mia.id,
-    );
-
-    expect(
-      (await fixture.roles.getDefaultRole(SpaceId.guest()))!.id,
-      defaultRole.id,
     );
   });
 
@@ -680,10 +674,13 @@ void main() {
     (tester) async {
       final gate = Completer<StructuredChatScene>();
       designing.designer.gate = gate;
-      await designing.roles.ensureDefaultRole(SpaceId.guest());
+      await designing.roles.createRole(
+        SpaceId.guest(),
+        _roleDraft('Mia', '留学生室友'),
+      );
       // The provider scope disposes this controller when the test ends.
       await _pumpScreen(tester, fixture: designing);
-      await _openStructuredStep(tester, roleName: '默认语伴');
+      await _openStructuredStep(tester, roleName: 'Mia');
 
       await tester.enterText(
         find.byKey(const Key('structured-topic')),

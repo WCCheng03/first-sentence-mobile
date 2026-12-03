@@ -55,12 +55,12 @@ Future<void> _waitUntil(bool Function() predicate, {int attempts = 400}) async {
   fail('condition was not reached');
 }
 
-Future<void> _chooseMimoDefaultRole(WidgetTester tester) async {
+Future<void> _chooseMimoStarterRole(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
   await tester.pumpAndSettle();
   await tester.tap(find.text('下一步'));
   await tester.pumpAndSettle();
-  await tester.tap(find.textContaining('默认语伴').last);
+  await tester.tap(find.textContaining('学习搭子').last);
   await tester.pumpAndSettle();
   await tester.tap(find.text('下一步'));
   await tester.pumpAndSettle();
@@ -945,7 +945,7 @@ void main() {
       await tester.tap(find.byKey(const Key('ai-home-start-new')));
       await tester.pumpAndSettle();
       expect(find.text('选择语音服务'), findsOneWidget);
-      await _chooseMimoDefaultRole(tester);
+      await _chooseMimoStarterRole(tester);
       await tester.tap(find.text('结构化聊天'));
       await tester.pumpAndSettle();
       expect(find.text('下一步'), findsNothing);
@@ -1146,7 +1146,7 @@ void main() {
       await tester.tap(find.byKey(const Key('ai-home-start-new')));
       await tester.pumpAndSettle();
       expect(find.text('选择语音服务'), findsOneWidget);
-      await _chooseMimoDefaultRole(tester);
+      await _chooseMimoStarterRole(tester);
       await tester.tap(find.text('普通聊天'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('new-conversation-start-chat')));

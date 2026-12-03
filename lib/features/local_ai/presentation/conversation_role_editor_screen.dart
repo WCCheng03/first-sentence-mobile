@@ -368,6 +368,7 @@ class _ConversationRoleEditorScreenState
                 )
               : Column(
                   children: [
+                    const _MimoOnlyRoleNotice(),
                     if (state.saveError != null) _ErrorBanner(state.saveError!),
                     Expanded(
                       child: TabBarView(
@@ -577,6 +578,37 @@ class _ConversationRoleEditorScreenState
       return '有未保存修改';
     }
     return '已保存';
+  }
+}
+
+class _MimoOnlyRoleNotice extends StatelessWidget {
+  const _MimoOnlyRoleNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Container(
+      key: const Key('conversation-role-editor-mimo-only-notice'),
+      width: double.infinity,
+      color: tokens.primary.withValues(alpha: 0.06),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.sm,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 18, color: tokens.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              '对话角色仅用于 MiMo。Fish Audio 对话直接使用参考音频，不使用角色。',
+              style: AppType.caption.copyWith(color: tokens.inkSoft),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

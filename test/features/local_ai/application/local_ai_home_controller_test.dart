@@ -322,16 +322,13 @@ void main() {
     expect(session.voiceSnapshot.profileName, 'Fish Audio');
   });
 
-  test(
-    'load exposes the default role without writing legacy voice settings',
-    () async {
-      await controller.load();
+  test('load reads sessions without creating a role library', () async {
+    await controller.load();
 
-      expect(controller.state.defaultRole, isNotNull);
-      expect(controller.state.defaultRole!.name, '默认语伴');
-      expect(await db.select(db.voiceSettings).get(), isEmpty);
-    },
-  );
+    expect(controller.state.sessions, isEmpty);
+    expect(await roles.listRoles(SpaceId.guest()), isEmpty);
+    expect(await db.select(db.voiceSettings).get(), isEmpty);
+  });
 
   test('general chat uses an explicitly selected role', () async {
     final defaultRole = await roles.ensureDefaultRole(SpaceId.guest());

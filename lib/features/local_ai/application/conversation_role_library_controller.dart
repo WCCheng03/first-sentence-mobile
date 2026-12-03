@@ -9,31 +9,27 @@ class ConversationRoleLibraryState {
   const ConversationRoleLibraryState({
     this.loading = true,
     this.roles = const [],
-    this.defaultRole,
     this.errorMessage,
   });
 
   final bool loading;
   final List<ConversationRole> roles;
-  final ConversationRole? defaultRole;
   final String? errorMessage;
 
   ConversationRoleLibraryState copyWith({
     bool? loading,
     List<ConversationRole>? roles,
-    ConversationRole? defaultRole,
     String? errorMessage,
   }) {
     return ConversationRoleLibraryState(
       loading: loading ?? this.loading,
       roles: roles ?? this.roles,
-      defaultRole: defaultRole ?? this.defaultRole,
       errorMessage: errorMessage,
     );
   }
 }
 
-/// Keeps the role list, the guaranteed default role, and the deletion cleanup
+/// Keeps the role list, the one-role invariant, and deletion cleanup
 /// behind one controller so the library screen never touches repositories.
 class ConversationRoleLibraryController
     extends StateNotifier<ConversationRoleLibraryState> {
@@ -47,28 +43,18 @@ class ConversationRoleLibraryController
   final ConversationRoleRepository _roles;
   final VoiceAssetRepository _assets;
 
-  /// Repairs or creates the default role first, then reads the list and the
-  /// current default.
+  /// Creates a starter role only when the space has no roles, then reads the
+  /// list without consulting the legacy default-role setting.
   Future<void> load() async {
     state = state.copyWith(loading: true);
     try {
-      await _roles.ensureDefaultRole(space);
+      await _roles.ensureAtLeastOneRole(space);
       state = state.copyWith(
         loading: false,
         roles: await _roles.listRoles(space),
-        defaultRole: await _roles.getDefaultRole(space),
       );
     } catch (_) {
       state = state.copyWith(loading: false, errorMessage: '读取对话角色失败，请重试');
-    }
-  }
-
-  Future<void> setDefault(String roleId) async {
-    try {
-      await _roles.setDefaultRole(space, roleId);
-      await _refresh();
-    } catch (_) {
-      state = state.copyWith(errorMessage: '设置默认角色失败，请重试');
     }
   }
 
@@ -90,9 +76,9 @@ class ConversationRoleLibraryController
       return;
     }
 
-    // Remove the deleted role immediately and adopt the repository-provided
-    // replacement default, so it can never stay visible after a refresh error.
-    await _applyDeletion(deletion);
+    // Remove the deleted role immediately so it cannot stay visible after a
+    // refresh error.
+    _applyDeletion(deletion);
 
     // Asset cleanup is best-effort: a failure leaves the sample for a later
     // startup sweep instead of reporting the role deletion as failed.
@@ -106,74 +92,16 @@ class ConversationRoleLibraryController
     }
 
     try {
-      state = state.copyWith(
-        roles: await _roles.listRoles(space),
-        defaultRole: await _roles.getDefaultRole(space),
-      );
+      state = state.copyWith(roles: await _roles.listRoles(space));
     } catch (_) {
       // Keep the optimistic deletion state; the next load reconciles it.
     }
   }
 
-  Future<void> _applyDeletion(RoleDeletion deletion) async {
+  void _applyDeletion(RoleDeletion deletion) {
     final remaining = state.roles
         .where((role) => role.id != deletion.roleId)
         .toList();
-    var defaultRole = state.defaultRole;
-    if (defaultRole != null && defaultRole.id == deletion.roleId) {
-      defaultRole = await _resolveReplacement(
-        deletion.replacementDefaultRoleId,
-        remaining,
-      );
-    }
-    remaining.sort(_compareRolesForList);
-    state = state.copyWith(
-      roles: List.unmodifiable(remaining),
-      defaultRole: defaultRole,
-    );
-  }
-
-  /// Resolves the replacement default for a fallback state without the deleted
-  /// role. The repository read is best-effort: if it fails, the fallback keeps
-  /// the visible default among the remaining roles instead of the deleted one.
-  Future<ConversationRole?> _resolveReplacement(
-    String? replacementId,
-    List<ConversationRole> remaining,
-  ) async {
-    if (replacementId != null) {
-      ConversationRole? replacement;
-      try {
-        replacement = await _roles.getRole(space, replacementId);
-      } catch (_) {
-        replacement = null;
-      }
-      if (replacement != null) {
-        if (!remaining.any((role) => role.id == replacement!.id)) {
-          remaining.add(replacement);
-        }
-        return replacement;
-      }
-      for (final role in remaining) {
-        if (role.id == replacementId) {
-          return role;
-        }
-      }
-    }
-    return remaining.isEmpty ? null : remaining.first;
-  }
-
-  static int _compareRolesForList(ConversationRole a, ConversationRole b) {
-    final byUpdatedAt = b.updatedAt.compareTo(a.updatedAt);
-    if (byUpdatedAt != 0) {
-      return byUpdatedAt;
-    }
-    return a.id.compareTo(b.id);
-  }
-
-  Future<void> _refresh() async {
-    state = state.copyWith(
-      roles: await _roles.listRoles(space),
-      defaultRole: await _roles.getDefaultRole(space),
-    );
+    state = state.copyWith(roles: List.unmodifiable(remaining));
   }
 }
