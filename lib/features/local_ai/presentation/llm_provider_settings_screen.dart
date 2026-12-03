@@ -55,10 +55,7 @@ class _LlmProviderSettingsScreenState
   final TextEditingController _fishReferenceController =
       TextEditingController();
   FishTtsModel _fishModel = FishTtsModel.s3Pro;
-  bool _obscureFishKey = true;
   bool _fishKeyUsingStored = false;
-  bool _fishKeyRevealed = false;
-  bool _revealingFishKey = false;
 
   /// True while the editor sheet is open. The sheet owns the status line then,
   /// so the page stays quiet instead of repeating the same message.
@@ -335,8 +332,6 @@ class _LlmProviderSettingsScreenState
         _showFishStoredMask();
       } else if (!state.keyConfigured && _fishKeyUsingStored) {
         _fishKeyUsingStored = false;
-        _fishKeyRevealed = false;
-        _obscureFishKey = true;
         _fishKeyController.clear();
       }
     });
@@ -344,59 +339,10 @@ class _LlmProviderSettingsScreenState
 
   void _showFishStoredMask() {
     _fishKeyUsingStored = true;
-    _fishKeyRevealed = false;
-    _obscureFishKey = true;
     _fishKeyController.text = _voiceKeyMask;
     _fishKeyController.selection = TextSelection.collapsed(
       offset: _fishKeyController.text.length,
     );
-  }
-
-  Future<void> _toggleFishKeyVisibility() async {
-    if (_revealingFishKey) {
-      return;
-    }
-    if (_fishKeyUsingStored && _fishKeyRevealed) {
-      setState(() {
-        _obscureFishKey = true;
-        _showFishStoredMask();
-      });
-      return;
-    }
-    if (_fishKeyUsingStored) {
-      setState(() => _revealingFishKey = true);
-      try {
-        final storedKey = await ref.read(fishTtsKeyStoreProvider).read(_space);
-        if (!mounted) {
-          return;
-        }
-        if (storedKey == null || storedKey.trim().isEmpty) {
-          setState(() => _revealingFishKey = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('无法读取已保存的 Fish Audio API Key')),
-          );
-          return;
-        }
-        setState(() {
-          _revealingFishKey = false;
-          _obscureFishKey = false;
-          _fishKeyRevealed = true;
-          _fishKeyController.text = storedKey.trim();
-          _fishKeyController.selection = TextSelection.collapsed(
-            offset: _fishKeyController.text.length,
-          );
-        });
-      } catch (_) {
-        if (mounted) {
-          setState(() => _revealingFishKey = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('无法读取已保存的 Fish Audio API Key')),
-          );
-        }
-      }
-      return;
-    }
-    setState(() => _obscureFishKey = !_obscureFishKey);
   }
 
   void _onFishKeyChanged(String value) {
@@ -408,7 +354,6 @@ class _LlmProviderSettingsScreenState
     }
     setState(() {
       _fishKeyUsingStored = false;
-      _fishKeyRevealed = false;
     });
   }
 
@@ -508,14 +453,11 @@ class _LlmProviderSettingsScreenState
         _showFishStoredMask();
       } else {
         _fishKeyUsingStored = false;
-        _fishKeyRevealed = false;
-        _obscureFishKey = true;
         _fishKeyController.clear();
       }
     });
   }
 
-  @override
   @override
   Widget build(BuildContext context) {
     final provider = llmSettingsControllerProvider(_space);
@@ -529,8 +471,7 @@ class _LlmProviderSettingsScreenState
         _revealingVoiceKey ||
         fishState.loading ||
         fishState.busy ||
-        fishState.previewing ||
-        _revealingFishKey;
+        fishState.previewing;
     final status = _editorOpen ? null : llmStatusLine(state);
 
     return DefaultTabController(
@@ -784,7 +725,7 @@ class _LlmProviderSettingsScreenState
                 key: const Key('fish-api-key'),
                 controller: _fishKeyController,
                 enabled: !busy,
-                obscureText: _obscureFishKey,
+                obscureText: true,
                 autocorrect: false,
                 enableSuggestions: false,
                 keyboardType: TextInputType.visiblePassword,
@@ -801,17 +742,8 @@ class _LlmProviderSettingsScreenState
                   labelText: 'Fish Audio API Key *',
                   hintText: '输入 Fish Audio API Key',
                   helperText: _fishKeyUsingStored
-                      ? '已保存；点击眼睛图标可查看原 Key，输入新 Key 可替换'
+                      ? '已保存；输入新 Key 可替换，原 Key 不会再次显示'
                       : '只保存在本机安全存储，不会写入日志或导出',
-                  suffixIcon: IconButton(
-                    tooltip: _obscureFishKey ? '显示 Fish Key' : '隐藏 Fish Key',
-                    onPressed: busy ? null : _toggleFishKeyVisibility,
-                    icon: Icon(
-                      _obscureFishKey
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                  ),
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -856,6 +788,7 @@ class _LlmProviderSettingsScreenState
                 enabled: !busy,
                 autocorrect: false,
                 enableSuggestions: false,
+                onChanged: (_) => setState(() {}),
                 decoration: const InputDecoration(
                   labelText: 'reference_id *',
                   hintText: '输入 Fish Audio voice reference_id',
@@ -899,9 +832,12 @@ class _LlmProviderSettingsScreenState
                       onPressed:
                           busy ||
                               !fishState.keyConfigured ||
-                              fishState.referenceId.trim().isEmpty
+                              _fishReferenceController.text.trim().isEmpty
                           ? null
-                          : _fishController.preview,
+                          : () => _fishController.preview(
+                              model: _fishModel,
+                              referenceId: _fishReferenceController.text,
+                            ),
                       icon: fishState.previewing
                           ? const SizedBox.square(
                               dimension: 16,
@@ -914,7 +850,7 @@ class _LlmProviderSettingsScreenState
                 ],
               ),
               if (!fishState.keyConfigured ||
-                  fishState.referenceId.trim().isEmpty) ...[
+                  _fishReferenceController.text.trim().isEmpty) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(
                   '保存 API Key 和 reference_id 后可试听',

@@ -222,11 +222,15 @@ class FishTtsSettingsController extends StateNotifier<FishTtsSettingsState> {
     }
   }
 
-  Future<void> preview() async {
+  Future<void> preview({
+    required FishTtsModel model,
+    required String referenceId,
+  }) async {
     if (_operationInFlight || state.loading) {
       return;
     }
-    if (state.referenceId.trim().isEmpty || !state.keyConfigured) {
+    final normalizedReferenceId = referenceId.trim();
+    if (!_isValidReferenceId(normalizedReferenceId) || !state.keyConfigured) {
       _setError(_previewNotConfiguredMessage);
       return;
     }
@@ -246,8 +250,8 @@ class FishTtsSettingsController extends StateNotifier<FishTtsSettingsState> {
       }
       final bytes = await _client.synthesize(
         apiKey: apiKey,
-        model: state.model,
-        referenceId: state.referenceId,
+        model: model,
+        referenceId: normalizedReferenceId,
         text: previewSampleText,
       );
       if (_disposed) {
