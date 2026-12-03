@@ -29,7 +29,7 @@ void main() {
     expect(find.text('数据管理'), findsOneWidget);
     expect(find.text('学习语言'), findsOneWidget);
     expect(find.text('语言与领域'), findsNothing);
-    expect(find.text('对话角色'), findsOneWidget);
+    expect(find.text('对话角色'), findsNothing);
     expect(find.text('AI 服务设置'), findsOneWidget);
     expect(find.text('功能说明'), findsOneWidget);
     expect(find.text('导出诊断信息'), findsOneWidget);
@@ -80,7 +80,6 @@ void main() {
           '/learning/data',
           '/learning/data/languages',
           '/local-ai/settings',
-          '/local-ai/voice',
           '/features',
         ])
           GoRoute(
@@ -95,7 +94,6 @@ void main() {
     final orderedDestinations = const [
       ('学习统计', '/stats'),
       ('学习提醒', '/learning/reminder'),
-      ('对话角色', '/local-ai/voice'),
       ('AI 服务设置', '/local-ai/settings'),
       ('学习语言', '/learning/data/languages'),
       ('数据管理', '/learning/data'),

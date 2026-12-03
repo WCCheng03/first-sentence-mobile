@@ -11,9 +11,11 @@ import '../data/conversation_role_migration_service.dart';
 import 'conversation_role_audition_service.dart';
 import 'conversation_role_editor_controller.dart';
 import 'conversation_role_library_controller.dart';
+import 'fish_tts_settings_controller.dart';
 import '../data/conversation_role_repository.dart';
 import '../data/fish_tts_client.dart';
 import '../data/fish_tts_key_store.dart';
+import '../data/fish_tts_settings_repository.dart';
 import '../data/local_ai_file_store.dart';
 import '../data/legacy_local_space_migration.dart';
 import '../data/local_session_repository.dart';
@@ -94,6 +96,24 @@ final fishTtsDioProvider = Provider<Dio>((ref) {
 final fishTtsClientProvider = Provider<FishTtsClient>(
   (ref) => FishTtsClient(ref.watch(fishTtsDioProvider)),
 );
+
+final fishTtsSettingsRepositoryProvider = Provider<FishTtsSettingsRepository>(
+  (ref) => FishTtsSettingsRepository(ref.watch(appDatabaseProvider)),
+);
+
+final fishTtsSettingsControllerProvider = StateNotifierProvider.autoDispose
+    .family<FishTtsSettingsController, FishTtsSettingsState, SpaceId>((
+      ref,
+      space,
+    ) {
+      return FishTtsSettingsController(
+        repository: ref.watch(fishTtsSettingsRepositoryProvider),
+        keyStore: ref.watch(fishTtsKeyStoreProvider),
+        client: ref.watch(fishTtsClientProvider),
+        audioOutput: ref.watch(audioOutputProvider),
+        space: space,
+      );
+    });
 
 final ttsGatewayProvider = Provider.family<gateway.TtsSynthesizer, SpaceId>((
   ref,

@@ -1,3 +1,7 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,27 +12,48 @@ import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/llm_connection_tester.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/llm_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_model_catalog.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provider_settings_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../support/fakes.dart';
 import '../../../support/local_ai_fakes.dart';
 
 late app_db.AppDatabase db;
 late LlmProviderRepository repo;
 late LlmProviderKeyStore keyStore;
 late MimoKeyStore voiceKeyStore;
+late FishTtsKeyStore fishKeyStore;
+late FishTtsSettingsRepository fishSettingsRepository;
 late MemorySecureValueStore secure;
 late ProviderContainer container;
 late RecordingConnectionTester connectionTester;
 late RecordingModelCatalog modelCatalog;
 
-Future<void> pumpSettings(WidgetTester tester, {String? voiceKey}) async {
+// MPEG-1 Layer III, 128 kbps, 44.1 kHz, no padding.
+final Uint8List _validFishMp3Frame = Uint8List(417)
+  ..setRange(0, 4, [0xff, 0xfb, 0x90, 0x64]);
+
+Future<void> pumpSettings(
+  WidgetTester tester, {
+  String? voiceKey,
+  String? fishKey,
+  FishTtsSettings? fishSettings,
+  RecordingAdapter? fishAdapter,
+  GoRouter? router,
+  bool seedFishSession = false,
+  bool failFishKeyDelete = false,
+}) async {
   // The editor sheet is taller than a phone screen, so the tests run on a tall
   // surface and keep every field hit-testable.
   tester.view.physicalSize = const Size(900, 1600);
@@ -44,8 +69,20 @@ Future<void> pumpSettings(WidgetTester tester, {String? voiceKey}) async {
   repo = LlmProviderRepository(db, now: () => DateTime.utc(2026, 10, 24, 12));
   keyStore = LlmProviderKeyStore(secure);
   voiceKeyStore = MimoKeyStore(secure);
+  fishKeyStore = FishTtsKeyStore(secure);
+  fishSettingsRepository = FishTtsSettingsRepository(db);
   if (voiceKey != null) {
     await voiceKeyStore.write(SpaceId.guest(), voiceKey);
+  }
+  if (fishKey != null) {
+    await fishKeyStore.write(SpaceId.guest(), fishKey);
+  }
+  secure.failDeletes = failFishKeyDelete;
+  if (fishSettings != null) {
+    await fishSettingsRepository.save(SpaceId.guest(), fishSettings);
+  }
+  if (seedFishSession) {
+    await _seedFishSession();
   }
   connectionTester = RecordingConnectionTester();
   modelCatalog = RecordingModelCatalog();
@@ -55,17 +92,22 @@ Future<void> pumpSettings(WidgetTester tester, {String? voiceKey}) async {
       secureValueStoreProvider.overrideWithValue(secure),
       llmConnectionTesterProvider.overrideWithValue(connectionTester),
       llmModelCatalogProvider.overrideWithValue(modelCatalog),
+      audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
+      if (fishAdapter != null)
+        fishTtsClientProvider.overrideWithValue(
+          FishTtsClient(testDio(fishAdapter)),
+        ),
     ],
   );
   addTearDown(container.dispose);
 
+  final home = LlmProviderSettingsScreen(space: SpaceId.guest());
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
-      child: MaterialApp(
-        theme: buildAppTheme(),
-        home: LlmProviderSettingsScreen(space: SpaceId.guest()),
-      ),
+      child: router == null
+          ? MaterialApp(theme: buildAppTheme(), home: home)
+          : MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
     ),
   );
   await tester.pumpAndSettle();
@@ -201,6 +243,33 @@ Future<void> _openVoiceTab(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _openFishModelMenu(WidgetTester tester) async {
+  final field = find.byKey(const Key('fish-model'));
+  await tester.ensureVisible(field);
+  await tester.tap(field);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _seedFishSession() async {
+  final now = DateTime.utc(2026, 12, 3);
+  await db
+      .into(db.chatSessions)
+      .insert(
+        app_db.ChatSessionsCompanion.insert(
+          id: 'fish-session',
+          spaceId: SpaceId.guest().value,
+          title: 'Fish session',
+          mode: 'general',
+          voiceSnapshotJson: '{}',
+          autoPlay: false,
+          status: 'active',
+          createdAt: now,
+          updatedAt: now,
+          ttsProvider: const Value('fish'),
+        ),
+      );
+}
+
 void main() {
   testWidgets('text tab shows model profiles and add action', (tester) async {
     await pumpSettings(tester);
@@ -216,6 +285,272 @@ void main() {
 
     expect(find.byKey(const Key('voice-api-key')), findsOneWidget);
     expect(find.byKey(const Key('voice-save')), findsOneWidget);
+  });
+
+  testWidgets('fish settings show key reference and model fields', (
+    tester,
+  ) async {
+    await pumpSettings(tester);
+    await _openVoiceTab(tester);
+
+    expect(find.byKey(const Key('fish-api-key')), findsOneWidget);
+    expect(find.byKey(const Key('fish-reference-id')), findsOneWidget);
+    expect(find.byKey(const Key('fish-model')), findsOneWidget);
+    expect(find.byKey(const Key('fish-save-key')), findsOneWidget);
+    expect(find.byKey(const Key('fish-save-config')), findsOneWidget);
+    expect(find.textContaining('每个对话单独选择'), findsOneWidget);
+    expect(find.byKey(const Key('tts-default-provider')), findsNothing);
+  });
+
+  testWidgets('fish model menu offers six models and no s1', (tester) async {
+    await pumpSettings(tester);
+    await _openVoiceTab(tester);
+    await _openFishModelMenu(tester);
+
+    for (final model in const [
+      's3-pro',
+      's3-pro-free',
+      's2.1-pro',
+      's2.1-pro-free',
+      's2-pro',
+      'drama-3',
+    ]) {
+      expect(
+        find.byKey(Key('fish-model-option-$model')),
+        findsWidgets,
+        reason: model,
+      );
+    }
+    expect(find.byKey(const Key('fish-model-option-s1')), findsNothing);
+    expect(find.textContaining('S1'), findsNothing);
+  });
+
+  testWidgets('fish defaults to s3-pro when unconfigured', (tester) async {
+    await pumpSettings(tester);
+    await _openVoiceTab(tester);
+
+    expect(
+      tester
+          .widget<DropdownButtonFormField<FishTtsModel>>(
+            find.byKey(const Key('fish-model')),
+          )
+          .initialValue,
+      FishTtsModel.s3Pro,
+    );
+    expect(find.text('S3 Pro · 付费'), findsOneWidget);
+  });
+
+  testWidgets('fish preview is optional and disabled before configuration', (
+    tester,
+  ) async {
+    final adapter = RecordingAdapter(
+      (_) async => ResponseBody.fromBytes(
+        _validFishMp3Frame,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['audio/mpeg'],
+        },
+      ),
+    );
+    await pumpSettings(tester, fishAdapter: adapter);
+    await _openVoiceTab(tester);
+
+    final preview = find.byKey(const Key('fish-preview'));
+    await tester.ensureVisible(preview);
+    expect(tester.widget<OutlinedButton>(preview).onPressed, isNull);
+    expect(adapter.requests, isEmpty);
+    expect(find.text('试听成功'), findsNothing);
+  });
+
+  testWidgets('fish preview uses saved key model reference and fixed text', (
+    tester,
+  ) async {
+    final adapter = RecordingAdapter(
+      (_) async => ResponseBody.fromBytes(
+        _validFishMp3Frame,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['audio/mpeg'],
+        },
+      ),
+    );
+    await pumpSettings(
+      tester,
+      fishKey: 'fish-secret',
+      fishSettings: const FishTtsSettings(
+        referenceId: 'voice-ref',
+        model: FishTtsModel.s2Pro,
+      ),
+      fishAdapter: adapter,
+    );
+    await _openVoiceTab(tester);
+
+    final preview = find.byKey(const Key('fish-preview'));
+    await tester.ensureVisible(preview);
+    await tester.pumpAndSettle();
+    final beforePreview = container.read(
+      fishTtsSettingsControllerProvider(SpaceId.guest()),
+    );
+    expect(beforePreview.keyConfigured, isTrue);
+    expect(beforePreview.referenceId, 'voice-ref');
+    final previewButton = tester.widget<OutlinedButton>(preview);
+    expect(previewButton.onPressed, isNotNull);
+    await tester.runAsync(() async {
+      previewButton.onPressed!();
+      for (var i = 0; i < 200; i++) {
+        final state = container.read(
+          fishTtsSettingsControllerProvider(SpaceId.guest()),
+        );
+        if (!state.previewing) {
+          return;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    });
+    await tester.pump();
+
+    final afterPreview = container.read(
+      fishTtsSettingsControllerProvider(SpaceId.guest()),
+    );
+    expect(afterPreview.errorMessage, isNull);
+    expect(afterPreview.previewSucceeded, isTrue);
+    expect(adapter.requests, hasLength(1));
+    expect(adapter.lastOptions.headers['model'], 's2-pro');
+    expect(adapter.lastOptions.data['reference_id'], 'voice-ref');
+    expect(adapter.lastOptions.data['text'], '你好，这是我的声音。');
+    expect(find.text('试听成功'), findsOneWidget);
+    expect(visibleText(tester), isNot(contains('fish-secret')));
+  });
+
+  testWidgets('fish key save masks the stored key', (tester) async {
+    await pumpSettings(tester);
+    await _openVoiceTab(tester);
+
+    final keyField = find.byKey(const Key('fish-api-key'));
+    final save = find.byKey(const Key('fish-save-key'));
+    await tester.ensureVisible(keyField);
+    await tester.enterText(keyField, 'fish-secret');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(await fishKeyStore.read(SpaceId.guest()), 'fish-secret');
+    expect(tester.widget<TextField>(keyField).controller?.text, '••••••••••••');
+    expect(visibleText(tester), isNot(contains('fish-secret')));
+    expect(find.byKey(const Key('fish-clear-key')), findsOneWidget);
+  });
+
+  testWidgets('fish config save confirms when Fish sessions exist', (
+    tester,
+  ) async {
+    await pumpSettings(
+      tester,
+      fishKey: 'fish-secret',
+      fishSettings: const FishTtsSettings(
+        referenceId: 'old-ref',
+        model: FishTtsModel.s3Pro,
+      ),
+      seedFishSession: true,
+    );
+    await _openVoiceTab(tester);
+
+    final reference = find.byKey(const Key('fish-reference-id'));
+    final save = find.byKey(const Key('fish-save-config'));
+    await tester.ensureVisible(reference);
+    await tester.enterText(reference, 'new-ref');
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.textContaining('已有 Fish 对话保留其配置快照'), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, '保存'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final saved = await fishSettingsRepository.read(SpaceId.guest());
+    expect(saved?.referenceId, 'new-ref');
+    expect(saved?.model, FishTtsModel.s3Pro);
+  });
+
+  testWidgets('fish clear key asks for confirmation', (tester) async {
+    await pumpSettings(tester, fishKey: 'fish-secret');
+    await _openVoiceTab(tester);
+
+    final clear = find.byKey(const Key('fish-clear-key'));
+    await tester.ensureVisible(clear);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.textContaining('清除 Fish Audio API Key'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '清除'));
+    await tester.pumpAndSettle();
+
+    expect(await fishKeyStore.read(SpaceId.guest()), isNull);
+    expect(find.byKey(const Key('fish-clear-key')), findsNothing);
+  });
+
+  testWidgets('fish failed key clear keeps the stored mask', (tester) async {
+    await pumpSettings(tester, fishKey: 'fish-secret', failFishKeyDelete: true);
+    await _openVoiceTab(tester);
+
+    final clear = find.byKey(const Key('fish-clear-key'));
+    await tester.ensureVisible(clear);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.widgetWithText(FilledButton, '清除'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(await fishKeyStore.read(SpaceId.guest()), 'fish-secret');
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('fish-api-key')))
+          .controller
+          ?.text,
+      '••••••••••••',
+    );
+    expect(find.textContaining('清除失败'), findsOneWidget);
+  });
+
+  testWidgets('mimo section opens conversation role management', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      initialLocation: '/local-ai/settings',
+      routes: [
+        GoRoute(
+          path: '/local-ai/settings',
+          builder: (_, __) => LlmProviderSettingsScreen(space: SpaceId.guest()),
+        ),
+        GoRoute(
+          path: '/local-ai/conversation-roles',
+          builder: (_, __) =>
+              const Scaffold(body: Text('/local-ai/conversation-roles')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await pumpSettings(tester, router: router);
+    await _openVoiceTab(tester);
+
+    final roleManagement = find.byKey(
+      const Key('voice-conversation-role-management'),
+    );
+    await tester.ensureVisible(roleManagement);
+    await tester.tap(roleManagement);
+    await tester.pumpAndSettle();
+
+    expect(find.text('/local-ai/conversation-roles'), findsOneWidget);
   });
 
   testWidgets('voice key draft survives tab switching', (tester) async {

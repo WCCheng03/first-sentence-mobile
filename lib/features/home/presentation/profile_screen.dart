@@ -47,12 +47,6 @@ class ProfileScreen extends ConsumerWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               _Entry(
-                icon: Icons.record_voice_over_outlined,
-                label: '对话角色',
-                onTap: () => context.push('/local-ai/voice'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _Entry(
                 icon: Icons.key_outlined,
                 label: 'AI 服务设置',
                 onTap: () => context.push('/local-ai/settings'),
