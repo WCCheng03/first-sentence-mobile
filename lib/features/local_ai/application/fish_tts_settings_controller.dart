@@ -88,7 +88,7 @@ class FishTtsSettingsController extends StateNotifier<FishTtsSettingsState> {
   static const String _keySaveFailedMessage = 'Fish Audio API Key 保存失败，请稍后重试';
   static const String _keyClearFailedMessage = 'Fish Audio API Key 清除失败，请稍后重试';
   static const String _previewNotConfiguredMessage =
-      '请先保存 Fish Audio API Key 和 reference_id';
+      '请先保存 Fish Audio API Key 并填写有效 reference_id';
   static const String _previewFailedMessage = 'Fish Audio 试听失败，请稍后重试';
 
   final FishTtsSettingsRepository _repository;
@@ -223,13 +223,15 @@ class FishTtsSettingsController extends StateNotifier<FishTtsSettingsState> {
   }
 
   Future<void> preview({
-    required FishTtsModel model,
-    required String referenceId,
+    FishTtsModel? modelDraft,
+    String? referenceIdDraft,
   }) async {
     if (_operationInFlight || state.loading) {
       return;
     }
-    final normalizedReferenceId = referenceId.trim();
+    final model = modelDraft ?? state.model;
+    final normalizedReferenceId = (referenceIdDraft ?? state.referenceId)
+        .trim();
     if (!_isValidReferenceId(normalizedReferenceId) || !state.keyConfigured) {
       _setError(_previewNotConfiguredMessage);
       return;
@@ -269,6 +271,16 @@ class FishTtsSettingsController extends StateNotifier<FishTtsSettingsState> {
     } finally {
       _operationInFlight = false;
     }
+  }
+
+  void clearPreviewResult() {
+    if (_disposed || state.previewing) {
+      return;
+    }
+    if (!state.previewSucceeded && state.errorMessage == null) {
+      return;
+    }
+    state = state.copyWith(previewSucceeded: false, errorMessage: null);
   }
 
   Future<FishTtsSettingsState> _readSnapshot() async {

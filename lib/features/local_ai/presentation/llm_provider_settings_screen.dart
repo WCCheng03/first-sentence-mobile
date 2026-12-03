@@ -788,7 +788,10 @@ class _LlmProviderSettingsScreenState
                 enabled: !busy,
                 autocorrect: false,
                 enableSuggestions: false,
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) {
+                  _fishController.clearPreviewResult();
+                  setState(() {});
+                },
                 decoration: const InputDecoration(
                   labelText: 'reference_id *',
                   hintText: '输入 Fish Audio voice reference_id',
@@ -815,6 +818,7 @@ class _LlmProviderSettingsScreenState
                           return;
                         }
                         setState(() => _fishModel = model);
+                        _fishController.clearPreviewResult();
                       },
               ),
               const SizedBox(height: AppSpacing.md),
@@ -835,8 +839,8 @@ class _LlmProviderSettingsScreenState
                               _fishReferenceController.text.trim().isEmpty
                           ? null
                           : () => _fishController.preview(
-                              model: _fishModel,
-                              referenceId: _fishReferenceController.text,
+                              modelDraft: _fishModel,
+                              referenceIdDraft: _fishReferenceController.text,
                             ),
                       icon: fishState.previewing
                           ? const SizedBox.square(
@@ -853,7 +857,7 @@ class _LlmProviderSettingsScreenState
                   _fishReferenceController.text.trim().isEmpty) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  '保存 API Key 和 reference_id 后可试听',
+                  '试听使用当前草稿中的模型和 reference_id，以及已保存的 API Key。',
                   style: AppType.caption.copyWith(color: tokens.inkSoft),
                 ),
               ],
