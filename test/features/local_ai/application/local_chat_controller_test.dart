@@ -166,6 +166,39 @@ final class _GatedSessionRepository extends LocalSessionRepository {
   }
 }
 
+final class _GatedSynthesizingRepository extends LocalSessionRepository {
+  _GatedSynthesizingRepository(super.database, super.files, super.assets);
+
+  final Completer<void> synthesizingStarted = Completer<void>();
+  final Completer<void> releaseSynthesizing = Completer<void>();
+  bool _gated = false;
+
+  @override
+  Future<LocalAudioSegment?> updateAudioSegment({
+    required SpaceId space,
+    required String segmentId,
+    required LocalAudioStatus status,
+    String? relativePath,
+    String? errorCode,
+    String? errorMessage,
+  }) async {
+    final updated = await super.updateAudioSegment(
+      space: space,
+      segmentId: segmentId,
+      status: status,
+      relativePath: relativePath,
+      errorCode: errorCode,
+      errorMessage: errorMessage,
+    );
+    if (status == LocalAudioStatus.synthesizing && !_gated) {
+      _gated = true;
+      synthesizingStarted.complete();
+      await releaseSynthesizing.future;
+    }
+    return updated;
+  }
+}
+
 final class _FailingAudioSegmentRepository extends LocalSessionRepository {
   _FailingAudioSegmentRepository(super.database, super.files, super.assets);
 
@@ -1345,6 +1378,141 @@ void main() {
       expect(reloaded.single.status, LocalAudioStatus.failed);
       expect(reloaded.single.errorCode, LocalAiFailureCode.cancelled.name);
       expect(reloaded.single.relativePath, isNull);
+    },
+  );
+
+  test(
+    'dispose during synthesizing transition finalizes the leased segment',
+    () async {
+      await fixture.sessions.setAutoPlay(
+        SpaceId.guest(),
+        fixture.session.id,
+        false,
+      );
+      final repository = _GatedSynthesizingRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+      );
+      final llm = ControllableLlmClient();
+      final tts = FakeGatewayTtsSynthesizer(const []);
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        sessions: repository,
+        llm: llm,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: tts,
+          assets: fixture.assets,
+          files: fixture.files,
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(RecordingAudioOutput()),
+        playbackQueue: AudioPlaybackQueue(RecordingAudioOutput()),
+      );
+      await controller.load();
+
+      final sending = controller.send('Say hello.');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await repository.synthesizingStarted.future;
+      final assistant = controller.state.messages.last;
+
+      final beforeDispose = await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      );
+      expect(beforeDispose.single.status, LocalAudioStatus.synthesizing);
+
+      controller.dispose();
+      repository.releaseSynthesizing.complete();
+      await sending;
+
+      final reloaded = await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      );
+      expect(reloaded.single.status, LocalAudioStatus.failed);
+      expect(reloaded.single.errorCode, LocalAiFailureCode.cancelled.name);
+      expect(tts.calls, 0);
+    },
+  );
+
+  test(
+    'disposed synthesizing attempt cannot clobber a newer ready lease',
+    () async {
+      await fixture.sessions.setAutoPlay(
+        SpaceId.guest(),
+        fixture.session.id,
+        false,
+      );
+      final repository = _GatedSynthesizingRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+      );
+      final llm = ControllableLlmClient();
+      final controller = LocalChatController(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        sessions: repository,
+        llm: llm,
+        audioService: SegmentAudioService(
+          space: SpaceId.guest(),
+          tts: FakeGatewayTtsSynthesizer(const []),
+          assets: fixture.assets,
+          files: fixture.files,
+        ),
+        files: fixture.files,
+        incrementalPlayback: IncrementalPlaybackQueue(RecordingAudioOutput()),
+        playbackQueue: AudioPlaybackQueue(RecordingAudioOutput()),
+      );
+      await controller.load();
+
+      final sending = controller.send('Say hello.');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await repository.synthesizingStarted.future;
+      final assistant = controller.state.messages.last;
+      final segment = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+
+      controller.dispose();
+
+      final newerLease = await fixture.sessions.updateAudioSegment(
+        space: SpaceId.guest(),
+        segmentId: segment.id,
+        status: LocalAudioStatus.synthesizing,
+      );
+      final newerPath = await fixture.files.writeAudioSegment(
+        space: SpaceId.guest(),
+        sessionId: fixture.session.id,
+        messageId: assistant.id,
+        seq: segment.seq,
+        bytes: Uint8List.fromList([9, 8, 7]),
+      );
+      final finalized = await fixture.sessions.finalizeAudioSegmentIfCurrent(
+        space: SpaceId.guest(),
+        segmentId: segment.id,
+        expectedUpdatedAt: newerLease!.updatedAt,
+        status: LocalAudioStatus.ready,
+        relativePath: newerPath,
+      );
+      expect(finalized, isTrue);
+
+      repository.releaseSynthesizing.complete();
+      await sending;
+
+      final reloaded = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+      expect(reloaded.status, LocalAudioStatus.ready);
+      expect(reloaded.relativePath, newerPath);
+      expect(reloaded.errorCode, isNull);
     },
   );
 

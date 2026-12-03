@@ -339,6 +339,10 @@ class LocalChatSpeechCoordinator {
     if (synthesizing == null) {
       return;
     }
+    if (!isCurrent(operation) || cancelToken()?.isCancelled == true) {
+      await _persistCancelledSynthesis(synthesizing);
+      return;
+    }
     replaceStateAudio(synthesizing);
 
     try {
