@@ -55,6 +55,19 @@ Future<void> _waitUntil(bool Function() predicate, {int attempts = 400}) async {
   fail('condition was not reached');
 }
 
+Future<void> _chooseMimoDefaultRole(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('下一步'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.textContaining('默认语伴').last);
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('下一步'));
+  await tester.pumpAndSettle();
+}
+
+const TtsExecutionContext _mimoContext = TtsExecutionContext.mimo();
+
 const _flowEnPack = LearningPack(
   id: 'flow.en',
   version: 1,
@@ -332,7 +345,10 @@ void main() {
     );
     addTearDown(home.dispose);
     await home.load();
-    final sessionId = await home.createGeneralChat();
+    final sessionId = await home.createGeneralChat(
+      ttsContext: _mimoContext,
+      roleId: (await defaultRoleResolution(SpaceId.guest())).role.id,
+    );
 
     final llm = ControllableLlmClient();
     final tts = FakeGatewayTtsSynthesizer([
@@ -408,7 +424,10 @@ void main() {
     );
     addTearDown(home.dispose);
     await home.load();
-    final sessionId = await home.createGeneralChat();
+    final sessionId = await home.createGeneralChat(
+      ttsContext: _mimoContext,
+      roleId: (await defaultRoleResolution(SpaceId.guest())).role.id,
+    );
     final llm = ThrowingLlmClient(
       const LlmException(LlmFailureKind.configuration),
     );
@@ -452,7 +471,10 @@ void main() {
     );
     addTearDown(home.dispose);
     await home.load();
-    final sessionId = await home.createGeneralChat();
+    final sessionId = await home.createGeneralChat(
+      ttsContext: _mimoContext,
+      roleId: (await defaultRoleResolution(SpaceId.guest())).role.id,
+    );
 
     final llm = ControllableLlmClient();
     final tts = FakeGatewayTtsSynthesizer([
@@ -655,7 +677,10 @@ void main() {
       );
       addTearDown(home.dispose);
       await home.load();
-      final sessionId = await home.createGeneralChat();
+      final sessionId = await home.createGeneralChat(
+        ttsContext: _mimoContext,
+        roleId: (await defaultRoleResolution(SpaceId.guest())).role.id,
+      );
       final llm = ControllableLlmClient();
       final chat = LocalChatController(
         space: SpaceId.guest(),
@@ -919,9 +944,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('ai-home-start-new')));
       await tester.pumpAndSettle();
-      expect(find.text('这次和谁聊？'), findsOneWidget);
-      await tester.tap(find.text('下一步'));
-      await tester.pumpAndSettle();
+      expect(find.text('选择语音服务'), findsOneWidget);
+      await _chooseMimoDefaultRole(tester);
       await tester.tap(find.text('结构化聊天'));
       await tester.pumpAndSettle();
       expect(find.text('下一步'), findsNothing);
@@ -1121,8 +1145,8 @@ void main() {
 
       await tester.tap(find.byKey(const Key('ai-home-start-new')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('下一步'));
-      await tester.pumpAndSettle();
+      expect(find.text('选择语音服务'), findsOneWidget);
+      await _chooseMimoDefaultRole(tester);
       await tester.tap(find.text('普通聊天'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('new-conversation-start-chat')));

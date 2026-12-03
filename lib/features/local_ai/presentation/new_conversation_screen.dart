@@ -7,18 +7,23 @@ import '../../../core/ui/app_card.dart';
 import '../../../core/ui/state_views.dart';
 import '../../../core/theme.dart';
 import '../application/conversation_role_library_controller.dart';
+import '../application/fish_tts_settings_controller.dart';
 import '../application/local_ai_home_controller.dart';
 import '../application/local_ai_providers.dart';
 import '../domain/conversation_role.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_provider.dart';
 import 'widgets/structured_chat_form.dart';
 import 'widgets/voice_summary_card.dart' show voiceSourceLabel;
 
 /// How the user wants to talk after picking a role.
 enum _ChatModeChoice { general, structured }
 
-/// Role-first creation flow: pick a role and a mode. General chat starts
-/// immediately; structured chat expands its form inline.
+enum _NewConversationStep { provider, role, mode }
+
+/// Provider-first creation flow: pick MiMo or Fish, then a role only for MiMo,
+/// then a mode. General chat starts immediately; structured chat expands its
+/// form inline.
 class NewConversationScreen extends ConsumerStatefulWidget {
   const NewConversationScreen({super.key, this.space});
 
@@ -30,13 +35,18 @@ class NewConversationScreen extends ConsumerStatefulWidget {
 }
 
 class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
+  static const String _fishConfigurationMessage =
+      '请先保存 Fish Audio API Key、reference_id 和模型';
+
   late final SpaceId _space;
   late final StructuredChatFormController _structuredFormController;
-  int _step = 0;
+  _NewConversationStep _step = _NewConversationStep.provider;
+  TtsProviderKind? _selectedProvider;
   String? _selectedRoleId;
   _ChatModeChoice? _mode;
   bool _creatingGeneral = false;
   bool _startingStructured = false;
+  String? _providerError;
 
   @override
   void initState() {
@@ -49,12 +59,22 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         ref
             .read(conversationRoleLibraryControllerProvider(_space).notifier)
             .load();
+        ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
       }
     });
   }
 
   ConversationRoleLibraryState get _roleState =>
       ref.watch(conversationRoleLibraryControllerProvider(_space));
+
+  FishTtsSettingsState get _fishState =>
+      ref.watch(fishTtsSettingsControllerProvider(_space));
+
+  bool get _fishConfigured =>
+      !_fishState.loading &&
+      !_fishState.busy &&
+      _fishState.keyConfigured &&
+      _fishState.referenceId.trim().isNotEmpty;
 
   void _onStructuredFormChanged() {
     if (mounted) {
@@ -70,16 +90,25 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     super.dispose();
   }
 
-  /// The picked role, falling back to the guaranteed default only while
-  /// nothing (or nothing valid) is picked. Picking a role never writes the
-  /// stored default back to the repository.
+  /// Creation never falls back to the stored default role.
   String? get _selectedId {
     final state = _roleState;
     final picked = _selectedRoleId;
     if (picked != null && state.roles.any((role) => role.id == picked)) {
       return picked;
     }
-    return state.defaultRole?.id;
+    return null;
+  }
+
+  TtsExecutionContext? get _executionContext {
+    return switch (_selectedProvider) {
+      TtsProviderKind.mimo => const TtsExecutionContext.mimo(),
+      TtsProviderKind.fish when _fishConfigured => TtsExecutionContext.fish(
+        model: _fishState.model,
+        referenceId: _fishState.referenceId.trim(),
+      ),
+      TtsProviderKind.fish || null => null,
+    };
   }
 
   List<ConversationRole> get _entries {
@@ -92,14 +121,23 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Future<void> _createGeneral() async {
-    if (_creatingGeneral) {
+    final executionContext = _executionContext;
+    if (_creatingGeneral || executionContext == null) {
+      if (executionContext == null && mounted) {
+        setState(() => _providerError = _fishConfigurationMessage);
+      }
       return;
     }
     setState(() => _creatingGeneral = true);
     try {
       final id = await ref
           .read(localAiHomeControllerProvider(_space).notifier)
-          .createGeneralChat(roleId: _selectedId);
+          .createGeneralChat(
+            ttsContext: executionContext,
+            roleId: _selectedProvider == TtsProviderKind.mimo
+                ? _selectedId
+                : null,
+          );
       if (!mounted) {
         return;
       }
@@ -122,6 +160,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Future<void> _createStructured(StructuredChatDraft draft) async {
+    final ttsContext = _executionContext;
+    if (ttsContext == null) {
+      if (mounted) {
+        setState(() => _providerError = _fishConfigurationMessage);
+      }
+      return;
+    }
     // The controller only raises designingScene after an awaited role
     // resolution, so a fast double tap needs a synchronous guard here.
     if (_startingStructured) {
@@ -131,7 +176,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     try {
       final id = await ref
           .read(localAiHomeControllerProvider(_space).notifier)
-          .createStructuredChat(draft, roleId: _selectedId);
+          .createStructuredChat(
+            draft,
+            ttsContext: ttsContext,
+            roleId: _selectedProvider == TtsProviderKind.mimo
+                ? _selectedId
+                : null,
+          );
       if (!mounted) {
         return;
       }
@@ -159,11 +210,50 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         .showSnackBar(SnackBar(content: Text(message)));
   }
 
+  void _selectProvider(TtsProviderKind provider) {
+    if (_selectedProvider == provider) {
+      return;
+    }
+    setState(() {
+      _selectedProvider = provider;
+      _selectedRoleId = null;
+      _mode = null;
+      _providerError = null;
+    });
+  }
+
+  void _advanceFromProvider() {
+    final provider = _selectedProvider;
+    if (provider == null) {
+      return;
+    }
+    setState(() {
+      _providerError = null;
+      _step = provider == TtsProviderKind.mimo
+          ? _NewConversationStep.role
+          : _NewConversationStep.mode;
+    });
+  }
+
+  Future<void> _openFishSettings() async {
+    await context.push('/local-ai/settings');
+    if (!mounted) {
+      return;
+    }
+    await ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
+    if (mounted) {
+      setState(() => _providerError = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final state = _roleState;
     final readiness = ref.watch(llmTextReadinessProvider(_space));
+    // Keep the auto-dispose Fish settings controller alive while the flow is
+    // open, including the initial provider step before Fish is selected.
+    ref.watch(fishTtsSettingsControllerProvider(_space));
     ref.listen<int>(appDataRevisionProvider, (previous, next) {
       if (previous == null || previous == next) {
         return;
@@ -196,20 +286,21 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     if (readiness.valueOrNull != LlmTextReadiness.ready) {
       return _ModelRequiredView(onOpenSettings: _openSettings);
     }
-    if (state.loading) {
-      return const LoadingView(message: '正在加载数据…');
-    }
-    if (state.roles.isEmpty && state.errorMessage != null) {
-      return _LoadErrorView(
-        message: state.errorMessage!,
-        onRetry: () => ref
-            .read(conversationRoleLibraryControllerProvider(_space).notifier)
-            .load(),
-      );
-    }
     return switch (_step) {
-      0 => _buildRoleStep(tokens),
-      _ => _buildModeStep(tokens),
+      _NewConversationStep.provider => _buildProviderStep(tokens),
+      _NewConversationStep.role when state.loading => const LoadingView(
+        message: '正在加载数据…',
+      ),
+      _NewConversationStep.role
+          when state.roles.isEmpty && state.errorMessage != null =>
+        _LoadErrorView(
+          message: state.errorMessage!,
+          onRetry: () => ref
+              .read(conversationRoleLibraryControllerProvider(_space).notifier)
+              .load(),
+        ),
+      _NewConversationStep.role => _buildRoleStep(tokens),
+      _NewConversationStep.mode => _buildModeStep(tokens),
     };
   }
 
@@ -219,6 +310,135 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       return;
     }
     ref.invalidate(llmTextReadinessProvider(_space));
+  }
+
+  Widget _buildProviderStep(AppTokens tokens) {
+    return Column(
+      children: [
+        Expanded(
+          child: RadioGroup<TtsProviderKind>(
+            groupValue: _selectedProvider,
+            onChanged: (provider) {
+              if (provider != null) {
+                _selectProvider(provider);
+              }
+            },
+            child: ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                Text(
+                  '选择语音服务',
+                  style: AppType.headline.copyWith(color: tokens.ink),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  '每个新对话会固定使用这里选择的服务。',
+                  style: AppType.body.copyWith(color: tokens.inkSoft),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _ProviderOptionCard(
+                  key: const Key('new-conversation-provider-mimo'),
+                  provider: TtsProviderKind.mimo,
+                  title: 'MiMo',
+                  subtitle: '使用对话角色和 MiMo 语音。',
+                  selected: _selectedProvider == TtsProviderKind.mimo,
+                  onSelect: () => _selectProvider(TtsProviderKind.mimo),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                _ProviderOptionCard(
+                  key: const Key('new-conversation-provider-fish'),
+                  provider: TtsProviderKind.fish,
+                  title: 'Fish Audio',
+                  subtitle: '使用已保存的 Fish 声音，不使用对话角色。',
+                  selected: _selectedProvider == TtsProviderKind.fish,
+                  onSelect: () => _selectProvider(TtsProviderKind.fish),
+                ),
+                if (_selectedProvider == TtsProviderKind.fish) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  _buildFishConfiguration(tokens),
+                ],
+                if (_providerError case final error?) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    error,
+                    key: const Key('new-conversation-provider-error'),
+                    style: AppType.body.copyWith(color: tokens.redText),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        _StepActions(
+          onBack: null,
+          nextEnabled: _selectedProvider != null,
+          onNext: _advanceFromProvider,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFishConfiguration(AppTokens tokens) {
+    if (_fishState.loading) {
+      return AppCard(
+        key: const Key('new-conversation-fish-loading'),
+        child: Text(
+          '正在读取 Fish 配置…',
+          style: AppType.body.copyWith(color: tokens.inkSoft),
+        ),
+      );
+    }
+    if (_fishConfigured) {
+      return AppCard(
+        key: const Key('new-conversation-fish-configured'),
+        spineColor: tokens.green,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Fish 配置已就绪',
+              style: AppType.body.copyWith(
+                color: tokens.ink,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '${_fishState.model.label} · ${_fishState.referenceId}',
+              style: AppType.body.copyWith(color: tokens.inkSoft),
+            ),
+          ],
+        ),
+      );
+    }
+    return AppCard(
+      key: const Key('new-conversation-fish-not-configured'),
+      spineColor: tokens.amber,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Fish 尚未配置完整',
+            style: AppType.body.copyWith(
+              color: tokens.ink,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            _fishConfigurationMessage,
+            style: AppType.body.copyWith(color: tokens.inkSoft),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          OutlinedButton.icon(
+            key: const Key('new-conversation-fish-settings'),
+            onPressed: _openFishSettings,
+            icon: const Icon(Icons.tune_outlined),
+            label: const Text('去配置 Fish'),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildRoleStep(AppTokens tokens) {
@@ -232,6 +452,16 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             child: ListView(
               padding: const EdgeInsets.all(AppSpacing.lg),
               children: [
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: const Key('new-conversation-role-manage'),
+                    onPressed: () =>
+                        context.push('/local-ai/conversation-roles'),
+                    icon: const Icon(Icons.manage_accounts_outlined),
+                    label: const Text('管理角色'),
+                  ),
+                ),
                 Text(
                   '这次和谁聊？',
                   style: AppType.headline.copyWith(color: tokens.ink),
@@ -252,9 +482,14 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           ),
         ),
         _StepActions(
-          onBack: null,
+          onBack: () => setState(() {
+            _step = _NewConversationStep.provider;
+            _mode = null;
+          }),
           nextEnabled: selectedId != null,
-          onNext: () => setState(() => _step = 1),
+          onNext: () => setState(() {
+            _step = _NewConversationStep.mode;
+          }),
         ),
       ],
     );
@@ -265,7 +500,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         .watch(localAiHomeControllerProvider(_space))
         .designingScene;
     final structured = _mode == _ChatModeChoice.structured;
-    final busy = designingScene || _startingStructured;
+    final busy = designingScene || _startingStructured || _creatingGeneral;
+    final fishReady =
+        _selectedProvider != TtsProviderKind.fish || _fishConfigured;
     return Column(
       children: [
         Expanded(
@@ -278,6 +515,19 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   '选择聊天方式',
                   style: AppType.headline.copyWith(color: tokens.ink),
                 ),
+                if (_selectedProvider == TtsProviderKind.fish &&
+                    !_fishConfigured) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  _buildFishConfiguration(tokens),
+                ],
+                if (_providerError case final error?) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    error,
+                    key: const Key('new-conversation-provider-error'),
+                    style: AppType.body.copyWith(color: tokens.redText),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.md),
                 _ModeOptionCard(
                   key: const Key('new-conversation-mode-general'),
@@ -329,13 +579,16 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           onBack: busy
               ? null
               : () => setState(() {
-                  _step = 0;
+                  _step = _selectedProvider == TtsProviderKind.mimo
+                      ? _NewConversationStep.role
+                      : _NewConversationStep.provider;
                   _mode = null;
                 }),
           nextKey: const Key('new-conversation-start-chat'),
           nextLabel: '开始聊天',
           nextEnabled:
               !busy &&
+              fishReady &&
               (_mode == _ChatModeChoice.general ||
                   (structured && _structuredFormController.canStart)),
           onNext: switch (_mode) {
@@ -347,6 +600,51 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           },
         ),
       ],
+    );
+  }
+}
+
+class _ProviderOptionCard extends StatelessWidget {
+  const _ProviderOptionCard({
+    super.key,
+    required this.provider,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final TtsProviderKind provider;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return AppCard(
+      backgroundColor: selected ? tokens.primary.withValues(alpha: 0.08) : null,
+      borderColor: selected ? tokens.primary : null,
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        onTap: onSelect,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
+        leading: Icon(
+          provider == TtsProviderKind.mimo
+              ? Icons.record_voice_over_outlined
+              : Icons.graphic_eq,
+          color: selected ? tokens.primary : tokens.inkSoft,
+        ),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: Radio<TtsProviderKind>(
+          key: Key('new-conversation-provider-radio-${provider.name}'),
+          value: provider,
+        ),
+      ),
     );
   }
 }

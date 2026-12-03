@@ -27,6 +27,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_ai_home_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/new_conversation_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/structured_chat_form.dart';
@@ -97,6 +98,8 @@ const StructuredChatScene _scene = StructuredChatScene(
   goal: '练习点单、询问饮品和确认价格。',
   openingParty: StructuredChatOpeningParty.assistant,
 );
+
+const TtsExecutionContext _mimo = TtsExecutionContext.mimo();
 
 const _enPack = LearningPack(
   id: 'structured.en',
@@ -455,6 +458,7 @@ void main() {
   late LocalSessionRepository sessions;
   late _StubDesigner designer;
   late LocalAiHomeController controller;
+  late ConversationRole defaultRole;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('local-home-screen-');
@@ -464,6 +468,7 @@ void main() {
     assets = VoiceAssetRepository(db, files);
     sessions = LocalSessionRepository(db, files, assets);
     await _seedLibrary(db);
+    defaultRole = await roles.ensureDefaultRole(SpaceId.guest());
     designer = _StubDesigner();
     controller = LocalAiHomeController(
       space: SpaceId.guest(),
@@ -484,13 +489,20 @@ void main() {
   });
 
   test('general chat creates immediately without language or topic', () async {
-    await controller.createGeneralChat();
+    await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
     expect(controller.state.sessions.single.mode, LocalChatMode.general);
     expect(controller.state.sessions.single.title, '对话 1');
   });
 
   test('structured chat accepts an empty optional topic', () async {
-    final id = await controller.createStructuredChat(_draft(topic: '  '));
+    final id = await controller.createStructuredChat(
+      _draft(topic: '  '),
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
     expect(controller.state.sessions.single.id, id);
     expect(controller.state.sessions.single.mode, LocalChatMode.structured);
     expect(controller.state.sessions.single.title, '对话 1');
@@ -501,12 +513,19 @@ void main() {
   test(
     'structured chat persists the canonical language display name',
     () async {
-      await controller.createStructuredChat(_draft(languageName: '过时名称'));
+      await controller.createStructuredChat(
+        _draft(languageName: '过时名称'),
+        ttsContext: _mimo,
+        roleId: defaultRole.id,
+      );
       expect(controller.state.sessions.single.languageName, '英语');
     },
   );
   test('rename reloads history with the trimmed title', () async {
-    final id = await controller.createGeneralChat();
+    final id = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
     await controller.renameSession(id, '  旅行准备  ');
     expect(controller.state.sessions.single.title, '旅行准备');
     await expectLater(
@@ -517,14 +536,23 @@ void main() {
   });
 
   test('history can delete a local session without reusing numbers', () async {
-    await controller.createGeneralChat();
-    await controller.createGeneralChat();
+    await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
+    await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
     expect(controller.state.sessions, hasLength(2));
     await controller.deleteSession(controller.state.sessions.first.id);
     expect(controller.state.sessions, hasLength(1));
     await controller.deleteSession(controller.state.sessions.single.id);
     expect(controller.state.sessions, isEmpty);
-    await controller.createGeneralChat();
+    await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
     expect(controller.state.sessions.single.title, '对话 3');
   });
 
@@ -548,7 +576,7 @@ void main() {
     expect(find.text('本地历史'), findsOneWidget);
   });
 
-  testWidgets('新建对话 opens the role-first new conversation flow', (
+  testWidgets('新建对话 opens provider selection before role and mode', (
     tester,
   ) async {
     await roles.ensureDefaultRole(SpaceId.guest());
@@ -557,9 +585,25 @@ void main() {
 
     await tester.tap(find.byKey(const Key('ai-home-start-new')));
     await tester.pumpAndSettle();
+    expect(find.text('选择语音服务'), findsOneWidget);
+    expect(
+      find.byKey(const Key('new-conversation-provider-mimo')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('new-conversation-provider-fish')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
     expect(find.text('这次和谁聊？'), findsOneWidget);
     expect(find.text('Mia · 留学生室友'), findsOneWidget);
 
+    await tester.tap(find.text('Mia · 留学生室友'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
     expect(find.text('普通聊天'), findsOneWidget);
@@ -676,8 +720,15 @@ void main() {
   testWidgets('history rows show type tags and rename before delete', (
     tester,
   ) async {
-    final generalId = await controller.createGeneralChat();
-    await controller.createStructuredChat(_draft());
+    final generalId = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
+    await controller.createStructuredChat(
+      _draft(),
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
     await _pumpHome(tester, db: db, files: files);
 
     expect(find.text('对话 1'), findsOneWidget);
@@ -742,9 +793,18 @@ void main() {
   testWidgets('history supports selecting and deleting multiple sessions', (
     tester,
   ) async {
-    final doomedOne = await controller.createGeneralChat();
-    final doomedTwo = await controller.createGeneralChat();
-    final keptId = await controller.createGeneralChat();
+    final doomedOne = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
+    final doomedTwo = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
+    final keptId = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
     await _pumpHome(tester, db: db, files: files);
 
     await tester.tap(find.byKey(const Key('ai-home-batch-delete')));
@@ -778,7 +838,10 @@ void main() {
     testWidgets('history keeps the role label visible at ${scale}x text', (
       tester,
     ) async {
-      await controller.createGeneralChat();
+      await controller.createGeneralChat(
+        ttsContext: _mimo,
+        roleId: defaultRole.id,
+      );
       await _pumpHome(tester, db: db, files: files, textScale: scale);
 
       final roleLabel = find.descendant(
@@ -797,7 +860,10 @@ void main() {
   testWidgets('history delete confirmation uses destructive style', (
     tester,
   ) async {
-    final generalId = await controller.createGeneralChat();
+    final generalId = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
     await _pumpHome(tester, db: db, files: files);
 
     await tester.tap(find.byKey(Key('history-more-$generalId')));

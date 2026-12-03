@@ -138,12 +138,15 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     }
   }
 
-  Future<String> createGeneralChat({String? roleId}) async {
-    final role = await _resolveRole(roleId);
+  Future<String> createGeneralChat({
+    required TtsExecutionContext ttsContext,
+    String? roleId,
+  }) async {
+    final role = await _resolveRoleForContext(ttsContext, roleId);
     final session = await _sessions.createSession(
       space: space,
       mode: LocalChatMode.general,
-      ttsContext: const TtsExecutionContext.mimo(),
+      ttsContext: ttsContext,
       role: role,
       autoPlay: true,
     );
@@ -156,6 +159,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   /// failure leaves zero session rows behind.
   Future<String> createStructuredChat(
     StructuredChatDraft draft, {
+    required TtsExecutionContext ttsContext,
     String? roleId,
   }) async {
     final learning = _learning;
@@ -182,22 +186,32 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       // flow never reach structured creation.
       throw const StructuredChatStartException(_designFailed);
     }
-    final role = await _resolveRole(roleId);
+    final role = await _resolveRoleForContext(ttsContext, roleId);
     final topic = draft.topic.trim();
     state = state.copyWith(designingScene: true);
     try {
       StructuredChatScene scene;
       try {
-        scene = await designer.design(
-          space: space,
-          role: role.snapshot,
-          languageCode: language.code,
-          // Prefer the freshly queried canonical display name over a stale
-          // draft value.
-          languageName: language.name,
-          level: draft.level,
-          topic: topic.isEmpty ? null : topic,
-        );
+        if (role != null) {
+          scene = await designer.design(
+            space: space,
+            role: role.snapshot,
+            languageCode: language.code,
+            // Prefer the freshly queried canonical display name over a stale
+            // draft value.
+            languageName: language.name,
+            level: draft.level,
+            topic: topic.isEmpty ? null : topic,
+          );
+        } else {
+          scene = await designer.designBase(
+            space: space,
+            languageCode: language.code,
+            languageName: language.name,
+            level: draft.level,
+            topic: topic.isEmpty ? null : topic,
+          );
+        }
       } on LlmException catch (error) {
         // A missing configuration is the only case that names the settings
         // destination. Every other provider failure keeps its own safe,
@@ -215,7 +229,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       final session = await _sessions.createSession(
         space: space,
         mode: LocalChatMode.structured,
-        ttsContext: const TtsExecutionContext.mimo(),
+        ttsContext: ttsContext,
         role: role,
         scene: scene,
         languageCode: language.code,
@@ -236,12 +250,32 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     }
   }
 
-  Future<ConversationRoleResolution> _resolveRole(String? roleId) async {
-    final id = roleId ?? (await _roles.ensureDefaultRole(space)).id;
+  Future<ConversationRoleResolution?> _resolveRoleForContext(
+    TtsExecutionContext ttsContext,
+    String? roleId,
+  ) async {
+    if (ttsContext.provider == TtsProviderKind.fish) {
+      if (roleId != null) {
+        throw ArgumentError.value(
+          roleId,
+          'roleId',
+          'Fish conversations do not accept a conversation role',
+        );
+      }
+      return null;
+    }
+    if (roleId == null) {
+      throw ArgumentError.value(
+        roleId,
+        'roleId',
+        'MiMo conversations require an explicit role',
+      );
+    }
+    final id = roleId;
     final resolution = await _roles.resolveRole(space, id);
     if (resolution == null) {
       throw ArgumentError.value(
-        roleId ?? id,
+        id,
         'roleId',
         'conversation role does not belong to this space',
       );

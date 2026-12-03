@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -18,6 +19,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.d
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_prompt_builder.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
@@ -41,6 +43,36 @@ final class _NeverLlmClient implements LlmClient {
   }
 }
 
+final class _SceneLlmClient implements LlmClient {
+  List<LlmMessage> lastMessages = const [];
+
+  @override
+  Stream<String> streamReply({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async* {
+    lastMessages = List<LlmMessage>.unmodifiable(messages);
+    yield jsonEncode({
+      'situation': _scene.situation,
+      'assistantRole': _scene.assistantRole,
+      'userRole': _scene.userRole,
+      'goal': _scene.goal,
+      'openingParty': 'assistant',
+      'userOpeningHint': null,
+    });
+  }
+
+  @override
+  Future<String> completeReply({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) {
+    throw StateError('completeReply is unused');
+  }
+}
+
 final class _StubDesigner extends StructuredChatSceneDesigner {
   _StubDesigner({this.error, this._gate}) : super(llm: _NeverLlmClient());
 
@@ -53,6 +85,7 @@ final class _StubDesigner extends StructuredChatSceneDesigner {
   String? lastLanguageName;
   String? lastLevel;
   String? lastTopic;
+  bool baseDesignCalled = false;
 
   @override
   Future<StructuredChatScene> design({
@@ -71,6 +104,29 @@ final class _StubDesigner extends StructuredChatSceneDesigner {
     lastLanguageName = languageName;
     lastLevel = level;
     lastTopic = topic;
+    if (error != null) {
+      throw error!;
+    }
+    return _gate?.future ?? Future.value(_scene);
+  }
+
+  @override
+  Future<StructuredChatScene> designBase({
+    required SpaceId space,
+    required String languageCode,
+    required String languageName,
+    required String level,
+    String? topic,
+    CancelToken? cancelToken,
+  }) {
+    baseDesignCalled = true;
+    lastRole = null;
+    lastSpace = space;
+    lastLanguageCode = languageCode;
+    lastLanguageName = languageName;
+    lastLevel = level;
+    lastTopic = topic;
+    calls++;
     if (error != null) {
       throw error!;
     }
@@ -96,6 +152,8 @@ StructuredChatDraft _draft({
   level: 'A1',
   topic: topic,
 );
+
+const TtsExecutionContext _mimo = TtsExecutionContext.mimo();
 
 const DirectorFields _roleFields = DirectorFields(
   identity: '你是一位耐心的语言练习伙伴。',
@@ -214,16 +272,54 @@ void main() {
     }
   });
 
-  test('general chat freezes the default role and its voice', () async {
-    final id = await controller.createGeneralChat();
-    final role = await roles.getDefaultRole(SpaceId.guest());
+  test('general chat freezes an explicitly selected MiMo role', () async {
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
+    final id = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: role.id,
+    );
     final session = controller.state.sessions.single;
 
-    expect(role, isNotNull);
     expect(session.id, id);
-    expect(session.roleSnapshot!.roleId, role!.id);
+    expect(session.ttsContext.provider, TtsProviderKind.mimo);
+    expect(session.roleSnapshot!.roleId, role.id);
     expect(session.roleSnapshot!.directorPrompt, role.directorPrompt);
     expect(session.voiceSnapshot.profileName, role.name);
+  });
+
+  test(
+    'MiMo creation rejects a missing role without creating a session',
+    () async {
+      await expectLater(
+        controller.createGeneralChat(ttsContext: _mimo),
+        throwsArgumentError,
+      );
+      await expectLater(
+        controller.createStructuredChat(_draft(), ttsContext: _mimo),
+        throwsArgumentError,
+      );
+
+      expect(await roles.getDefaultRole(SpaceId.guest()), isNull);
+      expect(designer.calls, 0);
+      expect(await sessions.listSessions(SpaceId.guest()), isEmpty);
+    },
+  );
+
+  test('Fish creation persists the context without a role', () async {
+    const context = TtsExecutionContext.fish(
+      model: FishTtsModel.s3ProFree,
+      referenceId: 'fish-reference-1',
+    );
+
+    final id = await controller.createGeneralChat(ttsContext: context);
+    final session = controller.state.sessions.single;
+
+    expect(session.id, id);
+    expect(session.ttsContext.provider, TtsProviderKind.fish);
+    expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
+    expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
+    expect(session.roleSnapshot, isNull);
+    expect(session.voiceSnapshot.profileName, 'Fish Audio');
   });
 
   test(
@@ -245,7 +341,10 @@ void main() {
     );
     expect(selected.id, isNot(defaultRole.id));
 
-    final id = await controller.createGeneralChat(roleId: selected.id);
+    final id = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: selected.id,
+    );
     final session = controller.state.sessions.single;
 
     expect(session.id, id);
@@ -258,7 +357,7 @@ void main() {
     'general chat rejects a missing role without creating a session',
     () async {
       await expectLater(
-        controller.createGeneralChat(roleId: 'missing-role'),
+        controller.createGeneralChat(ttsContext: _mimo, roleId: 'missing-role'),
         throwsArgumentError,
       );
 
@@ -269,7 +368,11 @@ void main() {
 
   test('structured chat rejects a missing role before designing', () async {
     await expectLater(
-      controller.createStructuredChat(_draft(), roleId: 'missing-role'),
+      controller.createStructuredChat(
+        _draft(),
+        ttsContext: _mimo,
+        roleId: 'missing-role',
+      ),
       throwsArgumentError,
     );
 
@@ -287,6 +390,7 @@ void main() {
 
     final id = await controller.createStructuredChat(
       _draft(),
+      ttsContext: _mimo,
       roleId: selected.id,
     );
     final session = controller.state.sessions.single;
@@ -300,9 +404,68 @@ void main() {
   });
 
   test(
+    'Fish structured chat designs without a role and persists context',
+    () async {
+      const context = TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'fish-reference-1',
+      );
+
+      final id = await controller.createStructuredChat(
+        _draft(),
+        ttsContext: context,
+      );
+      final session = controller.state.sessions.single;
+
+      expect(session.id, id);
+      expect(designer.baseDesignCalled, isTrue);
+      expect(designer.lastRole, isNull);
+      expect(session.ttsContext.provider, TtsProviderKind.fish);
+      expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
+      expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
+      expect(session.roleSnapshot, isNull);
+      expect(session.voiceSnapshot.profileName, 'Fish Audio');
+    },
+  );
+
+  test('Fish structured scene prompt contains no role context', () async {
+    final llm = _SceneLlmClient();
+    controller.dispose();
+    controller = LocalAiHomeController(
+      space: SpaceId.guest(),
+      sessions: sessions,
+      roles: roles,
+      assets: VoiceAssetRepository(db, files),
+      learning: LearningLibraryRepository(db),
+      sceneDesigner: StructuredChatSceneDesigner(llm: llm),
+    );
+    const context = TtsExecutionContext.fish(
+      model: FishTtsModel.s3ProFree,
+      referenceId: 'fish-reference-1',
+    );
+
+    await controller.createStructuredChat(_draft(), ttsContext: context);
+
+    expect(llm.lastMessages, hasLength(2));
+    final system = llm.lastMessages.first.content;
+    final user = llm.lastMessages.last.content;
+    expect(system, isNot(contains('assistantRole 必须以所选角色名开头')));
+    expect(system, isNot(contains('不得把角色改写成另一个身份')));
+    expect(user, isNot(contains('<selected_role>')));
+    expect(user, isNot(contains('导演提示词')));
+    expect(user, contains('目标语言：英语 (en)'));
+    expect(controller.state.sessions.single.roleSnapshot, isNull);
+  });
+
+  test(
     'designs the scene before writing one session with scene and topic',
     () async {
-      final id = await controller.createStructuredChat(_draft());
+      final role = await roles.ensureDefaultRole(SpaceId.guest());
+      final id = await controller.createStructuredChat(
+        _draft(),
+        ttsContext: _mimo,
+        roleId: role.id,
+      );
 
       expect(designer.calls, 1);
       expect(designer.lastSpace, SpaceId.guest());
@@ -340,7 +503,12 @@ void main() {
   test(
     'normalizes a blank topic for both design and session creation',
     () async {
-      await controller.createStructuredChat(_draft(topic: '   '));
+      final role = await roles.ensureDefaultRole(SpaceId.guest());
+      await controller.createStructuredChat(
+        _draft(topic: '   '),
+        ttsContext: _mimo,
+        roleId: role.id,
+      );
 
       expect(designer.lastTopic, isNull);
       expect(controller.state.sessions.single.topic, isNull);
@@ -348,7 +516,12 @@ void main() {
   );
 
   test('ignores legacy domain columns on existing sessions', () async {
-    final id = await controller.createStructuredChat(_draft());
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
+    final id = await controller.createStructuredChat(
+      _draft(),
+      ttsContext: _mimo,
+      roleId: role.id,
+    );
     await db.customStatement(
       "UPDATE chat_sessions "
       "SET domain_code = 'legacy.travel', domain_name = '遗留领域' "
@@ -368,7 +541,12 @@ void main() {
     expect(state, isNot(contains('场景：')));
   });
   test('starts without any domain rows', () async {
-    final id = await controller.createStructuredChat(_draft());
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
+    final id = await controller.createStructuredChat(
+      _draft(),
+      ttsContext: _mimo,
+      roleId: role.id,
+    );
 
     expect(id, isNotEmpty);
     expect(designer.calls, 1);
@@ -377,7 +555,10 @@ void main() {
 
   test('rejects a stale language before designing', () async {
     await expectLater(
-      controller.createStructuredChat(_draft(languageCode: 'xx')),
+      controller.createStructuredChat(
+        _draft(languageCode: 'xx'),
+        ttsContext: _mimo,
+      ),
       throwsA(isA<ArgumentError>()),
     );
 
@@ -393,9 +574,14 @@ void main() {
     );
     controller = buildController(designer);
     await controller.load();
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
 
     await expectLater(
-      controller.createStructuredChat(_draft()),
+      controller.createStructuredChat(
+        _draft(),
+        ttsContext: _mimo,
+        roleId: role.id,
+      ),
       throwsA(
         isA<StructuredChatStartException>().having(
           (error) => error.message,
@@ -417,9 +603,14 @@ void main() {
     );
     controller = buildController(designer);
     await controller.load();
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
 
     await expectLater(
-      controller.createStructuredChat(_draft()),
+      controller.createStructuredChat(
+        _draft(),
+        ttsContext: _mimo,
+        roleId: role.id,
+      ),
       throwsA(
         isA<StructuredChatStartException>().having(
           (error) => error.message,
@@ -441,9 +632,14 @@ void main() {
     );
     controller = buildController(designer);
     await controller.load();
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
 
     await expectLater(
-      controller.createStructuredChat(_draft()),
+      controller.createStructuredChat(
+        _draft(),
+        ttsContext: _mimo,
+        roleId: role.id,
+      ),
       throwsA(
         isA<StructuredChatStartException>().having(
           (error) => error.message,
@@ -465,8 +661,13 @@ void main() {
       final gate = Completer<StructuredChatScene>();
       designer = _StubDesigner(gate: gate);
       controller = buildController(designer);
+      final role = await roles.ensureDefaultRole(SpaceId.guest());
 
-      final pending = controller.createStructuredChat(_draft());
+      final pending = controller.createStructuredChat(
+        _draft(),
+        ttsContext: _mimo,
+        roleId: role.id,
+      );
       await pumpEventQueue();
 
       expect(controller.state.designingScene, isTrue);

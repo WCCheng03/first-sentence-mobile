@@ -17,6 +17,8 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_hom
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/structured_chat_scene_designer.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
@@ -26,6 +28,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/new_conversation_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/structured_chat_form.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
@@ -78,6 +81,22 @@ final class _StubDesigner extends StructuredChatSceneDesigner {
   Future<StructuredChatScene> design({
     required SpaceId space,
     required ConversationRoleSnapshot role,
+    required String languageCode,
+    required String languageName,
+    required String level,
+    String? topic,
+    CancelToken? cancelToken,
+  }) async {
+    calls++;
+    if (gate != null) {
+      return gate!.future;
+    }
+    return _scene;
+  }
+
+  @override
+  Future<StructuredChatScene> designBase({
+    required SpaceId space,
     required String languageCode,
     required String languageName,
     required String level,
@@ -146,6 +165,9 @@ final class _Fixture {
     required this.files,
     required this.roles,
     required this.sessions,
+    required this.secure,
+    required this.fishSettings,
+    required this.fishKeys,
     required this.controller,
     required this.designer,
   });
@@ -155,6 +177,9 @@ final class _Fixture {
   final LocalAiFileStore files;
   final ConversationRoleRepository roles;
   final LocalSessionRepository sessions;
+  final MemorySecureValueStore secure;
+  final FishTtsSettingsRepository fishSettings;
+  final FishTtsKeyStore fishKeys;
   final LocalAiHomeController controller;
   final _StubDesigner designer;
 }
@@ -164,6 +189,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
   final db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
   final files = LocalAiFileStore(root);
   final roles = ConversationRoleRepository(db);
+  final secure = MemorySecureValueStore();
   final assets = VoiceAssetRepository(db, files);
   final sessions = LocalSessionRepository(db, files, assets);
   await LearningLibraryRepository(db).applyContentImport(
@@ -189,6 +215,9 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
     files: files,
     roles: roles,
     sessions: sessions,
+    secure: secure,
+    fishSettings: FishTtsSettingsRepository(db),
+    fishKeys: FishTtsKeyStore(secure),
     controller: controller,
     designer: stub,
   );
@@ -247,6 +276,10 @@ Future<ProviderContainer> _pumpScreen(
         path: '/local-ai/settings',
         builder: (_, __) => const Scaffold(body: Center(child: Text('设置页'))),
       ),
+      GoRoute(
+        path: '/local-ai/conversation-roles',
+        builder: (_, __) => const Scaffold(body: Center(child: Text('角色管理页'))),
+      ),
     ],
   );
   addTearDown(router.dispose);
@@ -262,6 +295,7 @@ Future<ProviderContainer> _pumpScreen(
       mimoTtsClientProvider.overrideWithValue(FakeTtsSynthesizer([])),
       audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
       deviceFileGatewayProvider.overrideWithValue(_Gateway()),
+      secureValueStoreProvider.overrideWithValue(fixture.secure),
       learningBootstrapProvider.overrideWith((ref) async {}),
     ],
   );
@@ -277,7 +311,20 @@ Future<ProviderContainer> _pumpScreen(
   return container;
 }
 
-Future<void> _openStructuredStep(WidgetTester tester) async {
+Future<void> _selectMiMoProvider(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('下一步'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openStructuredStep(
+  WidgetTester tester, {
+  required String roleName,
+}) async {
+  await _selectMiMoProvider(tester);
+  await tester.tap(find.textContaining(roleName));
+  await tester.pumpAndSettle();
   await tester.tap(find.text('下一步'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('结构化聊天'));
@@ -309,7 +356,7 @@ void main() {
     }
   });
 
-  testWidgets('not-ready model blocks the role step', (tester) async {
+  testWidgets('not-ready model blocks provider selection', (tester) async {
     await _pumpScreen(
       tester,
       fixture: fixture,
@@ -324,26 +371,52 @@ void main() {
       find.byKey(const Key('new-conversation-open-settings')),
       findsOneWidget,
     );
+    expect(find.text('选择语音服务'), findsNothing);
     expect(find.text('这次和谁聊？'), findsNothing);
   });
 
-  testWidgets('ready model keeps the role-first flow', (tester) async {
+  testWidgets('ready model starts with no provider selected', (tester) async {
     await fixture.roles.ensureDefaultRole(SpaceId.guest());
     await _pumpScreen(tester, fixture: fixture);
 
-    expect(find.text('这次和谁聊？'), findsOneWidget);
+    expect(find.text('选择语音服务'), findsOneWidget);
+    expect(find.text('这次和谁聊？'), findsNothing);
     expect(
       find.byKey(const Key('new-conversation-model-required')),
       findsNothing,
     );
+    expect(
+      find.byKey(const Key('new-conversation-provider-mimo')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('new-conversation-provider-fish')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<RadioGroup<TtsProviderKind>>(
+            find.byType(RadioGroup<TtsProviderKind>),
+          )
+          .groupValue,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
   });
 
-  testWidgets('role step lists roles with the default preselected', (
+  testWidgets('MiMo requires an explicit role and exposes role management', (
     tester,
   ) async {
     final defaultRole = await fixture.roles.ensureDefaultRole(SpaceId.guest());
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
+
+    await _selectMiMoProvider(tester);
 
     expect(find.text('这次和谁聊？'), findsOneWidget);
     expect(find.text('Mia · 留学生室友'), findsOneWidget);
@@ -353,40 +426,30 @@ void main() {
       tester
           .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
           .groupValue,
-      defaultRole.id,
+      isNull,
+    );
+    expect(
+      find.byKey(const Key('new-conversation-role-manage')),
+      findsOneWidget,
     );
     final nextButton = tester.widget<FilledButton>(
-      find.widgetWithText(FilledButton, '下一步'),
+      find.byKey(const Key('new-conversation-next')),
     );
-    expect(nextButton.onPressed, isNotNull);
+    expect(nextButton.onPressed, isNull);
+    expect(defaultRole, isNotNull);
   });
 
-  testWidgets('role step refreshes preselected default after it changes', (
+  testWidgets('role management shortcut opens the role library', (
     tester,
   ) async {
-    final initial = await fixture.roles.ensureDefaultRole(SpaceId.guest());
-    final mia = await fixture.roles.createRole(
-      SpaceId.guest(),
-      _roleDraft('Mia', '留学生室友'),
-    );
+    await fixture.roles.ensureDefaultRole(SpaceId.guest());
     await _pumpScreen(tester, fixture: fixture);
 
-    expect(
-      tester
-          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
-          .groupValue,
-      initial.id,
-    );
-
-    await fixture.roles.setDefaultRole(SpaceId.guest(), mia.id);
+    await _selectMiMoProvider(tester);
+    await tester.tap(find.byKey(const Key('new-conversation-role-manage')));
     await tester.pumpAndSettle();
 
-    expect(
-      tester
-          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
-          .groupValue,
-      mia.id,
-    );
+    expect(find.text('角色管理页'), findsOneWidget);
   });
 
   testWidgets('selecting a role never changes the stored default', (
@@ -399,6 +462,7 @@ void main() {
     );
     await _pumpScreen(tester, fixture: fixture);
 
+    await _selectMiMoProvider(tester);
     await tester.tap(find.text('Mia · 留学生室友'));
     await tester.pumpAndSettle();
     expect(
@@ -414,13 +478,14 @@ void main() {
     );
   });
 
-  testWidgets('general mode creates immediately with the selected role', (
+  testWidgets('MiMo general chat persists the explicit role provider', (
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     final opened = <String>[];
     await _pumpScreen(tester, fixture: fixture, onSessionOpened: opened.add);
 
+    await _selectMiMoProvider(tester);
     await tester.tap(find.text('Mia · 留学生室友'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
@@ -437,15 +502,121 @@ void main() {
     expect(session.mode, LocalChatMode.general);
     expect(session.roleSnapshot!.name, 'Mia');
     expect(session.roleSnapshot!.tagline, '留学生室友');
+    expect(session.ttsContext.provider, TtsProviderKind.mimo);
   });
 
-  testWidgets('structured mode expands its form without another next step', (
+  testWidgets('Fish skips roles and missing configuration blocks start', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('选择聊天方式'), findsOneWidget);
+    expect(find.text('这次和谁聊？'), findsNothing);
+    expect(
+      find.byKey(const Key('new-conversation-fish-not-configured')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('new-conversation-fish-settings')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('普通聊天'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const Key('new-conversation-start-chat')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
+  });
+
+  testWidgets('switching providers clears Fish warnings and role selection', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await _selectMiMoProvider(tester);
+    await tester.tap(find.text('Mia · 留学生室友'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('new-conversation-fish-not-configured')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('new-conversation-fish-not-configured')),
+      findsNothing,
+    );
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
+          .groupValue,
+      isNull,
+    );
+  });
+
+  testWidgets('configured Fish general chat persists the Fish snapshot', (
+    tester,
+  ) async {
+    await fixture.fishSettings.save(
+      SpaceId.guest(),
+      const FishTtsSettings(
+        referenceId: 'fish-reference-1',
+        model: FishTtsModel.s3ProFree,
+      ),
+    );
+    await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+    final opened = <String>[];
+    await _pumpScreen(tester, fixture: fixture, onSessionOpened: opened.add);
+
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('普通聊天'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-start-chat')));
+    await tester.pumpAndSettle();
+
+    final session = (await fixture.sessions.listSessions(SpaceId.guest()))
+        .single;
+    expect(opened, [session.id]);
+    expect(session.mode, LocalChatMode.general);
+    expect(session.ttsContext.provider, TtsProviderKind.fish);
+    expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
+    expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
+    expect(session.roleSnapshot, isNull);
+    expect(session.voiceSnapshot.profileName, 'Fish Audio');
+  });
+
+  testWidgets('MiMo structured mode expands its form and persists a role', (
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     final opened = <String>[];
     await _pumpScreen(tester, fixture: fixture, onSessionOpened: opened.add);
 
+    await _selectMiMoProvider(tester);
     await tester.tap(find.text('Mia · 留学生室友'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
@@ -470,6 +641,38 @@ void main() {
     expect(opened, [session.id]);
     expect(session.mode, LocalChatMode.structured);
     expect(session.roleSnapshot!.name, 'Mia');
+    expect(session.ttsContext.provider, TtsProviderKind.mimo);
+  });
+
+  testWidgets('configured Fish structured chat persists the Fish snapshot', (
+    tester,
+  ) async {
+    await fixture.fishSettings.save(
+      SpaceId.guest(),
+      const FishTtsSettings(
+        referenceId: 'fish-reference-1',
+        model: FishTtsModel.s3ProFree,
+      ),
+    );
+    await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+    await _pumpScreen(tester, fixture: fixture);
+
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('结构化聊天'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-start-chat')));
+    await tester.pumpAndSettle();
+
+    final session = (await fixture.sessions.listSessions(SpaceId.guest()))
+        .single;
+    expect(session.mode, LocalChatMode.structured);
+    expect(session.ttsContext.provider, TtsProviderKind.fish);
+    expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
+    expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
+    expect(session.roleSnapshot, isNull);
   });
 
   testWidgets(
@@ -477,9 +680,10 @@ void main() {
     (tester) async {
       final gate = Completer<StructuredChatScene>();
       designing.designer.gate = gate;
+      await designing.roles.ensureDefaultRole(SpaceId.guest());
       // The provider scope disposes this controller when the test ends.
       await _pumpScreen(tester, fixture: designing);
-      await _openStructuredStep(tester);
+      await _openStructuredStep(tester, roleName: '默认语伴');
 
       await tester.enterText(
         find.byKey(const Key('structured-topic')),
