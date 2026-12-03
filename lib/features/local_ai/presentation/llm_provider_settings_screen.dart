@@ -16,6 +16,15 @@ import 'widgets/llm_profile_editor_sheet.dart';
 
 const String _voiceKeyMask = '••••••••••••';
 
+enum LlmSettingsTab {
+  text,
+  voice;
+
+  static LlmSettingsTab fromQuery(String? value) {
+    return value?.trim().toLowerCase() == 'voice' ? voice : text;
+  }
+}
+
 String _fishModelLabel(FishTtsModel model) {
   return switch (model) {
     FishTtsModel.s3Pro => 'S3 Pro · 付费',
@@ -23,7 +32,7 @@ String _fishModelLabel(FishTtsModel model) {
     FishTtsModel.s21Pro => 'S2.1 Pro · 旧版付费',
     FishTtsModel.s21ProFree => 'S2.1 Pro Free · 旧版免费',
     FishTtsModel.s2Pro => 'S2 Pro · 旧版付费',
-    FishTtsModel.drama3 => 'Drama 3 · 旧版',
+    FishTtsModel.drama3 => 'Drama 3 · 旧版付费',
   };
 }
 
@@ -34,9 +43,17 @@ String _fishModelLabel(FishTtsModel model) {
 /// key. Stored keys start masked and are loaded into the field only when the
 /// user explicitly asks to reveal them.
 class LlmProviderSettingsScreen extends ConsumerStatefulWidget {
-  const LlmProviderSettingsScreen({super.key, this.space});
+  const LlmProviderSettingsScreen({
+    super.key,
+    this.space,
+    this.initialTab = LlmSettingsTab.text,
+  });
+
+  static const String route = '/local-ai/settings';
+  static const String voiceRoute = '$route?tab=voice';
 
   final SpaceId? space;
+  final LlmSettingsTab initialTab;
 
   @override
   ConsumerState<LlmProviderSettingsScreen> createState() =>
@@ -476,6 +493,7 @@ class _LlmProviderSettingsScreenState
 
     return DefaultTabController(
       length: 2,
+      initialIndex: widget.initialTab.index,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('AI 服务设置'),
@@ -717,7 +735,9 @@ class _LlmProviderSettingsScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Fish 对话会直接使用这里的 API Key、模型和 reference_id。配置修改只影响之后新建的对话。',
+                'Fish 对话使用当前保存的 API Key。模型和 reference_id '
+                '会复制到每个新建的 Fish 对话，之后修改只影响新对话；'
+                '替换或清除 API Key 会立即影响所有 Fish 对话。',
                 style: AppType.body.copyWith(color: tokens.inkSoft),
               ),
               const SizedBox(height: AppSpacing.md),

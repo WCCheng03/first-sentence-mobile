@@ -172,8 +172,10 @@ final routerProvider = Provider<GoRouter>((ref) {
         redirect: (_, __) => '/local-ai/conversation-roles',
       ),
       GoRoute(
-        path: '/local-ai/settings',
-        builder: (_, __) => const LlmProviderSettingsScreen(),
+        path: LlmProviderSettingsScreen.route,
+        builder: (_, state) => LlmProviderSettingsScreen(
+          initialTab: LlmSettingsTab.fromQuery(_queryValue(state, 'tab')),
+        ),
       ),
     ],
   );

@@ -13,6 +13,7 @@ import '../application/local_ai_providers.dart';
 import '../domain/conversation_role.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
+import 'llm_provider_settings_screen.dart';
 import 'widgets/structured_chat_form.dart';
 import 'widgets/voice_summary_card.dart' show voiceSourceLabel;
 
@@ -231,7 +232,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Future<void> _openFishSettings() async {
-    await context.push('/local-ai/settings');
+    await context.push(LlmProviderSettingsScreen.voiceRoute);
     if (!mounted) {
       return;
     }

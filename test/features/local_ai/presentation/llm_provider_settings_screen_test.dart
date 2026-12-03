@@ -327,6 +327,14 @@ void main() {
     expect(find.textContaining('每个对话单独选择'), findsOneWidget);
     expect(find.textContaining('当前草稿'), findsOneWidget);
     expect(find.textContaining('已保存的 API Key'), findsOneWidget);
+    expect(
+      find.text(
+        'Fish 对话使用当前保存的 API Key。模型和 reference_id 会复制到每个新建的 '
+        'Fish 对话，之后修改只影响新对话；替换或清除 API Key 会立即影响所有 Fish 对话。',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('配置修改只影响之后新建的对话'), findsNothing);
     expect(find.byKey(const Key('tts-default-provider')), findsNothing);
   });
 
@@ -351,6 +359,7 @@ void main() {
     }
     expect(find.byKey(const Key('fish-model-option-s1')), findsNothing);
     expect(find.textContaining('S1'), findsNothing);
+    expect(find.text('Drama 3 · 旧版付费'), findsOneWidget);
   });
 
   testWidgets('fish defaults to s3-pro when unconfigured', (tester) async {

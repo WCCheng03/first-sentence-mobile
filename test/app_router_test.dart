@@ -24,6 +24,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_library_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provider_settings_screen.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_stats_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
@@ -317,6 +318,7 @@ void main() {
         ),
         localAiHomeControllerProvider(SpaceId.guest())
             .overrideWith((ref) => localHome),
+        secureValueStoreProvider.overrideWithValue(MemorySecureValueStore()),
         if (wordDetail != null)
           // The screen resolves the word by its canonical key, so the
           // override key must use the same identity the URI carries.
@@ -455,6 +457,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ConfigTransferExportScreen), findsOneWidget);
+  });
+
+  testWidgets('voice settings deep link opens the Voice tab', (tester) async {
+    useTallSurface(tester, size: const Size(1000, 2200));
+    await tester.pumpWidget(appWithLocalOverrides());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FirstSentenceApp)),
+    );
+
+    container.read(routerProvider).go('/local-ai/settings?tab=voice');
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LlmProviderSettingsScreen), findsOneWidget);
+    expect(find.byKey(const Key('voice-api-key')), findsOneWidget);
   });
 
   testWidgets('feature guide route renders the capability overview', (

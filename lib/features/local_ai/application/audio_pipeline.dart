@@ -481,7 +481,7 @@ class SegmentAudioService {
         if (bytes.isEmpty) {
           throw const TtsException(
             TtsFailureKind.invalidResponse,
-            message: 'MiMo 返回了空音频',
+            message: 'TTS 服务返回了空音频',
           );
         }
         return bytes;

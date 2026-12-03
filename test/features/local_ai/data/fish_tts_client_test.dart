@@ -127,6 +127,38 @@ void main() {
       }
     });
 
+    test(
+      'invalid requests name the selected model without provider body',
+      () async {
+        for (final statusCode in [400, 422]) {
+          final adapter = RecordingAdapter(
+            (_) async => _audioBody(
+              utf8.encode('provider-body secret-key'),
+              statusCode: statusCode,
+              contentType: 'application/json',
+            ),
+          );
+          final client = FishTtsClient(testDio(adapter));
+
+          try {
+            await client.synthesize(
+              apiKey: '[密钥]',
+              model: FishTtsModel.s21Pro,
+              referenceId: 'voice-ref',
+              text: 'Hello.',
+            );
+            fail('expected a TtsException for status $statusCode');
+          } on TtsException catch (error) {
+            expect(error.kind, TtsFailureKind.invalidRequest);
+            expect(error.message, contains('S2.1 Pro'));
+            expect(error.message, contains('s2.1-pro'));
+            expect(error.message, isNot(contains('provider-body')));
+            expect(error.message, isNot(contains('secret-key')));
+          }
+        }
+      },
+    );
+
     test('accepts only HTTP 200 as a successful Fish response', () async {
       for (final statusCode in [201, 204]) {
         final adapter = RecordingAdapter(

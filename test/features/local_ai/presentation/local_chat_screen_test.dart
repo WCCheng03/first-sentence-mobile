@@ -23,6 +23,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_chat_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/local_message_bubble.dart';
@@ -185,6 +186,7 @@ Future<_ScreenHarness> _pumpScreen(
   LocalSession session, {
   LlmTextReadiness readiness = LlmTextReadiness.ready,
   LocalSessionRepository? sessions,
+  FakeGatewayTtsSynthesizer? tts,
 }) async {
   final llm = ControllableLlmClient();
   final output = RecordingAudioOutput();
@@ -197,9 +199,11 @@ Future<_ScreenHarness> _pumpScreen(
     llm: llm,
     audioService: SegmentAudioService(
       space: SpaceId.guest(),
-      tts: FakeGatewayTtsSynthesizer(
-        List.filled(4, Uint8List.fromList([1]), growable: false),
-      ),
+      tts:
+          tts ??
+          FakeGatewayTtsSynthesizer(
+            List.filled(4, Uint8List.fromList([1]), growable: false),
+          ),
       assets: _fixture.assets,
       files: _fixture.files,
       delay: (_) async {},
@@ -630,6 +634,89 @@ void main() {
 
     expect(find.text('重新生成'), findsOneWidget);
     expect(find.text('去设置'), findsNothing);
+  });
+
+  testWidgets(
+    'Fish audio failure surfaces safe settings guidance through replay',
+    (tester) async {
+      const failure = TtsException(
+        TtsFailureKind.unauthorized,
+        message: 'Fish Audio API Key 无效或无权限',
+      );
+      final tts = FakeGatewayTtsSynthesizer([failure, failure]);
+      final session = await _createFishGeneralSession();
+      final harness = await _pumpScreen(tester, session, tts: tts);
+
+      unawaited(harness.controller.send('Hello'));
+      await _pumpUntil(tester, () => harness.llm.hasPendingReply);
+      harness.llm.complete('Hi there.');
+      await harness.llm.close();
+      await _pumpUntil(
+        tester,
+        () => harness.controller.state.audioByMessage.values.any(
+          (segments) => segments.any(
+            (segment) => segment.status == LocalAudioStatus.failed,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final assistant = harness.controller.state.messages.last;
+      final error = find.byKey(Key('chat-audio-error-${assistant.id}'));
+      final settings = find.byKey(Key('chat-audio-settings-${assistant.id}'));
+      expect(error, findsOneWidget);
+      expect(find.text(failure.message), findsOneWidget);
+      expect(settings, findsOneWidget);
+      expect(find.text('去语音设置'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('重新播放'));
+      await _pumpUntil(tester, () => tts.calls == 2);
+      await tester.pump();
+
+      expect(error, findsOneWidget);
+      expect(find.text(failure.message), findsOneWidget);
+      expect(settings, findsOneWidget);
+    },
+  );
+
+  testWidgets('transient Fish audio failure offers manual retry', (
+    tester,
+  ) async {
+    const failure = TtsException(
+      TtsFailureKind.network,
+      message: '网络连接失败，请检查网络',
+    );
+    final tts = FakeGatewayTtsSynthesizer([failure, failure]);
+    final session = await _createFishGeneralSession();
+    final harness = await _pumpScreen(tester, session, tts: tts);
+
+    unawaited(harness.controller.send('Hello'));
+    await _pumpUntil(tester, () => harness.llm.hasPendingReply);
+    harness.llm.complete('Hi there.');
+    await harness.llm.close();
+    await _pumpUntil(
+      tester,
+      () => harness.controller.state.audioByMessage.values.any(
+        (segments) => segments.any(
+          (segment) => segment.status == LocalAudioStatus.failed,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final assistant = harness.controller.state.messages.last;
+    expect(find.byKey(Key('chat-audio-error-${assistant.id}')), findsOneWidget);
+    expect(find.text(failure.message), findsOneWidget);
+    expect(find.byKey(Key('chat-audio-retry-${assistant.id}')), findsOneWidget);
+    expect(find.text('重试音频'), findsOneWidget);
+    expect(find.text('去语音设置'), findsNothing);
+
+    await tester.tap(find.byTooltip('重新播放'));
+    await _pumpUntil(tester, () => tts.calls == 2);
+    await tester.pump();
+
+    expect(find.text(failure.message), findsOneWidget);
+    expect(find.byKey(Key('chat-audio-retry-${assistant.id}')), findsOneWidget);
   });
 
   testWidgets('reopened session uses last assistant error code', (

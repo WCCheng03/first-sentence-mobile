@@ -60,13 +60,13 @@ class FishTtsClient {
 
       final statusCode = response.statusCode ?? 0;
       if (statusCode != 200) {
-        throw _failureForStatus(statusCode);
+        throw _failureForStatus(statusCode, model);
       }
       return _audioBytes(response.data);
     } on TtsException {
       rethrow;
     } on DioException catch (error) {
-      throw _failureForDio(error);
+      throw _failureForDio(error, model);
     } catch (_) {
       throw _invalidResponse();
     }
@@ -265,12 +265,14 @@ class FishTtsClient {
     };
   }
 
-  static TtsException _failureForStatus(int statusCode) {
+  static TtsException _failureForStatus(int statusCode, FishTtsModel model) {
     if (statusCode == 400 || statusCode == 422) {
       return TtsException(
         TtsFailureKind.invalidRequest,
         statusCode: statusCode,
-        message: 'Fish Audio 模型或 voice 配置不可用，请检查模型和 reference_id',
+        message:
+            'Fish Audio 模型 ${model.label} (${model.wireId}) 或 voice 配置不可用，'
+            '请检查模型和 reference_id',
       );
     }
     if (statusCode == 401 || statusCode == 403) {
@@ -308,14 +310,14 @@ class FishTtsClient {
     );
   }
 
-  static TtsException _failureForDio(DioException error) {
+  static TtsException _failureForDio(DioException error, FishTtsModel model) {
     switch (error.type) {
       case DioExceptionType.cancel:
         return const TtsException(TtsFailureKind.cancelled, message: '请求已取消');
       case DioExceptionType.badResponse:
         final statusCode = error.response?.statusCode;
         if (statusCode != null) {
-          return _failureForStatus(statusCode);
+          return _failureForStatus(statusCode, model);
         }
         return _invalidResponse();
       case DioExceptionType.connectionError:

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme.dart';
 import '../../domain/local_ai_models.dart';
 
+enum MessageAudioErrorAction { settings, retry }
+
 class LocalMessageBubble extends StatelessWidget {
   const LocalMessageBubble({
     super.key,
@@ -12,6 +14,9 @@ class LocalMessageBubble extends StatelessWidget {
     this.translation,
     this.translationError,
     this.translating = false,
+    this.audioError,
+    this.audioErrorAction,
+    this.onAudioErrorAction,
   });
 
   final LocalMessage message;
@@ -22,6 +27,11 @@ class LocalMessageBubble extends StatelessWidget {
 
   /// True only while a translation request is in flight.
   final bool translating;
+
+  /// Safe failure copy from the message's persisted TTS audio segment.
+  final String? audioError;
+  final MessageAudioErrorAction? audioErrorAction;
+  final VoidCallback? onAudioErrorAction;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +54,76 @@ class LocalMessageBubble extends StatelessWidget {
               : CrossAxisAlignment.start,
           children: [
             Text(message.text, style: AppType.body.copyWith(color: tokens.ink)),
+            if (!isUser && audioError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Container(
+                  key: Key('chat-audio-error-${message.id}'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: tokens.red.withValues(alpha: 0.07),
+                    border: Border.all(
+                      color: tokens.red.withValues(alpha: 0.28),
+                    ),
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.error_outline,
+                            size: 18,
+                            color: tokens.redText,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              audioError!,
+                              style: AppType.caption.copyWith(
+                                color: tokens.redText,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (audioErrorAction != null &&
+                          onAudioErrorAction != null)
+                        Padding(
+                          padding: const EdgeInsets.only(
+                            top: AppSpacing.xs,
+                            left: 26,
+                          ),
+                          child: TextButton.icon(
+                            key: Key(
+                              audioErrorAction ==
+                                      MessageAudioErrorAction.settings
+                                  ? 'chat-audio-settings-${message.id}'
+                                  : 'chat-audio-retry-${message.id}',
+                            ),
+                            onPressed: onAudioErrorAction,
+                            icon: Icon(
+                              audioErrorAction ==
+                                      MessageAudioErrorAction.settings
+                                  ? Icons.settings_outlined
+                                  : Icons.refresh,
+                              size: 18,
+                            ),
+                            label: Text(
+                              audioErrorAction ==
+                                      MessageAudioErrorAction.settings
+                                  ? '去语音设置'
+                                  : '重试音频',
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
             if (!isUser && message.status != LocalMessageStatus.complete)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.xs),

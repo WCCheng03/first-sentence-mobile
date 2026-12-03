@@ -383,6 +383,37 @@ void main() {
     expect(invalid.calls, 1);
   });
 
+  test('empty audio uses provider-neutral failure copy', () async {
+    for (final context in const [
+      TtsExecutionContext.mimo(),
+      TtsExecutionContext.fish(
+        model: FishTtsModel.s3Pro,
+        referenceId: 'fish-reference',
+      ),
+    ]) {
+      final tts = FakeGatewayTtsSynthesizer([Uint8List(0)]);
+
+      try {
+        await fixture
+            .service(tts, delay: (_) async {})
+            .synthesizeAndStore(
+              context: context,
+              voice: VoiceSnapshot.forTest(),
+              sessionId: 's',
+              messageId: 'm',
+              seq: 1,
+              text: 'Hi',
+              directorPrompt: '',
+            );
+        fail('expected empty audio to fail for ${context.provider.name}');
+      } on TtsException catch (error) {
+        expect(error.kind, TtsFailureKind.invalidResponse);
+        expect(error.message, 'TTS 服务返回了空音频');
+        expect(error.message, isNot(contains('MiMo')));
+      }
+    }
+  });
+
   test(
     'tagged invalid response retries once without performance tags',
     () async {

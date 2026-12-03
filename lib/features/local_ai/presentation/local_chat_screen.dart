@@ -18,6 +18,7 @@ import '../domain/structured_chat.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
 import 'chat_error_action.dart';
+import 'llm_provider_settings_screen.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/conversation_type_tag.dart';
 import 'widgets/local_message_bubble.dart';
@@ -214,6 +215,10 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
       return;
     }
     ref.invalidate(llmTextReadinessProvider(_space));
+  }
+
+  Future<void> _openVoiceSettings() async {
+    await context.push(LlmProviderSettingsScreen.voiceRoute);
   }
 
   void _scrollToBottom() {
@@ -445,6 +450,10 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                                   message.translation!.isNotEmpty
                               ? message.translation!
                               : null;
+                          final audioFailure = _failedAudioFor(
+                            state,
+                            message.id,
+                          );
                           return LocalMessageBubble(
                             key: ValueKey('chat-message-${message.id}'),
                             message: message,
@@ -463,6 +472,17 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                                 _translationErrorIds.contains(message.id)
                                 ? '翻译失败，请稍后重试'
                                 : null,
+                            audioError: audioFailure?.errorMessage,
+                            audioErrorAction: audioFailure == null
+                                ? null
+                                : _audioFailureNeedsSettings(audioFailure)
+                                ? MessageAudioErrorAction.settings
+                                : MessageAudioErrorAction.retry,
+                            onAudioErrorAction: audioFailure == null
+                                ? null
+                                : _audioFailureNeedsSettings(audioFailure)
+                                ? _openVoiceSettings
+                                : () => controller.replayMessage(message.id),
                           );
                         }
                         return _buildChatNotice(
@@ -576,6 +596,25 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
       }
     }
     return null;
+  }
+
+  LocalAudioSegment? _failedAudioFor(LocalChatState state, String messageId) {
+    for (final segment in state.audioByMessage[messageId] ?? const []) {
+      if (segment.kind == LocalAudioKind.tts &&
+          segment.status == LocalAudioStatus.failed) {
+        return segment;
+      }
+    }
+    return null;
+  }
+
+  bool _audioFailureNeedsSettings(LocalAudioSegment segment) {
+    return switch (LocalAiFailureCode.fromName(segment.errorCode)) {
+      LocalAiFailureCode.configuration ||
+      LocalAiFailureCode.unauthorized ||
+      LocalAiFailureCode.modelOrEndpointNotFound => true,
+      _ => false,
+    };
   }
 
   int _messageItemCount(

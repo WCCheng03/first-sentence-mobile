@@ -740,6 +740,10 @@ void main() {
       expect(failed.status, LocalAudioStatus.failed);
       expect(failed.errorCode, LocalAiFailureCode.invalidResponse.name);
       expect(failed.errorMessage, 'Fish Audio 返回了无法识别的音频响应');
+      final failedState = controller.state.audioByMessage[assistant.id]!.single;
+      expect(failedState.status, LocalAudioStatus.failed);
+      expect(failedState.errorCode, LocalAiFailureCode.invalidResponse.name);
+      expect(failedState.errorMessage, 'Fish Audio 返回了无法识别的音频响应');
 
       tts.responses.add(Uint8List.fromList([4, 5, 6]));
       await controller.retryFailedAudio(assistant.id, failed.seq);
@@ -751,6 +755,10 @@ void main() {
       expect(tts.contexts.last.provider, TtsProviderKind.fish);
       expect(retried.status, LocalAudioStatus.ready);
       expect(retried.relativePath, isNotNull);
+      expect(
+        controller.state.audioByMessage[assistant.id]!.single.status,
+        LocalAudioStatus.ready,
+      );
     },
   );
 

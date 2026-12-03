@@ -246,6 +246,7 @@ Future<ProviderContainer> _pumpScreen(
   required _Fixture fixture,
   LlmTextReadiness readiness = LlmTextReadiness.ready,
   ValueChanged<String>? onSessionOpened,
+  ValueChanged<Uri>? onSettingsOpened,
 }) async {
   tester.view.physicalSize = const Size(1000, 2200);
   tester.view.devicePixelRatio = 1;
@@ -274,7 +275,10 @@ Future<ProviderContainer> _pumpScreen(
       ),
       GoRoute(
         path: '/local-ai/settings',
-        builder: (_, __) => const Scaffold(body: Center(child: Text('设置页'))),
+        builder: (_, state) {
+          onSettingsOpened?.call(state.uri);
+          return const Scaffold(body: Center(child: Text('设置页')));
+        },
       ),
       GoRoute(
         path: '/local-ai/conversation-roles',
@@ -532,6 +536,25 @@ void main() {
       isNull,
     );
     expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
+  });
+
+  testWidgets('Fish setup recovery deep-links to voice settings', (
+    tester,
+  ) async {
+    final opened = <Uri>[];
+    await _pumpScreen(tester, fixture: fixture, onSettingsOpened: opened.add);
+
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-fish-settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('设置页'), findsOneWidget);
+    expect(opened, hasLength(1));
+    expect(opened.single.path, '/local-ai/settings');
+    expect(opened.single.queryParameters['tab'], 'voice');
   });
 
   testWidgets('switching providers clears Fish warnings and role selection', (
