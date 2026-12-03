@@ -432,10 +432,23 @@ class _SessionProgress extends StatelessWidget {
               ),
             ),
             if (isLearning && state.phase == LearningSessionPhase.answering)
-              Pill(
-                label: '答对 ${state.learningCorrectCount}/3',
-                color: tokens.primary,
-                dense: true,
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  Pill(
+                    label: '答对 ${state.learningCorrectCount}/3',
+                    color: tokens.primary,
+                    dense: true,
+                  ),
+                  Pill(
+                    label: state.learningDictationPassed ? '默写已通过' : '默写待完成',
+                    color: state.learningDictationPassed
+                        ? tokens.green
+                        : tokens.inkSoft,
+                    dense: true,
+                  ),
+                ],
               ),
           ],
         ),

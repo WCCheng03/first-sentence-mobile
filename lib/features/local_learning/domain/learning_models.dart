@@ -547,6 +547,7 @@ class DailyItem {
     this.learningCorrectCount = 0,
     this.learningWrongStreak = 0,
     this.learningRelearnCount = 0,
+    this.learningDictationPassedAt,
     this.reviewDictationQuestionKey,
     this.reviewOtherQuestionKey,
     this.reviewDictationPassedAt,
@@ -584,7 +585,7 @@ class DailyItem {
   /// Current phase for a new-word item.
   final LearningWordStage learningStage;
 
-  /// Number of correct learning answers accumulated for this word.
+  /// Number of correct non-dictation learning answers accumulated for this word.
   final int learningCorrectCount;
 
   /// Consecutive incorrect learning answers for this word.
@@ -592,6 +593,9 @@ class DailyItem {
 
   /// Number of times this word re-entered learning today.
   final int learningRelearnCount;
+
+  /// First successful base-form dictation in the current learning pass.
+  final DateTime? learningDictationPassedAt;
 
   /// Fixed dictation question selected for reinforcement.
   final String? reviewDictationQuestionKey;
@@ -620,8 +624,9 @@ class DailyItem {
     ReviewQuestionSlot.other => reviewOtherPassedAt,
   };
 
-  /// True when the new word has accumulated all three correct answers.
-  bool get learningComplete => learningCorrectCount == 3;
+  /// True when ordinary answers and the separate dictation requirement passed.
+  bool get learningComplete =>
+      learningCorrectCount >= 3 && learningDictationPassedAt != null;
 
   /// True when both reinforcement question slots have passed.
   bool get reviewComplete =>

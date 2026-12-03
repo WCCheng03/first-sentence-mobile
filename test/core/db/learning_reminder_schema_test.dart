@@ -3,11 +3,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 
 void main() {
-  test('schema v20 creates reminder and AI activity tables', () async {
+  test('schema v21 creates reminder and AI activity tables', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
 
-    expect(db.schemaVersion, 20);
+    expect(db.schemaVersion, 21);
     expect(await db.select(db.learningReminderSettings).get(), isEmpty);
     expect(await db.select(db.localAiActivityDays).get(), isEmpty);
   });
@@ -23,7 +23,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 20);
+    expect(db.schemaVersion, 21);
     final rows = await db
         .customSelect(
           "SELECT name FROM sqlite_master WHERE type = 'table' "

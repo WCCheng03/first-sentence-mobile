@@ -122,13 +122,29 @@ Future<void> _completeNewItem({
     canonicalWordKey: word.key,
     changedAt: _now,
   );
+  final dictation = word.questions.firstWhere(
+    (question) => question.type == LearningQuestionType.dictation,
+  );
+  await study.submitLearningAnswer(
+    plan: plan,
+    canonicalWordKey: word.key,
+    canonicalQuestionKey: dictation.id,
+    presentedQuestion: dictation,
+    localDate: localDate,
+    answerText: dictation.answers.first,
+    answeredAt: _now,
+  );
+  final ordinary = word.questions.firstWhere(
+    (question) => question.type != LearningQuestionType.dictation,
+  );
   for (var index = 0; index < 3; index++) {
-    final question = word.questions[index];
+    final question = ordinary;
     if (question.type == LearningQuestionType.choice) {
       await study.submitLearningAnswer(
         plan: plan,
         canonicalWordKey: word.key,
         canonicalQuestionKey: question.id,
+        presentedQuestion: question,
         localDate: localDate,
         optionIndex: question.options.indexOf(question.answers.first),
         answeredAt: _now.add(Duration(minutes: index + 1)),
@@ -138,6 +154,7 @@ Future<void> _completeNewItem({
         plan: plan,
         canonicalWordKey: word.key,
         canonicalQuestionKey: question.id,
+        presentedQuestion: question,
         localDate: localDate,
         answerText: question.answers.first,
         answeredAt: _now.add(Duration(minutes: index + 1)),

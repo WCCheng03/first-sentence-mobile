@@ -109,6 +109,8 @@ class LearningSessionState {
   bool get hasError => phase == LearningSessionPhase.error || error != null;
   bool get busy => loading;
   bool get wrongAnswer => lastAnswer != null && !lastAnswer!.correct;
+  bool get learningDictationPassed =>
+      currentItem?.item.learningDictationPassedAt != null;
   String? get referenceAnswer => lastAnswer?.referenceAnswer;
   String? get explanation => wrongAnswer ? question?.explanation : null;
   CanonicalWord? get currentWord => word;
@@ -549,6 +551,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
           plan: plan,
           canonicalWordKey: currentItem.wordKey,
           canonicalQuestionKey: currentQuestion.id,
+          presentedQuestion: currentQuestion,
           localDate: today.localDate,
           answerText: text,
           optionIndex: optionIndex,
@@ -773,6 +776,21 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
     }
 
     // 5. Round practice over every word still waiting for correct answers.
+    final missingDictation = _firstWhere(
+      pendingNew,
+      (view) =>
+          view.item.learningCorrectCount >= 3 &&
+          view.item.learningDictationPassedAt == null,
+    );
+    if (missingDictation != null) {
+      _showLearningQuestion(
+        missingDictation,
+        _scheduler.pickLearningDictation(missingDictation.word),
+      );
+      return;
+    }
+
+    // 6. Round practice over every word still waiting for correct answers.
     final practice = pendingNew
         .where((view) => view.item.learningStage == LearningWordStage.practice)
         .toList();
@@ -838,7 +856,13 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
     final key = _practiceRound.removeAt(nextIndex);
     final view = practice.firstWhere((candidate) => candidate.wordKey == key);
     _lastPracticeWordKey = key;
-    _showLearningQuestion(view, _scheduler.pickLearningPractice(view.word));
+    _showLearningQuestion(
+      view,
+      _scheduler.pickLearningPractice(
+        view.word,
+        includeDictation: view.item.learningDictationPassedAt == null,
+      ),
+    );
   }
 
   /// Fixes missing/invalid review slots, then opens the reinforcement queue.
@@ -1168,6 +1192,8 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
               persistedView.item.learningWrongStreak ||
           currentItem.learningRelearnCount !=
               persistedView.item.learningRelearnCount ||
+          currentItem.learningDictationPassedAt !=
+              persistedView.item.learningDictationPassedAt ||
           currentItem.reviewDictationQuestionKey !=
               persistedView.item.reviewDictationQuestionKey ||
           currentItem.reviewOtherQuestionKey !=

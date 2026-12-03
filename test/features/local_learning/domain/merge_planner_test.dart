@@ -469,9 +469,9 @@ void main() {
           isTrue,
         );
         expect(plan.dailyItems, hasLength(1));
-        // Only one of the word's three canonical questions is passed, so the
-        // recomputed day stays pending even though the local item was done.
-        expect(plan.dailyItems.single.status, DailyItemStatus.pending);
+        // A completed item is authoritative even when older backups lack all
+        // question-progress rows; restore must not reopen it.
+        expect(plan.dailyItems.single.status, DailyItemStatus.done);
         expect(plan.questionProgress, hasLength(1));
         expect(
           plan.questionProgress.single.passedAt,
@@ -577,6 +577,87 @@ void main() {
       expect(item.learningCorrectCount, 2);
       expect(item.learningWrongStreak, 0);
       expect(item.learningRelearnCount, 1);
+    });
+
+    test('merge modes preserve their selected learning dictation state', () {
+      final backupDictationAt = DateTime.utc(2026, 10, 22, 8, 30);
+      final local = _local(
+        events: const [],
+        dailyItems: [
+          _dailyItem(
+            planId: 'plan.local',
+            status: DailyItemStatus.pending,
+            stage: LearningWordStage.practice,
+            correctCount: 2,
+          ),
+        ],
+      );
+      final backup = _backup(
+        events: const [],
+        dailyItems: [
+          _dailyItem(
+            planId: 'plan.backup',
+            status: DailyItemStatus.pending,
+            stage: LearningWordStage.practice,
+            correctCount: 2,
+            learningDictationPassedAt: backupDictationAt,
+          ),
+        ],
+      );
+
+      final keepLocal = buildRestorePlan(
+        incoming: backup,
+        local: local,
+        mode: RestoreMode.mergeKeepLocal,
+      );
+      final useBackup = buildRestorePlan(
+        incoming: backup,
+        local: local,
+        mode: RestoreMode.mergeUseBackup,
+      );
+      final mergeRecords = buildRestorePlan(
+        incoming: backup,
+        local: local,
+        mode: RestoreMode.mergeRecords,
+      );
+
+      expect(keepLocal.dailyItems.single.learningDictationPassedAt, isNull);
+      expect(
+        useBackup.dailyItems.single.learningDictationPassedAt,
+        backupDictationAt,
+      );
+      expect(
+        mergeRecords.dailyItems.single.learningDictationPassedAt,
+        backupDictationAt,
+      );
+    });
+
+    test('restore keeps completed legacy items without question progress', () {
+      final backup = _backup(
+        events: const [],
+        dailyItems: [
+          _dailyItem(
+            planId: 'plan.backup',
+            status: DailyItemStatus.done,
+            stage: LearningWordStage.card,
+          ),
+        ],
+      );
+
+      for (final mode in [RestoreMode.replaceAll, RestoreMode.mergeRecords]) {
+        final plan = buildRestorePlan(
+          incoming: backup,
+          local: _local(events: const []),
+          mode: mode,
+        );
+
+        expect(
+          plan.dailyItems.single.status,
+          DailyItemStatus.done,
+          reason: mode.name,
+        );
+        expect(plan.dailyItems.single.ratedAt, isNotNull, reason: mode.name);
+      }
     });
 
     test('replace all preserves ratedAt on a pending legacy item', () {
@@ -949,6 +1030,7 @@ DailyItem _dailyItem({
   int correctCount = 0,
   int wrongStreak = 0,
   int relearnCount = 0,
+  DateTime? learningDictationPassedAt,
   String? dictationQuestionKey,
   String? otherQuestionKey,
   DateTime? dictationPassedAt,
@@ -970,6 +1052,7 @@ DailyItem _dailyItem({
   learningCorrectCount: correctCount,
   learningWrongStreak: wrongStreak,
   learningRelearnCount: relearnCount,
+  learningDictationPassedAt: learningDictationPassedAt,
   reviewDictationQuestionKey: dictationQuestionKey,
   reviewOtherQuestionKey: otherQuestionKey,
   reviewDictationPassedAt: dictationPassedAt,

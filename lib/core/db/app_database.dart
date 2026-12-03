@@ -136,7 +136,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 20;
+  int get schemaVersion => 21;
 
   @override
   MigrationStrategy get migration {
@@ -528,6 +528,9 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(localAiActivityDays);
           }
         }
+        if (from < 21) {
+          await _addLearningDictationColumn(this, m);
+        }
       },
     );
   }
@@ -613,5 +616,24 @@ Future<void> _addTwoPhaseDailyItemColumns(AppDatabase db, Migrator m) async {
   }
   if (!columnNames.contains('review_wrong_count')) {
     await m.addColumn(db.dailyItems, db.dailyItems.reviewWrongCount);
+  }
+}
+
+Future<void> _addLearningDictationColumn(AppDatabase db, Migrator m) async {
+  final tableRows = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master "
+        "WHERE type = 'table' AND name = 'daily_items'",
+      )
+      .get();
+  if (tableRows.isEmpty) {
+    return;
+  }
+  final columnRows = await db
+      .customSelect('PRAGMA table_info(daily_items)')
+      .get();
+  final columnNames = columnRows.map((row) => row.read<String>('name')).toSet();
+  if (!columnNames.contains('learning_dictation_passed_at')) {
+    await m.addColumn(db.dailyItems, db.dailyItems.learningDictationPassedAt);
   }
 }

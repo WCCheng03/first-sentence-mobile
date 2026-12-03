@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/daily_learning_scheduler.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
@@ -56,16 +57,21 @@ void main() {
       expect(picked.type, LearningQuestionType.dictation);
     });
 
-    test('initial check skips non-base dictation', () {
-      final word = _wordWithQuestions([
-        _dictationQuestion('past', formKey: 'not-base'),
-        _choiceQuestion(),
-      ]);
-      final scheduler = DailyLearningScheduler(random: Random(1));
-      final picked = scheduler.pickInitialCheck(word);
+    test(
+      'initial check synthesizes base dictation for non-base-only content',
+      () {
+        final word = _wordWithQuestions([
+          _dictationQuestion('past', formKey: 'not-base'),
+          _choiceQuestion(),
+        ]);
+        final scheduler = DailyLearningScheduler(random: Random(1));
+        final picked = scheduler.pickInitialCheck(word);
 
-      expect(picked.id, 'choice');
-    });
+        expect(picked.type, LearningQuestionType.dictation);
+        expect(picked.formKey, 'base');
+        expect(picked.answers, ['apple']);
+      },
+    );
 
     test(
       'learning practice chooses only dictation or choice when available',
@@ -91,6 +97,35 @@ void main() {
       expect(picked.id, 'fill_blank');
     });
 
+    test('learning dictation uses existing base dictation', () {
+      final picked = DailyLearningScheduler(random: Random(1))
+          .pickLearningDictation(_wordWithAllTypes());
+
+      expect(isBaseFormDictationQuestion(picked), isTrue);
+      expect(picked.id, 'dictation');
+    });
+
+    test(
+      'learning dictation synthesizes base question when content has none',
+      () {
+        final picked = DailyLearningScheduler(random: Random(1))
+            .pickLearningDictation(_wordWithQuestions([_choiceQuestion()]));
+
+        expect(picked.type, LearningQuestionType.dictation);
+        expect(picked.formKey, 'base');
+        expect(picked.answers, ['apple']);
+        expect(picked.id, isNotEmpty);
+      },
+    );
+
+    test('practice omits dictation after dictation already passed', () {
+      final picked = DailyLearningScheduler(random: Random(1))
+          .pickLearningPractice(_wordWithAllTypes(), includeDictation: false);
+
+      expect(picked.type, isNot(LearningQuestionType.dictation));
+      expect(picked.id, 'choice');
+    });
+
     test('review pair has one dictation and one other type', () {
       final pair = DailyLearningScheduler(random: Random(3))
           .pickReviewQuestions(_wordWithAllTypes());
@@ -110,10 +145,13 @@ void main() {
       expect(pair.other.id, 'meaning');
     });
 
-    test('missing dictation falls back without deadlock', () {
+    test('missing dictation synthesizes without deadlock', () {
       final word = _wordWithQuestions([_choiceQuestion()]);
       final scheduler = DailyLearningScheduler(random: Random(1));
-      expect(scheduler.pickInitialCheck(word).id, _choiceQuestion().id);
+      expect(
+        scheduler.pickInitialCheck(word).type,
+        LearningQuestionType.dictation,
+      );
       final pair = scheduler.pickReviewQuestions(word);
       expect(pair.dictation.id, isNotEmpty);
       expect(pair.other.id, isNotEmpty);
@@ -174,10 +212,13 @@ void main() {
       );
     });
 
-    test('empty question list makes every picker fail loudly', () {
+    test('empty question list still supports learning dictation', () {
       final word = _wordWithQuestions(const []);
       final scheduler = DailyLearningScheduler(random: Random(1));
-      expect(() => scheduler.pickInitialCheck(word), throwsStateError);
+      expect(
+        scheduler.pickInitialCheck(word).type,
+        LearningQuestionType.dictation,
+      );
       expect(() => scheduler.pickLearningPractice(word), throwsStateError);
       expect(() => scheduler.pickReviewQuestions(word), throwsStateError);
     });

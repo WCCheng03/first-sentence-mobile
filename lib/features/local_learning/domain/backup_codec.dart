@@ -52,7 +52,7 @@ class LearningBackup {
 
   static const String format = 'langrage.learning-backup';
   static const String formatValue = format;
-  static const int currentSchemaVersion = 8;
+  static const int currentSchemaVersion = 9;
 
   final int schemaVersion;
   final DateTime createdAt;
@@ -277,6 +277,7 @@ const Set<String> _dailyItemFields = {
   'learningCorrectCount',
   'learningWrongStreak',
   'learningRelearnCount',
+  'learningDictationPassedAt',
   'reviewDictationQuestionKey',
   'reviewOtherQuestionKey',
   'reviewDictationPassedAt',
@@ -423,16 +424,17 @@ class _BackupValidator {
         schemaVersion != 5 &&
         schemaVersion != 6 &&
         schemaVersion != 7 &&
+        schemaVersion != 8 &&
         schemaVersion != LearningBackup.currentSchemaVersion) {
       _error(
         'schemaVersion',
-        'Unsupported schema version. Expected 3, 4, 5, 6, 7, or '
+        'Unsupported schema version. Expected 3, 4, 5, 6, 7, 8, or '
             '${LearningBackup.currentSchemaVersion}.',
       );
     }
     if (schemaVersion != null) {
       _checkAllowedFields(root, switch (schemaVersion) {
-        8 => _rootFields,
+        9 || 8 => _rootFields,
         7 => _v7RootFields,
         6 => _v6RootFields,
         _ => _legacyRootFields,
@@ -1275,6 +1277,17 @@ class _BackupValidator {
               'learningRelearnCount',
               '$path.learningRelearnCount',
             );
+      final learningDictationPassedAt = schemaVersion >= 9
+          ? _requiredNullableDateTime(
+              map,
+              'learningDictationPassedAt',
+              '$path.learningDictationPassedAt',
+            )
+          : _optionalNullableDateTime(
+              map,
+              'learningDictationPassedAt',
+              '$path.learningDictationPassedAt',
+            );
       final reviewDictationQuestionKey = requiresTwoPhaseFields
           ? _requiredNullableId(
               map,
@@ -1365,6 +1378,7 @@ class _BackupValidator {
             learningCorrectCount: learningCorrectCount ?? 0,
             learningWrongStreak: learningWrongStreak ?? 0,
             learningRelearnCount: learningRelearnCount ?? 0,
+            learningDictationPassedAt: learningDictationPassedAt,
             reviewDictationQuestionKey: reviewDictationQuestionKey,
             reviewOtherQuestionKey: reviewOtherQuestionKey,
             reviewDictationPassedAt: reviewDictationPassedAt,
@@ -2346,6 +2360,9 @@ Map<String, Object?> _dailyItemToJson(DailyItem item) => {
   'learningCorrectCount': item.learningCorrectCount,
   'learningWrongStreak': item.learningWrongStreak,
   'learningRelearnCount': item.learningRelearnCount,
+  'learningDictationPassedAt': item.learningDictationPassedAt
+      ?.toUtc()
+      .toIso8601String(),
   'reviewDictationQuestionKey': item.reviewDictationQuestionKey,
   'reviewOtherQuestionKey': item.reviewOtherQuestionKey,
   'reviewDictationPassedAt': item.reviewDictationPassedAt

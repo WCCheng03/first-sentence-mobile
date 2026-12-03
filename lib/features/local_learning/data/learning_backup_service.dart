@@ -657,6 +657,10 @@ bool _sameDailyItems(List<DailyItem> left, List<DailyItem> right) {
         a.learningCorrectCount != b.learningCorrectCount ||
         a.learningWrongStreak != b.learningWrongStreak ||
         a.learningRelearnCount != b.learningRelearnCount ||
+        !_sameInstant(
+          a.learningDictationPassedAt,
+          b.learningDictationPassedAt,
+        ) ||
         a.reviewDictationQuestionKey != b.reviewDictationQuestionKey ||
         a.reviewOtherQuestionKey != b.reviewOtherQuestionKey ||
         !_sameInstant(a.reviewDictationPassedAt, b.reviewDictationPassedAt) ||

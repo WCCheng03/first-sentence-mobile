@@ -97,6 +97,20 @@ LearningPack _oneWordPack({List<LearningQuestion>? questions}) {
   );
 }
 
+LearningPack _oneWordPackWithoutDictation() {
+  return _oneWordPack(
+    questions: [
+      _choice('test.word.general', stem: 'Choose study.'),
+      _choice(
+        'test.word.base.choice',
+        stem: 'Choose the base form.',
+        formKey: 'base',
+      ),
+      _fill('test.word.base.fill', stem: 'I ___ English.', formKey: 'base'),
+    ],
+  );
+}
+
 LearningPack _multiWordPack({required int count}) {
   final headwords = [
     'meeting',
@@ -295,6 +309,7 @@ final class _DelayedLearningAnswerRepository extends StudyRepository {
     required LearningPlan plan,
     required String canonicalWordKey,
     required String canonicalQuestionKey,
+    LearningQuestion? presentedQuestion,
     required String localDate,
     String? answerText,
     int? optionIndex,
@@ -312,6 +327,7 @@ final class _DelayedLearningAnswerRepository extends StudyRepository {
       plan: plan,
       canonicalWordKey: canonicalWordKey,
       canonicalQuestionKey: canonicalQuestionKey,
+      presentedQuestion: presentedQuestion,
       localDate: localDate,
       answerText: answerText,
       optionIndex: optionIndex,
@@ -410,6 +426,104 @@ void main() {
     expect(state.currentQuestion!.type, LearningQuestionType.dictation);
     expect(state.learningCorrectCount, 0);
   });
+
+  test('dictation success does not advance ordinary answer count', () async {
+    final container = await _containerWithDay();
+    final controller = container.read(learningSessionProvider.notifier);
+
+    await controller.start();
+    await controller.remember();
+    await _answerCorrect(container);
+
+    final state = container.read(learningSessionProvider);
+    expect(state.learningCorrectCount, 0);
+    expect(state.learningDictationPassed, isTrue);
+    expect(state.currentItem!.item.status, DailyItemStatus.pending);
+  });
+
+  test('resume preserves ordinary and dictation progress together', () async {
+    final container = await _containerWithDay();
+    final controller = container.read(learningSessionProvider.notifier);
+
+    await controller.start();
+    await controller.remember();
+    await _answerCorrect(container);
+    await _answerCorrect(container);
+    await _answerCorrect(container);
+
+    var state = container.read(learningSessionProvider);
+    expect(state.learningCorrectCount, 2);
+    expect(state.learningDictationPassed, isTrue);
+
+    await controller.start();
+
+    state = container.read(learningSessionProvider);
+    expect(state.learningCorrectCount, 2);
+    expect(state.learningDictationPassed, isTrue);
+    expect(state.currentItem!.item.status, DailyItemStatus.pending);
+  });
+
+  test(
+    'three ordinary correct answers force dictation before completion',
+    () async {
+      final container = await _containerWithDay(
+        packs: [_oneWordPackWithoutDictation()],
+      );
+      final controller = container.read(learningSessionProvider.notifier);
+      final db = container.read(appDatabaseProvider);
+
+      await controller.start();
+      await controller.remember();
+      expect(
+        container.read(learningSessionProvider).currentQuestion!.type,
+        LearningQuestionType.dictation,
+      );
+      await _answerWrong(container);
+      await controller.continueAfterWrong();
+
+      for (var index = 0; index < 3; index++) {
+        final before = container.read(learningSessionProvider);
+        expect(
+          before.currentQuestion!.type,
+          isNot(LearningQuestionType.dictation),
+        );
+        await _answerCorrect(container);
+      }
+
+      var state = container.read(learningSessionProvider);
+      expect(state.learningCorrectCount, 3);
+      expect(state.learningDictationPassed, isFalse);
+      expect(state.currentItem!.item.status, DailyItemStatus.pending);
+      expect(state.currentQuestion!.type, LearningQuestionType.dictation);
+
+      await _answerCorrect(container);
+      state = container.read(learningSessionProvider);
+      expect(state.learningCorrectCount, 3);
+      expect(state.phase, LearningSessionPhase.finished);
+      final persisted = await db.select(db.dailyItems).getSingle();
+      expect(persisted.learningDictationPassedAt, isNotNull);
+      expect(persisted.status, DailyItemStatus.done.wire);
+    },
+  );
+
+  test(
+    'new word without dictation completes through synthesized dictation',
+    () async {
+      final container = await _containerWithDay(
+        packs: [_oneWordPackWithoutDictation()],
+      );
+      final controller = container.read(learningSessionProvider.notifier);
+      final db = container.read(appDatabaseProvider);
+
+      await controller.start();
+      await _completeLearningPhase(container);
+
+      final item = await db.select(db.dailyItems).getSingle();
+      expect(item.learningCorrectCount, 3);
+      expect(item.learningDictationPassedAt, isNotNull);
+      expect(item.status, DailyItemStatus.done.wire);
+    },
+  );
 
   test(
     'each newly presented word or question gets a new appearance id',
@@ -595,7 +709,9 @@ void main() {
   });
 
   test('a correct answer in between resets the wrong-streak chain', () async {
-    final container = await _containerWithDay();
+    final container = await _containerWithDay(
+      packs: [_oneWordPackWithoutDictation()],
+    );
     final controller = container.read(learningSessionProvider.notifier);
 
     await controller.start();
@@ -616,6 +732,7 @@ void main() {
     expect(state.phase, LearningSessionPhase.answering);
     expect(state.learningCorrectCount, 1);
 
+    await _answerCorrect(container);
     await _answerCorrect(container);
     await _answerCorrect(container);
     state = container.read(learningSessionProvider);
@@ -1052,9 +1169,7 @@ void main() {
     expect(continuing.phase, LearningSessionPhase.answering);
 
     // Correct the initial check, then finish the word with practice rounds.
-    await _answerCorrect(container);
-    await _answerCorrect(container);
-    await _answerCorrect(container);
+    await _completeLearningPhase(container);
     expect(
       container.read(learningSessionProvider).phase,
       LearningSessionPhase.finished,
@@ -1164,13 +1279,11 @@ void main() {
     final resumed = container.read(learningSessionProvider);
     expect(resumed.phase, beforeResume.phase);
     expect(resumed.currentItem!.wordKey, resumedWordKey);
-    expect(
-      resumed.today!.newItems
-          .firstWhere((view) => view.wordKey == answeredWordKey)
-          .item
-          .learningCorrectCount,
-      1,
+    final answered = resumed.today!.newItems.firstWhere(
+      (view) => view.wordKey == answeredWordKey,
     );
+    expect(answered.item.learningCorrectCount, 0);
+    expect(answered.item.learningDictationPassedAt, isNotNull);
   });
 
   test('wrong answer keeps the wrong entry until the user continues', () async {
@@ -1579,6 +1692,43 @@ void main() {
     expect(state.today!.localDate, '2026-10-23');
     expect(state.phase, LearningSessionPhase.showingWord);
   });
+
+  test(
+    'ensureCurrentContext reloads a dictation-only daily item change',
+    () async {
+      final container = await _containerWithDay();
+      final controller = container.read(learningSessionProvider.notifier);
+      final db = container.read(appDatabaseProvider);
+
+      await controller.start();
+      final wordKey = container
+          .read(learningSessionProvider)
+          .currentItem!
+          .wordKey;
+      final dictationPassedAt = _now.add(const Duration(minutes: 3));
+      await (db.update(db.dailyItems)..where(
+            (row) =>
+                row.planId.equals(
+                  container.read(learningSessionProvider).plan!.id,
+                ) &
+                row.canonicalWordKey.equals(wordKey),
+          ))
+          .write(
+            DailyItemsCompanion(
+              learningDictationPassedAt: Value(dictationPassedAt),
+            ),
+          );
+
+      await controller.ensureCurrentContext();
+
+      final state = container.read(learningSessionProvider);
+      expect(
+        state.currentItem!.item.learningDictationPassedAt,
+        dictationPassedAt,
+      );
+      expect(state.learningDictationPassed, isTrue);
+    },
+  );
 
   test('cross-day command restarts from the new prepared day', () async {
     final clock = _MutableLearningClock(_now);

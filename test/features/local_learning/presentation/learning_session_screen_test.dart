@@ -100,6 +100,7 @@ LearningSessionState _sessionState({
   DailyItemType itemType = DailyItemType.newItem,
   ReviewQuestionSlot? reviewSlot,
   int learningCorrectCount = 0,
+  DateTime? learningDictationPassedAt,
   int phaseCompletedCount = 0,
   int phaseTotalCount = 1,
   LearningCardState cardState = LearningCardState.learning,
@@ -128,6 +129,7 @@ LearningSessionState _sessionState({
     status: DailyItemStatus.pending,
     learningStage: learningStage,
     learningCorrectCount: learningCorrectCount,
+    learningDictationPassedAt: learningDictationPassedAt,
     reviewDictationQuestionKey: itemType == DailyItemType.review
         ? question?.id
         : null,
@@ -548,6 +550,28 @@ void main() {
 
     expect(find.text('学习阶段 · 已记住 1/3'), findsOneWidget);
     expect(find.text('答对 2/3'), findsOneWidget);
+    expect(find.text('默写待完成'), findsOneWidget);
+  });
+
+  testWidgets('learning progress shows passed dictation separately', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final state = _sessionState(
+      phase: LearningSessionPhase.answering,
+      question: _choiceQuestion(),
+      learningStage: LearningWordStage.practice,
+      learningCorrectCount: 2,
+      learningDictationPassedAt: _now,
+      phaseCompletedCount: 0,
+      phaseTotalCount: 1,
+    );
+    await tester.pumpWidget(_screenWithSession(state));
+    await tester.pumpAndSettle();
+
+    expect(find.text('答对 2/3'), findsOneWidget);
+    expect(find.text('默写已通过'), findsOneWidget);
+    expect(find.text('默写待完成'), findsNothing);
   });
 
   testWidgets('reinforcement progress shows completed count', (tester) async {

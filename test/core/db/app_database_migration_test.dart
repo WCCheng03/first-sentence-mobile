@@ -49,7 +49,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 20);
+      expect(db.schemaVersion, 21);
       expect(await db.select(db.learningPlanMaterials).get(), isEmpty);
       expect(
         await db
@@ -539,7 +539,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 20);
+      expect(db.schemaVersion, 21);
       final table = await db
           .customSelect(
             "SELECT name FROM sqlite_master "
@@ -594,7 +594,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 20);
+        expect(db.schemaVersion, 21);
         expect(await db.select(db.pronunciationAudio).get(), isEmpty);
         expect(await db.select(db.learningPacks).get(), hasLength(1));
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
@@ -670,7 +670,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 20);
+      expect(retry.schemaVersion, 21);
       expect(
         await retry
             .customSelect(
@@ -722,7 +722,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 20);
+      expect(db.schemaVersion, 21);
       final packs = await db.select(db.learningPacks).get();
       expect(packs, hasLength(1));
       expect(packs.single.id, 'ext.pack');
@@ -768,7 +768,7 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 20);
+      expect(db.schemaVersion, 21);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -788,7 +788,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 20);
+      expect(db.schemaVersion, 21);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -865,6 +865,52 @@ void main() {
         containsAll({'learning_cards_plan_word', 'daily_items_plan_word_date'}),
       );
     });
+  });
+
+  group('v20 to v21 learning dictation migration', () {
+    test(
+      'adds nullable dictation progress without changing pending state',
+      () async {
+        final db = AppDatabase.forTesting(
+          NativeDatabase.memory(
+            setup: (database) {
+              for (final statement in [
+                ..._v13Schema,
+                '''
+                INSERT INTO learning_plans (
+                  id, language_code, domain, daily_new_count, singleton,
+                  created_at, updated_at
+                ) VALUES ('plan', 'en', 'business', 10, 1, $_day1, $_day2)
+              ''',
+                '''
+                INSERT INTO daily_items (
+                  plan_id, local_date, canonical_word_key, item_type, status,
+                  learning_stage, learning_correct_count,
+                  learning_wrong_streak, learning_relearn_count,
+                  review_wrong_count, created_at
+                ) VALUES (
+                  'plan', '2026-11-04', 'word', 'new', 'pending',
+                  'practice', 2, 1, 0, 0, $_day4
+                )
+              ''',
+                'PRAGMA user_version = 20',
+              ]) {
+                database.execute(statement);
+              }
+            },
+          ),
+        );
+        addTearDown(db.close);
+
+        await db.customSelect('SELECT 1').get();
+
+        expect(db.schemaVersion, 21);
+        final row = await db.select(db.dailyItems).getSingle();
+        expect(row.learningDictationPassedAt, isNull);
+        expect(row.learningCorrectCount, 2);
+        expect(row.status, DailyItemStatus.pending.wire);
+      },
+    );
   });
 }
 

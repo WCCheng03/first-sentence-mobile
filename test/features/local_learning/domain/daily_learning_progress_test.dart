@@ -47,6 +47,7 @@ void main() {
       expect(item.learningCorrectCount, 0);
       expect(item.learningWrongStreak, 0);
       expect(item.learningRelearnCount, 0);
+      expect(item.learningDictationPassedAt, isNull);
       expect(item.reviewDictationQuestionKey, isNull);
       expect(item.reviewOtherQuestionKey, isNull);
       expect(item.reviewDictationPassedAt, isNull);
@@ -65,6 +66,7 @@ void main() {
         status: DailyItemStatus.done,
         createdAt: DateTime.utc(2026, 10, 30),
         learningCorrectCount: 3,
+        learningDictationPassedAt: DateTime.utc(2026, 10, 30, 7),
         reviewDictationQuestionKey: 'dictation-key',
         reviewOtherQuestionKey: 'other-key',
         reviewDictationPassedAt: dictationPassedAt,
@@ -99,6 +101,7 @@ void main() {
         learningCorrectCount: 2,
         learningWrongStreak: 1,
         learningRelearnCount: 1,
+        learningDictationPassedAt: DateTime.utc(2026, 10, 30, 7),
         reviewDictationQuestionKey: 'dictation-key',
         reviewOtherQuestionKey: 'other-key',
         reviewDictationPassedAt: dictationPassedAt,
@@ -112,6 +115,10 @@ void main() {
       expect(roundTrip.learningCorrectCount, 2);
       expect(roundTrip.learningWrongStreak, 1);
       expect(roundTrip.learningRelearnCount, 1);
+      expect(
+        roundTrip.learningDictationPassedAt,
+        DateTime.utc(2026, 10, 30, 7),
+      );
       expect(roundTrip.reviewDictationQuestionKey, 'dictation-key');
       expect(roundTrip.reviewOtherQuestionKey, 'other-key');
       expect(roundTrip.reviewDictationPassedAt, dictationPassedAt);
@@ -122,7 +129,7 @@ void main() {
     test('daily item stores two-phase progress', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
-      expect(db.schemaVersion, 20);
+      expect(db.schemaVersion, 21);
       final now = DateTime.utc(2026, 10, 30);
       await db
           .into(db.learningPlans)
@@ -147,6 +154,7 @@ void main() {
               learningCorrectCount: const Value(2),
               learningWrongStreak: const Value(1),
               learningRelearnCount: const Value(1),
+              learningDictationPassedAt: Value(DateTime.utc(2026, 10, 30, 7)),
               reviewWrongCount: const Value(2),
             ),
           );
@@ -155,6 +163,10 @@ void main() {
       expect(row.learningCorrectCount, 2);
       expect(row.learningWrongStreak, 1);
       expect(row.learningRelearnCount, 1);
+      expect(
+        row.learningDictationPassedAt?.toUtc(),
+        DateTime.utc(2026, 10, 30, 7),
+      );
       expect(row.reviewWrongCount, 2);
     });
   });

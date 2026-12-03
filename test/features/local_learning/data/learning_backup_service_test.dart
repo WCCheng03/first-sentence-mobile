@@ -73,7 +73,7 @@ void main() {
     final bytes = await service.exportBackup(now: _now);
     final backup = decodeLearningBackup(utf8.decode(bytes));
 
-    expect(backup.schemaVersion, 8);
+    expect(backup.schemaVersion, 9);
     expect(backup.reminder.enabled, isTrue);
     expect(backup.reminder.minuteOfDay, 435);
     // The export carries the language catalog captured at export time.
@@ -319,7 +319,7 @@ void main() {
 
     final backup = decodeLearningBackup(await service.buildBackup(now: _now));
 
-    expect(backup.schemaVersion, 8);
+    expect(backup.schemaVersion, 9);
     expect(backup.masteredWords, hasLength(1));
     expect(backup.masteredWords.single.canonicalWordKey, seeded.key);
     expect(backup.masteredWords.single.masteredAt.toUtc(), _t0);
@@ -492,6 +492,64 @@ void main() {
     expect((await library.currentPlan())!.dailyNewCount, 11);
   });
 
+  test('restoreLearning reports dictation-only changes', () async {
+    final seeded = await _seedSingle(library, study);
+    await _insertDailyItem(
+      db,
+      seeded.plan,
+      seeded.key,
+      status: DailyItemStatus.pending,
+      stage: LearningWordStage.practice,
+      correctCount: 2,
+      includeRatedAt: false,
+    );
+    final backup = decodeLearningBackup(await service.buildBackup(now: _now));
+    final original = backup.dailyItems.single;
+    final dictationPassedAt = _now.add(const Duration(minutes: 3));
+    final incomingItem = DailyItem(
+      planId: original.planId,
+      localDate: original.localDate,
+      canonicalWordKey: original.canonicalWordKey,
+      itemType: original.itemType,
+      status: original.status,
+      ratedAt: original.ratedAt,
+      learningStage: original.learningStage,
+      learningCorrectCount: original.learningCorrectCount,
+      learningWrongStreak: original.learningWrongStreak,
+      learningRelearnCount: original.learningRelearnCount,
+      learningDictationPassedAt: dictationPassedAt,
+      reviewDictationQuestionKey: original.reviewDictationQuestionKey,
+      reviewOtherQuestionKey: original.reviewOtherQuestionKey,
+      reviewDictationPassedAt: original.reviewDictationPassedAt,
+      reviewOtherPassedAt: original.reviewOtherPassedAt,
+      reviewWrongCount: original.reviewWrongCount,
+      createdAt: original.createdAt,
+    );
+    final incoming = LearningBackup(
+      createdAt: backup.createdAt,
+      appVersion: backup.appVersion,
+      sources: backup.sources,
+      canonicalWords: backup.canonicalWords,
+      plan: backup.plan,
+      reviewEvents: backup.reviewEvents,
+      attempts: backup.attempts,
+      dailyItems: [incomingItem],
+      questionProgress: backup.questionProgress,
+      languages: backup.languages,
+      masteredWords: backup.masteredWords,
+      reminder: backup.reminder,
+    );
+
+    final summary = await service.restoreLearning(
+      backup: incoming,
+      mode: TransferConflictMode.mergeUseImport,
+    );
+
+    expect(summary.changed, isTrue);
+    final restored = await db.select(db.dailyItems).getSingle();
+    expect(restored.learningDictationPassedAt, isNotNull);
+  });
+
   test(
     'restoreLearning replaceCategory counts removed local-only sources',
     () async {
@@ -592,7 +650,7 @@ void main() {
     final raw = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
     final rawItem =
         (raw['dailyItems']! as List<Object?>).single! as Map<String, Object?>;
-    expect(backup.schemaVersion, 8);
+    expect(backup.schemaVersion, 9);
     expect(rawItem['learningStage'], 'practice');
     expect(rawItem['learningCorrectCount'], 2);
     expect(rawItem['learningWrongStreak'], 1);
@@ -631,6 +689,7 @@ void main() {
         final canonical = _canonicalWords([pack]).single;
         final events = await study.reviewEventsForReplay();
         final ratedAt = _t0.add(const Duration(minutes: 5));
+        final learningDictationPassedAt = _t0.add(const Duration(minutes: 4));
 
         await _insertDailyItem(
           db,
@@ -639,6 +698,7 @@ void main() {
           status: DailyItemStatus.pending,
           stage: LearningWordStage.practice,
           correctCount: 2,
+          learningDictationPassedAt: learningDictationPassedAt,
           includeRatedAt: false,
         );
         final incomingItem = DailyItem(
@@ -650,6 +710,7 @@ void main() {
           ratedAt: ratedAt,
           learningStage: LearningWordStage.practice,
           learningCorrectCount: 2,
+          learningDictationPassedAt: learningDictationPassedAt,
           createdAt: _t0,
         );
         final backup = LearningBackup(
@@ -671,12 +732,21 @@ void main() {
         expect(restored.ratedAt?.toUtc(), ratedAt);
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
 
+        final ordinaryQuestion = canonical.questions.firstWhere(
+          (question) => question.type != LearningQuestionType.dictation,
+        );
         final result = await study.submitLearningAnswer(
           plan: seeded.plan,
           canonicalWordKey: seeded.key,
-          canonicalQuestionKey: seeded.questionKey,
+          canonicalQuestionKey: ordinaryQuestion.id,
+          presentedQuestion: ordinaryQuestion,
           localDate: '2026-10-22',
-          answerText: canonical.questions.first.answers.first,
+          answerText: ordinaryQuestion.type == LearningQuestionType.choice
+              ? null
+              : ordinaryQuestion.answers.first,
+          optionIndex: ordinaryQuestion.type == LearningQuestionType.choice
+              ? ordinaryQuestion.options.indexOf(ordinaryQuestion.answers.first)
+              : null,
           answeredAt: _t0.add(const Duration(minutes: 6)),
         );
 
@@ -736,7 +806,7 @@ void main() {
       );
       await controller.start();
       await controller.remember();
-      for (var answer = 0; answer < 3; answer++) {
+      for (var answer = 0; answer < 4; answer++) {
         await _answerControllerCorrectly(controller);
       }
       expect(controller.state.phase, LearningSessionPhase.transitioning);
@@ -766,7 +836,7 @@ void main() {
 
       final bytes = await service.exportBackup(now: _now);
       final backup = decodeLearningBackup(utf8.decode(bytes));
-      expect(backup.schemaVersion, 8);
+      expect(backup.schemaVersion, 9);
       await _clearLearningTables(db);
       expect(await db.select(db.dailyItems).get(), isEmpty);
       expect(await db.select(db.reviewEvents).get(), isEmpty);
@@ -1907,6 +1977,7 @@ Future<void> _insertDailyItem(
   int correctCount = 0,
   int wrongStreak = 0,
   int relearnCount = 0,
+  DateTime? learningDictationPassedAt,
   String? dictationQuestionKey,
   String? otherQuestionKey,
   DateTime? dictationPassedAt,
@@ -1928,6 +1999,7 @@ Future<void> _insertDailyItem(
           learningCorrectCount: correctCount,
           learningWrongStreak: wrongStreak,
           learningRelearnCount: relearnCount,
+          learningDictationPassedAt: learningDictationPassedAt,
           reviewDictationQuestionKey: dictationQuestionKey,
           reviewOtherQuestionKey: otherQuestionKey,
           reviewDictationPassedAt: dictationPassedAt,

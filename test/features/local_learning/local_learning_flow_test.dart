@@ -547,6 +547,19 @@ void main() {
         app.container.read(learningSessionProvider.notifier).remember,
       );
       await tester.pump();
+      await _answerCurrentCorrectly(tester, app.container);
+
+      final afterDictation = await tester.runAsync(
+        () =>
+            (database.select(database.dailyItems)..where(
+                  (row) => row.itemType.equals(DailyItemType.newItem.wire),
+                ))
+                .getSingle(),
+      );
+      expect(afterDictation!.learningCorrectCount, 0);
+      expect(afterDictation.learningDictationPassedAt, isNotNull);
+      expect(afterDictation.status, DailyItemStatus.pending.wire);
+
       for (var answer = 0; answer < 3; answer++) {
         await _answerCurrentCorrectly(tester, app.container);
       }
@@ -625,7 +638,8 @@ void main() {
     );
     var day = loadedDay!;
     final newItem = day.newItems.single.item;
-    expect(newItem.learningCorrectCount, 1);
+    expect(newItem.learningCorrectCount, 0);
+    expect(newItem.learningDictationPassedAt, isNotNull);
 
     final reviewView = day.reviewItems.single;
     final dictation = reviewView.word.questions.firstWhere(
@@ -676,7 +690,8 @@ void main() {
 
     final resumed = second.container.read(learningSessionProvider);
     expect(resumed.stage, LearningSessionStage.learning);
-    expect(resumed.learningCorrectCount, 1);
+    expect(resumed.learningCorrectCount, 0);
+    expect(resumed.learningDictationPassed, isTrue);
     expect(resumed.currentItem?.wordKey, newItem.canonicalWordKey);
 
     final resumedDay = await tester.runAsync(
@@ -686,7 +701,7 @@ void main() {
     expect(restoredReview.reviewDictationQuestionKey, savedDictationKey);
     expect(restoredReview.reviewOtherQuestionKey, savedOtherKey);
 
-    for (var answer = 0; answer < 2; answer++) {
+    for (var answer = 0; answer < 3; answer++) {
       await _answerCurrentCorrectly(tester, second.container);
     }
     await tester.runAsync(

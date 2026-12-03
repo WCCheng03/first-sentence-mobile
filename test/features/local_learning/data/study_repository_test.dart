@@ -1304,7 +1304,184 @@ void main() {
     expect(correct.item.status, DailyItemStatus.pending);
   });
 
-  test('third correct marks done and writes one Good review event', () async {
+  test(
+    'three non-dictation correct answers without dictation stay pending',
+    () async {
+      final seeded = await seedNewWord();
+      await study.beginLearningWord(
+        planId: seeded.plan.id,
+        localDate: seeded.item.localDate,
+        canonicalWordKey: seeded.word.key,
+        changedAt: _t0.add(const Duration(minutes: 1)),
+      );
+
+      final first = await answerLearning(
+        seeded.plan,
+        seeded.word,
+        localDate: seeded.item.localDate,
+        answeredAt: _t0.add(const Duration(minutes: 2)),
+      );
+      expect(first.item.learningCorrectCount, 1);
+      expect(first.item.learningStage, LearningWordStage.afterInitialCheck);
+      expect(await db.select(db.reviewEvents).get(), isEmpty);
+
+      await study.completeInitialInterleave(
+        planId: seeded.plan.id,
+        localDate: seeded.item.localDate,
+        canonicalWordKey: seeded.word.key,
+        changedAt: _t0.add(const Duration(minutes: 3)),
+      );
+      final second = await answerLearning(
+        seeded.plan,
+        seeded.word,
+        localDate: seeded.item.localDate,
+        answeredAt: _t0.add(const Duration(minutes: 4)),
+      );
+      expect(second.item.learningCorrectCount, 2);
+
+      final third = await answerLearning(
+        seeded.plan,
+        seeded.word,
+        localDate: seeded.item.localDate,
+        answeredAt: _t0.add(const Duration(minutes: 5)),
+      );
+
+      expect(third.correct, isTrue);
+      expect(third.wordComplete, isFalse);
+      expect(third.item.learningCorrectCount, 3);
+      expect(third.item.learningDictationPassedAt, isNull);
+      expect(third.item.status, DailyItemStatus.pending);
+      expect(third.item.ratedAt, isNull);
+      expect(await db.select(db.reviewEvents).get(), isEmpty);
+    },
+  );
+
+  test('dictation pass plus three non-dictation answers completes on fourth success', () async {
+    final seeded = await seedNewWord();
+    await study.beginLearningWord(
+      planId: seeded.plan.id,
+      localDate: seeded.item.localDate,
+      canonicalWordKey: seeded.word.key,
+      changedAt: _t0.add(const Duration(minutes: 1)),
+    );
+    final dictation = filterStudyQuestions(seeded.word).questions.firstWhere(
+      (question) => question.type == LearningQuestionType.dictation,
+    );
+
+    final dictationPassed = await study.submitLearningAnswer(
+      plan: seeded.plan,
+      canonicalWordKey: seeded.word.key,
+      canonicalQuestionKey: dictation.id,
+      presentedQuestion: dictation,
+      localDate: seeded.item.localDate,
+      answerText: dictation.answers.first,
+      answeredAt: _t0.add(const Duration(minutes: 2)),
+    );
+    expect(dictationPassed.item.learningCorrectCount, 0);
+    expect(
+      dictationPassed.item.learningDictationPassedAt,
+      _t0.add(const Duration(minutes: 2)),
+    );
+    expect(dictationPassed.item.status, DailyItemStatus.pending);
+
+    await study.completeInitialInterleave(
+      planId: seeded.plan.id,
+      localDate: seeded.item.localDate,
+      canonicalWordKey: seeded.word.key,
+      changedAt: _t0.add(const Duration(minutes: 3)),
+    );
+    await answerLearning(
+      seeded.plan,
+      seeded.word,
+      localDate: seeded.item.localDate,
+      answeredAt: _t0.add(const Duration(minutes: 4)),
+    );
+    await answerLearning(
+      seeded.plan,
+      seeded.word,
+      localDate: seeded.item.localDate,
+      answeredAt: _t0.add(const Duration(minutes: 5)),
+    );
+    final masteryAt = _t0.add(const Duration(minutes: 6));
+    final mastery = await answerLearning(
+      seeded.plan,
+      seeded.word,
+      localDate: seeded.item.localDate,
+      answeredAt: masteryAt,
+    );
+
+    expect(mastery.item.learningCorrectCount, 3);
+    expect(mastery.item.status, DailyItemStatus.done);
+    expect(mastery.item.ratedAt, masteryAt);
+    expect(mastery.wordComplete, isTrue);
+    final events = await db.select(db.reviewEvents).get();
+    expect(events, hasLength(1));
+    expect(events.single.rating, LearningRating.good.wire);
+    expect(await db.select(db.attempts).get(), hasLength(4));
+  });
+
+  test(
+    'second consecutive learning wrong creates relearn and clears dictation',
+    () async {
+      final seeded = await seedNewWord();
+      await study.beginLearningWord(
+        planId: seeded.plan.id,
+        localDate: seeded.item.localDate,
+        canonicalWordKey: seeded.word.key,
+        changedAt: _t0.add(const Duration(minutes: 1)),
+      );
+      final dictation = filterStudyQuestions(seeded.word).questions.firstWhere(
+        (question) => question.type == LearningQuestionType.dictation,
+      );
+      final passed = await study.submitLearningAnswer(
+        plan: seeded.plan,
+        canonicalWordKey: seeded.word.key,
+        canonicalQuestionKey: dictation.id,
+        presentedQuestion: dictation,
+        localDate: seeded.item.localDate,
+        answerText: dictation.answers.first,
+        answeredAt: _t0.add(const Duration(minutes: 2)),
+      );
+      expect(passed.item.learningDictationPassedAt, isNotNull);
+
+      await study.completeInitialInterleave(
+        planId: seeded.plan.id,
+        localDate: seeded.item.localDate,
+        canonicalWordKey: seeded.word.key,
+        changedAt: _t0.add(const Duration(minutes: 3)),
+      );
+      final ordinary = await answerLearning(
+        seeded.plan,
+        seeded.word,
+        localDate: seeded.item.localDate,
+        answeredAt: _t0.add(const Duration(minutes: 4)),
+      );
+      expect(ordinary.item.learningCorrectCount, 1);
+
+      await answerLearning(
+        seeded.plan,
+        seeded.word,
+        localDate: seeded.item.localDate,
+        answeredAt: _t0.add(const Duration(minutes: 5)),
+        correct: false,
+      );
+      final relearn = await answerLearning(
+        seeded.plan,
+        seeded.word,
+        localDate: seeded.item.localDate,
+        answeredAt: _t0.add(const Duration(minutes: 6)),
+        correct: false,
+      );
+
+      expect(relearn.item.learningStage, LearningWordStage.relearn);
+      expect(relearn.item.learningCorrectCount, 0);
+      expect(relearn.item.learningWrongStreak, 0);
+      expect(relearn.item.learningDictationPassedAt, isNull);
+      expect(relearn.item.status, DailyItemStatus.pending);
+    },
+  );
+
+  test('third correct with dictation writes one Good review event', () async {
     final seeded = await seedNewWord();
     await study.beginLearningWord(
       planId: seeded.plan.id,
@@ -1313,15 +1490,18 @@ void main() {
       changedAt: _t0.add(const Duration(minutes: 1)),
     );
 
-    final first = await answerLearning(
-      seeded.plan,
-      seeded.word,
+    final dictation = filterStudyQuestions(seeded.word).questions.firstWhere(
+      (question) => question.type == LearningQuestionType.dictation,
+    );
+    await study.submitLearningAnswer(
+      plan: seeded.plan,
+      canonicalWordKey: seeded.word.key,
+      canonicalQuestionKey: dictation.id,
+      presentedQuestion: dictation,
       localDate: seeded.item.localDate,
+      answerText: dictation.answers.first,
       answeredAt: _t0.add(const Duration(minutes: 2)),
     );
-    expect(first.item.learningCorrectCount, 1);
-    expect(first.item.learningStage, LearningWordStage.afterInitialCheck);
-    expect(await db.select(db.reviewEvents).get(), isEmpty);
 
     await study.completeInitialInterleave(
       planId: seeded.plan.id,
@@ -1329,16 +1509,23 @@ void main() {
       canonicalWordKey: seeded.word.key,
       changedAt: _t0.add(const Duration(minutes: 3)),
     );
-    final second = await answerLearning(
+    final first = await answerLearning(
       seeded.plan,
       seeded.word,
       localDate: seeded.item.localDate,
       answeredAt: _t0.add(const Duration(minutes: 4)),
     );
-    expect(second.item.learningCorrectCount, 2);
+    expect(first.item.learningCorrectCount, 1);
     expect(await db.select(db.reviewEvents).get(), isEmpty);
 
-    final masteryAt = _t0.add(const Duration(minutes: 5));
+    final second = await answerLearning(
+      seeded.plan,
+      seeded.word,
+      localDate: seeded.item.localDate,
+      answeredAt: _t0.add(const Duration(minutes: 5)),
+    );
+    expect(second.item.learningCorrectCount, 2);
+    final masteryAt = _t0.add(const Duration(minutes: 6));
     final third = await answerLearning(
       seeded.plan,
       seeded.word,
@@ -1359,8 +1546,7 @@ void main() {
     final events = await db.select(db.reviewEvents).get();
     expect(events, hasLength(1));
     expect(events.single.rating, LearningRating.good.wire);
-    expect(await db.select(db.attempts).get(), hasLength(3));
-    expect(await db.select(db.questionProgress).get(), hasLength(1));
+    expect(await db.select(db.attempts).get(), hasLength(4));
   });
 
   test('mastery after relearn writes one Hard review event', () async {
@@ -1398,29 +1584,41 @@ void main() {
       changedAt: _t0.add(const Duration(minutes: 5)),
     );
 
+    final dictation = filterStudyQuestions(seeded.word).questions.firstWhere(
+      (question) => question.type == LearningQuestionType.dictation,
+    );
+    await study.submitLearningAnswer(
+      plan: seeded.plan,
+      canonicalWordKey: seeded.word.key,
+      canonicalQuestionKey: dictation.id,
+      presentedQuestion: dictation,
+      localDate: seeded.item.localDate,
+      answerText: dictation.answers.first,
+      answeredAt: _t0.add(const Duration(minutes: 6)),
+    );
     await answerLearning(
       seeded.plan,
       seeded.word,
       localDate: seeded.item.localDate,
-      answeredAt: _t0.add(const Duration(minutes: 6)),
+      answeredAt: _t0.add(const Duration(minutes: 7)),
     );
     await study.completeInitialInterleave(
       planId: seeded.plan.id,
       localDate: seeded.item.localDate,
       canonicalWordKey: seeded.word.key,
-      changedAt: _t0.add(const Duration(minutes: 7)),
+      changedAt: _t0.add(const Duration(minutes: 8)),
     );
     await answerLearning(
       seeded.plan,
       seeded.word,
       localDate: seeded.item.localDate,
-      answeredAt: _t0.add(const Duration(minutes: 8)),
+      answeredAt: _t0.add(const Duration(minutes: 9)),
     );
     final mastery = await answerLearning(
       seeded.plan,
       seeded.word,
       localDate: seeded.item.localDate,
-      answeredAt: _t0.add(const Duration(minutes: 9)),
+      answeredAt: _t0.add(const Duration(minutes: 10)),
     );
 
     expect(mastery.item.status, DailyItemStatus.done);
@@ -1448,10 +1646,16 @@ void main() {
       canonicalWordKey: seeded.word.key,
       changedAt: _t0.add(const Duration(minutes: 1)),
     );
-    await answerLearning(
-      seeded.plan,
-      seeded.word,
+    final dictation = filterStudyQuestions(seeded.word).questions.firstWhere(
+      (question) => question.type == LearningQuestionType.dictation,
+    );
+    await study.submitLearningAnswer(
+      plan: seeded.plan,
+      canonicalWordKey: seeded.word.key,
+      canonicalQuestionKey: dictation.id,
+      presentedQuestion: dictation,
       localDate: seeded.item.localDate,
+      answerText: dictation.answers.first,
       answeredAt: _t0.add(const Duration(minutes: 2)),
     );
     await study.completeInitialInterleave(
@@ -1466,11 +1670,17 @@ void main() {
       localDate: seeded.item.localDate,
       answeredAt: _t0.add(const Duration(minutes: 4)),
     );
-    final mastery = await answerLearning(
+    await answerLearning(
       seeded.plan,
       seeded.word,
       localDate: seeded.item.localDate,
       answeredAt: _t0.add(const Duration(minutes: 5)),
+    );
+    final mastery = await answerLearning(
+      seeded.plan,
+      seeded.word,
+      localDate: seeded.item.localDate,
+      answeredAt: _t0.add(const Duration(minutes: 6)),
     );
 
     expect(mastery.item.status, DailyItemStatus.done);

@@ -14614,6 +14614,17 @@ class $DailyItemsTable extends DailyItems
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _learningDictationPassedAtMeta =
+      const VerificationMeta('learningDictationPassedAt');
+  @override
+  late final GeneratedColumn<DateTime> learningDictationPassedAt =
+      GeneratedColumn<DateTime>(
+        'learning_dictation_passed_at',
+        aliasedName,
+        true,
+        type: DriftSqlType.dateTime,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _reviewDictationQuestionKeyMeta =
       const VerificationMeta('reviewDictationQuestionKey');
   @override
@@ -14693,6 +14704,7 @@ class $DailyItemsTable extends DailyItems
     learningCorrectCount,
     learningWrongStreak,
     learningRelearnCount,
+    learningDictationPassedAt,
     reviewDictationQuestionKey,
     reviewOtherQuestionKey,
     reviewDictationPassedAt,
@@ -14792,6 +14804,15 @@ class $DailyItemsTable extends DailyItems
         learningRelearnCount.isAcceptableOrUnknown(
           data['learning_relearn_count']!,
           _learningRelearnCountMeta,
+        ),
+      );
+    }
+    if (data.containsKey('learning_dictation_passed_at')) {
+      context.handle(
+        _learningDictationPassedAtMeta,
+        learningDictationPassedAt.isAcceptableOrUnknown(
+          data['learning_dictation_passed_at']!,
+          _learningDictationPassedAtMeta,
         ),
       );
     }
@@ -14897,6 +14918,10 @@ class $DailyItemsTable extends DailyItems
         DriftSqlType.int,
         data['${effectivePrefix}learning_relearn_count'],
       )!,
+      learningDictationPassedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}learning_dictation_passed_at'],
+      ),
       reviewDictationQuestionKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}review_dictation_question_key'],
@@ -14941,6 +14966,7 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
   final int learningCorrectCount;
   final int learningWrongStreak;
   final int learningRelearnCount;
+  final DateTime? learningDictationPassedAt;
   final String? reviewDictationQuestionKey;
   final String? reviewOtherQuestionKey;
   final DateTime? reviewDictationPassedAt;
@@ -14958,6 +14984,7 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
     required this.learningCorrectCount,
     required this.learningWrongStreak,
     required this.learningRelearnCount,
+    this.learningDictationPassedAt,
     this.reviewDictationQuestionKey,
     this.reviewOtherQuestionKey,
     this.reviewDictationPassedAt,
@@ -14980,6 +15007,11 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
     map['learning_correct_count'] = Variable<int>(learningCorrectCount);
     map['learning_wrong_streak'] = Variable<int>(learningWrongStreak);
     map['learning_relearn_count'] = Variable<int>(learningRelearnCount);
+    if (!nullToAbsent || learningDictationPassedAt != null) {
+      map['learning_dictation_passed_at'] = Variable<DateTime>(
+        learningDictationPassedAt,
+      );
+    }
     if (!nullToAbsent || reviewDictationQuestionKey != null) {
       map['review_dictation_question_key'] = Variable<String>(
         reviewDictationQuestionKey,
@@ -15017,6 +15049,10 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
       learningCorrectCount: Value(learningCorrectCount),
       learningWrongStreak: Value(learningWrongStreak),
       learningRelearnCount: Value(learningRelearnCount),
+      learningDictationPassedAt:
+          learningDictationPassedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(learningDictationPassedAt),
       reviewDictationQuestionKey:
           reviewDictationQuestionKey == null && nullToAbsent
           ? const Value.absent()
@@ -15057,6 +15093,9 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
       learningRelearnCount: serializer.fromJson<int>(
         json['learningRelearnCount'],
       ),
+      learningDictationPassedAt: serializer.fromJson<DateTime?>(
+        json['learningDictationPassedAt'],
+      ),
       reviewDictationQuestionKey: serializer.fromJson<String?>(
         json['reviewDictationQuestionKey'],
       ),
@@ -15087,6 +15126,9 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
       'learningCorrectCount': serializer.toJson<int>(learningCorrectCount),
       'learningWrongStreak': serializer.toJson<int>(learningWrongStreak),
       'learningRelearnCount': serializer.toJson<int>(learningRelearnCount),
+      'learningDictationPassedAt': serializer.toJson<DateTime?>(
+        learningDictationPassedAt,
+      ),
       'reviewDictationQuestionKey': serializer.toJson<String?>(
         reviewDictationQuestionKey,
       ),
@@ -15113,6 +15155,7 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
     int? learningCorrectCount,
     int? learningWrongStreak,
     int? learningRelearnCount,
+    Value<DateTime?> learningDictationPassedAt = const Value.absent(),
     Value<String?> reviewDictationQuestionKey = const Value.absent(),
     Value<String?> reviewOtherQuestionKey = const Value.absent(),
     Value<DateTime?> reviewDictationPassedAt = const Value.absent(),
@@ -15130,6 +15173,9 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
     learningCorrectCount: learningCorrectCount ?? this.learningCorrectCount,
     learningWrongStreak: learningWrongStreak ?? this.learningWrongStreak,
     learningRelearnCount: learningRelearnCount ?? this.learningRelearnCount,
+    learningDictationPassedAt: learningDictationPassedAt.present
+        ? learningDictationPassedAt.value
+        : this.learningDictationPassedAt,
     reviewDictationQuestionKey: reviewDictationQuestionKey.present
         ? reviewDictationQuestionKey.value
         : this.reviewDictationQuestionKey,
@@ -15167,6 +15213,9 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
       learningRelearnCount: data.learningRelearnCount.present
           ? data.learningRelearnCount.value
           : this.learningRelearnCount,
+      learningDictationPassedAt: data.learningDictationPassedAt.present
+          ? data.learningDictationPassedAt.value
+          : this.learningDictationPassedAt,
       reviewDictationQuestionKey: data.reviewDictationQuestionKey.present
           ? data.reviewDictationQuestionKey.value
           : this.reviewDictationQuestionKey,
@@ -15199,6 +15248,7 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
           ..write('learningCorrectCount: $learningCorrectCount, ')
           ..write('learningWrongStreak: $learningWrongStreak, ')
           ..write('learningRelearnCount: $learningRelearnCount, ')
+          ..write('learningDictationPassedAt: $learningDictationPassedAt, ')
           ..write('reviewDictationQuestionKey: $reviewDictationQuestionKey, ')
           ..write('reviewOtherQuestionKey: $reviewOtherQuestionKey, ')
           ..write('reviewDictationPassedAt: $reviewDictationPassedAt, ')
@@ -15221,6 +15271,7 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
     learningCorrectCount,
     learningWrongStreak,
     learningRelearnCount,
+    learningDictationPassedAt,
     reviewDictationQuestionKey,
     reviewOtherQuestionKey,
     reviewDictationPassedAt,
@@ -15242,6 +15293,7 @@ class DailyItemRow extends DataClass implements Insertable<DailyItemRow> {
           other.learningCorrectCount == this.learningCorrectCount &&
           other.learningWrongStreak == this.learningWrongStreak &&
           other.learningRelearnCount == this.learningRelearnCount &&
+          other.learningDictationPassedAt == this.learningDictationPassedAt &&
           other.reviewDictationQuestionKey == this.reviewDictationQuestionKey &&
           other.reviewOtherQuestionKey == this.reviewOtherQuestionKey &&
           other.reviewDictationPassedAt == this.reviewDictationPassedAt &&
@@ -15261,6 +15313,7 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
   final Value<int> learningCorrectCount;
   final Value<int> learningWrongStreak;
   final Value<int> learningRelearnCount;
+  final Value<DateTime?> learningDictationPassedAt;
   final Value<String?> reviewDictationQuestionKey;
   final Value<String?> reviewOtherQuestionKey;
   final Value<DateTime?> reviewDictationPassedAt;
@@ -15279,6 +15332,7 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
     this.learningCorrectCount = const Value.absent(),
     this.learningWrongStreak = const Value.absent(),
     this.learningRelearnCount = const Value.absent(),
+    this.learningDictationPassedAt = const Value.absent(),
     this.reviewDictationQuestionKey = const Value.absent(),
     this.reviewOtherQuestionKey = const Value.absent(),
     this.reviewDictationPassedAt = const Value.absent(),
@@ -15298,6 +15352,7 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
     this.learningCorrectCount = const Value.absent(),
     this.learningWrongStreak = const Value.absent(),
     this.learningRelearnCount = const Value.absent(),
+    this.learningDictationPassedAt = const Value.absent(),
     this.reviewDictationQuestionKey = const Value.absent(),
     this.reviewOtherQuestionKey = const Value.absent(),
     this.reviewDictationPassedAt = const Value.absent(),
@@ -15321,6 +15376,7 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
     Expression<int>? learningCorrectCount,
     Expression<int>? learningWrongStreak,
     Expression<int>? learningRelearnCount,
+    Expression<DateTime>? learningDictationPassedAt,
     Expression<String>? reviewDictationQuestionKey,
     Expression<String>? reviewOtherQuestionKey,
     Expression<DateTime>? reviewDictationPassedAt,
@@ -15343,6 +15399,8 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
         'learning_wrong_streak': learningWrongStreak,
       if (learningRelearnCount != null)
         'learning_relearn_count': learningRelearnCount,
+      if (learningDictationPassedAt != null)
+        'learning_dictation_passed_at': learningDictationPassedAt,
       if (reviewDictationQuestionKey != null)
         'review_dictation_question_key': reviewDictationQuestionKey,
       if (reviewOtherQuestionKey != null)
@@ -15368,6 +15426,7 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
     Value<int>? learningCorrectCount,
     Value<int>? learningWrongStreak,
     Value<int>? learningRelearnCount,
+    Value<DateTime?>? learningDictationPassedAt,
     Value<String?>? reviewDictationQuestionKey,
     Value<String?>? reviewOtherQuestionKey,
     Value<DateTime?>? reviewDictationPassedAt,
@@ -15387,6 +15446,8 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
       learningCorrectCount: learningCorrectCount ?? this.learningCorrectCount,
       learningWrongStreak: learningWrongStreak ?? this.learningWrongStreak,
       learningRelearnCount: learningRelearnCount ?? this.learningRelearnCount,
+      learningDictationPassedAt:
+          learningDictationPassedAt ?? this.learningDictationPassedAt,
       reviewDictationQuestionKey:
           reviewDictationQuestionKey ?? this.reviewDictationQuestionKey,
       reviewOtherQuestionKey:
@@ -15433,6 +15494,11 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
     if (learningRelearnCount.present) {
       map['learning_relearn_count'] = Variable<int>(learningRelearnCount.value);
     }
+    if (learningDictationPassedAt.present) {
+      map['learning_dictation_passed_at'] = Variable<DateTime>(
+        learningDictationPassedAt.value,
+      );
+    }
     if (reviewDictationQuestionKey.present) {
       map['review_dictation_question_key'] = Variable<String>(
         reviewDictationQuestionKey.value,
@@ -15478,6 +15544,7 @@ class DailyItemsCompanion extends UpdateCompanion<DailyItemRow> {
           ..write('learningCorrectCount: $learningCorrectCount, ')
           ..write('learningWrongStreak: $learningWrongStreak, ')
           ..write('learningRelearnCount: $learningRelearnCount, ')
+          ..write('learningDictationPassedAt: $learningDictationPassedAt, ')
           ..write('reviewDictationQuestionKey: $reviewDictationQuestionKey, ')
           ..write('reviewOtherQuestionKey: $reviewOtherQuestionKey, ')
           ..write('reviewDictationPassedAt: $reviewDictationPassedAt, ')
@@ -28321,6 +28388,7 @@ typedef $$DailyItemsTableCreateCompanionBuilder = DailyItemsCompanion Function({
   Value<int> learningCorrectCount,
   Value<int> learningWrongStreak,
   Value<int> learningRelearnCount,
+  Value<DateTime?> learningDictationPassedAt,
   Value<String?> reviewDictationQuestionKey,
   Value<String?> reviewOtherQuestionKey,
   Value<DateTime?> reviewDictationPassedAt,
@@ -28340,6 +28408,7 @@ typedef $$DailyItemsTableUpdateCompanionBuilder = DailyItemsCompanion Function({
   Value<int> learningCorrectCount,
   Value<int> learningWrongStreak,
   Value<int> learningRelearnCount,
+  Value<DateTime?> learningDictationPassedAt,
   Value<String?> reviewDictationQuestionKey,
   Value<String?> reviewOtherQuestionKey,
   Value<DateTime?> reviewDictationPassedAt,
@@ -28422,6 +28491,11 @@ class $$DailyItemsTableFilterComposer
 
   ColumnFilters<int> get learningRelearnCount => $composableBuilder(
     column: $table.learningRelearnCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get learningDictationPassedAt => $composableBuilder(
+    column: $table.learningDictationPassedAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -28533,6 +28607,11 @@ class $$DailyItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get learningDictationPassedAt => $composableBuilder(
+    column: $table.learningDictationPassedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get reviewDictationQuestionKey => $composableBuilder(
     column: $table.reviewDictationQuestionKey,
     builder: (column) => ColumnOrderings(column),
@@ -28633,6 +28712,11 @@ class $$DailyItemsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<DateTime> get learningDictationPassedAt => $composableBuilder(
+    column: $table.learningDictationPassedAt,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get reviewDictationQuestionKey => $composableBuilder(
     column: $table.reviewDictationQuestionKey,
     builder: (column) => column,
@@ -28723,6 +28807,8 @@ class $$DailyItemsTableTableManager
                 Value<int> learningCorrectCount = const Value.absent(),
                 Value<int> learningWrongStreak = const Value.absent(),
                 Value<int> learningRelearnCount = const Value.absent(),
+                Value<DateTime?> learningDictationPassedAt =
+                    const Value.absent(),
                 Value<String?> reviewDictationQuestionKey =
                     const Value.absent(),
                 Value<String?> reviewOtherQuestionKey = const Value.absent(),
@@ -28742,6 +28828,7 @@ class $$DailyItemsTableTableManager
                 learningCorrectCount: learningCorrectCount,
                 learningWrongStreak: learningWrongStreak,
                 learningRelearnCount: learningRelearnCount,
+                learningDictationPassedAt: learningDictationPassedAt,
                 reviewDictationQuestionKey: reviewDictationQuestionKey,
                 reviewOtherQuestionKey: reviewOtherQuestionKey,
                 reviewDictationPassedAt: reviewDictationPassedAt,
@@ -28762,6 +28849,8 @@ class $$DailyItemsTableTableManager
                 Value<int> learningCorrectCount = const Value.absent(),
                 Value<int> learningWrongStreak = const Value.absent(),
                 Value<int> learningRelearnCount = const Value.absent(),
+                Value<DateTime?> learningDictationPassedAt =
+                    const Value.absent(),
                 Value<String?> reviewDictationQuestionKey =
                     const Value.absent(),
                 Value<String?> reviewOtherQuestionKey = const Value.absent(),
@@ -28781,6 +28870,7 @@ class $$DailyItemsTableTableManager
                 learningCorrectCount: learningCorrectCount,
                 learningWrongStreak: learningWrongStreak,
                 learningRelearnCount: learningRelearnCount,
+                learningDictationPassedAt: learningDictationPassedAt,
                 reviewDictationQuestionKey: reviewDictationQuestionKey,
                 reviewOtherQuestionKey: reviewOtherQuestionKey,
                 reviewDictationPassedAt: reviewDictationPassedAt,

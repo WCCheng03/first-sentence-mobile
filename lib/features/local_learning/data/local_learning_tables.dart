@@ -270,6 +270,7 @@ class DailyItems extends Table {
       integer().withDefault(const Constant(0))();
   IntColumn get learningRelearnCount =>
       integer().withDefault(const Constant(0))();
+  DateTimeColumn get learningDictationPassedAt => dateTime().nullable()();
   TextColumn get reviewDictationQuestionKey => text().nullable()();
   TextColumn get reviewOtherQuestionKey => text().nullable()();
   DateTimeColumn get reviewDictationPassedAt => dateTime().nullable()();

@@ -77,7 +77,7 @@ void main() {
   });
 
   group('learning backup codec', () {
-    test('v8 round-trips reminder settings', () {
+    test('v9 round-trips reminder settings', () {
       final source = encodeLearningBackup(_singlePlanBackup());
       final json = jsonDecode(source) as Map<String, Object?>;
       json['reminder'] = {
@@ -88,7 +88,7 @@ void main() {
 
       final decoded = decodeLearningBackup(jsonEncode(json));
 
-      expect(decoded.schemaVersion, 8);
+      expect(decoded.schemaVersion, 9);
       expect(decoded.reminder.enabled, isTrue);
       expect(decoded.reminder.minuteOfDay, 435);
     });
@@ -104,7 +104,7 @@ void main() {
       expect(decoded.reminder, LearningReminderConfig.defaults);
     });
 
-    test('v8 rejects an invalid reminder minute', () {
+    test('v9 rejects an invalid reminder minute', () {
       final json = jsonDecode(
         encodeLearningBackup(_singlePlanBackup()),
       ) as Map<String, Object?>;
@@ -121,7 +121,7 @@ void main() {
       final source = encodeLearningBackup(backup);
       final decoded = decodeLearningBackup(source);
 
-      expect(decoded.schemaVersion, 8);
+      expect(decoded.schemaVersion, 9);
       expect(decoded.plan!.id, 'plan.single');
       expect(decoded.plan!.materialIds, ['source.en', 'source.en.copy']);
       expect(decoded.sources, hasLength(2));
@@ -141,7 +141,7 @@ void main() {
       );
 
       final raw = jsonDecode(source) as Map<String, Object?>;
-      expect(raw['schemaVersion'], 8);
+      expect(raw['schemaVersion'], 9);
       expect(raw.containsKey('domains'), isFalse);
       expect(_containsJsonKey(raw, 'domain'), isFalse);
       expect((raw['plan']! as Map<String, Object?>)['materialIds'], [
@@ -150,7 +150,7 @@ void main() {
       ]);
     });
 
-    test('v8 round-trips mastered words', () {
+    test('v9 round-trips mastered words', () {
       final backup = LearningBackup(
         createdAt: _createdAt,
         appVersion: '1.0.0-test',
@@ -172,13 +172,62 @@ void main() {
 
       final decoded = decodeLearningBackup(encodeLearningBackup(backup));
 
-      expect(decoded.schemaVersion, 8);
+      expect(decoded.schemaVersion, 9);
       expect(decoded.masteredWords, hasLength(1));
       expect(decoded.masteredWords.single.canonicalWordKey, _wordKey);
       expect(decoded.masteredWords.single.languageCode, 'en');
       expect(
         decoded.masteredWords.single.masteredAt,
         DateTime.utc(2026, 11, 1),
+      );
+    });
+
+    test('v9 round-trips learning dictation progress', () {
+      final timestamp = DateTime.utc(2026, 12, 3, 8, 5);
+      final backup = _validBackupV5(
+        dailyItem: _dailyItem(
+          correctCount: 3,
+          learningDictationPassedAt: timestamp,
+        ),
+      );
+
+      final decoded = decodeLearningBackup(encodeLearningBackup(backup));
+
+      expect(decoded.schemaVersion, 9);
+      expect(decoded.dailyItems.single.learningDictationPassedAt, timestamp);
+    });
+
+    test('v8 daily item decodes without learning dictation progress', () {
+      final json = jsonDecode(
+        encodeLearningBackup(
+          _validBackupV5(
+            dailyItem: _dailyItem(
+              correctCount: 3,
+              learningDictationPassedAt: DateTime.utc(2026, 12, 3, 8, 5),
+            ),
+          ),
+        ),
+      ) as Map<String, Object?>;
+      json['schemaVersion'] = 8;
+      for (final rawItem in json['dailyItems']! as List<Object?>) {
+        (rawItem! as Map).remove('learningDictationPassedAt');
+      }
+
+      final decoded = decodeLearningBackup(jsonEncode(json));
+
+      expect(decoded.schemaVersion, 8);
+      expect(decoded.dailyItems.single.learningDictationPassedAt, isNull);
+    });
+
+    test('v9 requires learning dictation progress', () {
+      final json = jsonDecode(
+        encodeLearningBackup(_singlePlanBackup()),
+      ) as Map<String, Object?>;
+      _firstDailyItemJson(json).remove('learningDictationPassedAt');
+
+      _expectBackupError(
+        jsonEncode(json),
+        'dailyItems[0].learningDictationPassedAt',
       );
     });
 
@@ -196,11 +245,11 @@ void main() {
       expect(decoded.masteredWords, isEmpty);
     });
 
-    test('rejects schema version 9', () {
+    test('rejects schema version 10', () {
       final json = jsonDecode(
         encodeLearningBackup(_singlePlanBackup()),
       ) as Map<String, Object?>;
-      json['schemaVersion'] = 9;
+      json['schemaVersion'] = 10;
 
       _expectBackupError(jsonEncode(json), 'schemaVersion');
     });
@@ -248,7 +297,7 @@ void main() {
         encodeLearningBackup(_senseFormBackup()),
       );
 
-      expect(decoded.schemaVersion, 8);
+      expect(decoded.schemaVersion, 9);
       expect(decoded.sources.single.words.single.senseKey, 'river-edge');
       expect(decoded.sources.single.words.single.forms.first.key, 'base');
       expect(
@@ -303,7 +352,7 @@ void main() {
       );
       final decoded = decodeLearningBackup(encodeLearningBackup(withCatalog));
 
-      expect(decoded.schemaVersion, 8);
+      expect(decoded.schemaVersion, 9);
       expect(decoded.languages.single.code, 'en');
       expect(decoded.languages.single.name, '英语');
       expect(decoded.languages.single.nativeName, 'English');
@@ -443,7 +492,7 @@ void main() {
       final decoded = decodeLearningBackup(encodeLearningBackup(backup));
       final item = decoded.dailyItems.single;
 
-      expect(decoded.schemaVersion, 8);
+      expect(decoded.schemaVersion, 9);
       expect(decoded.canonicalWords.single.key, _wordKey);
       expect(decoded.reviewEvents.first.canonicalWordKey, _wordKey);
       expect(decoded.dailyItems.single.canonicalWordKey, _wordKey);
@@ -719,13 +768,13 @@ void main() {
       expect(v4Result.isValid, isTrue, reason: '$v4Result');
     });
 
-    test('backup schema advertises versions 3 through 8', () {
+    test('backup schema advertises versions 3 through 9', () {
       final schema = jsonDecode(
         File('docs/schemas/learning-backup.schema.json').readAsStringSync(),
       ) as Map<String, dynamic>;
       expect(
         (schema['properties']['schemaVersion']['enum'] as List),
-        containsAll([3, 4, 5, 6, 7, 8]),
+        containsAll([3, 4, 5, 6, 7, 8, 9]),
       );
     });
 
@@ -1007,7 +1056,9 @@ ReviewEvent _event(
 void _removeTwoPhaseFields(Map<String, Object?> json) {
   for (final rawItem in json['dailyItems']! as List<Object?>) {
     (rawItem! as Map).removeWhere(
-      (key, _) => _twoPhaseDailyItemFields.contains(key),
+      (key, _) =>
+          _twoPhaseDailyItemFields.contains(key) ||
+          key == 'learningDictationPassedAt',
     );
   }
 }
@@ -1060,6 +1111,7 @@ DailyItem _dailyItem({
   int correctCount = 0,
   int wrongStreak = 0,
   int relearnCount = 0,
+  DateTime? learningDictationPassedAt,
   String? reviewDictationQuestionKey,
   String? reviewOtherQuestionKey,
   DateTime? reviewDictationPassedAt,
@@ -1075,6 +1127,7 @@ DailyItem _dailyItem({
   learningCorrectCount: correctCount,
   learningWrongStreak: wrongStreak,
   learningRelearnCount: relearnCount,
+  learningDictationPassedAt: learningDictationPassedAt,
   reviewDictationQuestionKey: reviewDictationQuestionKey,
   reviewOtherQuestionKey: reviewOtherQuestionKey,
   reviewDictationPassedAt: reviewDictationPassedAt,

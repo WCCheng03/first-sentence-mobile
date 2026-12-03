@@ -355,6 +355,7 @@ List<DailyItem> _mergeDailyItems({
       learningCorrectCount: item.learningCorrectCount,
       learningWrongStreak: item.learningWrongStreak,
       learningRelearnCount: item.learningRelearnCount,
+      learningDictationPassedAt: item.learningDictationPassedAt,
       reviewDictationQuestionKey: item.reviewDictationQuestionKey,
       reviewOtherQuestionKey: item.reviewOtherQuestionKey,
       reviewDictationPassedAt: item.reviewDictationPassedAt,
@@ -402,6 +403,7 @@ DailyItem _mergeDailyItem(DailyItem left, DailyItem right) {
     learningCorrectCount: winner.learningCorrectCount,
     learningWrongStreak: winner.learningWrongStreak,
     learningRelearnCount: winner.learningRelearnCount,
+    learningDictationPassedAt: winner.learningDictationPassedAt,
     reviewDictationQuestionKey: winner.reviewDictationQuestionKey,
     reviewOtherQuestionKey: winner.reviewOtherQuestionKey,
     reviewDictationPassedAt: winner.reviewDictationPassedAt,
@@ -432,7 +434,9 @@ bool _dailyItemOutranks(DailyItem candidate, DailyItem current) {
 }
 
 int _dailyItemProgress(DailyItem item) => switch (item.itemType) {
-  DailyItemType.newItem => item.learningCorrectCount,
+  DailyItemType.newItem =>
+    item.learningCorrectCount * 2 +
+        (item.learningDictationPassedAt == null ? 0 : 1),
   DailyItemType.review =>
     (item.reviewDictationPassedAt == null ? 0 : 1) +
         (item.reviewOtherPassedAt == null ? 0 : 1),
@@ -538,6 +542,7 @@ List<DailyItem> _recomputeDailyItemCompletion({
             learningCorrectCount: item.learningCorrectCount,
             learningWrongStreak: item.learningWrongStreak,
             learningRelearnCount: item.learningRelearnCount,
+            learningDictationPassedAt: item.learningDictationPassedAt,
             reviewDictationQuestionKey: item.reviewDictationQuestionKey,
             reviewOtherQuestionKey: item.reviewOtherQuestionKey,
             reviewDictationPassedAt: item.reviewDictationPassedAt,
@@ -559,6 +564,7 @@ List<DailyItem> _recomputeDailyItemCompletion({
           learningCorrectCount: item.learningCorrectCount,
           learningWrongStreak: item.learningWrongStreak,
           learningRelearnCount: item.learningRelearnCount,
+          learningDictationPassedAt: item.learningDictationPassedAt,
           reviewDictationQuestionKey: item.reviewDictationQuestionKey,
           reviewOtherQuestionKey: item.reviewOtherQuestionKey,
           reviewDictationPassedAt: item.reviewDictationPassedAt,
@@ -571,10 +577,13 @@ List<DailyItem> _recomputeDailyItemCompletion({
 }
 
 bool _hasTwoPhaseState(DailyItem item) =>
+    item.status == DailyItemStatus.done ||
+    item.ratedAt != null ||
     item.learningStage != LearningWordStage.card ||
     item.learningCorrectCount != 0 ||
     item.learningWrongStreak != 0 ||
     item.learningRelearnCount != 0 ||
+    item.learningDictationPassedAt != null ||
     item.reviewDictationQuestionKey != null ||
     item.reviewOtherQuestionKey != null ||
     item.reviewDictationPassedAt != null ||

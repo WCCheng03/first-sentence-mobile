@@ -12,6 +12,7 @@ import '../../../support/learning_content_sqlite_fixtures.dart';
 
 const _validSha256 =
     '9f4475b0a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5e6f708192a3b4c5';
+const int _currentSchemaVersion = 21;
 
 void main() {
   test('decodes materials while ignoring plan and progress tables', () async {
@@ -22,7 +23,7 @@ void main() {
 
     final content = await decodeLearningContentSqlite(
       bytes,
-      currentDatabaseSchemaVersion: 20,
+      currentDatabaseSchemaVersion: _currentSchemaVersion,
     );
 
     expect(content.packs.single.id, 'pack.sqlite');
@@ -51,7 +52,7 @@ void main() {
 
     final pack = (await decodeLearningContentSqlite(
       bytes,
-      currentDatabaseSchemaVersion: 20,
+      currentDatabaseSchemaVersion: _currentSchemaVersion,
     )).packs.single;
 
     expect(pack.words.map((word) => word.headword), ['letter', 'alpha']);
@@ -72,7 +73,7 @@ void main() {
     await expectLater(
       decodeLearningContentSqlite(
         Uint8List.fromList('not sqlite'.codeUnits),
-        currentDatabaseSchemaVersion: 20,
+        currentDatabaseSchemaVersion: _currentSchemaVersion,
       ),
       throwsA(
         isA<LearningFormatException>().having(
@@ -87,11 +88,14 @@ void main() {
   test('rejects newer schema versions', () async {
     final bytes = rewriteSqliteUserVersion(
       await buildLearningContentSqlite(packs: [_pack('pack.newer')]),
-      21,
+      22,
     );
 
     await expectLater(
-      decodeLearningContentSqlite(bytes, currentDatabaseSchemaVersion: 20),
+      decodeLearningContentSqlite(
+        bytes,
+        currentDatabaseSchemaVersion: _currentSchemaVersion,
+      ),
       throwsA(
         isA<LearningFormatException>().having(
           (error) => error.errors.single.message,
@@ -109,7 +113,10 @@ void main() {
     );
 
     await expectLater(
-      decodeLearningContentSqlite(bytes, currentDatabaseSchemaVersion: 20),
+      decodeLearningContentSqlite(
+        bytes,
+        currentDatabaseSchemaVersion: _currentSchemaVersion,
+      ),
       throwsA(isA<LearningFormatException>()),
     );
   });
@@ -118,7 +125,10 @@ void main() {
     final bytes = await _rawSqlite('CREATE TABLE marker (id TEXT);');
 
     await expectLater(
-      decodeLearningContentSqlite(bytes, currentDatabaseSchemaVersion: 20),
+      decodeLearningContentSqlite(
+        bytes,
+        currentDatabaseSchemaVersion: _currentSchemaVersion,
+      ),
       throwsA(
         isA<LearningFormatException>().having(
           (error) => error.errors.single.message,
@@ -137,7 +147,10 @@ void main() {
     );
 
     await expectLater(
-      decodeLearningContentSqlite(bytes, currentDatabaseSchemaVersion: 20),
+      decodeLearningContentSqlite(
+        bytes,
+        currentDatabaseSchemaVersion: _currentSchemaVersion,
+      ),
       throwsA(
         isA<LearningFormatException>().having(
           (error) => error.errors.single.message,
@@ -154,7 +167,7 @@ void main() {
     await expectLater(
       decodeLearningContentSqlite(
         valid,
-        currentDatabaseSchemaVersion: 20,
+        currentDatabaseSchemaVersion: _currentSchemaVersion,
         tempDirectoryFactory: () async {
           throw const FileSystemException('No space left on device');
         },
@@ -180,7 +193,7 @@ void main() {
     await expectLater(
       decodeLearningContentSqlite(
         valid,
-        currentDatabaseSchemaVersion: 20,
+        currentDatabaseSchemaVersion: _currentSchemaVersion,
         tempDirectoryFactory: () async => directory,
       ),
       throwsA(isA<LearningFormatException>()),
@@ -193,7 +206,10 @@ void main() {
     final truncated = Uint8List.fromList(valid.sublist(0, 100));
 
     await expectLater(
-      decodeLearningContentSqlite(truncated, currentDatabaseSchemaVersion: 20),
+      decodeLearningContentSqlite(
+        truncated,
+        currentDatabaseSchemaVersion: _currentSchemaVersion,
+      ),
       throwsA(isA<LearningFormatException>()),
     );
   });
@@ -204,7 +220,7 @@ void main() {
 
     final content = await decodeLearningContentSqlite(
       bytes,
-      currentDatabaseSchemaVersion: 20,
+      currentDatabaseSchemaVersion: _currentSchemaVersion,
     );
 
     expect(content.packs.single.id, 'pack.lean');

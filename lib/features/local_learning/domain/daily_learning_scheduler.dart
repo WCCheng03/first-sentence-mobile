@@ -24,25 +24,67 @@ class DailyLearningScheduler {
 
   /// First dictation shown right after a new word card is dismissed.
   ///
-  /// Only base-form dictation participates. Falls back to any available
-  /// question when the word has no base-form dictation.
+  /// Only base-form dictation participates. Synthesizes one from the headword
+  /// when the word has no usable dictation question.
   LearningQuestion pickInitialCheck(CanonicalWord word) {
-    final questions = _studyQuestions(word);
+    return pickLearningDictation(word);
+  }
+
+  /// The required base-form dictation for a new word.
+  ///
+  /// Content without a base dictation receives a transient question generated
+  /// from the headword, so the separate dictation requirement cannot deadlock.
+  LearningQuestion pickLearningDictation(CanonicalWord word) {
+    final questions = filterStudyQuestions(word).questions;
     final dictations = _baseDictations(questions);
-    return _pick(dictations.isNotEmpty ? dictations : questions);
+    if (dictations.isNotEmpty) {
+      return _pick(dictations);
+    }
+    if (word.headword.trim().isEmpty) {
+      throw StateError('Word ${word.key} has no headword for dictation.');
+    }
+    final draft = LearningQuestion(
+      id: '',
+      wordId: word.key,
+      type: LearningQuestionType.dictation,
+      formKey: 'base',
+      stem: 'Dictate the base form.',
+      answers: [word.headword],
+    );
+    return LearningQuestion(
+      id: canonicalQuestionKey(draft),
+      wordId: word.key,
+      type: draft.type,
+      formKey: draft.formKey,
+      stem: draft.stem,
+      answers: draft.answers,
+    );
   }
 
   /// Practice question inserted before moving to the next new word.
   ///
   /// Prefers base-form dictation and choice questions; other types are only
   /// used when neither is available.
-  LearningQuestion pickLearningPractice(CanonicalWord word) {
+  LearningQuestion pickLearningPractice(
+    CanonicalWord word, {
+    bool includeDictation = true,
+  }) {
     final questions = _studyQuestions(word);
-    final candidates = [
+    if (!includeDictation) {
+      final nonDictation = questions
+          .where((question) => question.type != LearningQuestionType.dictation)
+          .toList(growable: false);
+      if (nonDictation.isEmpty) {
+        throw StateError('Word ${word.key} has no non-dictation practice.');
+      }
+      final choices = _ofType(nonDictation, LearningQuestionType.choice);
+      return _pick(choices.isNotEmpty ? choices : nonDictation);
+    }
+    final preferred = [
       ..._baseDictations(questions),
       ..._ofType(questions, LearningQuestionType.choice),
     ];
-    return _pick(candidates.isNotEmpty ? candidates : questions);
+    return _pick(preferred.isNotEmpty ? preferred : questions);
   }
 
   /// The fixed two-question set for one review item: dictation + other.

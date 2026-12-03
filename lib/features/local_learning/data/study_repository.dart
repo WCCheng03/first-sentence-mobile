@@ -294,6 +294,7 @@ class StudyRepository {
             canonicalWordKey: canonicalWordKey,
             changes: DailyItemsCompanion(
               learningStage: Value(LearningWordStage.initialCheck.wire),
+              learningDictationPassedAt: const Value(null),
             ),
           );
         case LearningWordStage.relearn:
@@ -306,6 +307,7 @@ class StudyRepository {
               learningCorrectCount: const Value(0),
               learningWrongStreak: const Value(0),
               learningRelearnCount: Value(item.learningRelearnCount + 1),
+              learningDictationPassedAt: const Value(null),
             ),
           );
         case LearningWordStage.initialCheck:
@@ -353,25 +355,25 @@ class StudyRepository {
 
   /// Grades and records one answer in the new-word learning phase.
   ///
-  /// Three correct answers complete the word. Two consecutive incorrect
-  /// answers reset its counters and return it to the relearn card. Mastery
-  /// appends exactly one FSRS event unless the item already has a legacy
-  /// `ratedAt`.
+  /// Three correct non-dictation answers plus one successful base dictation
+  /// complete the word. Two consecutive incorrect answers reset its counters
+  /// and return it to the relearn card. Mastery appends exactly one FSRS event
+  /// unless the item already has a legacy `ratedAt`.
   Future<AnswerWriteResult> submitLearningAnswer({
     required LearningPlan plan,
     required String canonicalWordKey,
     required String canonicalQuestionKey,
+    LearningQuestion? presentedQuestion,
     required String localDate,
     String? answerText,
     int? optionIndex,
     required DateTime answeredAt,
   }) async {
     final instant = answeredAt.toUtc();
-    final question = await _loadCanonicalQuestion(
-      canonicalWordKey,
-      canonicalQuestionKey,
-    );
-    if (question == null) {
+    final question =
+        presentedQuestion ??
+        await _loadCanonicalQuestion(canonicalWordKey, canonicalQuestionKey);
+    if (question == null || question.id != canonicalQuestionKey) {
       throw ArgumentError.value(
         canonicalQuestionKey,
         'canonicalQuestionKey',
@@ -442,22 +444,28 @@ class StudyRepository {
       var wrongStreak = item.learningWrongStreak;
       var stage = item.learningStage;
       var status = item.status;
+      var dictationPassedAt = item.learningDictationPassedAt;
       var resetToRelearn = false;
 
       if (grade.correct) {
-        correctCount += 1;
+        if (isBaseFormDictationQuestion(question)) {
+          dictationPassedAt ??= instant;
+        } else {
+          correctCount += 1;
+        }
         wrongStreak = 0;
       } else {
         wrongStreak += 1;
         if (wrongStreak >= 2) {
           correctCount = 0;
           wrongStreak = 0;
+          dictationPassedAt = null;
           stage = LearningWordStage.relearn;
           resetToRelearn = true;
         }
       }
 
-      if (correctCount >= 3) {
+      if (correctCount >= 3 && dictationPassedAt != null) {
         status = DailyItemStatus.done;
       } else if (!resetToRelearn) {
         stage = wasInitialCheck
@@ -489,6 +497,7 @@ class StudyRepository {
           learningStage: Value(stage.wire),
           learningCorrectCount: Value(correctCount),
           learningWrongStreak: Value(wrongStreak),
+          learningDictationPassedAt: Value(dictationPassedAt),
         ),
       );
 
