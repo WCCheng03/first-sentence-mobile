@@ -46,7 +46,7 @@ class LocalSessionRepository {
   Future<LocalSession> createSession({
     required SpaceId space,
     required LocalChatMode mode,
-    TtsExecutionContext ttsContext = const TtsExecutionContext.mimo(),
+    required TtsExecutionContext ttsContext,
     ConversationRoleResolution? role,
     StructuredChatScene? scene,
     String? languageCode,

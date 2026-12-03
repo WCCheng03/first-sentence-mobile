@@ -23,6 +23,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_chat_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/conversation_type_tag.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/local_message_bubble.dart';
@@ -98,6 +99,7 @@ final class _ChatScreenFixture {
     final session = await sessions.createSession(
       space: SpaceId.guest(),
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
       autoPlay: true,
     );
@@ -154,6 +156,7 @@ Future<LocalSession> _createSceneSession(StructuredChatScene scene) async {
   return _fixture.sessions.createSession(
     space: space,
     mode: LocalChatMode.structured,
+    ttsContext: const TtsExecutionContext.mimo(),
     role: await _fixture.defaultRoleResolution(space),
     languageName: '英语',
     level: 'B1',
@@ -1250,6 +1253,7 @@ void main() {
         final session = await _fixture.sessions.createSession(
           space: space,
           mode: LocalChatMode.structured,
+          ttsContext: const TtsExecutionContext.mimo(),
           role: await _fixture.defaultRoleResolution(space),
           languageName: '英语',
           level: 'B1',

@@ -13,6 +13,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 import '../../../support/local_ai_fakes.dart';
 
@@ -37,6 +38,7 @@ void main() {
     session = await sessions.createSession(
       space: SpaceId.guest(),
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
       autoPlay: true,
     );

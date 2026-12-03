@@ -22,6 +22,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../support/local_ai_fakes.dart';
@@ -455,6 +456,7 @@ void main() {
       final session = await fixture.sessions.createSession(
         space: SpaceId.guest(),
         mode: LocalChatMode.general,
+        ttsContext: const TtsExecutionContext.mimo(),
         role: resolution!,
         autoPlay: false,
       );
@@ -805,6 +807,7 @@ void main() {
     await fixture.sessions.createSession(
       space: SpaceId.guest(),
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
       autoPlay: false,
     );

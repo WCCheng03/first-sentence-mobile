@@ -10,6 +10,7 @@ import '../domain/llm_provider_models.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/structured_chat.dart';
+import '../domain/tts_provider.dart';
 import 'structured_chat_scene_designer.dart';
 
 /// Values chosen in the structured chat form before session creation.
@@ -142,6 +143,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     final session = await _sessions.createSession(
       space: space,
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: role,
       autoPlay: true,
     );
@@ -213,6 +215,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       final session = await _sessions.createSession(
         space: space,
         mode: LocalChatMode.structured,
+        ttsContext: const TtsExecutionContext.mimo(),
         role: role,
         scene: scene,
         languageCode: language.code,

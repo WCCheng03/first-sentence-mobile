@@ -10,6 +10,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_session_repos
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 void main() {
   late Directory root;
@@ -42,6 +43,7 @@ void main() {
     final session = await sessions.createSession(
       space: guest,
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
       autoPlay: true,
     );

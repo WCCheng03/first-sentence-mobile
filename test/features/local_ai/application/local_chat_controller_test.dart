@@ -25,6 +25,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.d
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_scope_guard.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 import '../../../support/local_ai_fakes.dart';
 
@@ -230,6 +231,7 @@ final class _ChatFixture {
     final session = await sessions.createSession(
       space: SpaceId.guest(),
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
       autoPlay: true,
     );
@@ -277,6 +279,7 @@ void main() {
     return fixture.sessions.createSession(
       space: space,
       mode: LocalChatMode.structured,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: await fixture.defaultRoleResolution(space),
       languageName: '英语',
       level: 'B1',
@@ -366,6 +369,7 @@ void main() {
     return fixture.sessions.createSession(
       space: space,
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
       autoPlay: true,
     );
@@ -1569,6 +1573,7 @@ void main() {
     final session = await fixture.sessions.createSession(
       space: space,
       mode: LocalChatMode.structured,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: await fixture.defaultRoleResolution(space),
       topic: 'Guest topic',
       autoPlay: true,

@@ -126,6 +126,7 @@ final class _SessionFixture {
     return sessions.createSession(
       space: space,
       mode: mode,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: await defaultRoleResolution(space),
       scene: scene,
       languageCode: languageCode,
@@ -228,6 +229,7 @@ void main() {
     final session = await fixture.sessions.createSession(
       space: space,
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
       autoPlay: true,
     );
@@ -264,37 +266,40 @@ void main() {
   });
 
   group('tts context', () {
-    test('persists MiMo context with the role snapshot', () async {
-      final space = SpaceId.guest();
-      final role = await fixture.roles.createRole(
-        space,
-        _roleDraft(name: 'Mia'),
-      );
-      final resolution = (await fixture.roles.resolveRole(space, role.id))!;
+    test(
+      'persists MiMo context with the role snapshot only when explicit',
+      () async {
+        final space = SpaceId.guest();
+        final role = await fixture.roles.createRole(
+          space,
+          _roleDraft(name: 'Mia'),
+        );
+        final resolution = (await fixture.roles.resolveRole(space, role.id))!;
 
-      final session = await fixture.sessions.createSession(
-        space: space,
-        mode: LocalChatMode.general,
-        ttsContext: const TtsExecutionContext.mimo(),
-        role: resolution,
-        autoPlay: true,
-      );
-      final reloaded = await fixture.sessions.getSession(space, session.id);
+        final session = await fixture.sessions.createSession(
+          space: space,
+          mode: LocalChatMode.general,
+          ttsContext: const TtsExecutionContext.mimo(),
+          role: resolution,
+          autoPlay: true,
+        );
+        final reloaded = await fixture.sessions.getSession(space, session.id);
 
-      expect(session.ttsContext.provider, TtsProviderKind.mimo);
-      expect(session.roleSnapshot, isNotNull);
-      expect(reloaded!.ttsContext.provider, TtsProviderKind.mimo);
-      expect(reloaded.roleSnapshot, isNotNull);
-      expect(reloaded.roleSnapshot!.roleId, role.id);
+        expect(session.ttsContext.provider, TtsProviderKind.mimo);
+        expect(session.roleSnapshot, isNotNull);
+        expect(reloaded!.ttsContext.provider, TtsProviderKind.mimo);
+        expect(reloaded.roleSnapshot, isNotNull);
+        expect(reloaded.roleSnapshot!.roleId, role.id);
 
-      final row = await (fixture.db.select(
-        fixture.db.chatSessions,
-      )..where((table) => table.id.equals(session.id))).getSingle();
-      expect(row.ttsProvider, 'mimo');
-      expect(row.fishModel, isNull);
-      expect(row.fishReferenceId, isNull);
-      expect(row.roleSnapshotJson, isNotNull);
-    });
+        final row = await (fixture.db.select(
+          fixture.db.chatSessions,
+        )..where((table) => table.id.equals(session.id))).getSingle();
+        expect(row.ttsProvider, 'mimo');
+        expect(row.fishModel, isNull);
+        expect(row.fishReferenceId, isNull);
+        expect(row.roleSnapshotJson, isNotNull);
+      },
+    );
 
     test(
       'persists Fish context and reload ignores later settings changes',
@@ -485,6 +490,7 @@ void main() {
       final session = await fixture.sessions.createSession(
         space: space,
         mode: LocalChatMode.general,
+        ttsContext: const TtsExecutionContext.mimo(),
         role: resolution!,
         autoPlay: true,
       );
@@ -1003,6 +1009,7 @@ void main() {
       final session = await fixture.sessions.createSession(
         space: space,
         mode: LocalChatMode.general,
+        ttsContext: const TtsExecutionContext.mimo(),
         role: resolution!,
         autoPlay: true,
       );

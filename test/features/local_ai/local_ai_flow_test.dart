@@ -36,6 +36,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_ai_home_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_chat_screen.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
@@ -269,6 +270,7 @@ void main() {
     await sessions.createSession(
       space: SpaceId.guest(),
       mode: LocalChatMode.structured,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: await defaultRoleResolution(SpaceId.guest()),
       languageCode: 'en',
       languageName: 'English',
@@ -279,6 +281,7 @@ void main() {
     await sessions.createSession(
       space: SpaceId.forUser(7),
       mode: LocalChatMode.structured,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: await defaultRoleResolution(SpaceId.forUser(7)),
       languageCode: 'en',
       languageName: 'English',
@@ -514,6 +517,7 @@ void main() {
       final session = await sessions.createSession(
         space: SpaceId.guest(),
         mode: LocalChatMode.structured,
+        ttsContext: const TtsExecutionContext.mimo(),
         role: await defaultRoleResolution(SpaceId.guest()),
         languageName: '英语',
         level: 'B1',
@@ -567,6 +571,7 @@ void main() {
       final session = await sessions.createSession(
         space: SpaceId.guest(),
         mode: LocalChatMode.general,
+        ttsContext: const TtsExecutionContext.mimo(),
         role: await defaultRoleResolution(SpaceId.guest()),
         autoPlay: true,
       );
@@ -695,6 +700,7 @@ void main() {
     final session = await sessions.createSession(
       space: SpaceId.guest(),
       mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
       role: await defaultRoleResolution(SpaceId.guest()),
       autoPlay: true,
     );
