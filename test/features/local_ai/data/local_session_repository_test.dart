@@ -8,6 +8,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
@@ -16,6 +17,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 const DirectorFields _roleFields = DirectorFields(
   identity: '你是一位耐心的语言练习伙伴。',
@@ -261,6 +263,148 @@ void main() {
     expect(voiceJson['profileName'], 'Mia');
   });
 
+  group('tts context', () {
+    test('persists MiMo context with the role snapshot', () async {
+      final space = SpaceId.guest();
+      final role = await fixture.roles.createRole(
+        space,
+        _roleDraft(name: 'Mia'),
+      );
+      final resolution = (await fixture.roles.resolveRole(space, role.id))!;
+
+      final session = await fixture.sessions.createSession(
+        space: space,
+        mode: LocalChatMode.general,
+        ttsContext: const TtsExecutionContext.mimo(),
+        role: resolution,
+        autoPlay: true,
+      );
+      final reloaded = await fixture.sessions.getSession(space, session.id);
+
+      expect(session.ttsContext.provider, TtsProviderKind.mimo);
+      expect(session.roleSnapshot, isNotNull);
+      expect(reloaded!.ttsContext.provider, TtsProviderKind.mimo);
+      expect(reloaded.roleSnapshot, isNotNull);
+      expect(reloaded.roleSnapshot!.roleId, role.id);
+
+      final row = await (fixture.db.select(
+        fixture.db.chatSessions,
+      )..where((table) => table.id.equals(session.id))).getSingle();
+      expect(row.ttsProvider, 'mimo');
+      expect(row.fishModel, isNull);
+      expect(row.fishReferenceId, isNull);
+      expect(row.roleSnapshotJson, isNotNull);
+    });
+
+    test(
+      'persists Fish context and reload ignores later settings changes',
+      () async {
+        final space = SpaceId.guest();
+        final settingsRepository = FishTtsSettingsRepository(fixture.db);
+        await settingsRepository.save(
+          space,
+          const FishTtsSettings(
+            referenceId: 'fish-voice',
+            model: FishTtsModel.s2Pro,
+          ),
+        );
+        final settings = (await settingsRepository.read(space))!;
+
+        final session = await fixture.sessions.createSession(
+          space: space,
+          mode: LocalChatMode.general,
+          ttsContext: TtsExecutionContext.fish(
+            model: settings.model,
+            referenceId: settings.referenceId,
+          ),
+          autoPlay: true,
+        );
+
+        expect(session.ttsContext.fishModel, FishTtsModel.s2Pro);
+        expect(session.ttsContext.fishReferenceId, 'fish-voice');
+        expect(session.roleSnapshot, isNull);
+        expect(session.voiceSnapshot.profileName, 'Fish Audio');
+        expect(session.voiceSnapshot.sourceKind, VoiceSourceKind.presetCopy);
+        expect(session.voiceSnapshot.presetVoiceId, 'fish-voice');
+
+        await settingsRepository.save(
+          space,
+          const FishTtsSettings(
+            referenceId: 'changed-voice',
+            model: FishTtsModel.drama3,
+          ),
+        );
+        final reloaded = await fixture.sessions.getSession(space, session.id);
+
+        expect(reloaded!.ttsContext.provider, TtsProviderKind.fish);
+        expect(reloaded.ttsContext.fishModel, FishTtsModel.s2Pro);
+        expect(reloaded.ttsContext.fishReferenceId, 'fish-voice');
+        expect(reloaded.roleSnapshot, isNull);
+        expect(reloaded.voiceSnapshot.profileName, 'Fish Audio');
+        expect(reloaded.voiceSnapshot.presetVoiceId, 'fish-voice');
+
+        final row = await (fixture.db.select(
+          fixture.db.chatSessions,
+        )..where((table) => table.id.equals(session.id))).getSingle();
+        expect(row.ttsProvider, 'fish');
+        expect(row.fishModel, 's2-pro');
+        expect(row.fishReferenceId, 'fish-voice');
+        expect(row.roleSnapshotJson, isNull);
+      },
+    );
+
+    test('rejects MiMo context without a role', () async {
+      final space = SpaceId.guest();
+
+      await expectLater(
+        fixture.sessions.createSession(
+          space: space,
+          mode: LocalChatMode.general,
+          ttsContext: const TtsExecutionContext.mimo(),
+          autoPlay: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(await fixture.sessions.listSessions(space), isEmpty);
+    });
+
+    test('rejects Fish context with a role or blank reference ID', () async {
+      final space = SpaceId.guest();
+      final role = await fixture.roles.createRole(
+        space,
+        _roleDraft(name: 'Mia'),
+      );
+      final resolution = (await fixture.roles.resolveRole(space, role.id))!;
+
+      await expectLater(
+        fixture.sessions.createSession(
+          space: space,
+          mode: LocalChatMode.general,
+          ttsContext: const TtsExecutionContext.fish(
+            model: FishTtsModel.s3Pro,
+            referenceId: 'fish-voice',
+          ),
+          role: resolution,
+          autoPlay: true,
+        ),
+        throwsArgumentError,
+      );
+      await expectLater(
+        fixture.sessions.createSession(
+          space: space,
+          mode: LocalChatMode.general,
+          ttsContext: const TtsExecutionContext.fish(
+            model: FishTtsModel.s3Pro,
+            referenceId: '   ',
+          ),
+          autoPlay: true,
+        ),
+        throwsArgumentError,
+      );
+      expect(await fixture.sessions.listSessions(space), isEmpty);
+    });
+  });
+
   test('old session rows without a role snapshot remain readable', () async {
     final space = SpaceId.guest();
     final now = DateTime.utc(2026, 10, 26, 12);
@@ -284,6 +428,9 @@ void main() {
     expect(session, isNotNull);
     expect(session!.roleSnapshot, isNull);
     expect(session.voiceSnapshot.profileName, '测试音色');
+    expect(session.ttsContext.provider, TtsProviderKind.mimo);
+    expect(session.ttsContext.fishModel, isNull);
+    expect(session.ttsContext.fishReferenceId, isNull);
   });
 
   test('legacy empty voice snapshot falls back instead of throwing', () async {

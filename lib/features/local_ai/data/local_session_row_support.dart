@@ -8,6 +8,7 @@ import '../domain/conversation_role.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/structured_chat.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_provider.dart';
 
 /// Shared row lookup, sequence and mapping helpers for the session, message
 /// and audio-segment stores. One instance per repository so sequence
@@ -103,6 +104,11 @@ class LocalSessionRowSupport {
               jsonDecode(row.roleSnapshotJson!) as Map<String, dynamic>,
             ),
       voiceSnapshot: _voiceSnapshotFromRow(row.voiceSnapshotJson),
+      ttsContext: TtsExecutionContext.fromStored(
+        provider: row.ttsProvider,
+        fishModel: row.fishModel,
+        fishReferenceId: row.fishReferenceId,
+      ),
       snapshotVoiceAssetId: row.snapshotVoiceAssetId,
       autoPlay: row.autoPlay,
       status: row.status,

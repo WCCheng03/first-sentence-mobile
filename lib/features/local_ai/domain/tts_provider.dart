@@ -60,6 +60,25 @@ class TtsExecutionContext {
   final TtsProviderKind provider;
   final FishTtsModel? fishModel;
   final String? fishReferenceId;
+
+  /// Reads a persisted session context. Unknown providers and incomplete Fish
+  /// rows fall back to MiMo so legacy or partially migrated sessions stay
+  /// readable.
+  static TtsExecutionContext fromStored({
+    required String? provider,
+    required String? fishModel,
+    required String? fishReferenceId,
+  }) {
+    if (provider?.trim() != TtsProviderKind.fish.name) {
+      return const TtsExecutionContext.mimo();
+    }
+    final model = FishTtsModel.tryParse(fishModel);
+    final referenceId = fishReferenceId?.trim();
+    if (model == null || referenceId == null || referenceId.isEmpty) {
+      return const TtsExecutionContext.mimo();
+    }
+    return TtsExecutionContext.fish(model: model, referenceId: referenceId);
+  }
 }
 
 class FishTtsSettings {

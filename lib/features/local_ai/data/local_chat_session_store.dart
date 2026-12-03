@@ -7,6 +7,7 @@ import '../domain/conversation_role.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/structured_chat.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_provider.dart';
 import 'local_ai_file_store.dart';
 import 'local_session_row_support.dart';
 import 'voice_asset_repository.dart';
@@ -25,16 +26,17 @@ class LocalChatSessionStore {
   Future<LocalSession> createSession({
     required SpaceId space,
     required LocalChatMode mode,
-    required ConversationRoleResolution role,
+    required TtsExecutionContext ttsContext,
+    ConversationRoleResolution? role,
     StructuredChatScene? scene,
     String? languageCode,
     String? languageName,
     String? level,
     String? topic,
     required bool autoPlay,
-  }) {
+  }) async {
+    final snapshot = _resolveSnapshot(ttsContext: ttsContext, role: role);
     return _database.transaction(() async {
-      final snapshot = role.voice;
       final now = _support.clock();
       // Structured topics are optional; blank topics are stored as null.
       final trimmedTopic = topic?.trim();
@@ -53,9 +55,18 @@ class LocalChatSessionStore {
               languageName: drift.Value(languageName),
               level: drift.Value(level),
               topic: drift.Value(trimmedTopic),
-              roleSnapshotJson: drift.Value(jsonEncode(role.snapshot.toJson())),
-              voiceSnapshotJson: jsonEncode(snapshot.toJson()),
-              snapshotVoiceAssetId: drift.Value(snapshot.sampleAssetId),
+              roleSnapshotJson: drift.Value(
+                snapshot.roleSnapshot == null
+                    ? null
+                    : jsonEncode(snapshot.roleSnapshot!.toJson()),
+              ),
+              voiceSnapshotJson: jsonEncode(snapshot.voiceSnapshot.toJson()),
+              snapshotVoiceAssetId: drift.Value(
+                snapshot.voiceSnapshot.sampleAssetId,
+              ),
+              ttsProvider: drift.Value(snapshot.ttsContext.provider.name),
+              fishReferenceId: drift.Value(snapshot.fishReferenceId),
+              fishModel: drift.Value(snapshot.fishModel?.wireId),
               conversationNumber: drift.Value(conversationNumber),
               sceneJson: scene == null
                   ? const drift.Value.absent()
@@ -75,9 +86,10 @@ class LocalChatSessionStore {
         languageName: languageName,
         level: level,
         topic: trimmedTopic,
-        roleSnapshot: role.snapshot,
-        voiceSnapshot: snapshot,
-        snapshotVoiceAssetId: snapshot.sampleAssetId,
+        roleSnapshot: snapshot.roleSnapshot,
+        voiceSnapshot: snapshot.voiceSnapshot,
+        ttsContext: snapshot.ttsContext,
+        snapshotVoiceAssetId: snapshot.voiceSnapshot.sampleAssetId,
         autoPlay: autoPlay,
         status: 'active',
         createdAt: now,
@@ -86,6 +98,61 @@ class LocalChatSessionStore {
         scene: scene,
       );
     });
+  }
+
+  _SessionTtsSnapshot _resolveSnapshot({
+    required TtsExecutionContext ttsContext,
+    required ConversationRoleResolution? role,
+  }) {
+    switch (ttsContext.provider) {
+      case TtsProviderKind.mimo:
+        if (role == null) {
+          throw ArgumentError.value(
+            role,
+            'role',
+            'MiMo sessions require a conversation role',
+          );
+        }
+        return _SessionTtsSnapshot(
+          ttsContext: const TtsExecutionContext.mimo(),
+          roleSnapshot: role.snapshot,
+          voiceSnapshot: role.voice,
+        );
+      case TtsProviderKind.fish:
+        if (role != null) {
+          throw ArgumentError.value(
+            role,
+            'role',
+            'Fish sessions must not have a conversation role',
+          );
+        }
+        final model = ttsContext.fishModel;
+        final referenceId = ttsContext.fishReferenceId?.trim();
+        if (model == null) {
+          throw ArgumentError.value(
+            ttsContext.fishModel,
+            'ttsContext',
+            'Fish sessions require a model',
+          );
+        }
+        if (referenceId == null || referenceId.isEmpty) {
+          throw ArgumentError.value(
+            ttsContext.fishReferenceId,
+            'ttsContext',
+            'Fish sessions require a reference ID',
+          );
+        }
+        return _SessionTtsSnapshot(
+          ttsContext: TtsExecutionContext.fish(
+            model: model,
+            referenceId: referenceId,
+          ),
+          roleSnapshot: null,
+          voiceSnapshot: VoiceSnapshot.fishAudioCompatibility(referenceId),
+          fishModel: model,
+          fishReferenceId: referenceId,
+        );
+    }
   }
 
   /// Allocates the next per-space conversation number inside the caller's
@@ -409,4 +476,20 @@ class LocalChatSessionStore {
       }
     });
   }
+}
+
+final class _SessionTtsSnapshot {
+  const _SessionTtsSnapshot({
+    required this.ttsContext,
+    required this.roleSnapshot,
+    required this.voiceSnapshot,
+    this.fishModel,
+    this.fishReferenceId,
+  });
+
+  final TtsExecutionContext ttsContext;
+  final ConversationRoleSnapshot? roleSnapshot;
+  final VoiceSnapshot voiceSnapshot;
+  final FishTtsModel? fishModel;
+  final String? fishReferenceId;
 }

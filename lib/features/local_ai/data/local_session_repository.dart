@@ -7,6 +7,7 @@ import '../domain/conversation_role.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/structured_chat.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_provider.dart';
 import 'local_ai_file_store.dart';
 import 'local_audio_segment_store.dart';
 import 'local_chat_message_store.dart';
@@ -45,7 +46,8 @@ class LocalSessionRepository {
   Future<LocalSession> createSession({
     required SpaceId space,
     required LocalChatMode mode,
-    required ConversationRoleResolution role,
+    TtsExecutionContext ttsContext = const TtsExecutionContext.mimo(),
+    ConversationRoleResolution? role,
     StructuredChatScene? scene,
     String? languageCode,
     String? languageName,
@@ -55,6 +57,7 @@ class LocalSessionRepository {
   }) => _sessions.createSession(
     space: space,
     mode: mode,
+    ttsContext: ttsContext,
     role: role,
     scene: scene,
     languageCode: languageCode,
