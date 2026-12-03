@@ -4,7 +4,9 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_context_policy.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_prompt_builder.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/speech_performance_protocol.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
 LocalSession _session({
@@ -12,6 +14,7 @@ LocalSession _session({
   StructuredChatScene? scene,
   String? topic,
   ConversationRoleSnapshot? roleSnapshot,
+  TtsExecutionContext ttsContext = const TtsExecutionContext.mimo(),
 }) {
   final now = DateTime.utc(2026, 10, 20);
   return LocalSession(
@@ -25,6 +28,7 @@ LocalSession _session({
     topic: mode == LocalChatMode.structured ? (topic ?? '订酒店') : null,
     roleSnapshot: roleSnapshot,
     voiceSnapshot: VoiceSnapshot.forTest(),
+    ttsContext: ttsContext,
     autoPlay: true,
     status: 'active',
     createdAt: now,
@@ -126,6 +130,58 @@ void main() {
     },
   );
 
+  test('provider protocol selection uses the exact Fish allowlist surface', () {
+    final mimo = performanceProtocolFor(TtsProviderKind.mimo);
+    final fish = performanceProtocolFor(TtsProviderKind.fish);
+
+    expect(mimo, LocalAiPromptBuilder.performanceProtocol);
+    expect(mimo, contains('[表演:...]'));
+    expect(fish, contains('[soft tone]'));
+    expect(fish, contains('[break]'));
+    expect(fish, contains('[long-break]'));
+    expect(fish, isNot(contains('[表演:')));
+  });
+
+  test('Fish prompts omit role context and use Fish-native directions', () {
+    final role = _roleSnapshot();
+    final messages = LocalAiPromptBuilder().build(
+      session: _session(
+        mode: LocalChatMode.general,
+        roleSnapshot: role,
+        ttsContext: const TtsExecutionContext.fish(
+          model: FishTtsModel.s3Pro,
+          referenceId: 'fish-voice',
+        ),
+      ),
+      recent: [
+        _message('assistant', 'old [soft tone]text'),
+        _message('user', 'keep [smile]hidden', seq: 2),
+      ],
+      currentUserText: 'hello',
+    );
+    final systemText = messages
+        .where((message) => message.role == LlmRole.system)
+        .map((message) => message.content)
+        .join('\n');
+    final historyText = messages
+        .where(
+          (message) =>
+              message.role == LlmRole.user || message.role == LlmRole.assistant,
+        )
+        .map((message) => message.content)
+        .join('\n');
+
+    expect(systemText, contains(performanceProtocolFor(TtsProviderKind.fish)));
+    expect(systemText, contains('[soft tone]'));
+    expect(systemText, isNot(contains('[表演:')));
+    expect(systemText, isNot(contains('<role_context>')));
+    expect(systemText, isNot(contains(role.directorPrompt)));
+    expect(historyText, isNot(contains('[soft tone]')));
+    expect(historyText, isNot(contains('[smile]')));
+    expect(historyText, contains('old text'));
+    expect(historyText, contains('keep hidden'));
+  });
+
   test('hostile director prompt cannot outrank the core rules', () {
     final messages = LocalAiPromptBuilder().build(
       session: _session(
@@ -217,6 +273,11 @@ void main() {
     expect(messages[0].content, LocalAiPromptBuilder.systemPrompt);
     expect(messages[1].role, LlmRole.system);
     expect(messages[1].content, contains('<role_context>'));
+    expect(
+      messages[1].content,
+      contains(performanceProtocolFor(TtsProviderKind.mimo)),
+    );
+    expect(messages[1].content, contains('[表演:...]'));
     expect(messages[1].content, contains(role.directorPrompt));
     expect(messages[2].role, LlmRole.user);
     expect(messages[2].content, '请试演一下');
@@ -427,6 +488,27 @@ void main() {
       expect(opening.last.content, contains('英语'));
     },
   );
+
+  test('Fish opening uses Fish protocol without role context', () {
+    final role = _roleSnapshot();
+    final opening = LocalAiPromptBuilder().buildOpening(
+      session: _session(
+        mode: LocalChatMode.structured,
+        roleSnapshot: role,
+        ttsContext: const TtsExecutionContext.fish(
+          model: FishTtsModel.s3Pro,
+          referenceId: 'fish-voice',
+        ),
+      ),
+    );
+    final systemText = opening.map((message) => message.content).join('\n');
+
+    expect(systemText, contains(performanceProtocolFor(TtsProviderKind.fish)));
+    expect(systemText, contains('[soft tone]'));
+    expect(systemText, isNot(contains('[表演:')));
+    expect(systemText, isNot(contains('<role_context>')));
+    expect(systemText, isNot(contains(role.directorPrompt)));
+  });
 
   test('opening prompt keeps the scene state available before the kickoff', () {
     const scene = StructuredChatScene(

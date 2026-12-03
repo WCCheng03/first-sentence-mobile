@@ -16,6 +16,14 @@ List<SpeechTextSegment> _collectTagged(
 
 void main() {
   group('PerformanceSentenceSplitter', () {
+    test('hides a Fish cue from display while preserving it for speech', () {
+      final splitter = PerformanceSentenceSplitter();
+      final segments = _collectTagged(splitter, ['[soft tone]你好。']);
+
+      expect(segments.single.rawText, '你好。');
+      expect(segments.single.speechText, '[soft tone]你好。');
+    });
+
     test('buffers a performance tag split across deltas', () {
       final splitter = PerformanceSentenceSplitter();
 
