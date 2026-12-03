@@ -16,6 +16,7 @@ import '../domain/local_ai_models.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/structured_chat.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_provider.dart';
 import 'chat_error_action.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/conversation_type_tag.dart';
@@ -372,6 +373,16 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                   onConfirm: controller.confirmSceneAndStart,
                   onRetryOpening: controller.retryAssistantOpening,
                 ),
+              ),
+            if (session?.ttsContext.provider == TtsProviderKind.fish)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                  AppSpacing.lg,
+                  0,
+                ),
+                child: _FishAudioBoundaryNotice(),
               ),
             Expanded(
               child: state.loading
@@ -762,8 +773,8 @@ class _VoiceStatusBar extends StatelessWidget {
   }
 }
 
-/// Role-first chat header: the session title stays primary, and the frozen
-/// role snapshot fills the second line.
+/// Chat header with the persisted provider and mode. MiMo shows its frozen
+/// role snapshot; Fish shows the reference-audio boundary instead.
 class _ChatHeaderTitle extends StatelessWidget {
   const _ChatHeaderTitle({required this.session});
 
@@ -772,8 +783,11 @@ class _ChatHeaderTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final provider = session?.ttsContext.provider;
     final snapshot = session?.roleSnapshot;
-    final roleLine = snapshot == null
+    final roleLine = provider == TtsProviderKind.fish
+        ? '参考音频 · 不使用对话角色'
+        : snapshot == null
         ? '旧版音色'
         : '${snapshot.name} · ${snapshot.tagline}';
     return Column(
@@ -789,17 +803,67 @@ class _ChatHeaderTitle extends StatelessWidget {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            // Title comes from controller state, so a rename plus repository
-            // reload refreshes it here.
-            ConversationTypeTag.forMode(session?.mode ?? LocalChatMode.general),
+            if (provider != null)
+              ConversationTypeTag(
+                key: const Key('chat-provider-badge'),
+                label: provider == TtsProviderKind.fish ? 'Fish Audio' : 'MiMo',
+                color: provider == TtsProviderKind.fish ? tokens.green : null,
+              ),
           ],
         ),
-        Text(
-          roleLine,
-          overflow: TextOverflow.ellipsis,
-          style: AppType.caption.copyWith(color: tokens.inkSoft),
+        Row(
+          children: [
+            // Title comes from controller state, so a rename plus repository
+            // reload refreshes it here.
+            KeyedSubtree(
+              key: const Key('chat-mode-tag'),
+              child: ConversationTypeTag.forMode(
+                session?.mode ?? LocalChatMode.general,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                roleLine,
+                overflow: TextOverflow.ellipsis,
+                style: AppType.caption.copyWith(color: tokens.inkSoft),
+              ),
+            ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+class _FishAudioBoundaryNotice extends StatelessWidget {
+  const _FishAudioBoundaryNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Container(
+      key: const Key('chat-fish-boundary'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.green.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadius.md),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.graphic_eq, size: 18, color: tokens.green),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              'Fish Audio 使用已保存的参考音频，不使用对话角色。',
+              style: AppType.caption.copyWith(color: tokens.ink),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -620,6 +620,22 @@ void main() {
     expect(find.byType(StructuredChatForm), findsOneWidget);
   });
 
+  testWidgets('Fish general chat subtitle describes reference audio only', (
+    tester,
+  ) async {
+    await _pumpHomeWithRouter(tester, db: db, files: files);
+
+    await tester.tap(find.byKey(const Key('ai-home-start-new')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-next')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('使用已保存的参考音频聊天。'), findsOneWidget);
+    expect(find.text('和选定的角色自由聊。'), findsNothing);
+  });
+
   testWidgets('missing text model shows setup CTA and keeps history visible', (
     tester,
   ) async {
@@ -652,7 +668,9 @@ void main() {
     expect(find.text('本地历史'), findsOneWidget);
   });
 
-  testWidgets('missing voice key shows a non-blocking hint', (tester) async {
+  testWidgets('missing MiMo voice key does not show a global voice hint', (
+    tester,
+  ) async {
     await roles.ensureDefaultRole(SpaceId.guest());
     await _pumpHome(
       tester,
@@ -663,8 +681,8 @@ void main() {
     );
 
     expect(find.byKey(const Key('ai-home-start-new')), findsOneWidget);
-    expect(find.byKey(const Key('ai-home-voice-hint')), findsOneWidget);
-    expect(find.text('文字聊天可用，语音回复需配置 MiMo Key'), findsOneWidget);
+    expect(find.byKey(const Key('ai-home-voice-hint')), findsNothing);
+    expect(find.text('文字聊天可用，语音回复需配置 MiMo Key'), findsNothing);
     expect(find.text('本地历史'), findsOneWidget);
     expect(find.text('还没有本地对话'), findsOneWidget);
   });
@@ -736,6 +754,13 @@ void main() {
     expect(find.text('普通聊天'), findsOneWidget);
     expect(find.text('结构化'), findsOneWidget);
     expect(find.text('默认语伴'), findsNWidgets(2));
+    expect(
+      find.descendant(
+        of: find.byKey(Key('history-provider-badge-$generalId')),
+        matching: find.text('MiMo'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('默'), findsNWidgets(2));
     expect(find.byKey(Key('history-more-$generalId')), findsOneWidget);
     expect(find.byKey(Key('history-rename-$generalId')), findsNothing);
@@ -788,6 +813,40 @@ void main() {
     expect(find.text('旅行准备'), findsOneWidget);
     expect(find.text('对话 1'), findsNothing);
     expect(find.text('对话 2'), findsOneWidget);
+  });
+
+  testWidgets('history labels Fish sessions by reference audio, not role', (
+    tester,
+  ) async {
+    final mimoId = await controller.createGeneralChat(
+      ttsContext: _mimo,
+      roleId: defaultRole.id,
+    );
+    final fishId = await controller.createGeneralChat(
+      ttsContext: const TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'fish-reference',
+      ),
+    );
+    await _pumpHome(tester, db: db, files: files);
+
+    expect(
+      find.descendant(
+        of: find.byKey(Key('history-provider-badge-$mimoId')),
+        matching: find.text('MiMo'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(Key('history-provider-badge-$fishId')),
+        matching: find.text('Fish Audio'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('默认语伴'), findsOneWidget);
+    expect(find.text('参考音频'), findsOneWidget);
+    expect(find.text('旧版音色'), findsNothing);
   });
 
   testWidgets('history supports selecting and deleting multiple sessions', (

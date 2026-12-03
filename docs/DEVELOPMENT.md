@@ -62,7 +62,7 @@ first-sentence-mobile/
 │   └── features/
 │       ├── home/                 # 首页壳、功能引导、我的
 │       ├── local_learning/       # 学习计划、每日队列、判题、统计、资料与数据库快照迁移
-│       ├── local_ai/             # 会话、模型配置、角色、MiMo ASR/TTS
+│       ├── local_ai/             # 会话、模型配置、角色、MiMo ASR、MiMo/Fish TTS
 │       └── learning_generation/  # AI 生成资料、后台任务、恢复与确认导入
 ├── android/                      # Android 原生工程
 │   ├── app/build.gradle.kts      # applicationId / namespace / 签名 / R8
@@ -83,7 +83,7 @@ first-sentence-mobile/
 | `lib/core/`                         | Drift 数据库（schema v20）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
 | `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
 | `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
-| `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、会话角色、MiMo ASR/TTS、语音偏好。   |
+| `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo 会话角色、MiMo ASR、MiMo/Fish TTS、Fish 参考音频配置。 |
 | `lib/features/learning_generation/` | 从 PDF/TXT/Markdown 生成 v4 资料、前台服务、分块任务、加密恢复、确认导入。 |
 | `lib/app_router.dart`               | 注册所有页面路由；服务端学习与旧 AI 路由已移除。                       |
 | `android/`                          | 打包、权限、签名、备份规则、网络安全配置、R8。                         |
@@ -110,7 +110,7 @@ first-sentence-mobile/
 | MainActivity 包名    | `android/app/src/main/kotlin/com/langrage/langrage_mobile/MainActivity.kt`   | 目录结构和 `package` 声明一起改。                                                         |
 | 版本号                | `pubspec.yaml`                                                               | `version: 1.0.0-rc1+2004`，`+` 后是 build number。不要手改 `android/local.properties`。 |
 | 默认模型预设             | `lib/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart`   | OpenAI / Anthropic 默认 Base URL 示例。                                             |
-| 语音后端地址             | `lib/features/local_ai/data/mimo_service_config.dart`、`mimo_tts_client.dart` | 当前固定 `https://api.xiaomimimo.com/v1`。                                          |
+| 语音后端地址             | `lib/features/local_ai/data/mimo_service_config.dart`、`mimo_tts_client.dart`、`fish_tts_client.dart` | MiMo 使用固定服务地址；Fish Audio 使用独立客户端与会话模型/`reference_id`。 |
 | 主题与配色              | `lib/core/theme.dart`                                                        | Material 主题。                                                                   |
 | 页面与路由              | `lib/app_router.dart`、`lib/features/`                                        | 每个功能一个子目录，页面在 `presentation/`。                                                 |
 | 内置资料 / 词表          | `pubspec.yaml` + assets                                                      | 仓库不附带词表；内置资料需自行声明 assets。                                                      |
@@ -169,12 +169,21 @@ first-sentence-mobile/
 ### 本地 AI 会话
 
 - 普通会话和结构化会话共用编号；结构化会话先由 LLM 设计场景，失败则不创建会话。
+- 每个会话在创建时固定 `tts_provider`。MiMo 会话保存显式选择的角色快照；Fish 会话保存 `fish_reference_id` 和 `fish_model`，不接受角色。
 - 聊天输入为互斥的「文字 / 按住说话」模式；按住时展示全屏录音浮层，松手区域分为「发送语音气泡」「取消」「转成纯文字」。
 - 语音气泡保留原始录音并始终显示转写文本；用户录音不会送给 TTS。
 - 消息支持按需生成中文翻译，翻译写入 `chat_messages.translation` 持久保存，之后不再重复请求，可展开 / 收起。
-- 助手回复按「LLM → 文本清理 → MiMo TTS」顺序生成，本地严格有序自动播放。
+- 助手回复按「LLM → 文本清理 → 会话所选 TTS」顺序生成，本地严格有序自动播放。MiMo 使用角色音色；Fish 使用会话快照中的模型和 `reference_id`。
 - 本地历史支持批量删除；删除会话会一并清理其本地音频缓存。
-- 会话角色包含导演字段、组合后的导演提示词，以及预设复制 / 设计 / 克隆三种音色来源。
+- 会话角色仅用于 MiMo，包含导演字段、组合后的导演提示词，以及预设复制 / 设计 / 克隆三种音色来源。管理入口位于 `新建对话 → MiMo → 管理角色`。
+
+### MiMo 与 Fish Audio 语音
+
+- 语音输入与单词发音只走 MiMo ASR / MiMo TTS，并使用独立 MiMo Key；Fish Audio 不替代这两条路径。
+- Fish Audio 设置包含 API Key、`reference_id` 和六个模型：`s3-pro`、`s3-pro-free`、`s2.1-pro`、`s2.1-pro-free`、`s2-pro`、`drama-3`。`s2.1-*`、`s2-pro`、`drama-3` 在界面中标记为旧版。
+- Fish 配置修改只影响后续新建会话。已有 Fish 会话保留创建时快照；已有会话会因当前 Fish Key 被清除而立即失去 Fish TTS 访问。
+- MiMo 系统提示词使用 `[表演:...]` 协议。Fish Audio 直接使用固定的 18 项英文方括号提示词协议：8 个情绪、5 个表达、3 个声音、2 个停顿；不得输出 MiMo 标记、Markdown、XML-like scoped tags 或 `<|speaker:...|>`。
+- Fish 输出只保留精确 allowlist 提示词；其他方括号指令在显示前移除，语音请求会去除不支持的 cue。Fish 返回不可用音频时只做一次去掉 cue 的重试，不会回退到 MiMo。
 
 ### 文本模型配置
 
@@ -184,8 +193,9 @@ first-sentence-mobile/
 
 - 所有学习和 AI 数据都在固定 `guest` 空间；没有登录，也没有账号级隔离。
 - API Key 明文只存平台安全存储，不写 Drift 正式表、日志、诊断或聊天记录。
+- 文本模型 Key、MiMo 语音 Key 和 Fish Audio Key 使用独立的安全存储键。
 - 认证头模板和认证类额外 header 只保存 `{{apiKey}}` 占位符；仓库安全脚本会阻止签名材料和常见密钥模式进入 Git。
-- DB 快照导出的 API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
+- DB 快照导出的文本模型、MiMo 语音和 Fish Audio API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
 - DB 快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；全量导入在替换数据库文件前删除该表，旧快照缺表时按无密钥处理。
 - SQLite 数据库为平台文档目录下的 `langrage.sqlite`。
 - 本地 AI 文件位于应用支持目录的 `local_ai/spaces/guest/`：`voices/`、`imports/`、`sessions/`。
@@ -228,7 +238,7 @@ CI 在 push 到 `main` 和所有 PR 上运行：
 - Android debug APK 构建；
 - R8 release 构建守卫：临时生成一次性签名密钥，验证 `flutter build apk --release` 和 `apksigner verify`。
 
-测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、模型切换与 Key 隔离、发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、结算、统计、导入、导出等路径的业务服务器请求数为 0。
+测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、模型切换与 Key 隔离、MiMo/Fish 会话快照与 provider 指示、发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、结算、统计、导入、导出等路径的业务服务器请求数为 0。
 
 ## 打包与签名
 

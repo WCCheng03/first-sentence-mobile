@@ -7,12 +7,12 @@ import '../../../core/theme.dart';
 import '../../../core/ui/app_card.dart';
 import '../../../core/ui/destructive_action.dart';
 import '../../../core/ui/state_views.dart';
-import '../application/llm_settings_controller.dart';
 import '../application/local_ai_providers.dart';
 import '../application/local_ai_home_controller.dart';
 import '../domain/conversation_role.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_provider.dart';
 import 'widgets/conversation_type_tag.dart';
 
 enum _SessionMenuAction { rename, delete }
@@ -38,7 +38,6 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(localAiHomeControllerProvider(_space).notifier).load();
-        ref.read(llmSettingsControllerProvider(_space).notifier).load();
       }
     });
   }
@@ -162,7 +161,6 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
     final tokens = context.tokens;
     final state = ref.watch(localAiHomeControllerProvider(_space));
     final readinessAsync = ref.watch(llmTextReadinessProvider(_space));
-    final settingsState = ref.watch(llmSettingsControllerProvider(_space));
     ref.listen<int>(appDataRevisionProvider, (previous, next) {
       if (previous == null || previous == next) {
         return;
@@ -190,19 +188,10 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                           .load,
                       child: ListView.builder(
                         padding: const EdgeInsets.all(AppSpacing.lg),
-                        itemCount: _itemCount(
-                          state,
-                          readinessAsync,
-                          settingsState,
-                        ),
+                        itemCount: _itemCount(state),
                         itemBuilder: (context, index) {
-                          final showVoiceHint = _showVoiceHint(
-                            readinessAsync,
-                            settingsState,
-                          );
                           final startButtonIndex = 0;
-                          final historyHeadingIndex =
-                              startButtonIndex + (showVoiceHint ? 1 : 0) + 1;
+                          final historyHeadingIndex = startButtonIndex + 1;
                           final historyFirstIndex = historyHeadingIndex + 1;
                           final historyRowCount = state.sessions.isEmpty
                               ? 1
@@ -212,14 +201,6 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
 
                           if (index == startButtonIndex) {
                             return _buildStartButton(context, readinessAsync);
-                          }
-                          if (showVoiceHint && index == 1) {
-                            return Padding(
-                              padding: const EdgeInsets.only(
-                                top: AppSpacing.md,
-                              ),
-                              child: _buildVoiceHint(),
-                            );
                           }
                           if (index == historyHeadingIndex) {
                             return Padding(
@@ -371,26 +352,9 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
     );
   }
 
-  bool _showVoiceHint(
-    AsyncValue<LlmTextReadiness> readiness,
-    LlmSettingsState settings,
-  ) {
-    return readiness.valueOrNull == LlmTextReadiness.ready &&
-        !settings.loading &&
-        !settings.voiceConfigured;
-  }
-
-  int _itemCount(
-    LocalAiHomeState state,
-    AsyncValue<LlmTextReadiness> readiness,
-    LlmSettingsState settings,
-  ) {
+  int _itemCount(LocalAiHomeState state) {
     final historyRows = state.sessions.isEmpty ? 1 : state.sessions.length;
-    return 1 +
-        (_showVoiceHint(readiness, settings) ? 1 : 0) +
-        1 +
-        historyRows +
-        (state.errorMessage == null ? 0 : 1);
+    return 1 + 1 + historyRows + (state.errorMessage == null ? 0 : 1);
   }
 
   Widget _buildStartButton(
@@ -432,25 +396,6 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
     );
   }
 
-  Widget _buildVoiceHint() {
-    return AppCard(
-      key: const Key('ai-home-voice-hint'),
-      spineColor: context.tokens.amber,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('文字聊天可用，语音回复需配置 MiMo Key', style: AppType.body),
-          const SizedBox(height: AppSpacing.xs),
-          TextButton(
-            key: const Key('ai-home-open-settings'),
-            onPressed: _openSettings,
-            child: const Text('去设置'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _openSettings() async {
     await context.push('/local-ai/settings');
     if (!mounted) {
@@ -461,11 +406,14 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
   }
 
   Widget _historyTile(LocalSession session) {
+    final fish = session.ttsContext.provider == TtsProviderKind.fish;
     final roleSnapshot = session.roleSnapshot;
-    final roleLabel = roleSnapshot?.name ?? '旧版音色';
+    final roleLabel = fish ? '参考音频' : roleSnapshot?.name ?? '旧版音色';
     return ListTile(
       isThreeLine: true,
-      leading: CircleAvatar(child: Text(_roleInitial(roleSnapshot))),
+      leading: CircleAvatar(
+        child: Text(fish ? '声' : _roleInitial(roleSnapshot)),
+      ),
       title: Text(session.title),
       subtitle: Wrap(
         spacing: AppSpacing.sm,
@@ -474,6 +422,11 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
         children: [
           ConversationTypeTag(
             label: session.mode == LocalChatMode.general ? '普通聊天' : '结构化',
+          ),
+          ConversationTypeTag(
+            key: Key('history-provider-badge-${session.id}'),
+            label: _providerLabel(session),
+            color: fish ? context.tokens.green : null,
           ),
           Text(roleLabel),
           Text(_timeLabel(session.updatedAt)),
@@ -524,10 +477,23 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
           ConversationTypeTag(
             label: session.mode == LocalChatMode.general ? '普通聊天' : '结构化',
           ),
+          ConversationTypeTag(
+            key: Key('history-provider-badge-${session.id}'),
+            label: _providerLabel(session),
+            color: session.ttsContext.provider == TtsProviderKind.fish
+                ? context.tokens.green
+                : null,
+          ),
           Text(_timeLabel(session.updatedAt)),
         ],
       ),
     );
+  }
+
+  String _providerLabel(LocalSession session) {
+    return session.ttsContext.provider == TtsProviderKind.fish
+        ? 'Fish Audio'
+        : 'MiMo';
   }
 
   String _roleInitial(ConversationRoleSnapshot? snapshot) {

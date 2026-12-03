@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/app.dart';
+import 'package:go_router/go_router.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/theme.dart';
 
@@ -335,6 +336,108 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   });
+
+  testWidgets(
+    'persisted MiMo and Fish history opens chats with provider indicators',
+    (tester) async {
+      final role = await defaultRoleResolution(SpaceId.guest());
+      final mimo = await sessions.createSession(
+        space: SpaceId.guest(),
+        mode: LocalChatMode.general,
+        ttsContext: const TtsExecutionContext.mimo(),
+        role: role,
+        autoPlay: true,
+      );
+      final fish = await sessions.createSession(
+        space: SpaceId.guest(),
+        mode: LocalChatMode.general,
+        ttsContext: const TtsExecutionContext.fish(
+          model: FishTtsModel.s3ProFree,
+          referenceId: 'fish-reference',
+        ),
+        autoPlay: true,
+      );
+      final router = GoRouter(
+        initialLocation: '/local-ai',
+        routes: [
+          GoRoute(
+            path: '/local-ai',
+            builder: (_, __) => const LocalAiHomeScreen(),
+          ),
+          GoRoute(
+            path: '/local-ai/conversation',
+            builder: (_, state) => LocalChatScreen(
+              sessionId: state.uri.queryParameters['sessionId']!,
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      tester.view.physicalSize = const Size(1000, 2200);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final secure = MemorySecureValueStore();
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          localAiFileStoreProvider.overrideWithValue(files),
+          secureValueStoreProvider.overrideWithValue(secure),
+          llmTextReadinessProvider(SpaceId.guest())
+              .overrideWith((ref) async => LlmTextReadiness.ready),
+          mimoTtsClientProvider.overrideWithValue(FakeTtsSynthesizer([])),
+          audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
+          mimoAsrClientProvider.overrideWithValue(FakeSpeechTranscriber()),
+          voiceRecorderProvider.overrideWithValue(FakeVoiceRecorder()),
+          learningBootstrapProvider.overrideWith((ref) async {}),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            theme: buildAppTheme(),
+            routerConfig: router,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(Key('history-provider-badge-${mimo.id}')),
+          matching: find.text('MiMo'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(Key('history-provider-badge-${fish.id}')),
+          matching: find.text('Fish Audio'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text(fish.title));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('chat-provider-badge')),
+          matching: find.text('Fish Audio'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('chat-fish-boundary')), findsOneWidget);
+      expect(find.text('Fish Audio 使用已保存的参考音频，不使用对话角色。'), findsOneWidget);
+    },
+  );
 
   test('guest chats, caches audio and reopens persistent history', () async {
     final home = LocalAiHomeController(

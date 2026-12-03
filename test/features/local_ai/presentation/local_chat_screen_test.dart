@@ -25,7 +25,6 @@ import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_chat_screen.dart';
-import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/conversation_type_tag.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/local_message_bubble.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/voice_message_bubble.dart';
 
@@ -162,6 +161,18 @@ Future<LocalSession> _createSceneSession(StructuredChatScene scene) async {
     level: 'B1',
     topic: '点咖啡',
     scene: scene,
+    autoPlay: true,
+  );
+}
+
+Future<LocalSession> _createFishGeneralSession() {
+  return _fixture.sessions.createSession(
+    space: SpaceId.guest(),
+    mode: LocalChatMode.general,
+    ttsContext: const TtsExecutionContext.fish(
+      model: FishTtsModel.s3Pro,
+      referenceId: 'fish-reference',
+    ),
     autoPlay: true,
   );
 }
@@ -1269,7 +1280,15 @@ void main() {
       await _pumpScreen(tester, structured);
 
       expect(find.text('结构化'), findsOneWidget);
-      expect(find.byType(ConversationTypeTag), findsOneWidget);
+      expect(find.byKey(const Key('chat-mode-tag')), findsOneWidget);
+      expect(find.byKey(const Key('chat-provider-badge')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('chat-provider-badge')),
+          matching: find.text('MiMo'),
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('app bar shows the general tag and syncs after rename', (
@@ -1277,7 +1296,8 @@ void main() {
     ) async {
       final general = await _pumpScreen(tester, _fixture.session);
       expect(find.text('普通聊天'), findsOneWidget);
-      expect(find.byType(ConversationTypeTag), findsOneWidget);
+      expect(find.byKey(const Key('chat-mode-tag')), findsOneWidget);
+      expect(find.byKey(const Key('chat-provider-badge')), findsOneWidget);
 
       await _fixture.sessions.renameSession(
         space: SpaceId.guest(),
@@ -1296,6 +1316,25 @@ void main() {
 
       expect(find.textContaining('默认语伴 · 学习搭子 · 轻松平常'), findsOneWidget);
     });
+
+    testWidgets(
+      'Fish chat shows its provider and reference-audio boundary without a role',
+      (tester) async {
+        await _pumpScreen(tester, await _createFishGeneralSession());
+
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('chat-provider-badge')),
+            matching: find.text('Fish Audio'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('chat-fish-boundary')), findsOneWidget);
+        expect(find.text('Fish Audio 使用已保存的参考音频，不使用对话角色。'), findsOneWidget);
+        expect(find.text('参考音频 · 不使用对话角色'), findsOneWidget);
+        expect(find.text('旧版音色'), findsNothing);
+      },
+    );
 
     testWidgets('old sessions without a role snapshot show 旧版音色', (
       tester,

@@ -526,7 +526,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                 _ModeOptionCard(
                   key: const Key('new-conversation-mode-general'),
                   title: '普通聊天',
-                  subtitle: '和选定的角色自由聊。',
+                  subtitle: _selectedProvider == TtsProviderKind.fish
+                      ? '使用已保存的参考音频聊天。'
+                      : '和选定的角色自由聊。',
                   selected: _mode == _ChatModeChoice.general,
                   onSelect: () =>
                       setState(() => _mode = _ChatModeChoice.general),

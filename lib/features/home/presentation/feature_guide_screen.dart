@@ -48,13 +48,20 @@ class FeatureGuideScreen extends StatelessWidget {
             const _FeatureCard(
               icon: Icons.forum_outlined,
               title: 'AI 对话',
-              summary: '用可复用的角色进行普通聊天或结构化场景练习。',
+              summary: '每个新对话选择 MiMo 或 Fish Audio，再用普通聊天或结构化场景练习。',
               items: [
-                _GuideItem(title: '对话角色', body: '角色保存声音和导演提示词，可创建、编辑并试演。'),
+                _GuideItem(
+                  title: '对话服务',
+                  body: 'MiMo 使用对话角色；Fish Audio 使用已保存的参考音频，不使用角色。',
+                ),
+                _GuideItem(
+                  title: '对话角色',
+                  body: '仅用于 MiMo，可在新建对话的 MiMo 角色步骤进入管理。',
+                ),
                 _GuideItem(title: '两种模式', body: '普通聊天自由交流；结构化模式先生成场景，再开始对话。'),
                 _GuideItem(
                   title: '语音',
-                  body: '文本聊天可用后，配置 MiMo Key 可启用语音输入和回复。',
+                  body: '语音输入使用 MiMo ASR（需 MiMo Key）；回复朗读按会话选择 MiMo 或 Fish Audio。',
                 ),
               ],
             ),
