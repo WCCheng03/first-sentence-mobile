@@ -214,6 +214,8 @@ void main() {
     for (final section in SnapshotSection.values) {
       expect(_key('snapshot-section-${section.name}'), findsOneWidget);
     }
+    expect(find.text('角色定义与管理'), findsOneWidget);
+    expect(find.textContaining('默认角色'), findsNothing);
     expect(_key('export-config-section-learning-materials'), findsNothing);
   });
 

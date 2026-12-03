@@ -50,7 +50,7 @@ class FeatureGuideScreen extends StatelessWidget {
               title: 'AI 对话',
               summary: '用可复用的角色进行普通聊天或结构化场景练习。',
               items: [
-                _GuideItem(title: '对话角色', body: '角色保存声音和导演提示词，可编辑、试演并设为默认。'),
+                _GuideItem(title: '对话角色', body: '角色保存声音和导演提示词，可创建、编辑并试演。'),
                 _GuideItem(title: '两种模式', body: '普通聊天自由交流；结构化模式先生成场景，再开始对话。'),
                 _GuideItem(
                   title: '语音',

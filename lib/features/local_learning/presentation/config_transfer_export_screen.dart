@@ -324,7 +324,7 @@ class _ConfigTransferExportScreenState
       SnapshotSection.learningMaterials => '资料、计划、进度和提醒设置',
       SnapshotSection.languageCatalog => '语言目录',
       SnapshotSection.aiServices => '模型配置和当前启用模型',
-      SnapshotSection.conversationRoles => '角色定义和默认角色',
+      SnapshotSection.conversationRoles => '角色定义与管理',
       SnapshotSection.voicePreferences => '预设覆盖和启用音色',
       SnapshotSection.chatRecords => '聊天会话与消息记录',
     };

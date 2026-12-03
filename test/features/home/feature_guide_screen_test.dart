@@ -20,5 +20,8 @@ void main() {
 
     expect(find.textContaining('统一配置'), findsNothing);
     expect(find.textContaining('数据库快照'), findsWidgets);
+    expect(find.text('角色保存声音和导演提示词，可创建、编辑并试演。'), findsOneWidget);
+    expect(find.textContaining('设为默认'), findsNothing);
+    expect(find.textContaining('默认角色'), findsNothing);
   });
 }
