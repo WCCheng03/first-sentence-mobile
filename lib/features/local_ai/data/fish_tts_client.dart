@@ -59,7 +59,7 @@ class FishTtsClient {
       );
 
       final statusCode = response.statusCode ?? 0;
-      if (statusCode < 200 || statusCode >= 300) {
+      if (statusCode != 200) {
         throw _failureForStatus(statusCode);
       }
       return _audioBytes(response.data);

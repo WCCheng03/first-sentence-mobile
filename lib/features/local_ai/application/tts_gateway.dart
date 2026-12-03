@@ -9,7 +9,6 @@ import '../data/mimo_key_store.dart';
 import '../data/mimo_tts_client.dart' as mimo;
 import '../domain/local_ai_models.dart';
 import '../domain/mimo_exception.dart';
-import '../domain/performance_sentence_splitter.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_exception.dart';
 import '../domain/tts_provider.dart';
@@ -149,7 +148,7 @@ class TtsGateway implements TtsSynthesizer {
     }
 
     final sanitizedText = sanitizeFishCues(text);
-    final taglessText = stripPerformanceTags(text);
+    final taglessText = stripBracketDirectives(sanitizedText);
     try {
       return await _fishTts.synthesize(
         apiKey: apiKey,

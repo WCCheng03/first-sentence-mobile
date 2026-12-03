@@ -6,6 +6,21 @@ const String _removedCueMarker = '\uE000';
 
 /// Keeps exact approved Fish cues and removes every other bracket directive.
 String sanitizeFishCues(String text) {
+  return _rewriteBracketDirectives(
+    text,
+    (cue) => fishCueAllowlist.contains(cue) ? cue : _removedCueMarker,
+  );
+}
+
+/// Removes every bracket directive, including approved and malformed cues.
+String stripBracketDirectives(String text) {
+  return _rewriteBracketDirectives(text, (_) => _removedCueMarker);
+}
+
+String _rewriteBracketDirectives(
+  String text,
+  String Function(String cue) replacement,
+) {
   if (text.isEmpty) {
     return text;
   }
@@ -26,7 +41,7 @@ String sanitizeFishCues(String text) {
     }
 
     final cue = text.substring(index, close + 1);
-    output.write(fishCueAllowlist.contains(cue) ? cue : _removedCueMarker);
+    output.write(replacement(cue));
     index = close + 1;
   }
 

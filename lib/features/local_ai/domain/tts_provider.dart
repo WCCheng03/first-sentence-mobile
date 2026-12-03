@@ -46,24 +46,34 @@ enum FishTtsModel {
 
 class TtsExecutionContext {
   const TtsExecutionContext.mimo()
-    : provider = TtsProviderKind.mimo,
-      fishModel = null,
-      fishReferenceId = null;
+    : this._(
+        provider: TtsProviderKind.mimo,
+        fishModel: null,
+        fishReferenceId: null,
+      );
 
   const TtsExecutionContext.fish({
     required FishTtsModel model,
     required String referenceId,
-  }) : provider = TtsProviderKind.fish,
-       fishModel = model,
-       fishReferenceId = referenceId;
+  }) : this._(
+         provider: TtsProviderKind.fish,
+         fishModel: model,
+         fishReferenceId: referenceId,
+       );
+
+  const TtsExecutionContext._({
+    required this.provider,
+    required this.fishModel,
+    required this.fishReferenceId,
+  });
 
   final TtsProviderKind provider;
   final FishTtsModel? fishModel;
   final String? fishReferenceId;
 
-  /// Reads a persisted session context. Unknown providers and incomplete Fish
-  /// rows fall back to MiMo so legacy or partially migrated sessions stay
-  /// readable.
+  /// Reads a persisted session context. An explicit Fish provider remains Fish
+  /// even when its model or reference ID is incomplete, so the gateway can
+  /// report a Fish configuration error instead of silently using MiMo.
   static TtsExecutionContext fromStored({
     required String? provider,
     required String? fishModel,
@@ -72,12 +82,14 @@ class TtsExecutionContext {
     if (provider?.trim() != TtsProviderKind.fish.name) {
       return const TtsExecutionContext.mimo();
     }
-    final model = FishTtsModel.tryParse(fishModel);
     final referenceId = fishReferenceId?.trim();
-    if (model == null || referenceId == null || referenceId.isEmpty) {
-      return const TtsExecutionContext.mimo();
-    }
-    return TtsExecutionContext.fish(model: model, referenceId: referenceId);
+    return TtsExecutionContext._(
+      provider: TtsProviderKind.fish,
+      fishModel: FishTtsModel.tryParse(fishModel),
+      fishReferenceId: referenceId == null || referenceId.isEmpty
+          ? null
+          : referenceId,
+    );
   }
 }
 

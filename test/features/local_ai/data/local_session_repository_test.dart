@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart'
-    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
@@ -357,6 +357,77 @@ void main() {
         expect(row.roleSnapshotJson, isNull);
       },
     );
+
+    test('reload preserves incomplete persisted Fish configuration', () async {
+      final space = SpaceId.guest();
+      final now = DateTime.utc(2026, 12, 3, 12);
+      const cases = [
+        (
+          id: 'fish-missing-model',
+          model: null,
+          referenceId: 'fish-voice',
+          expectedModel: null,
+          expectedReferenceId: 'fish-voice',
+        ),
+        (
+          id: 'fish-missing-reference',
+          model: 's3-pro',
+          referenceId: null,
+          expectedModel: FishTtsModel.s3Pro,
+          expectedReferenceId: null,
+        ),
+        (
+          id: 'fish-unknown-model',
+          model: 'retired-model',
+          referenceId: 'fish-voice',
+          expectedModel: null,
+          expectedReferenceId: 'fish-voice',
+        ),
+      ];
+
+      for (final testCase in cases) {
+        await fixture.db
+            .into(fixture.db.chatSessions)
+            .insert(
+              app_db.ChatSessionsCompanion.insert(
+                id: testCase.id,
+                spaceId: space.value,
+                title: testCase.id,
+                mode: LocalChatMode.general.name,
+                voiceSnapshotJson: jsonEncode(VoiceSnapshot.forTest().toJson()),
+                autoPlay: true,
+                ttsProvider: const Value('fish'),
+                fishModel: testCase.model == null
+                    ? const Value.absent()
+                    : Value(testCase.model),
+                fishReferenceId: testCase.referenceId == null
+                    ? const Value.absent()
+                    : Value(testCase.referenceId),
+                status: 'active',
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+
+        final reloaded = await fixture.sessions.getSession(space, testCase.id);
+        expect(reloaded, isNotNull, reason: testCase.id);
+        expect(
+          reloaded!.ttsContext.provider,
+          TtsProviderKind.fish,
+          reason: testCase.id,
+        );
+        expect(
+          reloaded.ttsContext.fishModel,
+          testCase.expectedModel,
+          reason: testCase.id,
+        );
+        expect(
+          reloaded.ttsContext.fishReferenceId,
+          testCase.expectedReferenceId,
+          reason: testCase.id,
+        );
+      }
+    });
 
     test('rejects MiMo context without a role', () async {
       final space = SpaceId.guest();

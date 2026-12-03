@@ -64,4 +64,15 @@ void main() {
       expect(sanitizeFishCues('Hello[smile], world.'), 'Hello, world.');
     });
   });
+
+  group('stripBracketDirectives', () {
+    test('removes approved, short, invalid, nested, and unclosed brackets', () {
+      expect(
+        stripBracketDirectives(
+          '[happy]Hello [x] [not a cue] [unknown [nested]]world.[unclosed',
+        ),
+        'Hello world.',
+      );
+    });
+  });
 }

@@ -127,6 +127,29 @@ void main() {
       }
     });
 
+    test('accepts only HTTP 200 as a successful Fish response', () async {
+      for (final statusCode in [201, 204]) {
+        final adapter = RecordingAdapter(
+          (_) async => statusCode == 201
+              ? _audioBody(_validMp3Bytes, statusCode: statusCode)
+              : _audioBody([], statusCode: statusCode),
+        );
+        final client = FishTtsClient(testDio(adapter));
+
+        await expectLater(
+          client.synthesize(
+            apiKey: '[密钥]',
+            model: FishTtsModel.s3Pro,
+            referenceId: 'voice-ref',
+            text: 'Hello.',
+          ),
+          _ttsFailure(TtsFailureKind.invalidResponse, statusCode: statusCode),
+          reason: 'status $statusCode',
+        );
+        expect(adapter.requests, hasLength(1));
+      }
+    });
+
     test('provider response bodies do not leak through error text', () async {
       final adapter = RecordingAdapter(
         (_) async => _audioBody(

@@ -67,22 +67,6 @@ const TtsExecutionContext _fishContext = TtsExecutionContext.fish(
   referenceId: 'fish-reference',
 );
 
-class _MissingFishModelContext extends TtsExecutionContext {
-  const _MissingFishModelContext()
-    : super.fish(model: FishTtsModel.s3Pro, referenceId: 'fish-reference');
-
-  @override
-  FishTtsModel? get fishModel => null;
-}
-
-class _MissingFishReferenceContext extends TtsExecutionContext {
-  const _MissingFishReferenceContext()
-    : super.fish(model: FishTtsModel.s3Pro, referenceId: 'fish-reference');
-
-  @override
-  String? get fishReferenceId => null;
-}
-
 ({
   TtsGateway gateway,
   RecordingAdapter mimoAdapter,
@@ -207,7 +191,7 @@ void main() {
       final bytes = await fixture.gateway.synthesize(
         context: _fishContext,
         voice: _voice,
-        text: '[happy]Hello [smile]world.',
+        text: '[happy]Hello [x] [smile]world.',
         directorPrompt: '',
       );
 
@@ -217,7 +201,10 @@ void main() {
         fixture.fishAdapter.requests[0].data['text'],
         '[happy]Hello world.',
       );
-      expect(fixture.fishAdapter.requests[1].data['text'], 'Hello world.');
+      final retryText = fixture.fishAdapter.requests[1].data['text'] as String;
+      expect(retryText, 'Hello world.');
+      expect(retryText, isNot(contains('[')));
+      expect(retryText, isNot(contains(']')));
       expect(fixture.mimoAdapter.requests, isEmpty);
     });
 
@@ -307,6 +294,80 @@ void main() {
       expect(fixture.mimoAdapter.requests, isEmpty);
     });
 
+    test('Fish does not retry non-success 4xx and non-200 2xx', () async {
+      const cases = [
+        (status: 400, kind: TtsFailureKind.invalidRequest),
+        (status: 401, kind: TtsFailureKind.unauthorized),
+        (status: 402, kind: TtsFailureKind.paymentRequired),
+        (status: 422, kind: TtsFailureKind.invalidRequest),
+        (status: 429, kind: TtsFailureKind.rateLimited),
+        (status: 201, kind: TtsFailureKind.invalidResponse),
+        (status: 204, kind: TtsFailureKind.invalidResponse),
+      ];
+
+      for (final testCase in cases) {
+        final fishAdapter = RecordingAdapter((_) async {
+          if (testCase.status == 201) {
+            return _audioBody(_validMp3Bytes, statusCode: 201);
+          }
+          if (testCase.status == 204) {
+            return _audioBody([], statusCode: 204);
+          }
+          return _audioBody(
+            utf8.encode('provider failure'),
+            statusCode: testCase.status,
+            contentType: 'application/json',
+          );
+        });
+        final fixture = _createGateway(
+          _secureStore(),
+          fishAdapter: fishAdapter,
+        );
+
+        await expectLater(
+          fixture.gateway.synthesize(
+            context: _fishContext,
+            voice: _voice,
+            text: '[happy]Hello.',
+            directorPrompt: '',
+          ),
+          _ttsFailure(testCase.kind, statusCode: testCase.status),
+          reason: 'status ${testCase.status}',
+        );
+
+        expect(
+          fixture.fishAdapter.requests,
+          hasLength(1),
+          reason: 'status ${testCase.status}',
+        );
+        expect(fixture.mimoAdapter.requests, isEmpty);
+      }
+    });
+
+    test('Fish does not retry cancellation', () async {
+      final fishAdapter = RecordingAdapter(
+        (options) async => throw DioException(
+          requestOptions: options,
+          type: DioExceptionType.cancel,
+        ),
+      );
+      final fixture = _createGateway(_secureStore(), fishAdapter: fishAdapter);
+
+      await expectLater(
+        fixture.gateway.synthesize(
+          context: _fishContext,
+          voice: _voice,
+          text: '[happy]Hello.',
+          directorPrompt: '',
+          cancelToken: CancelToken(),
+        ),
+        _ttsFailure(TtsFailureKind.cancelled),
+      );
+
+      expect(fixture.fishAdapter.requests, hasLength(1));
+      expect(fixture.mimoAdapter.requests, isEmpty);
+    });
+
     test('Fish does not retry transport failures', () async {
       final fixture = _createGateway(
         _secureStore(),
@@ -366,7 +427,11 @@ void main() {
 
       await expectLater(
         fixture.gateway.synthesize(
-          context: const _MissingFishModelContext(),
+          context: TtsExecutionContext.fromStored(
+            provider: 'fish',
+            fishModel: null,
+            fishReferenceId: 'fish-reference',
+          ),
           voice: _voice,
           text: 'Hello.',
           directorPrompt: '',
@@ -383,7 +448,11 @@ void main() {
 
       await expectLater(
         fixture.gateway.synthesize(
-          context: const _MissingFishReferenceContext(),
+          context: TtsExecutionContext.fromStored(
+            provider: 'fish',
+            fishModel: FishTtsModel.s3Pro.wireId,
+            fishReferenceId: null,
+          ),
           voice: _voice,
           text: 'Hello.',
           directorPrompt: '',
