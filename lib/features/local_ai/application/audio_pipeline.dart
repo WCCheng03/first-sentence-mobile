@@ -371,7 +371,7 @@ class SegmentAudioService {
     required int seq,
     required String text,
     required String directorPrompt,
-    TtsExecutionContext context = const TtsExecutionContext.mimo(),
+    required TtsExecutionContext context,
     CancelToken? cancelToken,
   }) async {
     final bytes = await _synthesizeBytes(
@@ -400,7 +400,7 @@ class SegmentAudioService {
     required int seq,
     required String text,
     required String directorPrompt,
-    TtsExecutionContext context = const TtsExecutionContext.mimo(),
+    required TtsExecutionContext context,
     CancelToken? cancelToken,
   }) async {
     final bytes = await _synthesizeBytes(

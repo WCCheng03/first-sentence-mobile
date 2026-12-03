@@ -73,7 +73,7 @@ final mimoDioProvider = Provider<Dio>((ref) {
   );
 });
 
-final mimoTtsClientProvider = Provider<TtsSynthesizer>(
+final mimoTtsClientProvider = Provider<MimoTtsSynthesizer>(
   (ref) => MimoTtsClient(ref.watch(mimoDioProvider)),
 );
 
@@ -305,12 +305,11 @@ final localAiStartupRecoveryProvider = FutureProvider<LocalRecoveryReport>((
 });
 
 final conversationRoleAuditionServiceProvider =
-    Provider<ConversationRoleAuditionService>((ref) {
+    Provider.family<ConversationRoleAuditionService, SpaceId>((ref, space) {
       return ConversationRoleAuditionService(
         llm: ref.watch(llmClientProvider),
-        tts: ref.watch(mimoTtsClientProvider),
+        tts: ref.watch(ttsGatewayProvider(space)),
         assets: ref.watch(voiceAssetRepositoryProvider),
-        voiceKeys: ref.watch(mimoKeyStoreProvider),
       );
     });
 
@@ -339,10 +338,11 @@ final conversationRoleEditorControllerProvider = StateNotifierProvider
         space: space,
         repository: ref.watch(conversationRoleRepositoryProvider),
         assets: ref.watch(voiceAssetRepositoryProvider),
-        auditionService: ref.watch(conversationRoleAuditionServiceProvider),
-        tts: ref.watch(mimoTtsClientProvider),
+        auditionService: ref.watch(
+          conversationRoleAuditionServiceProvider(space),
+        ),
+        tts: ref.watch(ttsGatewayProvider(space)),
         audioOutput: ref.watch(audioOutputProvider),
-        keyStore: ref.watch(mimoKeyStoreProvider),
       );
     });
 

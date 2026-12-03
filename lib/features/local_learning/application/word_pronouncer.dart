@@ -1,14 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database_provider.dart';
-import '../../local_ai/data/mimo_key_store.dart';
-import '../../local_ai/data/mimo_service_config.dart';
-import '../../local_ai/data/mimo_tts_client.dart';
-import '../../local_ai/domain/space_id.dart';
+import '../../local_ai/application/tts_gateway.dart';
 import '../data/pronunciation_audio_file_store.dart';
 import '../data/pronunciation_audio_repository.dart';
 import 'mimo_word_pronouncer.dart';
@@ -39,21 +35,10 @@ final pronunciationFileRootProvider = Provider<Directory>((ref) {
 });
 
 final pronunciationTtsProvider = Provider<TtsSynthesizer>((ref) {
-  final dio = Dio(
-    BaseOptions(
-      baseUrl: mimoServiceBaseUrl,
-      connectTimeout: const Duration(seconds: 20),
-      sendTimeout: const Duration(seconds: 20),
-      receiveTimeout: const Duration(seconds: 60),
-    ),
+  throw UnimplementedError(
+    'pronunciationTtsProvider must be overridden by the app shell',
   );
-  ref.onDispose(() => dio.close(force: true));
-  return MimoTtsClient(dio);
 });
-
-final pronunciationKeyStoreProvider = Provider<MimoKeyStore>(
-  (ref) => MimoKeyStore(FlutterSecureValueStore()),
-);
 
 final pronunciationAudioFileStoreProvider =
     Provider<PronunciationAudioFileStore>(
@@ -80,11 +65,9 @@ final wordAudioPlayerProvider = Provider<WordAudioPlayer>((ref) {
 final wordPronouncerProvider = Provider<WordPronouncer>((ref) {
   return MimoWordPronouncer(
     tts: ref.watch(pronunciationTtsProvider),
-    keyStore: ref.watch(pronunciationKeyStoreProvider),
     repository: ref.watch(pronunciationAudioRepositoryProvider),
     files: ref.watch(pronunciationAudioFileStoreProvider),
     player: ref.watch(wordAudioPlayerProvider),
-    space: SpaceId.guest(),
     clock: DateTime.now,
   );
 });

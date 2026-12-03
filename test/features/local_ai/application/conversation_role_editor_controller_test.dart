@@ -10,11 +10,11 @@ import 'package:first_sentence_mobile/features/local_ai/application/conversation
 import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_editor_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart'
     as role_repo;
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:dio/dio.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
@@ -22,6 +22,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_mode
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:path/path.dart' as p;
 
@@ -34,7 +35,6 @@ class _Fixture {
     required this.files,
     required this.roles,
     required this.assets,
-    required this.keyStore,
     required this.sessions,
   });
 
@@ -42,16 +42,19 @@ class _Fixture {
     final root = await Directory.systemTemp.createTemp('role-editor-');
     final db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
     final files = LocalAiFileStore(root);
-    final secure = MemorySecureValueStore();
-    final keyStore = MimoKeyStore(secure);
-    await keyStore.write(SpaceId.guest(), 'voice-key');
+    await FishTtsSettingsRepository(db).save(
+      SpaceId.guest(),
+      const FishTtsSettings(
+        referenceId: 'fish-reference',
+        model: FishTtsModel.s3Pro,
+      ),
+    );
     return _Fixture._(
       root: root,
       db: db,
       files: files,
       roles: role_repo.ConversationRoleRepository(db),
       assets: VoiceAssetRepository(db, files),
-      keyStore: keyStore,
       sessions: LocalSessionRepository(
         db,
         files,
@@ -65,19 +68,16 @@ class _Fixture {
   final LocalAiFileStore files;
   final role_repo.ConversationRoleRepository roles;
   final VoiceAssetRepository assets;
-  final MimoKeyStore keyStore;
   final LocalSessionRepository sessions;
 
   ConversationRoleEditorController controller(
-    FakeTtsSynthesizer tts,
+    FakeGatewayTtsSynthesizer tts,
     RecordingAudioOutput audioOutput,
     LlmClient llm, {
     Directory? tempDirectory,
     DateTime Function()? clock,
-    MimoKeyStore? keyStore,
     role_repo.ConversationRoleRepository? repository,
   }) {
-    final effectiveKeyStore = keyStore ?? this.keyStore;
     final effectiveRepository = repository ?? roles;
     return ConversationRoleEditorController(
       space: SpaceId.guest(),
@@ -87,11 +87,9 @@ class _Fixture {
         llm: llm,
         tts: tts,
         assets: assets,
-        voiceKeys: effectiveKeyStore,
       ),
       tts: tts,
       audioOutput: audioOutput,
-      keyStore: effectiveKeyStore,
       tempDirectory: tempDirectory,
       clock: clock,
     );
@@ -181,7 +179,7 @@ void main() {
     'quick create composes the template draft and saves manual prompt',
     () async {
       final controller = fixture.controller(
-        FakeTtsSynthesizer(const []),
+        FakeGatewayTtsSynthesizer(const []),
         RecordingAudioOutput(),
         RecordingLlmClient(''),
       );
@@ -218,7 +216,7 @@ void main() {
 
   test('built-in identity combines with the selected style', () async {
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
     );
@@ -239,7 +237,7 @@ void main() {
 
   test('custom identity and style persist after save and reload', () async {
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
     );
@@ -272,7 +270,7 @@ void main() {
 
   test('custom style rejects whitespace', () async {
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
     );
@@ -291,7 +289,7 @@ void main() {
 
   test('guided edits keep manual text until regenerate is called', () async {
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
     );
@@ -321,7 +319,7 @@ void main() {
   test(
     'previewVoice synthesizes the fixed sample with the draft voice',
     () async {
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList(const [1, 2, 3]),
       ]);
       final audio = RecordingAudioOutput();
@@ -331,6 +329,7 @@ void main() {
       await controller.previewVoice();
 
       expect(tts.calls, 1);
+      expect(tts.contexts.single.provider, TtsProviderKind.mimo);
       expect(tts.voices[0].sourceKind, VoiceSourceKind.design);
       expect(
         tts.voices[0].designPrompt,
@@ -348,7 +347,7 @@ void main() {
   test(
     'runAudition uses the audition service and temp files are replayable',
     () async {
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList(const [1, 2, 3]),
         Uint8List.fromList(const [4, 5, 6]),
       ]);
@@ -363,6 +362,7 @@ void main() {
       expect(llm.calls, 1);
       expect(llm.lastMessages[1].content, contains(draftPrompt));
       expect(tts.calls, 1);
+      expect(tts.contexts.single.provider, TtsProviderKind.mimo);
       expect(controller.state.auditionSegments, hasLength(1));
       for (final segment in controller.state.auditionSegments) {
         expect(File(segment.path).existsSync(), isTrue);
@@ -381,7 +381,7 @@ void main() {
   );
 
   test('rerunning the audition deletes previous temp files', () async {
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList(const [1, 2, 3]),
       Uint8List.fromList(const [4, 5, 6]),
     ]);
@@ -413,7 +413,7 @@ void main() {
 
   test('invalid name and overlong director prompt block save', () async {
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
     );
@@ -437,7 +437,7 @@ void main() {
     'loadRole updates the existing role and leaves sessions untouched',
     () async {
       final controller = fixture.controller(
-        FakeTtsSynthesizer(const []),
+        FakeGatewayTtsSynthesizer(const []),
         RecordingAudioOutput(),
         RecordingLlmClient(''),
       );
@@ -521,7 +521,7 @@ void main() {
     gated.gates[first.id] = Completer<void>();
     gated.gates[second.id] = Completer<void>();
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
       repository: gated,
@@ -545,7 +545,7 @@ void main() {
     'saving a new clone sample persists the asset and sample reference',
     () async {
       final controller = fixture.controller(
-        FakeTtsSynthesizer(const []),
+        FakeGatewayTtsSynthesizer(const []),
         RecordingAudioOutput(),
         RecordingLlmClient(''),
       );
@@ -573,7 +573,7 @@ void main() {
   );
 
   test('previewVoice passes clone sample bytes to TTS', () async {
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList(const [1, 2, 3]),
       Uint8List.fromList(const [4, 5, 6]),
     ]);
@@ -609,7 +609,7 @@ void main() {
   test(
     'previewVoice uses an unsaved clone draft before any role exists',
     () async {
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList(const [1, 2, 3]),
       ]);
       final audio = RecordingAudioOutput();
@@ -636,7 +636,7 @@ void main() {
   test(
     'runAudition sends unsaved clone bytes without persisting a role',
     () async {
-      final tts = FakeTtsSynthesizer([
+      final tts = FakeGatewayTtsSynthesizer([
         Uint8List.fromList(const [5, 6, 7]),
       ]);
       final controller = fixture.controller(
@@ -665,7 +665,7 @@ void main() {
   test(
     'previewVoice fails with typed copy when no clone sample exists',
     () async {
-      final tts = FakeTtsSynthesizer(const []);
+      final tts = FakeGatewayTtsSynthesizer(const []);
       final controller = fixture.controller(
         tts,
         RecordingAudioOutput(),
@@ -683,12 +683,13 @@ void main() {
   );
 
   test('previewVoice keeps a missing MiMo key typed and actionable', () async {
-    final emptyKeyStore = MimoKeyStore(MemorySecureValueStore());
+    final tts = FakeGatewayTtsSynthesizer(const [
+      TtsException(TtsFailureKind.notConfigured, message: '请先配置 MiMo API Key'),
+    ]);
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      tts,
       RecordingAudioOutput(),
       RecordingLlmClient(''),
-      keyStore: emptyKeyStore,
     );
     await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
 
@@ -697,6 +698,7 @@ void main() {
     expect(controller.state.previewFailureKind, MimoFailureKind.unauthorized);
     expect(controller.state.previewError, contains('MiMo API Key'));
     expect(controller.state.previewNeedsSettings, isTrue);
+    expect(tts.contexts.single.provider, TtsProviderKind.mimo);
   });
 
   test('audition preserves missing text model and network failures', () async {
@@ -705,7 +707,7 @@ void main() {
       LlmFailureKind.network,
     ]) {
       final controller = fixture.controller(
-        FakeTtsSynthesizer(const []),
+        FakeGatewayTtsSynthesizer(const []),
         RecordingAudioOutput(),
         ThrowingLlmClient(LlmException(failureKind)),
       );
@@ -727,12 +729,13 @@ void main() {
   });
 
   test('audition keeps a missing MiMo key typed and actionable', () async {
-    final emptyKeyStore = MimoKeyStore(MemorySecureValueStore());
+    final tts = FakeGatewayTtsSynthesizer(const [
+      TtsException(TtsFailureKind.notConfigured, message: '请先配置 MiMo API Key'),
+    ]);
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      tts,
       RecordingAudioOutput(),
-      RecordingLlmClient(''),
-      keyStore: emptyKeyStore,
+      RecordingLlmClient('Oof.'),
     );
     await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
 
@@ -744,11 +747,12 @@ void main() {
     );
     expect(controller.state.auditionError, contains('MiMo API Key'));
     expect(controller.state.auditionNeedsSettings, isTrue);
+    expect(tts.contexts.single.provider, TtsProviderKind.mimo);
   });
 
   test('replacing a clone sample deletes the old unreferenced asset', () async {
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
     );
@@ -786,7 +790,7 @@ void main() {
 
   test('replaced clone sample is kept when a session references it', () async {
     final controller = fixture.controller(
-      FakeTtsSynthesizer(const []),
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
     );
@@ -836,7 +840,7 @@ void main() {
 
   test('in-flight audition result is dropped after the draft resets', () async {
     final gate = Completer<Uint8List>();
-    final tts = FakeTtsSynthesizer([gate.future]);
+    final tts = FakeGatewayTtsSynthesizer([gate.future]);
     final controller = fixture.controller(
       tts,
       RecordingAudioOutput(),
@@ -864,7 +868,7 @@ void main() {
     DateTime fixedClock() => DateTime.utc(2026, 1, 1);
     final stamp = fixedClock().microsecondsSinceEpoch;
 
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList(const [1, 2, 3]),
       Uint8List.fromList(const [4, 5, 6]),
       Uint8List.fromList(const [7, 8, 9]),
@@ -906,7 +910,7 @@ void main() {
   test('a stale failing audition keeps the newer audition files', () async {
     final gate = Completer<void>();
     final llm = _GatedFailureLlm(gate, 'Oof. Tell me more.');
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList(const [1, 2, 3]),
       Uint8List.fromList(const [4, 5, 6]),
     ]);

@@ -17,13 +17,13 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_pro
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart'
     as role_repo;
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/conversation_role_audition_view.dart';
 
@@ -37,7 +37,6 @@ void main() {
   late LocalAiFileStore files;
   late role_repo.ConversationRoleRepository roles;
   late VoiceAssetRepository assets;
-  late MimoKeyStore keyStore;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('role-editor-screen-');
@@ -45,8 +44,6 @@ void main() {
     files = LocalAiFileStore(root);
     roles = role_repo.ConversationRoleRepository(db);
     assets = VoiceAssetRepository(db, files);
-    keyStore = MimoKeyStore(MemorySecureValueStore());
-    await keyStore.write(SpaceId.guest(), 'voice-key');
   });
 
   tearDown(() async {
@@ -398,7 +395,7 @@ void main() {
     tester,
   ) async {
     useTallSurface(tester);
-    final tts = FakeTtsSynthesizer([
+    final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([1]),
       Uint8List.fromList([2]),
     ]);
@@ -411,11 +408,9 @@ void main() {
         llm: RecordingLlmClient('你好呀！最近怎么样？'),
         tts: tts,
         assets: assets,
-        voiceKeys: keyStore,
       ),
       tts: tts,
       audioOutput: audio,
-      keyStore: keyStore,
     );
     final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
 
@@ -603,7 +598,7 @@ void main() {
     tester,
   ) async {
     useTallSurface(tester);
-    final tts = FakeTtsSynthesizer(const []);
+    final tts = FakeGatewayTtsSynthesizer(const []);
     final failingRoles = _FailingSaveRolesRepository(db);
     final controller = ConversationRoleEditorController(
       space: SpaceId.guest(),
@@ -613,11 +608,9 @@ void main() {
         llm: RecordingLlmClient(''),
         tts: tts,
         assets: assets,
-        voiceKeys: keyStore,
       ),
       tts: tts,
       audioOutput: RecordingAudioOutput(),
-      keyStore: keyStore,
     );
 
     await tester.pumpWidget(
@@ -646,8 +639,9 @@ void main() {
     tester,
   ) async {
     useTallSurface(tester);
-    final emptyKeyStore = MimoKeyStore(MemorySecureValueStore());
-    final tts = FakeTtsSynthesizer(const []);
+    final tts = FakeGatewayTtsSynthesizer(const [
+      TtsException(TtsFailureKind.notConfigured, message: '请先配置 MiMo API Key'),
+    ]);
     final controller = ConversationRoleEditorController(
       space: SpaceId.guest(),
       repository: roles,
@@ -656,11 +650,9 @@ void main() {
         llm: RecordingLlmClient(''),
         tts: tts,
         assets: assets,
-        voiceKeys: emptyKeyStore,
       ),
       tts: tts,
       audioOutput: RecordingAudioOutput(),
-      keyStore: emptyKeyStore,
     );
     final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
 
@@ -685,7 +677,7 @@ void main() {
     tester,
   ) async {
     useTallSurface(tester);
-    final tts = FakeTtsSynthesizer(const []);
+    final tts = FakeGatewayTtsSynthesizer(const []);
     final controller = ConversationRoleEditorController(
       space: SpaceId.guest(),
       repository: roles,
@@ -696,11 +688,9 @@ void main() {
         ),
         tts: tts,
         assets: assets,
-        voiceKeys: keyStore,
       ),
       tts: tts,
       audioOutput: RecordingAudioOutput(),
-      keyStore: keyStore,
     );
     final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
 

@@ -1,5 +1,6 @@
 import 'llm_provider_models.dart';
 import 'mimo_exception.dart';
+import 'tts_exception.dart';
 
 /// Stored error-code contract for chat UI and database `error_code` columns.
 ///
@@ -59,6 +60,20 @@ enum LocalAiFailureCode {
       MimoFailureKind.server => server,
       MimoFailureKind.network => network,
       MimoFailureKind.invalidResponse => invalidResponse,
+    };
+  }
+
+  static LocalAiFailureCode fromTtsFailureKind(TtsFailureKind kind) {
+    return switch (kind) {
+      TtsFailureKind.notConfigured ||
+      TtsFailureKind.paymentRequired ||
+      TtsFailureKind.invalidRequest => configuration,
+      TtsFailureKind.unauthorized => unauthorized,
+      TtsFailureKind.rateLimited => rateLimited,
+      TtsFailureKind.server => server,
+      TtsFailureKind.network => network,
+      TtsFailureKind.invalidResponse => invalidResponse,
+      TtsFailureKind.cancelled => cancelled,
     };
   }
 }

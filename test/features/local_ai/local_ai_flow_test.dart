@@ -17,6 +17,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_boo
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_home_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_chat_controller.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
@@ -29,7 +30,6 @@ import 'package:first_sentence_mobile/features/local_ai/data/mimo_service_config
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_tts_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
@@ -175,7 +175,7 @@ final class _RecordingGuardTts implements TtsSynthesizer {
 
   @override
   Future<Uint8List> synthesize({
-    required String apiKey,
+    required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
     required String directorPrompt,
@@ -186,7 +186,7 @@ final class _RecordingGuardTts implements TtsSynthesizer {
       recordingCalls++;
     }
     return _inner.synthesize(
-      apiKey: apiKey,
+      context: context,
       voice: voice,
       text: text,
       directorPrompt: directorPrompt,
@@ -865,7 +865,7 @@ void main() {
         '好的，一杯拿铁马上来。',
         '好的，这是菜单。',
       ]);
-      final tts = FakeTtsSynthesizer(
+      final tts = FakeGatewayTtsSynthesizer(
         List.filled(16, Uint8List.fromList([1, 2, 3]), growable: false),
       );
       final guardTts = _RecordingGuardTts(tts);
@@ -880,7 +880,7 @@ void main() {
           secureValueStoreProvider.overrideWithValue(secureStore),
           mimoKeyStoreProvider.overrideWithValue(keyStore),
           llmClientProvider.overrideWithValue(llm),
-          mimoTtsClientProvider.overrideWithValue(guardTts),
+          ttsGatewayProvider(SpaceId.guest()).overrideWithValue(guardTts),
           mimoAsrClientProvider.overrideWithValue(transcriber),
           voiceRecorderProvider.overrideWithValue(recorder),
           audioOutputProvider.overrideWithValue(output),

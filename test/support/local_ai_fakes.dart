@@ -69,7 +69,7 @@ class RecordingAdapter extends FakeAdapter {
   }
 }
 
-class FakeTtsSynthesizer implements TtsSynthesizer {
+class FakeTtsSynthesizer implements MimoTtsSynthesizer {
   FakeTtsSynthesizer(this.responses);
 
   final List<Object> responses;

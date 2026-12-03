@@ -6,10 +6,11 @@ import '../data/local_ai_file_store.dart';
 import '../data/local_session_repository.dart';
 import '../domain/local_ai_failure_code.dart';
 import '../domain/local_ai_models.dart';
-import '../domain/mimo_exception.dart';
 import '../domain/performance_sentence_splitter.dart';
 import '../domain/sentence_splitter.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_exception.dart';
+import '../domain/tts_provider.dart';
 import 'audio_pipeline.dart';
 
 /// Streams reply text into reveal state and schedules its TTS audio.
@@ -340,20 +341,29 @@ class LocalChatSpeechCoordinator {
     );
 
     try {
-      final synthesisVoice = _voiceForSynthesis(current);
-      final anchor = current.snapshotVoiceAssetId?.trim();
+      final context = current.ttsContext;
+      final isMimo = context.provider == TtsProviderKind.mimo;
+      final synthesisVoice = isMimo
+          ? _voiceForSynthesis(current)
+          : current.voiceSnapshot;
+      final anchor = isMimo ? current.snapshotVoiceAssetId?.trim() : null;
       final needsDesignAnchor =
+          isMimo &&
           synthesisVoice.sourceKind == VoiceSourceKind.design &&
           (anchor == null || anchor.isEmpty);
+      final directorPrompt = isMimo
+          ? current.roleSnapshot?.directorPrompt ?? ''
+          : '';
       final String path;
       if (needsDesignAnchor) {
         final result = await audioService.synthesizeDesignAndStore(
+          context: context,
           voice: synthesisVoice,
           sessionId: sessionId,
           messageId: segment.messageId,
           seq: segment.seq,
           text: segment.text,
-          directorPrompt: current.roleSnapshot?.directorPrompt ?? '',
+          directorPrompt: directorPrompt,
           cancelToken: cancelToken(),
         );
         path = result.path;
@@ -372,12 +382,13 @@ class LocalChatSpeechCoordinator {
         }
       } else {
         path = await audioService.synthesizeAndStore(
+          context: context,
           voice: synthesisVoice,
           sessionId: sessionId,
           messageId: segment.messageId,
           seq: segment.seq,
           text: segment.text,
-          directorPrompt: current.roleSnapshot?.directorPrompt ?? '',
+          directorPrompt: directorPrompt,
           cancelToken: cancelToken(),
         );
       }
@@ -399,13 +410,13 @@ class LocalChatSpeechCoordinator {
       replaceStateAudio(ready);
       _markAudioTextReady(segment.seq);
       await _acceptReady(ready, operation);
-    } on MimoException catch (error) {
+    } on TtsException catch (error) {
       if (!isCurrent(operation) || cancelToken()?.isCancelled == true) {
         return;
       }
       await markAudioFailed(
         segment,
-        LocalAiFailureCode.fromMimoFailureKind(error.kind).name,
+        LocalAiFailureCode.fromTtsFailureKind(error.kind).name,
         error.message,
       );
     } catch (_) {

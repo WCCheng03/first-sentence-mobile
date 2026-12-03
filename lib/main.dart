@@ -11,6 +11,8 @@ import 'core/diagnostics/diagnostics_handlers.dart';
 import 'core/diagnostics/app_diagnostics.dart';
 import 'core/diagnostics/diagnostics_providers.dart';
 import 'core/diagnostics/performance_tracker.dart';
+import 'features/local_ai/application/local_ai_providers.dart';
+import 'features/local_ai/domain/space_id.dart';
 import 'features/local_learning/application/word_pronouncer.dart';
 import 'features/local_learning/application/learning_reminder_providers.dart';
 import 'features/local_learning/data/android_learning_reminder_gateway.dart';
@@ -34,6 +36,9 @@ Future<void> main() async {
   final container = ProviderContainer(
     overrides: [
       pronunciationFileRootProvider.overrideWithValue(pronunciationRoot),
+      pronunciationTtsProvider.overrideWith(
+        (ref) => ref.watch(ttsGatewayProvider(SpaceId.guest())),
+      ),
       appDiagnosticsProvider.overrideWithValue(diagnostics),
       performanceTrackerProvider.overrideWithValue(tracker),
       learningReminderGatewayProvider.overrideWithValue(reminderGateway),

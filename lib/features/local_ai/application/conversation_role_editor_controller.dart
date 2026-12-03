@@ -7,8 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../data/conversation_role_repository.dart' as role_repo;
-import '../data/mimo_key_store.dart';
-import '../data/mimo_tts_client.dart';
 import '../data/voice_asset_repository.dart';
 import '../domain/conversation_role.dart';
 import '../domain/conversation_role_prompt_composer.dart';
@@ -17,9 +15,12 @@ import '../domain/llm_provider_models.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/mimo_exception.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_exception.dart';
+import '../domain/tts_provider.dart';
 import '../domain/voice_preset_catalog.dart';
 import 'audio_pipeline.dart';
 import 'conversation_role_audition_service.dart';
+import 'tts_gateway.dart';
 
 /// One audition segment that has been persisted to a temporary playback file.
 class RoleAuditionSegmentPlayback {
@@ -222,7 +223,6 @@ class ConversationRoleEditorController
     required ConversationRoleAuditionService auditionService,
     required this._tts,
     required this._audioOutput,
-    required this._keyStore,
     this._composer = const RolePromptComposer(),
     Directory? tempDirectory,
     DateTime Function()? clock,
@@ -240,7 +240,6 @@ class ConversationRoleEditorController
   final ConversationRoleAuditionService _audition;
   final TtsSynthesizer _tts;
   final AudioOutput _audioOutput;
-  final MimoKeyStore _keyStore;
   final RolePromptComposer _composer;
   final Directory _tempDirectory;
   final DateTime Function() _clock;
@@ -442,21 +441,14 @@ class ConversationRoleEditorController
     try {
       final voice = _voiceSnapshotForPreview();
       if (voice == null) {
-        throw const MimoException(
-          MimoFailureKind.invalidResponse,
+        throw const TtsException(
+          TtsFailureKind.invalidResponse,
           message: '请先选择克隆样本',
         );
       }
       final cloneSampleBase64 = await _cloneSampleBase64For(voice);
-      final apiKey = await _keyStore.read(space);
-      if (apiKey == null || apiKey.trim().isEmpty) {
-        throw const MimoException(
-          MimoFailureKind.unauthorized,
-          message: '请先配置 MiMo API Key',
-        );
-      }
       final bytes = await _tts.synthesize(
-        apiKey: apiKey,
+        context: const TtsExecutionContext.mimo(),
         voice: voice,
         text: previewSampleText,
         directorPrompt: '',
@@ -470,14 +462,14 @@ class ConversationRoleEditorController
         return;
       }
       state = state.copyWith(previewing: false, previewSucceeded: true);
-    } on MimoException catch (error) {
+    } on TtsException catch (error) {
       if (_disposed || generation != _generation) {
         return;
       }
       state = state.copyWith(
         previewing: false,
         previewError: error.message,
-        previewFailureKind: error.kind,
+        previewFailureKind: _mimoFailureKindForTts(error.kind),
       );
     } catch (_) {
       if (_disposed || generation != _generation) {
@@ -502,15 +494,15 @@ class ConversationRoleEditorController
     }
     final sampleAssetId = state.draft.sampleAssetId?.trim() ?? '';
     if (sampleAssetId.isEmpty) {
-      throw const MimoException(
-        MimoFailureKind.invalidResponse,
+      throw const TtsException(
+        TtsFailureKind.invalidResponse,
         message: '请先选择克隆样本',
       );
     }
     final sample = await _assets.readCloneSample(space, sampleAssetId);
     if (sample == null || sample.isEmpty) {
-      throw const MimoException(
-        MimoFailureKind.invalidResponse,
+      throw const TtsException(
+        TtsFailureKind.invalidResponse,
         message: '请先选择克隆样本',
       );
     }
@@ -588,7 +580,7 @@ class ConversationRoleEditorController
           auditionVoiceFailureKind: null,
         );
       }
-    } on MimoException catch (error) {
+    } on TtsException catch (error) {
       if (!_disposed && generation == _generation) {
         // Only the current operation may clear tracked files; a stale
         // audition must never delete files written by a newer run.
@@ -599,7 +591,7 @@ class ConversationRoleEditorController
           clearPlayingSegmentIndex: true,
           auditionError: error.message,
           auditionFailureKind: null,
-          auditionVoiceFailureKind: error.kind,
+          auditionVoiceFailureKind: _mimoFailureKindForTts(error.kind),
         );
       }
     } catch (_) {
@@ -689,7 +681,7 @@ class ConversationRoleEditorController
       state = state.copyWith(
         saving: false,
         saveError: switch (error) {
-          final MimoException mimo => mimo.message,
+          final TtsException tts => tts.message,
           final ArgumentError argumentError =>
             argumentError.message?.toString() ?? '保存失败，请检查输入',
           _ => '保存失败，请稍后重试',
@@ -940,4 +932,18 @@ class ConversationRoleEditorController
       }
     }
   }
+}
+
+MimoFailureKind _mimoFailureKindForTts(TtsFailureKind kind) {
+  return switch (kind) {
+    TtsFailureKind.notConfigured ||
+    TtsFailureKind.unauthorized ||
+    TtsFailureKind.paymentRequired => MimoFailureKind.unauthorized,
+    TtsFailureKind.rateLimited => MimoFailureKind.rateLimited,
+    TtsFailureKind.server => MimoFailureKind.server,
+    TtsFailureKind.network => MimoFailureKind.network,
+    TtsFailureKind.invalidRequest ||
+    TtsFailureKind.invalidResponse ||
+    TtsFailureKind.cancelled => MimoFailureKind.invalidResponse,
+  };
 }

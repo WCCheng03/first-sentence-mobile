@@ -7,16 +7,17 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_audition_service.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_tts_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
-import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 import '../../../support/local_ai_fakes.dart';
 
@@ -43,7 +44,7 @@ const _designVoice = VoiceSnapshot(
 
 final class _TtsCall {
   const _TtsCall({
-    required this.apiKey,
+    required this.context,
     required this.voice,
     required this.text,
     required this.directorPrompt,
@@ -51,7 +52,7 @@ final class _TtsCall {
     required this.cancelToken,
   });
 
-  final String apiKey;
+  final TtsExecutionContext context;
   final VoiceSnapshot voice;
   final String text;
   final String directorPrompt;
@@ -67,7 +68,7 @@ final class _RecordingTts implements TtsSynthesizer {
 
   @override
   Future<Uint8List> synthesize({
-    required String apiKey,
+    required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
     required String directorPrompt,
@@ -76,7 +77,7 @@ final class _RecordingTts implements TtsSynthesizer {
   }) async {
     calls.add(
       _TtsCall(
-        apiKey: apiKey,
+        context: context,
         voice: voice,
         text: text,
         directorPrompt: directorPrompt,
@@ -105,26 +106,24 @@ final class _AuditionFixture {
     required this.db,
     required this.files,
     required this.assets,
-    required this.keyStore,
   });
 
-  static Future<_AuditionFixture> create({
-    String? voiceApiKey = 'voice-key',
-  }) async {
+  static Future<_AuditionFixture> create() async {
     final root = await Directory.systemTemp.createTemp('role-audition-');
     final db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
     final files = LocalAiFileStore(root);
-    final secure = MemorySecureValueStore();
-    final keyStore = MimoKeyStore(secure);
-    if (voiceApiKey != null) {
-      await keyStore.write(SpaceId.guest(), voiceApiKey);
-    }
+    await FishTtsSettingsRepository(db).save(
+      SpaceId.guest(),
+      const FishTtsSettings(
+        referenceId: 'fish-reference',
+        model: FishTtsModel.s3Pro,
+      ),
+    );
     return _AuditionFixture(
       root: root,
       db: db,
       files: files,
       assets: VoiceAssetRepository(db, files),
-      keyStore: keyStore,
     );
   }
 
@@ -132,15 +131,9 @@ final class _AuditionFixture {
   final app_db.AppDatabase db;
   final LocalAiFileStore files;
   final VoiceAssetRepository assets;
-  final MimoKeyStore keyStore;
 
   ConversationRoleAuditionService service(LlmClient llm, TtsSynthesizer tts) {
-    return ConversationRoleAuditionService(
-      llm: llm,
-      tts: tts,
-      assets: assets,
-      voiceKeys: keyStore,
-    );
+    return ConversationRoleAuditionService(llm: llm, tts: tts, assets: assets);
   }
 
   Future<void> close() async {
@@ -163,7 +156,7 @@ void main() {
   });
 
   test(
-    'audition keeps display and speech text separate and never persists a chat',
+    'audition uses MiMo despite Fish settings and never persists a chat',
     () async {
       final llm = RecordingLlmClient('[表演:低声]Oof. [表演:轻笑]Tell me more.');
       final tts = _RecordingTts(<Object>[
@@ -202,12 +195,13 @@ void main() {
       expect(llm.lastCancelToken, same(cancelToken));
 
       expect(tts.calls, hasLength(2));
-      expect(tts.calls[0].apiKey, 'voice-key');
+      expect(tts.calls[0].context.provider, TtsProviderKind.mimo);
       expect(tts.calls[0].voice, same(_voice));
       expect(tts.calls[0].text, '[低声]Oof.');
       expect(tts.calls[0].directorPrompt, _role.directorPrompt);
       expect(tts.calls[0].cancelToken, same(cancelToken));
       expect(tts.calls[1].text, '[轻笑]Tell me more.');
+      expect(tts.calls[1].context.provider, TtsProviderKind.mimo);
       expect(tts.calls[1].directorPrompt, _role.directorPrompt);
       expect(tts.calls[1].cancelToken, same(cancelToken));
 
@@ -238,49 +232,44 @@ void main() {
       expect(result.segments.single.displayText, 'Oof. Tell me more.');
       expect(result.segments.single.speechText, '[低声]Oof. [轻笑]Tell me more.');
       expect(tts.calls, hasLength(1));
+      expect(tts.calls.single.context.provider, TtsProviderKind.mimo);
       expect(tts.calls.single.voice, same(_designVoice));
       expect(tts.calls.single.text, '[低声]Oof. [轻笑]Tell me more.');
     },
   );
 
-  test(
-    'missing MiMo key is a typed failure and never calls a provider',
-    () async {
-      await fixture.close();
-      fixture = await _AuditionFixture.create(voiceApiKey: null);
-      final llm = RecordingLlmClient('Oof.');
-      final tts = _RecordingTts(<Object>[
-        Uint8List.fromList(<int>[1]),
-      ]);
+  test('missing MiMo key remains a typed gateway failure', () async {
+    final llm = RecordingLlmClient('Oof.');
+    final tts = _RecordingTts(<Object>[
+      const TtsException(
+        TtsFailureKind.notConfigured,
+        message: '请先配置 MiMo API Key',
+      ),
+    ]);
 
-      await expectLater(
-        fixture
-            .service(llm, tts)
-            .run(
-              space: SpaceId.guest(),
-              role: _role,
-              voice: _voice,
-              userText: 'hello',
+    await expectLater(
+      fixture
+          .service(llm, tts)
+          .run(
+            space: SpaceId.guest(),
+            role: _role,
+            voice: _voice,
+            userText: 'hello',
+          ),
+      throwsA(
+        isA<TtsException>()
+            .having((error) => error.kind, 'kind', TtsFailureKind.notConfigured)
+            .having(
+              (error) => error.message,
+              'message',
+              contains('MiMo API Key'),
             ),
-        throwsA(
-          isA<MimoException>()
-              .having(
-                (error) => error.kind,
-                'kind',
-                MimoFailureKind.unauthorized,
-              )
-              .having(
-                (error) => error.message,
-                'message',
-                contains('MiMo API Key'),
-              ),
-        ),
-      );
+      ),
+    );
 
-      expect(llm.calls, 0);
-      expect(tts.calls, isEmpty);
-    },
-  );
+    expect(llm.calls, 1);
+    expect(tts.calls, hasLength(1));
+  });
 
   test('missing text configuration propagates the typed LLM failure', () async {
     final llm = ThrowingLlmClient(
@@ -378,7 +367,7 @@ void main() {
     () async {
       final llm = RecordingLlmClient('[表演:低声]Oof.');
       final tts = _RecordingTts(<Object>[
-        const MimoException(MimoFailureKind.invalidResponse),
+        const TtsException(TtsFailureKind.invalidResponse),
         Uint8List.fromList(<int>[13, 14]),
       ]);
 
@@ -411,10 +400,10 @@ void main() {
             userText: 'hello',
           ),
       throwsA(
-        isA<MimoException>().having(
+        isA<TtsException>().having(
           (error) => error.kind,
           'kind',
-          MimoFailureKind.invalidResponse,
+          TtsFailureKind.invalidResponse,
         ),
       ),
     );

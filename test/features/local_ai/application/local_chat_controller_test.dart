@@ -19,11 +19,13 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_voice_reposit
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_failure_code.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_context_policy.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_scope_guard.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 import '../../../support/local_ai_fakes.dart';
@@ -191,6 +193,25 @@ final class _FailingLoadRepository extends LocalSessionRepository {
   Future<LocalSession?> getSession(SpaceId space, String sessionId) async {
     if (failGetSession) {
       throw StateError('injected session read failure');
+    }
+    return super.getSession(space, sessionId);
+  }
+}
+
+final class _OverriddenSessionRepository extends LocalSessionRepository {
+  _OverriddenSessionRepository(
+    super.database,
+    super.files,
+    super.assets, {
+    required this.session,
+  });
+
+  final LocalSession session;
+
+  @override
+  Future<LocalSession?> getSession(SpaceId space, String sessionId) async {
+    if (sessionId == session.id) {
+      return session;
     }
     return super.getSession(space, sessionId);
   }
@@ -372,6 +393,51 @@ void main() {
     );
   }
 
+  Future<LocalSession> createFishSessionWithRoleShapedVoice() async {
+    final space = SpaceId.guest();
+    final stored = await fixture.sessions.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      ttsContext: TtsExecutionContext.fish(
+        model: FishTtsModel.s3Pro,
+        referenceId: 'fish-reference',
+      ),
+      autoPlay: true,
+    );
+    return LocalSession(
+      id: stored.id,
+      spaceId: stored.spaceId,
+      title: stored.title,
+      mode: stored.mode,
+      languageCode: stored.languageCode,
+      languageName: stored.languageName,
+      level: stored.level,
+      topic: stored.topic,
+      roleSnapshot: const ConversationRoleSnapshot(
+        roleId: 'role-shaped',
+        name: 'Mia',
+        tagline: '测试角色',
+        directorPrompt: 'Fish 会话不得使用导演提示词。',
+        templateId: 'peer_roommate',
+        revision: 1,
+      ),
+      voiceSnapshot: const VoiceSnapshot(
+        profileName: 'Mia 的声音',
+        sourceKind: VoiceSourceKind.design,
+        designPrompt: 'Fish 会话不得使用这个设计音色。',
+      ),
+      ttsContext: stored.ttsContext,
+      autoPlay: stored.autoPlay,
+      status: stored.status,
+      createdAt: stored.createdAt,
+      updatedAt: stored.updatedAt,
+      conversationNumber: stored.conversationNumber,
+      scene: stored.scene,
+      sceneConfirmedAt: stored.sceneConfirmedAt,
+      sceneOpeningMessageId: stored.sceneOpeningMessageId,
+    );
+  }
+
   setUp(() async {
     fixture = await _ChatFixture.create();
   });
@@ -540,6 +606,163 @@ void main() {
     await _waitUntil(() => controller.state.messages.last.text == '你好。');
     await llm.close();
     await sending;
+  });
+
+  test(
+    'Fish chat synthesis uses its session context despite role voice',
+    () async {
+      final session = await createFishSessionWithRoleShapedVoice();
+      final sessions = _OverriddenSessionRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+        session: session,
+      );
+      await sessions.setAutoPlay(SpaceId.guest(), session.id, false);
+      final llm = ControllableLlmClient();
+      final tts = FakeGatewayTtsSynthesizer([
+        Uint8List.fromList([1, 2, 3]),
+      ]);
+      final controller = generalChatController(
+        llm: llm,
+        sessionsOverride: sessions,
+        sessionId: session.id,
+        tts: tts,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Say hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await sending;
+
+      expect(tts.contexts.single.provider, TtsProviderKind.fish);
+      expect(tts.contexts.single.fishReferenceId, 'fish-reference');
+      expect(tts.directorPrompts.single, isEmpty);
+      expect(tts.cloneSamples.single, isNull);
+    },
+  );
+
+  test('MiMo chat synthesis uses its session context', () async {
+    await fixture.sessions.setAutoPlay(
+      SpaceId.guest(),
+      fixture.session.id,
+      false,
+    );
+    final llm = ControllableLlmClient();
+    final tts = FakeGatewayTtsSynthesizer([
+      Uint8List.fromList([1, 2, 3]),
+    ]);
+    final controller = generalChatController(llm: llm, tts: tts);
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final sending = controller.send('Say hello');
+    await _waitUntil(() => llm.hasPendingReply);
+    llm.complete('Hello.');
+    await sending;
+
+    expect(tts.contexts.single.provider, TtsProviderKind.mimo);
+  });
+
+  test(
+    'Fish chat persists provider-specific TTS failure and retry recovers',
+    () async {
+      final session = await createFishSessionWithRoleShapedVoice();
+      final sessions = _OverriddenSessionRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+        session: session,
+      );
+      await sessions.setAutoPlay(SpaceId.guest(), session.id, false);
+      final llm = ControllableLlmClient();
+      final tts = FakeGatewayTtsSynthesizer([
+        const TtsException(
+          TtsFailureKind.invalidResponse,
+          message: 'Fish Audio 返回了无法识别的音频响应',
+        ),
+      ]);
+      final controller = generalChatController(
+        llm: llm,
+        sessionsOverride: sessions,
+        sessionId: session.id,
+        tts: tts,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Say hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await sending;
+
+      final assistant = controller.state.messages.last;
+      final failed = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+      expect(tts.contexts.single.provider, TtsProviderKind.fish);
+      expect(failed.status, LocalAudioStatus.failed);
+      expect(failed.errorCode, LocalAiFailureCode.invalidResponse.name);
+      expect(failed.errorMessage, 'Fish Audio 返回了无法识别的音频响应');
+
+      tts.responses.add(Uint8List.fromList([4, 5, 6]));
+      await controller.retryFailedAudio(assistant.id, failed.seq);
+
+      final retried = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+      expect(tts.contexts.last.provider, TtsProviderKind.fish);
+      expect(retried.status, LocalAudioStatus.ready);
+      expect(retried.relativePath, isNotNull);
+    },
+  );
+
+  test('failed audio retry persists an unexpected failure', () async {
+    final session = await createFishSessionWithRoleShapedVoice();
+    final sessions = _OverriddenSessionRepository(
+      fixture.db,
+      fixture.files,
+      fixture.assets,
+      session: session,
+    );
+    await sessions.setAutoPlay(SpaceId.guest(), session.id, false);
+    final llm = ControllableLlmClient();
+    final tts = FakeGatewayTtsSynthesizer([
+      const TtsException(TtsFailureKind.invalidResponse),
+    ]);
+    final controller = generalChatController(
+      llm: llm,
+      sessionsOverride: sessions,
+      sessionId: session.id,
+      tts: tts,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final sending = controller.send('Say hello');
+    await _waitUntil(() => llm.hasPendingReply);
+    llm.complete('Hello.');
+    await sending;
+
+    final assistant = controller.state.messages.last;
+    final failed = (await fixture.sessions.listAudioSegments(
+      SpaceId.guest(),
+      assistant.id,
+    )).single;
+    tts.responses.add(Exception('unexpected synthesis failure'));
+    await controller.retryFailedAudio(assistant.id, failed.seq);
+
+    final retried = (await fixture.sessions.listAudioSegments(
+      SpaceId.guest(),
+      assistant.id,
+    )).single;
+    expect(retried.status, LocalAudioStatus.failed);
+    expect(retried.errorCode, LocalAiFailureCode.unknown.name);
+    expect(retried.errorMessage, '音频生成失败，可稍后重试');
   });
 
   test(

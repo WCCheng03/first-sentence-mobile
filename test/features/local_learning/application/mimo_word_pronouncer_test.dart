@@ -6,11 +6,12 @@ import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_tts_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
-import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/mimo_word_pronouncer.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/word_pronouncer.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/pronunciation_audio_file_store.dart';
@@ -31,22 +32,17 @@ void main() {
     expect(fixture.player.paths, hasLength(1));
   });
 
-  test(
-    'cache miss without key reports missingKey and does not call TTS',
-    () async {
-      final fixture = await _fixture(withKey: false, withCachedAudio: false);
-      addTearDown(fixture.close);
+  test('cache miss without key reports missingKey from the gateway', () async {
+    final fixture = await _fixture(withKey: false, withCachedAudio: false);
+    addTearDown(fixture.close);
 
-      final result = await fixture.pronouncer.speak(
-        'study',
-        languageCode: 'en',
-      );
+    final result = await fixture.pronouncer.speak('study', languageCode: 'en');
 
-      expect(result.status, WordPronunciationStatus.missingKey);
-      expect(result.message, '请先在 AI 语音设置中配置 MiMo API Key。');
-      expect(fixture.tts.calls, 0);
-    },
-  );
+    expect(result.status, WordPronunciationStatus.missingKey);
+    expect(result.message, '请先在 AI 语音设置中配置 MiMo API Key。');
+    expect(fixture.tts.calls, 1);
+    expect(fixture.tts.contexts.single.provider, TtsProviderKind.mimo);
+  });
 
   test('cache miss synthesizes once, stores and plays', () async {
     final fixture = await _fixture(withKey: true, withCachedAudio: false);
@@ -56,6 +52,7 @@ void main() {
 
     expect(result.status, WordPronunciationStatus.played);
     expect(fixture.tts.calls, 1);
+    expect(fixture.tts.contexts.single.provider, TtsProviderKind.mimo);
     final key = fixture.cacheKeyFor('study');
     final record = await fixture.repository.find(key);
     expect(record, isNotNull);
@@ -118,7 +115,7 @@ void main() {
       withKey: true,
       withCachedAudio: false,
       ttsFailures: const [
-        MimoException(MimoFailureKind.unauthorized, statusCode: 401),
+        TtsException(TtsFailureKind.unauthorized, statusCode: 401),
       ],
     );
     addTearDown(fixture.close);
@@ -126,18 +123,15 @@ void main() {
     final result = await fixture.pronouncer.speak('study', languageCode: 'en');
 
     expect(result.status, WordPronunciationStatus.failed);
-    expect(
-      result.message,
-      mimoSafeMessageForKind(MimoFailureKind.unauthorized),
-    );
+    expect(result.message, ttsSafeMessageForKind(TtsFailureKind.unauthorized));
     expect(fixture.tts.calls, 1);
   });
 
   test('network, 429 and 5xx retry at most twice', () async {
     for (final failure in [
-      const MimoException(MimoFailureKind.network),
-      const MimoException(MimoFailureKind.rateLimited, statusCode: 429),
-      const MimoException(MimoFailureKind.server, statusCode: 503),
+      const TtsException(TtsFailureKind.network),
+      const TtsException(TtsFailureKind.rateLimited, statusCode: 429),
+      const TtsException(TtsFailureKind.server, statusCode: 503),
     ]) {
       final fixture = await _fixture(
         withKey: true,
@@ -216,19 +210,27 @@ Future<_Fixture> _fixture({
 }) async {
   final root = await Directory.systemTemp.createTemp('pronunciation-service-');
   final db = AppDatabase.forTesting(NativeDatabase.memory());
+  await FishTtsSettingsRepository(db).save(
+    SpaceId.guest(),
+    const FishTtsSettings(
+      referenceId: 'fish-reference',
+      model: FishTtsModel.s3Pro,
+    ),
+  );
   final files = PronunciationAudioFileStore(root);
   final repository = PronunciationAudioRepository(database: db, files: files);
-  final tts = _FakeTts(gateFirst: gateFirstTts, failures: ttsFailures);
-  final keyStore = MimoKeyStore(_FakeSecureStore(withKey ? 'test-key' : null));
+  final tts = _FakeTts(
+    gateFirst: gateFirstTts,
+    hasCredential: withKey,
+    failures: ttsFailures,
+  );
   final player = _RecordingPlayer(fails: playerFails);
   var delayCalls = 0;
   final pronouncer = MimoWordPronouncer(
     tts: tts,
-    keyStore: keyStore,
     repository: repository,
     files: files,
     player: player,
-    space: SpaceId.guest(),
     clock: () => _now,
     delay: (_) async {
       delayCalls++;
@@ -326,20 +328,25 @@ class _Fixture {
 }
 
 class _FakeTts implements TtsSynthesizer {
-  _FakeTts({required this.gateFirst, List<Object> failures = const []})
-    : _failures = List<Object>.of(failures);
+  _FakeTts({
+    required this.gateFirst,
+    required this.hasCredential,
+    List<Object> failures = const [],
+  }) : _failures = List<Object>.of(failures);
 
   final bool gateFirst;
+  final bool hasCredential;
   final List<Object> _failures;
   final Completer<void> _gate = Completer<void>();
   int calls = 0;
+  final List<TtsExecutionContext> contexts = [];
   String? lastText;
   VoiceSnapshot? lastVoice;
   String? lastDirectorPrompt;
 
   @override
   Future<Uint8List> synthesize({
-    required String apiKey,
+    required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
     required String directorPrompt,
@@ -347,11 +354,18 @@ class _FakeTts implements TtsSynthesizer {
     CancelToken? cancelToken,
   }) async {
     calls++;
+    contexts.add(context);
     lastText = text;
     lastVoice = voice;
     lastDirectorPrompt = directorPrompt;
     if (gateFirst && calls == 1) {
       await _gate.future;
+    }
+    if (!hasCredential) {
+      throw const TtsException(
+        TtsFailureKind.notConfigured,
+        message: '请先在 AI 语音设置中配置 MiMo API Key。',
+      );
     }
     if (_failures.isNotEmpty) {
       throw _failures.removeAt(0);
@@ -363,25 +377,6 @@ class _FakeTts implements TtsSynthesizer {
     if (!_gate.isCompleted) {
       _gate.complete();
     }
-  }
-}
-
-class _FakeSecureStore implements SecureValueStore {
-  _FakeSecureStore(this.value);
-
-  String? value;
-
-  @override
-  Future<void> delete(String key) async {
-    value = null;
-  }
-
-  @override
-  Future<String?> read(String key) async => value;
-
-  @override
-  Future<void> write(String key, String value) async {
-    this.value = value;
   }
 }
 

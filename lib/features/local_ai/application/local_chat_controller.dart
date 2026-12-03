@@ -16,10 +16,11 @@ import '../domain/llm_provider_models.dart';
 import '../domain/local_ai_context_policy.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/local_ai_scope_guard.dart';
-import '../domain/mimo_exception.dart';
 import '../domain/structured_chat.dart';
 import '../domain/local_ai_prompt_builder.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_exception.dart';
+import '../domain/tts_provider.dart';
 import 'audio_pipeline.dart';
 import 'local_chat_speech_coordinator.dart';
 import 'context_summary_service.dart';
@@ -648,6 +649,7 @@ class LocalChatController extends StateNotifier<LocalChatState> {
     _speech.beginMessage(
       assistantId: assistant.id,
       coalesceSpeech:
+          session.ttsContext.provider == TtsProviderKind.mimo &&
           session.voiceSnapshot.sourceKind == VoiceSourceKind.design,
     );
     final alreadyListed = state.messages.any(
@@ -1167,12 +1169,15 @@ class LocalChatController extends StateNotifier<LocalChatState> {
     );
     try {
       final path = await _audioService.synthesizeAndStore(
+        context: session.ttsContext,
         voice: session.voiceSnapshot,
         sessionId: sessionId,
         messageId: segment.messageId,
         seq: segment.seq,
         text: segment.text,
-        directorPrompt: session.roleSnapshot?.directorPrompt ?? '',
+        directorPrompt: session.ttsContext.provider == TtsProviderKind.mimo
+            ? session.roleSnapshot?.directorPrompt ?? ''
+            : '',
       );
       await _sessions.updateAudioSegment(
         space: space,
@@ -1188,11 +1193,17 @@ class LocalChatController extends StateNotifier<LocalChatState> {
           mimeType: 'audio/mpeg',
         ),
       );
-    } on MimoException catch (error) {
+    } on TtsException catch (error) {
       await _speech.markAudioFailed(
         segment,
-        LocalAiFailureCode.fromMimoFailureKind(error.kind).name,
+        LocalAiFailureCode.fromTtsFailureKind(error.kind).name,
         error.message,
+      );
+    } catch (_) {
+      await _speech.markAudioFailed(
+        segment,
+        LocalAiFailureCode.unknown.name,
+        '音频生成失败，可稍后重试',
       );
     }
   }

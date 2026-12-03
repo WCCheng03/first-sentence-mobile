@@ -258,6 +258,7 @@ void main() {
     );
 
     final path = await service.synthesizeAndStore(
+      context: const TtsExecutionContext.mimo(),
       voice: VoiceSnapshot.forTest(),
       sessionId: 's',
       messageId: 'm',
@@ -284,6 +285,7 @@ void main() {
     await fixture
         .service(tts, delay: (_) async {})
         .synthesizeAndStore(
+          context: const TtsExecutionContext.mimo(),
           voice: VoiceSnapshot.forTest(),
           sessionId: 's',
           messageId: 'm',
@@ -305,6 +307,7 @@ void main() {
     final service = fixture.service(tts, delay: (_) async {});
 
     await service.synthesizeAndStore(
+      context: const TtsExecutionContext.mimo(),
       voice: VoiceSnapshot.forTest(),
       sessionId: 's',
       messageId: 'm',
@@ -327,6 +330,7 @@ void main() {
       fixture
           .service(tts, delay: (_) async {})
           .synthesizeAndStore(
+            context: const TtsExecutionContext.mimo(),
             voice: VoiceSnapshot.forTest(),
             sessionId: 's',
             messageId: 'm',
@@ -347,6 +351,7 @@ void main() {
       fixture
           .service(unauthorized, delay: (_) async {})
           .synthesizeAndStore(
+            context: const TtsExecutionContext.mimo(),
             voice: VoiceSnapshot.forTest(),
             sessionId: 's',
             messageId: 'm',
@@ -365,6 +370,7 @@ void main() {
       fixture
           .service(invalid, delay: (_) async {})
           .synthesizeAndStore(
+            context: const TtsExecutionContext.mimo(),
             voice: VoiceSnapshot.forTest(),
             sessionId: 's',
             messageId: 'm',
@@ -391,6 +397,7 @@ void main() {
       );
 
       final path = await service.synthesizeAndStore(
+        context: const TtsExecutionContext.mimo(),
         voice: VoiceSnapshot.forTest(),
         sessionId: 's',
         messageId: 'm',
@@ -418,6 +425,7 @@ void main() {
         fixture
             .service(tts, delay: (_) async {})
             .synthesizeAndStore(
+              context: const TtsExecutionContext.mimo(),
               voice: VoiceSnapshot.forTest(),
               sessionId: 's',
               messageId: 'm',
@@ -448,6 +456,7 @@ void main() {
     final service = fixture.service(tts, delay: (_) async {});
 
     await service.synthesizeAndStore(
+      context: const TtsExecutionContext.mimo(),
       voice: VoiceSnapshot.forTest(
         sourceKind: VoiceSourceKind.clone,
         sampleAssetId: asset.id,
@@ -482,6 +491,7 @@ void main() {
     );
 
     final path = await service.synthesizeAndStore(
+      context: const TtsExecutionContext.mimo(),
       voice: VoiceSnapshot.forTest(),
       sessionId: 's',
       messageId: 'm',

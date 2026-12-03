@@ -4,11 +4,10 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
-import '../../local_ai/data/mimo_key_store.dart';
-import '../../local_ai/data/mimo_tts_client.dart';
+import '../../local_ai/application/tts_gateway.dart';
 import '../../local_ai/domain/local_ai_models.dart';
-import '../../local_ai/domain/mimo_exception.dart';
-import '../../local_ai/domain/space_id.dart';
+import '../../local_ai/domain/tts_exception.dart';
+import '../../local_ai/domain/tts_provider.dart';
 import '../data/pronunciation_audio_file_store.dart';
 import '../data/pronunciation_audio_repository.dart';
 import '../domain/pronunciation_audio.dart';
@@ -67,21 +66,17 @@ class JustAudioWordPlayer implements WordAudioPlayer {
 class MimoWordPronouncer implements WordPronouncer {
   factory MimoWordPronouncer({
     required TtsSynthesizer tts,
-    required MimoKeyStore keyStore,
     required PronunciationAudioRepository repository,
     required PronunciationAudioFileStore files,
     required WordAudioPlayer player,
-    required SpaceId space,
     required DateTime Function() clock,
     Future<void> Function(Duration duration)? delay,
   }) {
     return MimoWordPronouncer._(
       tts,
-      keyStore,
       repository,
       files,
       player,
-      space,
       clock,
       delay ?? _defaultDelay,
     );
@@ -89,21 +84,17 @@ class MimoWordPronouncer implements WordPronouncer {
 
   MimoWordPronouncer._(
     this._tts,
-    this._keyStore,
     this._repository,
     this._files,
     this._player,
-    this._space,
     this._clock,
     this._delay,
   );
 
   final TtsSynthesizer _tts;
-  final MimoKeyStore _keyStore;
   final PronunciationAudioRepository _repository;
   final PronunciationAudioFileStore _files;
   final WordAudioPlayer _player;
-  final SpaceId _space;
   final DateTime Function() _clock;
   final Future<void> Function(Duration duration) _delay;
   final Map<String, Future<PronunciationAudioRecord>> _inFlight = {};
@@ -150,39 +141,28 @@ class MimoWordPronouncer implements WordPronouncer {
       _debugFailure('Word pronunciation cache lookup failed', error);
     }
 
-    final String? apiKey;
-    try {
-      apiKey = await _keyStore.read(_space);
-    } on MimoKeyStorageException {
-      return const WordPronunciationResult(
-        status: WordPronunciationStatus.failed,
-        message: _playbackFailureMessage,
-      );
-    }
-    if (apiKey == null || apiKey.trim().isEmpty) {
-      return const WordPronunciationResult(
-        status: WordPronunciationStatus.missingKey,
-        message: _missingKeyMessage,
-      );
-    }
-
     try {
       final record = await _sharedSynthesis(
         cacheKey: cacheKey,
         text: spokenText,
         languageCode: languageCode,
         voiceId: voiceId,
-        apiKey: apiKey,
       );
       return await _playIfCurrent(
         generation: generation,
         cacheKey: cacheKey,
         relativePath: record.relativePath,
       );
-    } on MimoException catch (error) {
+    } on TtsException catch (error) {
+      if (error.kind == TtsFailureKind.notConfigured) {
+        return const WordPronunciationResult(
+          status: WordPronunciationStatus.missingKey,
+          message: _missingKeyMessage,
+        );
+      }
       return WordPronunciationResult(
         status: WordPronunciationStatus.failed,
-        message: mimoSafeMessageForKind(error.kind),
+        message: error.message,
       );
     } catch (error) {
       _debugFailure('Word pronunciation synthesis failed', error);
@@ -204,7 +184,6 @@ class MimoWordPronouncer implements WordPronouncer {
     required String text,
     required String? languageCode,
     required String voiceId,
-    required String apiKey,
   }) {
     final existing = _inFlight[cacheKey];
     if (existing != null) {
@@ -216,7 +195,6 @@ class MimoWordPronouncer implements WordPronouncer {
       text: text,
       languageCode: languageCode,
       voiceId: voiceId,
-      apiKey: apiKey,
     );
     _inFlight[cacheKey] = future;
     unawaited(
@@ -244,13 +222,8 @@ class MimoWordPronouncer implements WordPronouncer {
     required String text,
     required String? languageCode,
     required String voiceId,
-    required String apiKey,
   }) async {
-    final bytes = await _synthesizeWithRetry(
-      apiKey: apiKey,
-      voiceId: voiceId,
-      text: text,
-    );
+    final bytes = await _synthesizeWithRetry(voiceId: voiceId, text: text);
     final sha256Hex = sha256.convert(bytes).toString();
     final relativePath = await _files.write(cacheKey: cacheKey, bytes: bytes);
     final now = _clock();
@@ -277,7 +250,6 @@ class MimoWordPronouncer implements WordPronouncer {
   }
 
   Future<Uint8List> _synthesizeWithRetry({
-    required String apiKey,
     required String voiceId,
     required String text,
   }) async {
@@ -291,16 +263,16 @@ class MimoWordPronouncer implements WordPronouncer {
     while (true) {
       try {
         final bytes = await _tts.synthesize(
-          apiKey: apiKey,
+          context: const TtsExecutionContext.mimo(),
           voice: voice,
           text: text,
           directorPrompt: pronunciationDirectorPrompt,
         );
         if (bytes.isEmpty) {
-          throw const MimoException(MimoFailureKind.invalidResponse);
+          throw const TtsException(TtsFailureKind.invalidResponse);
         }
         return bytes;
-      } on MimoException catch (error) {
+      } on TtsException catch (error) {
         if (!_isRetryable(error.kind) || retries >= 2) {
           rethrow;
         }
@@ -399,10 +371,10 @@ class MimoWordPronouncer implements WordPronouncer {
     }
   }
 
-  static bool _isRetryable(MimoFailureKind kind) {
-    return kind == MimoFailureKind.network ||
-        kind == MimoFailureKind.rateLimited ||
-        kind == MimoFailureKind.server;
+  static bool _isRetryable(TtsFailureKind kind) {
+    return kind == TtsFailureKind.network ||
+        kind == TtsFailureKind.rateLimited ||
+        kind == TtsFailureKind.server;
   }
 }
 
