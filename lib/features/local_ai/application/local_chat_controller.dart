@@ -1202,7 +1202,7 @@ class LocalChatController extends StateNotifier<LocalChatState> {
 
   Future<void> _synthesizeExisting(LocalAudioSegment segment) async {
     final session = state.session;
-    if (_disposed || state.generating || session == null) {
+    if (!_ownsAudioSynthesis(segment) || session == null) {
       return;
     }
     final synthesizing = await _sessions.updateAudioSegment(
@@ -1210,9 +1210,14 @@ class LocalChatController extends StateNotifier<LocalChatState> {
       segmentId: segment.id,
       status: LocalAudioStatus.synthesizing,
     );
-    if (synthesizing != null) {
-      _replaceStateAudio(synthesizing);
+    if (synthesizing == null) {
+      return;
     }
+    if (!_ownsAudioSynthesis(segment)) {
+      await _restoreAbortedAudioSynthesis(segment);
+      return;
+    }
+    _replaceStateAudio(synthesizing);
     try {
       final path = await _audioService.synthesizeAndStore(
         context: session.ttsContext,
@@ -1246,6 +1251,33 @@ class LocalChatController extends StateNotifier<LocalChatState> {
         LocalAiFailureCode.unknown.name,
         '音频生成失败，可稍后重试',
       );
+    }
+  }
+
+  bool _ownsAudioSynthesis(LocalAudioSegment segment) {
+    return !_disposed &&
+        !state.generating &&
+        state.session != null &&
+        state.retryingAudioMessageIds.contains(segment.messageId);
+  }
+
+  Future<void> _restoreAbortedAudioSynthesis(LocalAudioSegment segment) async {
+    final status = segment.status == LocalAudioStatus.pending
+        ? LocalAudioStatus.pending
+        : LocalAudioStatus.failed;
+    final restored = await _sessions.updateAudioSegment(
+      space: space,
+      segmentId: segment.id,
+      status: status,
+      errorCode: status == LocalAudioStatus.failed
+          ? segment.errorCode ?? LocalAiFailureCode.cancelled.name
+          : null,
+      errorMessage: status == LocalAudioStatus.failed
+          ? segment.errorMessage ?? '音频生成已取消，可稍后重试'
+          : null,
+    );
+    if (!_disposed && restored != null) {
+      _replaceStateAudio(restored);
     }
   }
 

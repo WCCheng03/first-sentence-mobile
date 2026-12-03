@@ -167,11 +167,32 @@ final class _GatedSessionRepository extends LocalSessionRepository {
 }
 
 final class _GatedSynthesizingRepository extends LocalSessionRepository {
-  _GatedSynthesizingRepository(super.database, super.files, super.assets);
+  _GatedSynthesizingRepository(
+    super.database,
+    super.files,
+    super.assets, {
+    this.gateSynthesizing = true,
+    this.sessionOverride,
+  });
 
   final Completer<void> synthesizingStarted = Completer<void>();
   final Completer<void> releaseSynthesizing = Completer<void>();
+  final LocalSession? sessionOverride;
   bool _gated = false;
+  bool gateSynthesizing;
+
+  void armSynthesizingGate() {
+    gateSynthesizing = true;
+  }
+
+  @override
+  Future<LocalSession?> getSession(SpaceId space, String sessionId) async {
+    final override = sessionOverride;
+    if (override != null && sessionId == override.id) {
+      return override;
+    }
+    return super.getSession(space, sessionId);
+  }
 
   @override
   Future<LocalAudioSegment?> updateAudioSegment({
@@ -190,7 +211,9 @@ final class _GatedSynthesizingRepository extends LocalSessionRepository {
       errorCode: errorCode,
       errorMessage: errorMessage,
     );
-    if (status == LocalAudioStatus.synthesizing && !_gated) {
+    if (status == LocalAudioStatus.synthesizing &&
+        gateSynthesizing &&
+        !_gated) {
       _gated = true;
       synthesizingStarted.complete();
       await releaseSynthesizing.future;
@@ -1030,6 +1053,82 @@ void main() {
     llm.complete('Next reply.');
     await nextSend;
   });
+
+  test(
+    'generation transition after synth status write aborts billable retry',
+    () async {
+      final session = await createFishSessionWithRoleShapedVoice();
+      final sessions = _GatedSynthesizingRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+        gateSynthesizing: false,
+        sessionOverride: session,
+      );
+      await sessions.setAutoPlay(SpaceId.guest(), session.id, false);
+      final llm = ControllableLlmClient();
+      final tts = FakeGatewayTtsSynthesizer([
+        const TtsException(TtsFailureKind.network, message: '网络连接失败，请检查网络'),
+        Uint8List.fromList([1, 2, 3]),
+        Uint8List.fromList([4, 5, 6]),
+      ]);
+      final controller = generalChatController(
+        llm: llm,
+        sessionsOverride: sessions,
+        sessionId: session.id,
+        tts: tts,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final firstSend = controller.send('Say hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await firstSend;
+
+      final assistant = controller.state.messages.last;
+      final failed = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+      expect(failed.status, LocalAudioStatus.failed);
+      expect(tts.calls, 1);
+
+      sessions.armSynthesizingGate();
+      final retrying = controller.retryFailedAudio(assistant.id, failed.seq);
+      await sessions.synthesizingStarted.future;
+
+      final nextSend = controller.send('Trigger another reply');
+      await _waitUntil(
+        () => controller.state.generating && llm.hasPendingReply,
+      );
+      sessions.releaseSynthesizing.complete();
+      await retrying;
+
+      final callsAfterAbort = tts.calls;
+      final persistedAfterAbort = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+      final stateAfterAbort =
+          controller.state.audioByMessage[assistant.id]!.single;
+      final busyAfterAbort = controller.state.retryingAudioMessageIds.contains(
+        assistant.id,
+      );
+
+      llm.complete('Next reply.');
+      await nextSend;
+
+      expect(callsAfterAbort, 1);
+      expect(persistedAfterAbort.status, LocalAudioStatus.failed);
+      expect(persistedAfterAbort.errorCode, failed.errorCode);
+      expect(persistedAfterAbort.errorMessage, failed.errorMessage);
+      expect(stateAfterAbort.status, LocalAudioStatus.failed);
+      expect(stateAfterAbort.errorCode, failed.errorCode);
+      expect(stateAfterAbort.errorMessage, failed.errorMessage);
+      expect(busyAfterAbort, isFalse);
+    },
+  );
 
   test(
     'bubble inserts a display space after punctuation hidden by a tag',
