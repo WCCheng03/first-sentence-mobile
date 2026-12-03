@@ -2930,6 +2930,336 @@ class VoiceSettingsCompanion extends UpdateCompanion<VoiceSetting> {
   }
 }
 
+class $TtsSettingsTable extends TtsSettings
+    with TableInfo<$TtsSettingsTable, TtsSetting> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $TtsSettingsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _spaceIdMeta = const VerificationMeta(
+    'spaceId',
+  );
+  @override
+  late final GeneratedColumn<String> spaceId = GeneratedColumn<String>(
+    'space_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _fishReferenceIdMeta = const VerificationMeta(
+    'fishReferenceId',
+  );
+  @override
+  late final GeneratedColumn<String> fishReferenceId = GeneratedColumn<String>(
+    'fish_reference_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fishModelMeta = const VerificationMeta(
+    'fishModel',
+  );
+  @override
+  late final GeneratedColumn<String> fishModel = GeneratedColumn<String>(
+    'fish_model',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    spaceId,
+    fishReferenceId,
+    fishModel,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'tts_settings';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<TtsSetting> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('space_id')) {
+      context.handle(
+        _spaceIdMeta,
+        spaceId.isAcceptableOrUnknown(data['space_id']!, _spaceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_spaceIdMeta);
+    }
+    if (data.containsKey('fish_reference_id')) {
+      context.handle(
+        _fishReferenceIdMeta,
+        fishReferenceId.isAcceptableOrUnknown(
+          data['fish_reference_id']!,
+          _fishReferenceIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('fish_model')) {
+      context.handle(
+        _fishModelMeta,
+        fishModel.isAcceptableOrUnknown(data['fish_model']!, _fishModelMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {spaceId};
+  @override
+  TtsSetting map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return TtsSetting(
+      spaceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}space_id'],
+      )!,
+      fishReferenceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fish_reference_id'],
+      ),
+      fishModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fish_model'],
+      ),
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $TtsSettingsTable createAlias(String alias) {
+    return $TtsSettingsTable(attachedDatabase, alias);
+  }
+}
+
+class TtsSetting extends DataClass implements Insertable<TtsSetting> {
+  final String spaceId;
+  final String? fishReferenceId;
+  final String? fishModel;
+  final DateTime updatedAt;
+  const TtsSetting({
+    required this.spaceId,
+    this.fishReferenceId,
+    this.fishModel,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['space_id'] = Variable<String>(spaceId);
+    if (!nullToAbsent || fishReferenceId != null) {
+      map['fish_reference_id'] = Variable<String>(fishReferenceId);
+    }
+    if (!nullToAbsent || fishModel != null) {
+      map['fish_model'] = Variable<String>(fishModel);
+    }
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  TtsSettingsCompanion toCompanion(bool nullToAbsent) {
+    return TtsSettingsCompanion(
+      spaceId: Value(spaceId),
+      fishReferenceId: fishReferenceId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fishReferenceId),
+      fishModel: fishModel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fishModel),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory TtsSetting.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return TtsSetting(
+      spaceId: serializer.fromJson<String>(json['spaceId']),
+      fishReferenceId: serializer.fromJson<String?>(json['fishReferenceId']),
+      fishModel: serializer.fromJson<String?>(json['fishModel']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'spaceId': serializer.toJson<String>(spaceId),
+      'fishReferenceId': serializer.toJson<String?>(fishReferenceId),
+      'fishModel': serializer.toJson<String?>(fishModel),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  TtsSetting copyWith({
+    String? spaceId,
+    Value<String?> fishReferenceId = const Value.absent(),
+    Value<String?> fishModel = const Value.absent(),
+    DateTime? updatedAt,
+  }) => TtsSetting(
+    spaceId: spaceId ?? this.spaceId,
+    fishReferenceId: fishReferenceId.present
+        ? fishReferenceId.value
+        : this.fishReferenceId,
+    fishModel: fishModel.present ? fishModel.value : this.fishModel,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  TtsSetting copyWithCompanion(TtsSettingsCompanion data) {
+    return TtsSetting(
+      spaceId: data.spaceId.present ? data.spaceId.value : this.spaceId,
+      fishReferenceId: data.fishReferenceId.present
+          ? data.fishReferenceId.value
+          : this.fishReferenceId,
+      fishModel: data.fishModel.present ? data.fishModel.value : this.fishModel,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TtsSetting(')
+          ..write('spaceId: $spaceId, ')
+          ..write('fishReferenceId: $fishReferenceId, ')
+          ..write('fishModel: $fishModel, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(spaceId, fishReferenceId, fishModel, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is TtsSetting &&
+          other.spaceId == this.spaceId &&
+          other.fishReferenceId == this.fishReferenceId &&
+          other.fishModel == this.fishModel &&
+          other.updatedAt == this.updatedAt);
+}
+
+class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
+  final Value<String> spaceId;
+  final Value<String?> fishReferenceId;
+  final Value<String?> fishModel;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const TtsSettingsCompanion({
+    this.spaceId = const Value.absent(),
+    this.fishReferenceId = const Value.absent(),
+    this.fishModel = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  TtsSettingsCompanion.insert({
+    required String spaceId,
+    this.fishReferenceId = const Value.absent(),
+    this.fishModel = const Value.absent(),
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : spaceId = Value(spaceId),
+       updatedAt = Value(updatedAt);
+  static Insertable<TtsSetting> custom({
+    Expression<String>? spaceId,
+    Expression<String>? fishReferenceId,
+    Expression<String>? fishModel,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (spaceId != null) 'space_id': spaceId,
+      if (fishReferenceId != null) 'fish_reference_id': fishReferenceId,
+      if (fishModel != null) 'fish_model': fishModel,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  TtsSettingsCompanion copyWith({
+    Value<String>? spaceId,
+    Value<String?>? fishReferenceId,
+    Value<String?>? fishModel,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return TtsSettingsCompanion(
+      spaceId: spaceId ?? this.spaceId,
+      fishReferenceId: fishReferenceId ?? this.fishReferenceId,
+      fishModel: fishModel ?? this.fishModel,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (spaceId.present) {
+      map['space_id'] = Variable<String>(spaceId.value);
+    }
+    if (fishReferenceId.present) {
+      map['fish_reference_id'] = Variable<String>(fishReferenceId.value);
+    }
+    if (fishModel.present) {
+      map['fish_model'] = Variable<String>(fishModel.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('TtsSettingsCompanion(')
+          ..write('spaceId: $spaceId, ')
+          ..write('fishReferenceId: $fishReferenceId, ')
+          ..write('fishModel: $fishModel, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $VoicePresetSettingsTable extends VoicePresetSettings
     with TableInfo<$VoicePresetSettingsTable, VoicePresetSetting> {
   @override
@@ -4213,6 +4543,40 @@ class $ChatSessionsTable extends ChatSessions
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _ttsProviderMeta = const VerificationMeta(
+    'ttsProvider',
+  );
+  @override
+  late final GeneratedColumn<String> ttsProvider = GeneratedColumn<String>(
+    'tts_provider',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('mimo'),
+  );
+  static const VerificationMeta _fishReferenceIdMeta = const VerificationMeta(
+    'fishReferenceId',
+  );
+  @override
+  late final GeneratedColumn<String> fishReferenceId = GeneratedColumn<String>(
+    'fish_reference_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _fishModelMeta = const VerificationMeta(
+    'fishModel',
+  );
+  @override
+  late final GeneratedColumn<String> fishModel = GeneratedColumn<String>(
+    'fish_model',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -4264,6 +4628,9 @@ class $ChatSessionsTable extends ChatSessions
     sceneJson,
     sceneConfirmedAt,
     sceneOpeningMessageId,
+    ttsProvider,
+    fishReferenceId,
+    fishModel,
     status,
     createdAt,
     updatedAt,
@@ -4421,6 +4788,30 @@ class $ChatSessionsTable extends ChatSessions
         ),
       );
     }
+    if (data.containsKey('tts_provider')) {
+      context.handle(
+        _ttsProviderMeta,
+        ttsProvider.isAcceptableOrUnknown(
+          data['tts_provider']!,
+          _ttsProviderMeta,
+        ),
+      );
+    }
+    if (data.containsKey('fish_reference_id')) {
+      context.handle(
+        _fishReferenceIdMeta,
+        fishReferenceId.isAcceptableOrUnknown(
+          data['fish_reference_id']!,
+          _fishReferenceIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('fish_model')) {
+      context.handle(
+        _fishModelMeta,
+        fishModel.isAcceptableOrUnknown(data['fish_model']!, _fishModelMeta),
+      );
+    }
     if (data.containsKey('status')) {
       context.handle(
         _statusMeta,
@@ -4526,6 +4917,18 @@ class $ChatSessionsTable extends ChatSessions
         DriftSqlType.string,
         data['${effectivePrefix}scene_opening_message_id'],
       ),
+      ttsProvider: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tts_provider'],
+      )!,
+      fishReferenceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fish_reference_id'],
+      ),
+      fishModel: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fish_model'],
+      ),
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}status'],
@@ -4566,6 +4969,9 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
   final String? sceneJson;
   final DateTime? sceneConfirmedAt;
   final String? sceneOpeningMessageId;
+  final String ttsProvider;
+  final String? fishReferenceId;
+  final String? fishModel;
   final String status;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -4588,6 +4994,9 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     this.sceneJson,
     this.sceneConfirmedAt,
     this.sceneOpeningMessageId,
+    required this.ttsProvider,
+    this.fishReferenceId,
+    this.fishModel,
     required this.status,
     required this.createdAt,
     required this.updatedAt,
@@ -4636,6 +5045,13 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     }
     if (!nullToAbsent || sceneOpeningMessageId != null) {
       map['scene_opening_message_id'] = Variable<String>(sceneOpeningMessageId);
+    }
+    map['tts_provider'] = Variable<String>(ttsProvider);
+    if (!nullToAbsent || fishReferenceId != null) {
+      map['fish_reference_id'] = Variable<String>(fishReferenceId);
+    }
+    if (!nullToAbsent || fishModel != null) {
+      map['fish_model'] = Variable<String>(fishModel);
     }
     map['status'] = Variable<String>(status);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -4687,6 +5103,13 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
       sceneOpeningMessageId: sceneOpeningMessageId == null && nullToAbsent
           ? const Value.absent()
           : Value(sceneOpeningMessageId),
+      ttsProvider: Value(ttsProvider),
+      fishReferenceId: fishReferenceId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fishReferenceId),
+      fishModel: fishModel == null && nullToAbsent
+          ? const Value.absent()
+          : Value(fishModel),
       status: Value(status),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
@@ -4723,6 +5146,9 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
       sceneOpeningMessageId: serializer.fromJson<String?>(
         json['sceneOpeningMessageId'],
       ),
+      ttsProvider: serializer.fromJson<String>(json['ttsProvider']),
+      fishReferenceId: serializer.fromJson<String?>(json['fishReferenceId']),
+      fishModel: serializer.fromJson<String?>(json['fishModel']),
       status: serializer.fromJson<String>(json['status']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -4752,6 +5178,9 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
       'sceneOpeningMessageId': serializer.toJson<String?>(
         sceneOpeningMessageId,
       ),
+      'ttsProvider': serializer.toJson<String>(ttsProvider),
+      'fishReferenceId': serializer.toJson<String?>(fishReferenceId),
+      'fishModel': serializer.toJson<String?>(fishModel),
       'status': serializer.toJson<String>(status),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -4777,6 +5206,9 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     Value<String?> sceneJson = const Value.absent(),
     Value<DateTime?> sceneConfirmedAt = const Value.absent(),
     Value<String?> sceneOpeningMessageId = const Value.absent(),
+    String? ttsProvider,
+    Value<String?> fishReferenceId = const Value.absent(),
+    Value<String?> fishModel = const Value.absent(),
     String? status,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -4809,6 +5241,11 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     sceneOpeningMessageId: sceneOpeningMessageId.present
         ? sceneOpeningMessageId.value
         : this.sceneOpeningMessageId,
+    ttsProvider: ttsProvider ?? this.ttsProvider,
+    fishReferenceId: fishReferenceId.present
+        ? fishReferenceId.value
+        : this.fishReferenceId,
+    fishModel: fishModel.present ? fishModel.value : this.fishModel,
     status: status ?? this.status,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -4853,6 +5290,13 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
       sceneOpeningMessageId: data.sceneOpeningMessageId.present
           ? data.sceneOpeningMessageId.value
           : this.sceneOpeningMessageId,
+      ttsProvider: data.ttsProvider.present
+          ? data.ttsProvider.value
+          : this.ttsProvider,
+      fishReferenceId: data.fishReferenceId.present
+          ? data.fishReferenceId.value
+          : this.fishReferenceId,
+      fishModel: data.fishModel.present ? data.fishModel.value : this.fishModel,
       status: data.status.present ? data.status.value : this.status,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -4880,6 +5324,9 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
           ..write('sceneJson: $sceneJson, ')
           ..write('sceneConfirmedAt: $sceneConfirmedAt, ')
           ..write('sceneOpeningMessageId: $sceneOpeningMessageId, ')
+          ..write('ttsProvider: $ttsProvider, ')
+          ..write('fishReferenceId: $fishReferenceId, ')
+          ..write('fishModel: $fishModel, ')
           ..write('status: $status, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -4907,6 +5354,9 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     sceneJson,
     sceneConfirmedAt,
     sceneOpeningMessageId,
+    ttsProvider,
+    fishReferenceId,
+    fishModel,
     status,
     createdAt,
     updatedAt,
@@ -4933,6 +5383,9 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
           other.sceneJson == this.sceneJson &&
           other.sceneConfirmedAt == this.sceneConfirmedAt &&
           other.sceneOpeningMessageId == this.sceneOpeningMessageId &&
+          other.ttsProvider == this.ttsProvider &&
+          other.fishReferenceId == this.fishReferenceId &&
+          other.fishModel == this.fishModel &&
           other.status == this.status &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -4957,6 +5410,9 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
   final Value<String?> sceneJson;
   final Value<DateTime?> sceneConfirmedAt;
   final Value<String?> sceneOpeningMessageId;
+  final Value<String> ttsProvider;
+  final Value<String?> fishReferenceId;
+  final Value<String?> fishModel;
   final Value<String> status;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -4980,6 +5436,9 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     this.sceneJson = const Value.absent(),
     this.sceneConfirmedAt = const Value.absent(),
     this.sceneOpeningMessageId = const Value.absent(),
+    this.ttsProvider = const Value.absent(),
+    this.fishReferenceId = const Value.absent(),
+    this.fishModel = const Value.absent(),
     this.status = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -5004,6 +5463,9 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     this.sceneJson = const Value.absent(),
     this.sceneConfirmedAt = const Value.absent(),
     this.sceneOpeningMessageId = const Value.absent(),
+    this.ttsProvider = const Value.absent(),
+    this.fishReferenceId = const Value.absent(),
+    this.fishModel = const Value.absent(),
     required String status,
     required DateTime createdAt,
     required DateTime updatedAt,
@@ -5036,6 +5498,9 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     Expression<String>? sceneJson,
     Expression<DateTime>? sceneConfirmedAt,
     Expression<String>? sceneOpeningMessageId,
+    Expression<String>? ttsProvider,
+    Expression<String>? fishReferenceId,
+    Expression<String>? fishModel,
     Expression<String>? status,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -5062,6 +5527,9 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
       if (sceneConfirmedAt != null) 'scene_confirmed_at': sceneConfirmedAt,
       if (sceneOpeningMessageId != null)
         'scene_opening_message_id': sceneOpeningMessageId,
+      if (ttsProvider != null) 'tts_provider': ttsProvider,
+      if (fishReferenceId != null) 'fish_reference_id': fishReferenceId,
+      if (fishModel != null) 'fish_model': fishModel,
       if (status != null) 'status': status,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -5088,6 +5556,9 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     Value<String?>? sceneJson,
     Value<DateTime?>? sceneConfirmedAt,
     Value<String?>? sceneOpeningMessageId,
+    Value<String>? ttsProvider,
+    Value<String?>? fishReferenceId,
+    Value<String?>? fishModel,
     Value<String>? status,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
@@ -5113,6 +5584,9 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
       sceneConfirmedAt: sceneConfirmedAt ?? this.sceneConfirmedAt,
       sceneOpeningMessageId:
           sceneOpeningMessageId ?? this.sceneOpeningMessageId,
+      ttsProvider: ttsProvider ?? this.ttsProvider,
+      fishReferenceId: fishReferenceId ?? this.fishReferenceId,
+      fishModel: fishModel ?? this.fishModel,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -5181,6 +5655,15 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
         sceneOpeningMessageId.value,
       );
     }
+    if (ttsProvider.present) {
+      map['tts_provider'] = Variable<String>(ttsProvider.value);
+    }
+    if (fishReferenceId.present) {
+      map['fish_reference_id'] = Variable<String>(fishReferenceId.value);
+    }
+    if (fishModel.present) {
+      map['fish_model'] = Variable<String>(fishModel.value);
+    }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
@@ -5217,6 +5700,9 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
           ..write('sceneJson: $sceneJson, ')
           ..write('sceneConfirmedAt: $sceneConfirmedAt, ')
           ..write('sceneOpeningMessageId: $sceneOpeningMessageId, ')
+          ..write('ttsProvider: $ttsProvider, ')
+          ..write('fishReferenceId: $fishReferenceId, ')
+          ..write('fishModel: $fishModel, ')
           ..write('status: $status, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -18048,6 +18534,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $ConversationRoleSettingsTable conversationRoleSettings =
       $ConversationRoleSettingsTable(this);
   late final $VoiceSettingsTable voiceSettings = $VoiceSettingsTable(this);
+  late final $TtsSettingsTable ttsSettings = $TtsSettingsTable(this);
   late final $VoicePresetSettingsTable voicePresetSettings =
       $VoicePresetSettingsTable(this);
   late final $VoiceAssetsTable voiceAssets = $VoiceAssetsTable(this);
@@ -18184,6 +18671,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     conversationRoles,
     conversationRoleSettings,
     voiceSettings,
+    ttsSettings,
     voicePresetSettings,
     voiceAssets,
     chatSessions,
@@ -19857,6 +20345,198 @@ typedef $$VoiceSettingsTableProcessedTableManager =
       VoiceSetting,
       PrefetchHooks Function()
     >;
+typedef $$TtsSettingsTableCreateCompanionBuilder =
+    TtsSettingsCompanion Function({
+      required String spaceId,
+      Value<String?> fishReferenceId,
+      Value<String?> fishModel,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$TtsSettingsTableUpdateCompanionBuilder =
+    TtsSettingsCompanion Function({
+      Value<String> spaceId,
+      Value<String?> fishReferenceId,
+      Value<String?> fishModel,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$TtsSettingsTableFilterComposer
+    extends Composer<_$AppDatabase, $TtsSettingsTable> {
+  $$TtsSettingsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get spaceId => $composableBuilder(
+    column: $table.spaceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fishReferenceId => $composableBuilder(
+    column: $table.fishReferenceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fishModel => $composableBuilder(
+    column: $table.fishModel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$TtsSettingsTableOrderingComposer
+    extends Composer<_$AppDatabase, $TtsSettingsTable> {
+  $$TtsSettingsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get spaceId => $composableBuilder(
+    column: $table.spaceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fishReferenceId => $composableBuilder(
+    column: $table.fishReferenceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fishModel => $composableBuilder(
+    column: $table.fishModel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$TtsSettingsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $TtsSettingsTable> {
+  $$TtsSettingsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get spaceId =>
+      $composableBuilder(column: $table.spaceId, builder: (column) => column);
+
+  GeneratedColumn<String> get fishReferenceId => $composableBuilder(
+    column: $table.fishReferenceId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fishModel =>
+      $composableBuilder(column: $table.fishModel, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$TtsSettingsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $TtsSettingsTable,
+          TtsSetting,
+          $$TtsSettingsTableFilterComposer,
+          $$TtsSettingsTableOrderingComposer,
+          $$TtsSettingsTableAnnotationComposer,
+          $$TtsSettingsTableCreateCompanionBuilder,
+          $$TtsSettingsTableUpdateCompanionBuilder,
+          (
+            TtsSetting,
+            BaseReferences<_$AppDatabase, $TtsSettingsTable, TtsSetting>,
+          ),
+          TtsSetting,
+          PrefetchHooks Function()
+        > {
+  $$TtsSettingsTableTableManager(_$AppDatabase db, $TtsSettingsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$TtsSettingsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$TtsSettingsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$TtsSettingsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> spaceId = const Value.absent(),
+                Value<String?> fishReferenceId = const Value.absent(),
+                Value<String?> fishModel = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => TtsSettingsCompanion(
+                spaceId: spaceId,
+                fishReferenceId: fishReferenceId,
+                fishModel: fishModel,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String spaceId,
+                Value<String?> fishReferenceId = const Value.absent(),
+                Value<String?> fishModel = const Value.absent(),
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => TtsSettingsCompanion.insert(
+                spaceId: spaceId,
+                fishReferenceId: fishReferenceId,
+                fishModel: fishModel,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$TtsSettingsTable, TtsSetting>(table),
+                  BaseReferences<_$AppDatabase, $TtsSettingsTable, TtsSetting>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$TtsSettingsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $TtsSettingsTable,
+      TtsSetting,
+      $$TtsSettingsTableFilterComposer,
+      $$TtsSettingsTableOrderingComposer,
+      $$TtsSettingsTableAnnotationComposer,
+      $$TtsSettingsTableCreateCompanionBuilder,
+      $$TtsSettingsTableUpdateCompanionBuilder,
+      (
+        TtsSetting,
+        BaseReferences<_$AppDatabase, $TtsSettingsTable, TtsSetting>,
+      ),
+      TtsSetting,
+      PrefetchHooks Function()
+    >;
 typedef $$VoicePresetSettingsTableCreateCompanionBuilder =
     VoicePresetSettingsCompanion Function({
       required String spaceId,
@@ -20454,6 +21134,9 @@ typedef $$ChatSessionsTableCreateCompanionBuilder =
       Value<String?> sceneJson,
       Value<DateTime?> sceneConfirmedAt,
       Value<String?> sceneOpeningMessageId,
+      Value<String> ttsProvider,
+      Value<String?> fishReferenceId,
+      Value<String?> fishModel,
       required String status,
       required DateTime createdAt,
       required DateTime updatedAt,
@@ -20479,6 +21162,9 @@ typedef $$ChatSessionsTableUpdateCompanionBuilder =
       Value<String?> sceneJson,
       Value<DateTime?> sceneConfirmedAt,
       Value<String?> sceneOpeningMessageId,
+      Value<String> ttsProvider,
+      Value<String?> fishReferenceId,
+      Value<String?> fishModel,
       Value<String> status,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
@@ -20642,6 +21328,21 @@ class $$ChatSessionsTableFilterComposer
 
   ColumnFilters<String> get sceneOpeningMessageId => $composableBuilder(
     column: $table.sceneOpeningMessageId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ttsProvider => $composableBuilder(
+    column: $table.ttsProvider,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fishReferenceId => $composableBuilder(
+    column: $table.fishReferenceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get fishModel => $composableBuilder(
+    column: $table.fishModel,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -20835,6 +21536,21 @@ class $$ChatSessionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get ttsProvider => $composableBuilder(
+    column: $table.ttsProvider,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fishReferenceId => $composableBuilder(
+    column: $table.fishReferenceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fishModel => $composableBuilder(
+    column: $table.fishModel,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -20933,6 +21649,19 @@ class $$ChatSessionsTableAnnotationComposer
     column: $table.sceneOpeningMessageId,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get ttsProvider => $composableBuilder(
+    column: $table.ttsProvider,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fishReferenceId => $composableBuilder(
+    column: $table.fishReferenceId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get fishModel =>
+      $composableBuilder(column: $table.fishModel, builder: (column) => column);
 
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
@@ -21069,6 +21798,9 @@ class $$ChatSessionsTableTableManager
                 Value<String?> sceneJson = const Value.absent(),
                 Value<DateTime?> sceneConfirmedAt = const Value.absent(),
                 Value<String?> sceneOpeningMessageId = const Value.absent(),
+                Value<String> ttsProvider = const Value.absent(),
+                Value<String?> fishReferenceId = const Value.absent(),
+                Value<String?> fishModel = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -21092,6 +21824,9 @@ class $$ChatSessionsTableTableManager
                 sceneJson: sceneJson,
                 sceneConfirmedAt: sceneConfirmedAt,
                 sceneOpeningMessageId: sceneOpeningMessageId,
+                ttsProvider: ttsProvider,
+                fishReferenceId: fishReferenceId,
+                fishModel: fishModel,
                 status: status,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -21117,6 +21852,9 @@ class $$ChatSessionsTableTableManager
                 Value<String?> sceneJson = const Value.absent(),
                 Value<DateTime?> sceneConfirmedAt = const Value.absent(),
                 Value<String?> sceneOpeningMessageId = const Value.absent(),
+                Value<String> ttsProvider = const Value.absent(),
+                Value<String?> fishReferenceId = const Value.absent(),
+                Value<String?> fishModel = const Value.absent(),
                 required String status,
                 required DateTime createdAt,
                 required DateTime updatedAt,
@@ -21140,6 +21878,9 @@ class $$ChatSessionsTableTableManager
                 sceneJson: sceneJson,
                 sceneConfirmedAt: sceneConfirmedAt,
                 sceneOpeningMessageId: sceneOpeningMessageId,
+                ttsProvider: ttsProvider,
+                fishReferenceId: fishReferenceId,
+                fishModel: fishModel,
                 status: status,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -30604,6 +31345,8 @@ class $AppDatabaseManager {
       );
   $$VoiceSettingsTableTableManager get voiceSettings =>
       $$VoiceSettingsTableTableManager(_db, _db.voiceSettings);
+  $$TtsSettingsTableTableManager get ttsSettings =>
+      $$TtsSettingsTableTableManager(_db, _db.ttsSettings);
   $$VoicePresetSettingsTableTableManager get voicePresetSettings =>
       $$VoicePresetSettingsTableTableManager(_db, _db.voicePresetSettings);
   $$VoiceAssetsTableTableManager get voiceAssets =>

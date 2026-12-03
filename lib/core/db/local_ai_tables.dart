@@ -76,6 +76,16 @@ class VoiceSettings extends Table {
   Set<Column<Object>> get primaryKey => {spaceId};
 }
 
+class TtsSettings extends Table {
+  TextColumn get spaceId => text()();
+  TextColumn get fishReferenceId => text().nullable()();
+  TextColumn get fishModel => text().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {spaceId};
+}
+
 /// Per-space style customization the user applied directly to a system
 /// preset. A missing row means the preset is at its factory default; the row
 /// is deleted (never zeroed) when the user restores the default.
@@ -131,6 +141,9 @@ class ChatSessions extends Table {
   TextColumn get sceneJson => text().nullable()();
   DateTimeColumn get sceneConfirmedAt => dateTime().nullable()();
   TextColumn get sceneOpeningMessageId => text().nullable()();
+  TextColumn get ttsProvider => text().withDefault(const Constant('mimo'))();
+  TextColumn get fishReferenceId => text().nullable()();
+  TextColumn get fishModel => text().nullable()();
   TextColumn get status => text()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();

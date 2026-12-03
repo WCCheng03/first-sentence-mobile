@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_session_row_support.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/study_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
@@ -49,7 +51,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 21);
+      expect(db.schemaVersion, 22);
       expect(await db.select(db.learningPlanMaterials).get(), isEmpty);
       expect(
         await db
@@ -539,7 +541,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 21);
+      expect(db.schemaVersion, 22);
       final table = await db
           .customSelect(
             "SELECT name FROM sqlite_master "
@@ -594,7 +596,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 21);
+        expect(db.schemaVersion, 22);
         expect(await db.select(db.pronunciationAudio).get(), isEmpty);
         expect(await db.select(db.learningPacks).get(), hasLength(1));
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
@@ -670,7 +672,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 21);
+      expect(retry.schemaVersion, 22);
       expect(
         await retry
             .customSelect(
@@ -722,7 +724,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 21);
+      expect(db.schemaVersion, 22);
       final packs = await db.select(db.learningPacks).get();
       expect(packs, hasLength(1));
       expect(packs.single.id, 'ext.pack');
@@ -768,7 +770,7 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 21);
+      expect(db.schemaVersion, 22);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -788,7 +790,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 21);
+      expect(db.schemaVersion, 22);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -904,13 +906,29 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 21);
+        expect(db.schemaVersion, 22);
         final row = await db.select(db.dailyItems).getSingle();
         expect(row.learningDictationPassedAt, isNull);
         expect(row.learningCorrectCount, 2);
         expect(row.status, DailyItemStatus.pending.wire);
       },
     );
+  });
+
+  test('v21 to v22 fish tts migration', () async {
+    final db = _openV21ChatSession();
+    addTearDown(db.close);
+
+    await db.customSelect('SELECT 1').get();
+
+    final row = await db.select(db.chatSessions).getSingle();
+    final session = LocalSessionRowSupport(db).sessionFromRow(row);
+
+    expect(db.schemaVersion, 22);
+    expect(session.ttsContext.provider, TtsProviderKind.mimo);
+    expect(session.ttsContext.fishReferenceId, isNull);
+    expect(session.ttsContext.fishModel, isNull);
+    expect(await db.select(db.ttsSettings).get(), isEmpty);
   });
 }
 
@@ -948,6 +966,54 @@ AppDatabase _openV14({List<String> seed = const []}) {
         for (final statement in statements) {
           database.execute(statement);
         }
+      },
+    ),
+  );
+}
+
+AppDatabase _openV21ChatSession() {
+  return AppDatabase.forTesting(
+    NativeDatabase.memory(
+      setup: (database) {
+        database.execute('''
+          CREATE TABLE chat_sessions (
+            id TEXT NOT NULL PRIMARY KEY,
+            space_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            language_code TEXT NULL,
+            language_name TEXT NULL,
+            level TEXT NULL,
+            domain_code TEXT NULL,
+            domain_name TEXT NULL,
+            topic TEXT NULL,
+            voice_snapshot_json TEXT NOT NULL,
+            role_snapshot_json TEXT NULL,
+            snapshot_voice_asset_id TEXT NULL,
+            auto_play INTEGER NOT NULL,
+            conversation_number INTEGER NULL,
+            scene_json TEXT NULL,
+            scene_confirmed_at INTEGER NULL,
+            scene_opening_message_id TEXT NULL,
+            status TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          )
+        ''');
+        database.execute('''
+          INSERT INTO chat_sessions (
+            id, space_id, title, mode, language_code, language_name, level,
+            domain_code, domain_name, topic, voice_snapshot_json,
+            role_snapshot_json, snapshot_voice_asset_id, auto_play,
+            conversation_number, scene_json, scene_confirmed_at,
+            scene_opening_message_id, status, created_at, updated_at
+          ) VALUES (
+            'legacy-session', 'guest', 'Legacy', 'general', NULL, NULL, NULL,
+            NULL, NULL, NULL, '{}', NULL, NULL, 1, NULL, NULL, NULL, NULL,
+            'active', 1, 1
+          )
+        ''');
+        database.execute('PRAGMA user_version = 21');
       },
     ),
   );

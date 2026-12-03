@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'conversation_role.dart';
 import 'space_id.dart';
 import 'structured_chat.dart';
+import 'tts_provider.dart';
 
 enum VoiceSourceKind { presetCopy, design, clone }
 
@@ -401,6 +402,7 @@ class LocalSession {
     this.topic,
     this.roleSnapshot,
     required this.voiceSnapshot,
+    this.ttsContext = const TtsExecutionContext.mimo(),
     this.snapshotVoiceAssetId,
     required this.autoPlay,
     required this.status,
@@ -422,6 +424,7 @@ class LocalSession {
   final String? topic;
   final ConversationRoleSnapshot? roleSnapshot;
   final VoiceSnapshot voiceSnapshot;
+  final TtsExecutionContext ttsContext;
   final String? snapshotVoiceAssetId;
   final bool autoPlay;
   final String status;

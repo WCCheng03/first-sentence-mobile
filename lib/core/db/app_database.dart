@@ -43,6 +43,7 @@ const String learningV3ResetNoticeKey = 'learning.v3.resetNotice';
     ConversationRoles,
     ConversationRoleSettings,
     VoiceSettings,
+    TtsSettings,
     VoicePresetSettings,
     VoiceAssets,
     ChatSessions,
@@ -136,7 +137,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 21;
+  int get schemaVersion => 22;
 
   @override
   MigrationStrategy get migration {
@@ -531,6 +532,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 21) {
           await _addLearningDictationColumn(this, m);
         }
+        if (from < 22) {
+          await _addFishTtsStorage(this, m);
+        }
       },
     );
   }
@@ -635,5 +639,38 @@ Future<void> _addLearningDictationColumn(AppDatabase db, Migrator m) async {
   final columnNames = columnRows.map((row) => row.read<String>('name')).toSet();
   if (!columnNames.contains('learning_dictation_passed_at')) {
     await m.addColumn(db.dailyItems, db.dailyItems.learningDictationPassedAt);
+  }
+}
+
+Future<void> _addFishTtsStorage(AppDatabase db, Migrator m) async {
+  final tableRows = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name IN ('chat_sessions', 'tts_settings')",
+      )
+      .get();
+  final tableNames = tableRows.map((row) => row.read<String>('name')).toSet();
+
+  if (!tableNames.contains('tts_settings')) {
+    await m.createTable(db.ttsSettings);
+  }
+
+  if (!tableNames.contains('chat_sessions')) {
+    await m.createTable(db.chatSessions);
+    return;
+  }
+
+  final columnRows = await db
+      .customSelect('PRAGMA table_info(chat_sessions)')
+      .get();
+  final columnNames = columnRows.map((row) => row.read<String>('name')).toSet();
+  if (!columnNames.contains('tts_provider')) {
+    await m.addColumn(db.chatSessions, db.chatSessions.ttsProvider);
+  }
+  if (!columnNames.contains('fish_reference_id')) {
+    await m.addColumn(db.chatSessions, db.chatSessions.fishReferenceId);
+  }
+  if (!columnNames.contains('fish_model')) {
+    await m.addColumn(db.chatSessions, db.chatSessions.fishModel);
   }
 }
