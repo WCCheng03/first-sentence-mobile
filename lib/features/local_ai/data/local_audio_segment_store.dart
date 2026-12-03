@@ -73,7 +73,7 @@ class LocalAudioSegmentStore {
     });
   }
 
-  Future<void> updateAudioSegment({
+  Future<LocalAudioSegment?> updateAudioSegment({
     required SpaceId space,
     required String segmentId,
     required LocalAudioStatus status,
@@ -81,7 +81,95 @@ class LocalAudioSegmentStore {
     String? errorCode,
     String? errorMessage,
   }) async {
-    await (_database.update(_database.audioSegments)..where(
+    return _database.transaction(() async {
+      final current =
+          await (_database.select(_database.audioSegments)..where(
+                (table) =>
+                    table.id.equals(segmentId) &
+                    table.spaceId.equals(space.value),
+              ))
+              .getSingleOrNull();
+      if (current == null) {
+        return null;
+      }
+      final updatedAt = _nextUpdatedAt(current.updatedAt);
+      await _writeAudioSegment(
+        space: space,
+        segmentId: segmentId,
+        status: status,
+        updatedAt: updatedAt,
+        relativePath: relativePath,
+        errorCode: errorCode,
+        errorMessage: errorMessage,
+      );
+      final updated =
+          await (_database.select(_database.audioSegments)..where(
+                (table) =>
+                    table.id.equals(segmentId) &
+                    table.spaceId.equals(space.value),
+              ))
+              .getSingleOrNull();
+      return updated == null ? null : _support.audioFromRow(updated);
+    });
+  }
+
+  Future<bool> finalizeAudioSegmentIfCurrent({
+    required SpaceId space,
+    required String segmentId,
+    required DateTime expectedUpdatedAt,
+    required LocalAudioStatus status,
+    String? relativePath,
+    String? errorCode,
+    String? errorMessage,
+  }) async {
+    return _database.transaction(() async {
+      final current =
+          await (_database.select(_database.audioSegments)..where(
+                (table) =>
+                    table.id.equals(segmentId) &
+                    table.spaceId.equals(space.value),
+              ))
+              .getSingleOrNull();
+      if (current == null ||
+          current.status != LocalAudioStatus.synthesizing.name ||
+          !current.updatedAt.isAtSameMomentAs(expectedUpdatedAt)) {
+        return false;
+      }
+      final updatedAt = _nextUpdatedAt(current.updatedAt);
+      final changed =
+          await (_database.update(_database.audioSegments)..where(
+                (table) =>
+                    table.id.equals(segmentId) &
+                    table.spaceId.equals(space.value) &
+                    table.status.equals(LocalAudioStatus.synthesizing.name) &
+                    table.updatedAt.equals(expectedUpdatedAt),
+              ))
+              .write(
+                app_db.AudioSegmentsCompanion(
+                  status: drift.Value(status.name),
+                  relativePath: drift.Value(relativePath),
+                  mimeType: drift.Value(
+                    relativePath == null ? null : 'audio/mpeg',
+                  ),
+                  errorCode: drift.Value(errorCode),
+                  errorMessage: drift.Value(errorMessage),
+                  updatedAt: drift.Value(updatedAt),
+                ),
+              );
+      return changed > 0;
+    });
+  }
+
+  Future<void> _writeAudioSegment({
+    required SpaceId space,
+    required String segmentId,
+    required LocalAudioStatus status,
+    required DateTime updatedAt,
+    String? relativePath,
+    String? errorCode,
+    String? errorMessage,
+  }) {
+    return (_database.update(_database.audioSegments)..where(
           (table) =>
               table.id.equals(segmentId) & table.spaceId.equals(space.value),
         ))
@@ -92,9 +180,16 @@ class LocalAudioSegmentStore {
             mimeType: drift.Value(relativePath == null ? null : 'audio/mpeg'),
             errorCode: drift.Value(errorCode),
             errorMessage: drift.Value(errorMessage),
-            updatedAt: drift.Value(_support.clock()),
+            updatedAt: drift.Value(updatedAt),
           ),
         );
+  }
+
+  DateTime _nextUpdatedAt(DateTime current) {
+    final now = _support.clock();
+    return now.isAfter(current)
+        ? now
+        : current.add(const Duration(microseconds: 1));
   }
 
   Future<List<LocalAudioSegment>> listAudioSegments(

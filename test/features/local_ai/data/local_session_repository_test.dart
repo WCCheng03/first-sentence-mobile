@@ -14,6 +14,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_session_repos
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_failure_code.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -1054,6 +1055,73 @@ void main() {
         (await fixture.sessions.recoverInterruptedState()).interruptedMessages,
         0,
       );
+    },
+  );
+
+  test(
+    'audio update lease cannot overwrite a newer synthesis attempt',
+    () async {
+      final space = SpaceId.guest();
+      final session = await fixture.createSession(
+        space: space,
+        mode: LocalChatMode.general,
+        autoPlay: false,
+      );
+      final assistant = await fixture.sessions.startAssistantMessage(
+        space,
+        session.id,
+      );
+      final pending = await fixture.sessions.ensureAudioSegment(
+        space: space,
+        sessionId: session.id,
+        messageId: assistant.id,
+        seq: 1,
+        text: 'Hello.',
+      );
+      final firstAttempt = await fixture.sessions.updateAudioSegment(
+        space: space,
+        segmentId: pending.id,
+        status: LocalAudioStatus.synthesizing,
+      );
+      final secondAttempt = await fixture.sessions.updateAudioSegment(
+        space: space,
+        segmentId: pending.id,
+        status: LocalAudioStatus.synthesizing,
+      );
+
+      final staleWrite = await fixture.sessions.finalizeAudioSegmentIfCurrent(
+        space: space,
+        segmentId: pending.id,
+        expectedUpdatedAt: firstAttempt!.updatedAt,
+        status: LocalAudioStatus.failed,
+        errorCode: LocalAiFailureCode.cancelled.name,
+        errorMessage: '音频生成已取消',
+      );
+      final afterStale = await fixture.sessions.listAudioSegments(
+        space,
+        assistant.id,
+      );
+
+      expect(staleWrite, isFalse);
+      expect(afterStale.single.status, LocalAudioStatus.synthesizing);
+      expect(afterStale.single.errorCode, isNull);
+
+      final currentWrite = await fixture.sessions.finalizeAudioSegmentIfCurrent(
+        space: space,
+        segmentId: pending.id,
+        expectedUpdatedAt: secondAttempt!.updatedAt,
+        status: LocalAudioStatus.failed,
+        errorCode: LocalAiFailureCode.cancelled.name,
+        errorMessage: '音频生成已取消',
+      );
+      final afterCurrent = await fixture.sessions.listAudioSegments(
+        space,
+        assistant.id,
+      );
+
+      expect(currentWrite, isTrue);
+      expect(afterCurrent.single.status, LocalAudioStatus.failed);
+      expect(afterCurrent.single.errorCode, LocalAiFailureCode.cancelled.name);
     },
   );
 

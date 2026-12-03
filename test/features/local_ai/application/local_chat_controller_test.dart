@@ -1303,6 +1303,52 @@ void main() {
   });
 
   test(
+    'stopping in-flight synthesis persists a terminal audio failure',
+    () async {
+      await fixture.sessions.setAutoPlay(
+        SpaceId.guest(),
+        fixture.session.id,
+        false,
+      );
+      final speech = Completer<Uint8List>();
+      final llm = ControllableLlmClient();
+      final tts = FakeGatewayTtsSynthesizer([speech.future]);
+      final controller = generalChatController(llm: llm, tts: tts);
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Say hello.');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await _waitUntil(() => tts.calls == 1);
+
+      final assistant = controller.state.messages.last;
+      final beforeStop = await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      );
+      expect(beforeStop.single.status, LocalAudioStatus.synthesizing);
+
+      await controller.stopGeneration();
+      speech.complete(Uint8List.fromList([1, 2, 3]));
+      await sending;
+
+      final reloadedSession = await fixture.sessions.getSession(
+        SpaceId.guest(),
+        fixture.session.id,
+      );
+      final reloaded = await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      );
+      expect(reloadedSession, isNotNull);
+      expect(reloaded.single.status, LocalAudioStatus.failed);
+      expect(reloaded.single.errorCode, LocalAiFailureCode.cancelled.name);
+      expect(reloaded.single.relativePath, isNull);
+    },
+  );
+
+  test(
     'dispose before a reply completes does not write assistant content',
     () async {
       final repository = _RecordingSessionRepository(

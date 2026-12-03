@@ -331,14 +331,15 @@ class LocalChatSpeechCoordinator {
     if (current == null) {
       return;
     }
-    await sessions.updateAudioSegment(
+    final synthesizing = await sessions.updateAudioSegment(
       space: space,
       segmentId: segment.id,
       status: LocalAudioStatus.synthesizing,
     );
-    replaceStateAudio(
-      _copyAudio(segment, status: LocalAudioStatus.synthesizing),
-    );
+    if (synthesizing == null) {
+      return;
+    }
+    replaceStateAudio(synthesizing);
 
     try {
       final context = current.ttsContext;
@@ -393,14 +394,19 @@ class LocalChatSpeechCoordinator {
         );
       }
       if (!isCurrent(operation) || cancelToken()?.isCancelled == true) {
+        await _persistCancelledSynthesis(synthesizing);
         return;
       }
-      await sessions.updateAudioSegment(
+      final finalized = await sessions.finalizeAudioSegmentIfCurrent(
         space: space,
         segmentId: segment.id,
+        expectedUpdatedAt: synthesizing.updatedAt,
         status: LocalAudioStatus.ready,
         relativePath: path,
       );
+      if (!finalized) {
+        return;
+      }
       final ready = _copyAudio(
         segment,
         status: LocalAudioStatus.ready,
@@ -412,19 +418,60 @@ class LocalChatSpeechCoordinator {
       await _acceptReady(ready, operation);
     } on TtsException catch (error) {
       if (!isCurrent(operation) || cancelToken()?.isCancelled == true) {
+        await _persistCancelledSynthesis(synthesizing);
         return;
       }
-      await markAudioFailed(
-        segment,
+      await _failSynthesisAttempt(
+        synthesizing,
         LocalAiFailureCode.fromTtsFailureKind(error.kind).name,
         error.message,
       );
     } catch (_) {
       if (!isCurrent(operation) || cancelToken()?.isCancelled == true) {
+        await _persistCancelledSynthesis(synthesizing);
         return;
       }
-      await markAudioFailed(segment, 'audioFailed', '音频生成失败，可稍后重试');
+      await _failSynthesisAttempt(synthesizing, 'audioFailed', '音频生成失败，可稍后重试');
     }
+  }
+
+  Future<void> _persistCancelledSynthesis(LocalAudioSegment segment) async {
+    await sessions.finalizeAudioSegmentIfCurrent(
+      space: space,
+      segmentId: segment.id,
+      expectedUpdatedAt: segment.updatedAt,
+      status: LocalAudioStatus.failed,
+      errorCode: LocalAiFailureCode.cancelled.name,
+      errorMessage: '音频生成已取消',
+    );
+  }
+
+  Future<void> _failSynthesisAttempt(
+    LocalAudioSegment segment,
+    String errorCode,
+    String errorMessage,
+  ) async {
+    final finalized = await sessions.finalizeAudioSegmentIfCurrent(
+      space: space,
+      segmentId: segment.id,
+      expectedUpdatedAt: segment.updatedAt,
+      status: LocalAudioStatus.failed,
+      errorCode: errorCode,
+      errorMessage: errorMessage,
+    );
+    if (!finalized) {
+      return;
+    }
+    _markAudioTextReady(segment.seq);
+    replaceStateAudio(
+      _copyAudio(
+        segment,
+        status: LocalAudioStatus.failed,
+        errorCode: errorCode,
+        errorMessage: errorMessage,
+      ),
+    );
+    await incrementalPlayback.acceptFailure(segment.messageId, segment.seq);
   }
 
   Future<void> markAudioFailed(

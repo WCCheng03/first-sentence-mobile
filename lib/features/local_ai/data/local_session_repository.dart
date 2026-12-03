@@ -199,7 +199,7 @@ class LocalSessionRepository {
     text: text,
   );
 
-  Future<void> updateAudioSegment({
+  Future<LocalAudioSegment?> updateAudioSegment({
     required SpaceId space,
     required String segmentId,
     required LocalAudioStatus status,
@@ -209,6 +209,24 @@ class LocalSessionRepository {
   }) => _audio.updateAudioSegment(
     space: space,
     segmentId: segmentId,
+    status: status,
+    relativePath: relativePath,
+    errorCode: errorCode,
+    errorMessage: errorMessage,
+  );
+
+  Future<bool> finalizeAudioSegmentIfCurrent({
+    required SpaceId space,
+    required String segmentId,
+    required DateTime expectedUpdatedAt,
+    required LocalAudioStatus status,
+    String? relativePath,
+    String? errorCode,
+    String? errorMessage,
+  }) => _audio.finalizeAudioSegmentIfCurrent(
+    space: space,
+    segmentId: segmentId,
+    expectedUpdatedAt: expectedUpdatedAt,
     status: status,
     relativePath: relativePath,
     errorCode: errorCode,
