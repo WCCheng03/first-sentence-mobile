@@ -42,6 +42,7 @@ class LocalChatState {
     this.errorMessage,
     this.missingRecordingIds = const {},
     this.unplayableRecordingIds = const {},
+    this.retryingAudioMessageIds = const {},
   });
 
   final LocalSession? session;
@@ -70,6 +71,10 @@ class LocalChatState {
   /// the play-error affordance while other recordings keep working.
   final Set<String> unplayableRecordingIds;
 
+  /// Messages with an in-flight manual TTS operation. Retry and replay share
+  /// this marker so they cannot overlap or trigger duplicate provider billing.
+  final Set<String> retryingAudioMessageIds;
+
   LocalChatState copyWith({
     LocalSession? session,
     List<LocalMessage>? messages,
@@ -84,6 +89,7 @@ class LocalChatState {
     Object? errorMessage = _unset,
     Set<String>? missingRecordingIds,
     Set<String>? unplayableRecordingIds,
+    Set<String>? retryingAudioMessageIds,
   }) {
     return LocalChatState(
       session: session ?? this.session,
@@ -106,6 +112,8 @@ class LocalChatState {
       missingRecordingIds: missingRecordingIds ?? this.missingRecordingIds,
       unplayableRecordingIds:
           unplayableRecordingIds ?? this.unplayableRecordingIds,
+      retryingAudioMessageIds:
+          retryingAudioMessageIds ?? this.retryingAudioMessageIds,
     );
   }
 
@@ -1106,67 +1114,105 @@ class LocalChatController extends StateNotifier<LocalChatState> {
   }
 
   Future<void> replayMessage(String messageId) async {
-    if (state.session == null) {
+    if (_disposed ||
+        state.session == null ||
+        state.generating ||
+        state.retryingAudioMessageIds.contains(messageId)) {
       return;
     }
-    await _incrementalPlayback.stop();
-    var segments = await _sessions.listAudioSegments(space, messageId);
-    for (final segment in segments) {
-      if (segment.kind == LocalAudioKind.recording) {
-        // User recordings are replayed through toggleUserRecording only;
-        // generic replay must never re-voice them with TTS.
-        continue;
+    _markAudioRetryBusy(messageId);
+    try {
+      await _incrementalPlayback.stop();
+      var segments = await _sessions.listAudioSegments(space, messageId);
+      for (final segment in segments) {
+        if (segment.kind == LocalAudioKind.recording) {
+          // User recordings are replayed through toggleUserRecording only;
+          // generic replay must never re-voice them with TTS.
+          continue;
+        }
+        if (segment.status != LocalAudioStatus.ready ||
+            segment.relativePath == null) {
+          await _synthesizeExisting(segment);
+        }
       }
-      if (segment.status != LocalAudioStatus.ready ||
-          segment.relativePath == null) {
-        await _synthesizeExisting(segment);
+      segments = await _sessions.listAudioSegments(space, messageId);
+      final playable = <PlayableAudio>[];
+      for (final segment in segments) {
+        if (segment.kind == LocalAudioKind.recording) {
+          continue;
+        }
+        if (segment.status != LocalAudioStatus.ready ||
+            segment.relativePath == null) {
+          continue;
+        }
+        final file = await _files.resolveRelative(segment.relativePath!);
+        if (file == null) {
+          continue;
+        }
+        playable.add(
+          PlayableAudio(
+            messageId: messageId,
+            segmentSeq: segment.seq,
+            path: file.path,
+            playbackRate: state.session!.voiceSnapshot.style.playbackRate,
+          ),
+        );
       }
+      await _playbackQueue.playInOrder(playable);
+    } finally {
+      _clearAudioRetryBusy(messageId);
     }
-    segments = await _sessions.listAudioSegments(space, messageId);
-    final playable = <PlayableAudio>[];
-    for (final segment in segments) {
-      if (segment.kind == LocalAudioKind.recording) {
-        continue;
-      }
-      if (segment.status != LocalAudioStatus.ready ||
-          segment.relativePath == null) {
-        continue;
-      }
-      final file = await _files.resolveRelative(segment.relativePath!);
-      if (file == null) {
-        continue;
-      }
-      playable.add(
-        PlayableAudio(
-          messageId: messageId,
-          segmentSeq: segment.seq,
-          path: file.path,
-          playbackRate: state.session!.voiceSnapshot.style.playbackRate,
-        ),
-      );
-    }
-    await _playbackQueue.playInOrder(playable);
   }
 
   Future<void> retryFailedAudio(String messageId, int seq) async {
-    final segments = await _sessions.listAudioSegments(space, messageId);
-    final segment = segments.where((item) => item.seq == seq).firstOrNull;
-    if (segment == null) {
+    if (_disposed ||
+        state.generating ||
+        state.session == null ||
+        state.retryingAudioMessageIds.contains(messageId)) {
       return;
     }
-    await _synthesizeExisting(segment);
+    _markAudioRetryBusy(messageId);
+    try {
+      final segments = await _sessions.listAudioSegments(space, messageId);
+      final segment = segments.where((item) => item.seq == seq).firstOrNull;
+      if (segment == null) {
+        return;
+      }
+      await _synthesizeExisting(segment);
+    } finally {
+      _clearAudioRetryBusy(messageId);
+    }
+  }
+
+  void _markAudioRetryBusy(String messageId) {
+    state = state.copyWith(
+      retryingAudioMessageIds: {...state.retryingAudioMessageIds, messageId},
+    );
+  }
+
+  void _clearAudioRetryBusy(String messageId) {
+    if (_disposed || !state.retryingAudioMessageIds.contains(messageId)) {
+      return;
+    }
+    state = state.copyWith(
+      retryingAudioMessageIds: {...state.retryingAudioMessageIds}
+        ..remove(messageId),
+    );
   }
 
   Future<void> _synthesizeExisting(LocalAudioSegment segment) async {
     final session = state.session;
-    if (session == null) {
+    if (_disposed || state.generating || session == null) {
       return;
     }
-    await _sessions.updateAudioSegment(
+    final synthesizing = await _sessions.updateAudioSegment(
       space: space,
       segmentId: segment.id,
       status: LocalAudioStatus.synthesizing,
     );
+    if (synthesizing != null) {
+      _replaceStateAudio(synthesizing);
+    }
     try {
       final path = await _audioService.synthesizeAndStore(
         context: session.ttsContext,
@@ -1179,20 +1225,15 @@ class LocalChatController extends StateNotifier<LocalChatState> {
             ? session.roleSnapshot?.directorPrompt ?? ''
             : '',
       );
-      await _sessions.updateAudioSegment(
+      final ready = await _sessions.updateAudioSegment(
         space: space,
         segmentId: segment.id,
         status: LocalAudioStatus.ready,
         relativePath: path,
       );
-      _replaceStateAudio(
-        _copyAudio(
-          segment,
-          status: LocalAudioStatus.ready,
-          relativePath: path,
-          mimeType: 'audio/mpeg',
-        ),
-      );
+      if (ready != null) {
+        _replaceStateAudio(ready);
+      }
     } on TtsException catch (error) {
       await _speech.markAudioFailed(
         segment,
@@ -1320,31 +1361,6 @@ class LocalChatController extends StateNotifier<LocalChatState> {
       state.audioByMessage,
     )..[segment.messageId] = current;
     state = state.copyWith(audioByMessage: updated);
-  }
-
-  LocalAudioSegment _copyAudio(
-    LocalAudioSegment segment, {
-    LocalAudioStatus? status,
-    String? relativePath,
-    String? mimeType,
-    String? errorCode,
-    String? errorMessage,
-  }) {
-    return LocalAudioSegment(
-      id: segment.id,
-      sessionId: segment.sessionId,
-      messageId: segment.messageId,
-      spaceId: segment.spaceId,
-      seq: segment.seq,
-      text: segment.text,
-      status: status ?? segment.status,
-      relativePath: relativePath ?? segment.relativePath,
-      mimeType: mimeType ?? segment.mimeType,
-      errorCode: errorCode ?? segment.errorCode,
-      errorMessage: errorMessage ?? segment.errorMessage,
-      createdAt: segment.createdAt,
-      updatedAt: DateTime.now().toUtc(),
-    );
   }
 
   bool _isCurrent(int operation) => !_disposed && operation == _operation;

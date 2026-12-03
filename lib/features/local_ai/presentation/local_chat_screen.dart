@@ -450,14 +450,28 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                                   message.translation!.isNotEmpty
                               ? message.translation!
                               : null;
+                          final retryingAudio = state.retryingAudioMessageIds
+                              .contains(message.id);
                           final audioFailure = _failedAudioFor(
                             state,
                             message.id,
+                            retrying: retryingAudio,
                           );
+                          final audioErrorAction = audioFailure == null
+                              ? null
+                              : _audioFailureNeedsSettings(audioFailure)
+                              ? MessageAudioErrorAction.settings
+                              : MessageAudioErrorAction.retry;
+                          final audioError =
+                              audioFailure?.errorMessage ??
+                              (retryingAudio ? '正在重新生成音频…' : null);
                           return LocalMessageBubble(
                             key: ValueKey('chat-message-${message.id}'),
                             message: message,
-                            onReplay: canTranslate
+                            onReplay:
+                                canTranslate &&
+                                    !state.generating &&
+                                    !retryingAudio
                                 ? () => controller.replayMessage(message.id)
                                 : null,
                             onTranslateToggle: canTranslate
@@ -472,17 +486,25 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                                 _translationErrorIds.contains(message.id)
                                 ? '翻译失败，请稍后重试'
                                 : null,
-                            audioError: audioFailure?.errorMessage,
-                            audioErrorAction: audioFailure == null
-                                ? null
-                                : _audioFailureNeedsSettings(audioFailure)
-                                ? MessageAudioErrorAction.settings
-                                : MessageAudioErrorAction.retry,
+                            audioError: audioError,
+                            audioErrorAction: audioErrorAction,
                             onAudioErrorAction: audioFailure == null
                                 ? null
-                                : _audioFailureNeedsSettings(audioFailure)
+                                : audioErrorAction ==
+                                      MessageAudioErrorAction.settings
                                 ? _openVoiceSettings
-                                : () => controller.replayMessage(message.id),
+                                : () => controller.retryFailedAudio(
+                                    message.id,
+                                    audioFailure.seq,
+                                  ),
+                            audioErrorActionEnabled:
+                                audioErrorAction ==
+                                    MessageAudioErrorAction.settings ||
+                                (!state.generating && !retryingAudio),
+                            audioErrorActionBusy:
+                                audioErrorAction ==
+                                    MessageAudioErrorAction.retry &&
+                                retryingAudio,
                           );
                         }
                         return _buildChatNotice(
@@ -598,7 +620,19 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
     return null;
   }
 
-  LocalAudioSegment? _failedAudioFor(LocalChatState state, String messageId) {
+  LocalAudioSegment? _failedAudioFor(
+    LocalChatState state,
+    String messageId, {
+    bool retrying = false,
+  }) {
+    if (retrying) {
+      for (final segment in state.audioByMessage[messageId] ?? const []) {
+        if (segment.kind == LocalAudioKind.tts &&
+            segment.status == LocalAudioStatus.synthesizing) {
+          return segment;
+        }
+      }
+    }
     for (final segment in state.audioByMessage[messageId] ?? const []) {
       if (segment.kind == LocalAudioKind.tts &&
           segment.status == LocalAudioStatus.failed) {

@@ -804,6 +804,231 @@ void main() {
     expect(retried.status, LocalAudioStatus.failed);
     expect(retried.errorCode, LocalAiFailureCode.unknown.name);
     expect(retried.errorMessage, '音频生成失败，可稍后重试');
+    final failedState = controller.state.audioByMessage[assistant.id]!.single;
+    expect(failedState.status, LocalAudioStatus.failed);
+    expect(failedState.errorCode, LocalAiFailureCode.unknown.name);
+    expect(failedState.errorMessage, '音频生成失败，可稍后重试');
+    expect(
+      controller.state.retryingAudioMessageIds,
+      isNot(contains(assistant.id)),
+    );
+  });
+
+  test(
+    'failed audio retry is single-flight and exposes busy until success',
+    () async {
+      final session = await createFishSessionWithRoleShapedVoice();
+      final sessions = _OverriddenSessionRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+        session: session,
+      );
+      await sessions.setAutoPlay(SpaceId.guest(), session.id, false);
+      final llm = ControllableLlmClient();
+      final tts = FakeGatewayTtsSynthesizer([
+        const TtsException(TtsFailureKind.network, message: '网络连接失败，请检查网络'),
+      ]);
+      final controller = generalChatController(
+        llm: llm,
+        sessionsOverride: sessions,
+        sessionId: session.id,
+        tts: tts,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Say hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await sending;
+
+      final assistant = controller.state.messages.last;
+      final failed = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+      final gate = Completer<Uint8List>();
+      tts.responses.add(gate.future);
+
+      final first = controller.retryFailedAudio(assistant.id, failed.seq);
+      final second = controller.retryFailedAudio(assistant.id, failed.seq);
+      await _waitUntil(() => tts.calls >= 2);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final callsWhilePending = tts.calls;
+      final segmentWhilePending =
+          controller.state.audioByMessage[assistant.id]!.single;
+
+      gate.complete(Uint8List.fromList([4, 5, 6]));
+      await Future.wait([first, second]);
+
+      expect(callsWhilePending, 2);
+      expect(segmentWhilePending.status, LocalAudioStatus.synthesizing);
+      expect(segmentWhilePending.errorCode, isNull);
+      expect(segmentWhilePending.errorMessage, isNull);
+      expect(
+        controller.state.audioByMessage[assistant.id]!.single.status,
+        LocalAudioStatus.ready,
+      );
+      expect(
+        controller.state.retryingAudioMessageIds,
+        isNot(contains(assistant.id)),
+      );
+    },
+  );
+
+  test(
+    'manual replay cannot synthesize while failed audio retry is busy',
+    () async {
+      final session = await createFishSessionWithRoleShapedVoice();
+      final sessions = _OverriddenSessionRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+        session: session,
+      );
+      await sessions.setAutoPlay(SpaceId.guest(), session.id, false);
+      final llm = ControllableLlmClient();
+      final tts = FakeGatewayTtsSynthesizer([
+        const TtsException(TtsFailureKind.network),
+      ]);
+      final controller = generalChatController(
+        llm: llm,
+        sessionsOverride: sessions,
+        sessionId: session.id,
+        tts: tts,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Say hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await sending;
+
+      final assistant = controller.state.messages.last;
+      final failed = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+      final gate = Completer<Uint8List>();
+      tts.responses.add(gate.future);
+
+      final retrying = controller.retryFailedAudio(assistant.id, failed.seq);
+      await _waitUntil(() => tts.calls == 2);
+      await controller.replayMessage(assistant.id);
+      final callsWhilePending = tts.calls;
+
+      gate.complete(Uint8List.fromList([7, 8, 9]));
+      await retrying;
+
+      expect(callsWhilePending, 2);
+      expect(
+        controller.state.audioByMessage[assistant.id]!.single.status,
+        LocalAudioStatus.ready,
+      );
+    },
+  );
+
+  test(
+    'failed audio retry cannot synthesize while manual replay is busy',
+    () async {
+      final session = await createFishSessionWithRoleShapedVoice();
+      final sessions = _OverriddenSessionRepository(
+        fixture.db,
+        fixture.files,
+        fixture.assets,
+        session: session,
+      );
+      await sessions.setAutoPlay(SpaceId.guest(), session.id, false);
+      final llm = ControllableLlmClient();
+      final tts = FakeGatewayTtsSynthesizer([
+        const TtsException(TtsFailureKind.network),
+      ]);
+      final controller = generalChatController(
+        llm: llm,
+        sessionsOverride: sessions,
+        sessionId: session.id,
+        tts: tts,
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      final sending = controller.send('Say hello');
+      await _waitUntil(() => llm.hasPendingReply);
+      llm.complete('Hello.');
+      await sending;
+
+      final assistant = controller.state.messages.last;
+      final failed = (await fixture.sessions.listAudioSegments(
+        SpaceId.guest(),
+        assistant.id,
+      )).single;
+      final gate = Completer<Uint8List>();
+      tts.responses.add(gate.future);
+
+      final replaying = controller.replayMessage(assistant.id);
+      await _waitUntil(() => tts.calls == 2);
+      final retrying = controller.retryFailedAudio(assistant.id, failed.seq);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final callsWhilePending = tts.calls;
+
+      gate.complete(Uint8List.fromList([13, 14, 15]));
+      await Future.wait([replaying, retrying]);
+
+      expect(callsWhilePending, 2);
+      expect(
+        controller.state.audioByMessage[assistant.id]!.single.status,
+        LocalAudioStatus.ready,
+      );
+    },
+  );
+
+  test('failed audio retry and replay are blocked while generating', () async {
+    final session = await createFishSessionWithRoleShapedVoice();
+    final sessions = _OverriddenSessionRepository(
+      fixture.db,
+      fixture.files,
+      fixture.assets,
+      session: session,
+    );
+    await sessions.setAutoPlay(SpaceId.guest(), session.id, false);
+    final llm = ControllableLlmClient();
+    final tts = FakeGatewayTtsSynthesizer([
+      const TtsException(TtsFailureKind.network),
+      Uint8List.fromList([10, 11, 12]),
+    ]);
+    final controller = generalChatController(
+      llm: llm,
+      sessionsOverride: sessions,
+      sessionId: session.id,
+      tts: tts,
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+
+    final firstSend = controller.send('Say hello');
+    await _waitUntil(() => llm.hasPendingReply);
+    llm.complete('Hello.');
+    await firstSend;
+
+    final assistant = controller.state.messages.last;
+    final failed = (await fixture.sessions.listAudioSegments(
+      SpaceId.guest(),
+      assistant.id,
+    )).single;
+    final nextSend = controller.send('Say something else');
+    await _waitUntil(() => llm.hasPendingReply && controller.state.generating);
+    final callsBeforeActions = tts.calls;
+
+    await controller.retryFailedAudio(assistant.id, failed.seq);
+    await controller.replayMessage(assistant.id);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+
+    expect(tts.calls, callsBeforeActions);
+
+    llm.complete('Next reply.');
+    await nextSend;
   });
 
   test(

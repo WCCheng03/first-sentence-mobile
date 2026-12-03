@@ -17,6 +17,8 @@ class LocalMessageBubble extends StatelessWidget {
     this.audioError,
     this.audioErrorAction,
     this.onAudioErrorAction,
+    this.audioErrorActionEnabled = true,
+    this.audioErrorActionBusy = false,
   });
 
   final LocalMessage message;
@@ -32,6 +34,8 @@ class LocalMessageBubble extends StatelessWidget {
   final String? audioError;
   final MessageAudioErrorAction? audioErrorAction;
   final VoidCallback? onAudioErrorAction;
+  final bool audioErrorActionEnabled;
+  final bool audioErrorActionBusy;
 
   @override
   Widget build(BuildContext context) {
@@ -104,17 +108,30 @@ class LocalMessageBubble extends StatelessWidget {
                                   ? 'chat-audio-settings-${message.id}'
                                   : 'chat-audio-retry-${message.id}',
                             ),
-                            onPressed: onAudioErrorAction,
-                            icon: Icon(
-                              audioErrorAction ==
-                                      MessageAudioErrorAction.settings
-                                  ? Icons.settings_outlined
-                                  : Icons.refresh,
-                              size: 18,
-                            ),
+                            onPressed:
+                                audioErrorActionEnabled && !audioErrorActionBusy
+                                ? onAudioErrorAction
+                                : null,
+                            icon: audioErrorActionBusy
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Icon(
+                                    audioErrorAction ==
+                                            MessageAudioErrorAction.settings
+                                        ? Icons.settings_outlined
+                                        : Icons.refresh,
+                                    size: 18,
+                                  ),
                             label: Text(
-                              audioErrorAction ==
-                                      MessageAudioErrorAction.settings
+                              audioErrorActionBusy
+                                  ? '重试中…'
+                                  : audioErrorAction ==
+                                        MessageAudioErrorAction.settings
                                   ? '去语音设置'
                                   : '重试音频',
                             ),

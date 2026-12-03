@@ -719,6 +719,178 @@ void main() {
     expect(find.byKey(Key('chat-audio-retry-${assistant.id}')), findsOneWidget);
   });
 
+  testWidgets('failed audio retry is busy and single-flight for rapid taps', (
+    tester,
+  ) async {
+    const failure = TtsException(
+      TtsFailureKind.network,
+      message: '网络连接失败，请检查网络',
+    );
+    final gate = Completer<Uint8List>();
+    final tts = FakeGatewayTtsSynthesizer([failure, gate.future]);
+    final session = await _createFishGeneralSession();
+    final harness = await _pumpScreen(tester, session, tts: tts);
+
+    unawaited(harness.controller.send('Hello'));
+    await _pumpUntil(tester, () => harness.llm.hasPendingReply);
+    harness.llm.complete('Hi there.');
+    await harness.llm.close();
+    await _pumpUntil(
+      tester,
+      () => harness.controller.state.audioByMessage.values.any(
+        (segments) => segments.any(
+          (segment) => segment.status == LocalAudioStatus.failed,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final assistant = harness.controller.state.messages.last;
+    final retry = find.byKey(Key('chat-audio-retry-${assistant.id}'));
+    await tester.tap(retry);
+    await tester.pump();
+    final showedBusy = find.text('重试中…').evaluate().isNotEmpty;
+    final buttonWasDisabled =
+        retry.evaluate().isNotEmpty &&
+        tester.widget<TextButton>(retry).onPressed == null;
+
+    if (retry.evaluate().isNotEmpty) {
+      await tester.tap(retry);
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
+    final callsWhilePending = tts.calls;
+
+    gate.complete(Uint8List.fromList([4, 5, 6]));
+    await _pumpUntil(
+      tester,
+      () => !harness.controller.state.retryingAudioMessageIds.contains(
+        assistant.id,
+      ),
+    );
+    await tester.pump();
+
+    expect(showedBusy, isTrue);
+    expect(buttonWasDisabled, isTrue);
+    expect(callsWhilePending, 2);
+    expect(tts.calls, 2);
+    expect(find.text('重试中…'), findsNothing);
+    expect(retry, findsNothing);
+    expect(find.text(failure.message), findsNothing);
+    expect(
+      harness.controller.state.audioByMessage[assistant.id]!.single.status,
+      LocalAudioStatus.ready,
+    );
+  });
+
+  testWidgets('failed audio retry is disabled while a reply is generating', (
+    tester,
+  ) async {
+    const failure = TtsException(
+      TtsFailureKind.network,
+      message: '网络连接失败，请检查网络',
+    );
+    final tts = FakeGatewayTtsSynthesizer([
+      failure,
+      Uint8List.fromList([4, 5, 6]),
+    ]);
+    final session = await _createFishGeneralSession();
+    final harness = await _pumpScreen(tester, session, tts: tts);
+
+    unawaited(harness.controller.send('Hello'));
+    await _pumpUntil(tester, () => harness.llm.hasPendingReply);
+    harness.llm.complete('Hi there.');
+    await harness.llm.close();
+    await _pumpUntil(
+      tester,
+      () => harness.controller.state.audioByMessage.values.any(
+        (segments) => segments.any(
+          (segment) => segment.status == LocalAudioStatus.failed,
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final failedMessage = harness.controller.state.messages.last;
+    unawaited(harness.controller.send('Next turn'));
+    await _pumpUntil(
+      tester,
+      () => harness.llm.hasPendingReply && harness.controller.state.generating,
+    );
+    await tester.pump();
+
+    final retry = find.byKey(Key('chat-audio-retry-${failedMessage.id}'));
+    expect(retry, findsOneWidget);
+    expect(tester.widget<TextButton>(retry).onPressed, isNull);
+    final callsBeforeTap = tts.calls;
+
+    await tester.tap(retry, warnIfMissed: false);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+    await tester.pump();
+
+    expect(tts.calls, callsBeforeTap);
+
+    harness.llm.complete('Next reply.');
+    await _pumpUntil(tester, () => !harness.controller.state.generating);
+  });
+
+  testWidgets('failed audio action retries only the selected segment', (
+    tester,
+  ) async {
+    const failure = TtsException(
+      TtsFailureKind.network,
+      message: '网络连接失败，请检查网络',
+    );
+    final tts = FakeGatewayTtsSynthesizer([
+      failure,
+      failure,
+      Uint8List.fromList([4, 5, 6]),
+      Uint8List.fromList([7, 8, 9]),
+    ]);
+    final session = await _createFishGeneralSession();
+    final harness = await _pumpScreen(tester, session, tts: tts);
+
+    unawaited(harness.controller.send('Hello'));
+    await _pumpUntil(tester, () => harness.llm.hasPendingReply);
+    harness.llm.complete('First. Second.');
+    await harness.llm.close();
+    await _pumpUntil(tester, () {
+      final assistant = harness.controller.state.messages.last;
+      final segments =
+          harness.controller.state.audioByMessage[assistant.id] ??
+          const <LocalAudioSegment>[];
+      return segments.length == 2 &&
+          segments.every(
+            (segment) => segment.status == LocalAudioStatus.failed,
+          );
+    });
+    await tester.pump();
+
+    final assistant = harness.controller.state.messages.last;
+    final retry = find.byKey(Key('chat-audio-retry-${assistant.id}'));
+    await tester.tap(retry);
+    await _pumpUntil(tester, () => tts.calls >= 3);
+    await _pumpUntil(
+      tester,
+      () => !harness.controller.state.retryingAudioMessageIds.contains(
+        assistant.id,
+      ),
+    );
+    await tester.pump();
+
+    expect(tts.calls, 3);
+    expect(
+      harness.controller.state.audioByMessage[assistant.id]!.where(
+        (segment) => segment.status == LocalAudioStatus.ready,
+      ),
+      hasLength(1),
+    );
+  });
+
   testWidgets('reopened session uses last assistant error code', (
     tester,
   ) async {
