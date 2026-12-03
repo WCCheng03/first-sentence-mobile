@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 
 import '../domain/local_ai_models.dart';
 import '../domain/mimo_exception.dart';
+import '../domain/tts_exception.dart';
 
 class MimoTtsRequestBuilder {
   static const int maxCloneBase64Length = 10 * 1024 * 1024;
@@ -264,4 +265,17 @@ class MimoTtsClient implements TtsSynthesizer {
 
   static MimoException _invalidResponse() =>
       const MimoException(MimoFailureKind.invalidResponse);
+}
+
+extension MimoTtsExceptionAdapter on MimoException {
+  TtsException toTtsException() {
+    final kind = switch (this.kind) {
+      MimoFailureKind.unauthorized => TtsFailureKind.unauthorized,
+      MimoFailureKind.rateLimited => TtsFailureKind.rateLimited,
+      MimoFailureKind.server => TtsFailureKind.server,
+      MimoFailureKind.network => TtsFailureKind.network,
+      MimoFailureKind.invalidResponse => TtsFailureKind.invalidResponse,
+    };
+    return TtsException(kind, statusCode: statusCode, message: message);
+  }
 }
