@@ -12,6 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../support/fakes.dart';
 import '../../../support/local_ai_fakes.dart';
 
+// MPEG-1 Layer III, 128 kbps, 44.1 kHz, no padding:
+// floor(144 * 128000 / 44100) = 417 bytes.
+const int _validMp3FrameLength = 417;
+final Uint8List _validMp3Frame = Uint8List(_validMp3FrameLength)
+  ..setRange(0, 4, [0xff, 0xfb, 0x90, 0x64]);
 final Uint8List _validMp3Bytes = Uint8List.fromList([
   0x49,
   0x44,
@@ -23,12 +28,7 @@ final Uint8List _validMp3Bytes = Uint8List.fromList([
   0x00,
   0x00,
   0x00,
-  0xff,
-  0xfb,
-  0x90,
-  0x64,
-  0x00,
-  0x00,
+  ..._validMp3Frame,
 ]);
 
 ResponseBody _audioBody(
@@ -244,6 +244,41 @@ void main() {
         );
         expect(adapter.requests, hasLength(1));
       }
+    });
+
+    test('rejects a frame header truncated before the frame length', () async {
+      final truncatedFrame = Uint8List.fromList(
+        _validMp3Frame.sublist(0, _validMp3FrameLength - 1),
+      );
+      final adapter = RecordingAdapter((_) async => _audioBody(truncatedFrame));
+      final client = FishTtsClient(testDio(adapter));
+
+      await expectLater(
+        client.synthesize(
+          apiKey: '[密钥]',
+          model: FishTtsModel.s3Pro,
+          referenceId: 'voice-ref',
+          text: 'Hello.',
+        ),
+        _ttsFailure(TtsFailureKind.invalidResponse),
+      );
+      expect(adapter.requests, hasLength(1));
+    });
+
+    test('rejects an empty API key before the network', () async {
+      final adapter = RecordingAdapter((_) async => _audioBody(_validMp3Bytes));
+      final client = FishTtsClient(testDio(adapter));
+
+      await expectLater(
+        client.synthesize(
+          apiKey: '  ',
+          model: FishTtsModel.s3Pro,
+          referenceId: 'voice-ref',
+          text: 'Hello.',
+        ),
+        _ttsFailure(TtsFailureKind.notConfigured),
+      );
+      expect(adapter.requests, isEmpty);
     });
 
     test('rejects empty text and reference ID before the network', () async {

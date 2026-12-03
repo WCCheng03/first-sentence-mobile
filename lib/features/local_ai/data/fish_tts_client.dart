@@ -89,7 +89,7 @@ class FishTtsClient {
   }
 
   static bool _looksLikeMp3(Uint8List bytes) {
-    if (_hasMpegAudioFrameAt(bytes, 0)) {
+    if (_hasCompleteMpegAudioFrameAt(bytes, 0)) {
       return true;
     }
     if (bytes.length < 10 ||
@@ -103,26 +103,166 @@ class FishTtsClient {
         (bytes[6] << 21) | (bytes[7] << 14) | (bytes[8] << 7) | bytes[9];
     final hasFooter = (bytes[5] & 0x10) != 0;
     final frameOffset = 10 + tagSize + (hasFooter ? 10 : 0);
-    return _hasMpegAudioFrameAt(bytes, frameOffset);
+    return _hasCompleteMpegAudioFrameAt(bytes, frameOffset);
   }
 
-  static bool _hasMpegAudioFrameAt(Uint8List bytes, int offset) {
+  static bool _hasCompleteMpegAudioFrameAt(Uint8List bytes, int offset) {
+    final frameLength = _mpegAudioFrameLengthAt(bytes, offset);
+    return frameLength > 0 && offset + frameLength <= bytes.length;
+  }
+
+  static int _mpegAudioFrameLengthAt(Uint8List bytes, int offset) {
     if (offset < 0 || offset + 4 > bytes.length) {
-      return false;
+      return 0;
     }
     if (bytes[offset] != 0xff || (bytes[offset + 1] & 0xe0) != 0xe0) {
-      return false;
+      return 0;
     }
 
     final version = (bytes[offset + 1] >> 3) & 0x03;
     final layer = (bytes[offset + 1] >> 1) & 0x03;
     final bitrateIndex = (bytes[offset + 2] >> 4) & 0x0f;
     final sampleRateIndex = (bytes[offset + 2] >> 2) & 0x03;
-    return version != 0x01 &&
-        layer != 0x00 &&
-        bitrateIndex != 0x00 &&
-        bitrateIndex != 0x0f &&
-        sampleRateIndex != 0x03;
+    final padding = (bytes[offset + 2] >> 1) & 0x01;
+    if (version == 0x01 ||
+        layer == 0x00 ||
+        bitrateIndex == 0x00 ||
+        bitrateIndex == 0x0f ||
+        sampleRateIndex == 0x03) {
+      return 0;
+    }
+
+    final bitrateKbps = _bitrateKbps(
+      version: version,
+      layer: layer,
+      index: bitrateIndex,
+    );
+    final sampleRate = _sampleRate(version, sampleRateIndex);
+    if (bitrateKbps == 0 || sampleRate == 0) {
+      return 0;
+    }
+
+    if (layer == 0x03) {
+      return ((12 * bitrateKbps * 1000 ~/ sampleRate) + padding) * 4;
+    }
+    final coefficient = layer == 0x01 && version != 0x03 ? 72 : 144;
+    return (coefficient * bitrateKbps * 1000 ~/ sampleRate) + padding;
+  }
+
+  static int _bitrateKbps({
+    required int version,
+    required int layer,
+    required int index,
+  }) {
+    const mpeg1Layer1 = [
+      0,
+      32,
+      64,
+      96,
+      128,
+      160,
+      192,
+      224,
+      256,
+      288,
+      320,
+      352,
+      384,
+      416,
+      448,
+    ];
+    const mpeg1Layer2 = [
+      0,
+      32,
+      48,
+      56,
+      64,
+      80,
+      96,
+      112,
+      128,
+      160,
+      192,
+      224,
+      256,
+      320,
+      384,
+    ];
+    const mpeg1Layer3 = [
+      0,
+      32,
+      40,
+      48,
+      56,
+      64,
+      80,
+      96,
+      112,
+      128,
+      160,
+      192,
+      224,
+      256,
+      320,
+    ];
+    const mpeg2Layer1 = [
+      0,
+      32,
+      48,
+      56,
+      64,
+      80,
+      96,
+      112,
+      128,
+      144,
+      160,
+      176,
+      192,
+      224,
+      256,
+    ];
+    const mpeg2Layer23 = [
+      0,
+      8,
+      16,
+      24,
+      32,
+      40,
+      48,
+      56,
+      64,
+      80,
+      96,
+      112,
+      128,
+      144,
+      160,
+    ];
+
+    if (version == 0x03) {
+      return switch (layer) {
+        0x03 => mpeg1Layer1[index],
+        0x02 => mpeg1Layer2[index],
+        0x01 => mpeg1Layer3[index],
+        _ => 0,
+      };
+    }
+    return switch (layer) {
+      0x03 => mpeg2Layer1[index],
+      0x02 || 0x01 => mpeg2Layer23[index],
+      _ => 0,
+    };
+  }
+
+  static int _sampleRate(int version, int index) {
+    const mpeg1Rates = [44100, 48000, 32000];
+    return switch (version) {
+      0x03 => mpeg1Rates[index],
+      0x02 => mpeg1Rates[index] ~/ 2,
+      0x00 => mpeg1Rates[index] ~/ 4,
+      _ => 0,
+    };
   }
 
   static TtsException _failureForStatus(int statusCode) {
