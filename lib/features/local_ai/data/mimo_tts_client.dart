@@ -12,7 +12,6 @@ class MimoTtsRequestBuilder {
 
   Map<String, dynamic> build({
     required VoiceSnapshot voice,
-    required String directorPrompt,
     required String text,
     String? cloneSampleBase64,
   }) {
@@ -22,7 +21,7 @@ class MimoTtsRequestBuilder {
 
     final messages = <Map<String, String>>[];
     final audio = <String, Object>{'format': 'mp3'};
-    final director = directorPrompt.trim();
+    final audioDirection = voice.style.instruction;
     final String model;
 
     switch (voice.sourceKind) {
@@ -32,10 +31,10 @@ class MimoTtsRequestBuilder {
           throw _invalid('预设音色标识无效');
         }
         model = 'mimo-v2.5-tts';
-        _addDirectedStyleMessage(
+        _addAudioDirectionMessage(
           messages,
-          directorPrompt: director,
           style: voice.style,
+          audioDirection: audioDirection,
         );
         audio['voice'] = presetVoiceId;
       case VoiceSourceKind.design:
@@ -49,12 +48,7 @@ class MimoTtsRequestBuilder {
         // that text without rewriting it.
         audio['optimize_text_preview'] = false;
         final content = StringBuffer('【音色】$designPrompt');
-        if (director.isNotEmpty) {
-          content
-            ..write('\n【角色与表演】\n')
-            ..write(director);
-        }
-        content.write('\n朗读要求：${voice.style.instruction}');
+        content.write('\n朗读要求：$audioDirection');
         messages.add({'role': 'user', 'content': content.toString()});
       case VoiceSourceKind.clone:
         final sample = cloneSampleBase64?.trim();
@@ -65,10 +59,10 @@ class MimoTtsRequestBuilder {
           throw _invalid('音色克隆样本无效');
         }
         model = 'mimo-v2.5-tts-voiceclone';
-        _addDirectedStyleMessage(
+        _addAudioDirectionMessage(
           messages,
-          directorPrompt: director,
           style: voice.style,
+          audioDirection: audioDirection,
         );
         audio['voice'] = 'data:${_cloneMimeType(sample)};base64,$sample';
     }
@@ -77,19 +71,15 @@ class MimoTtsRequestBuilder {
     return {'model': model, 'messages': messages, 'audio': audio};
   }
 
-  void _addDirectedStyleMessage(
+  void _addAudioDirectionMessage(
     List<Map<String, String>> messages, {
-    required String directorPrompt,
     required VoiceStyle style,
+    required String audioDirection,
   }) {
-    final parts = <String>[
-      if (directorPrompt.isNotEmpty) directorPrompt,
-      if (style.hasCustomization) style.instruction,
-    ];
-    if (parts.isEmpty) {
+    if (!style.hasCustomization) {
       return;
     }
-    messages.add({'role': 'user', 'content': parts.join('\n')});
+    messages.add({'role': 'user', 'content': audioDirection});
   }
 
   static String _cloneMimeType(String sample) {
@@ -127,7 +117,6 @@ abstract interface class MimoTtsSynthesizer {
     required String apiKey,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   });
@@ -147,14 +136,12 @@ class MimoTtsClient implements MimoTtsSynthesizer {
     required String apiKey,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) async {
     try {
       final body = _requestBuilder.build(
         voice: voice,
-        directorPrompt: directorPrompt,
         text: text,
         cloneSampleBase64: cloneSampleBase64,
       );

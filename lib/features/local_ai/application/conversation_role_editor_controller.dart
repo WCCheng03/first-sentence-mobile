@@ -451,7 +451,6 @@ class ConversationRoleEditorController
         context: const TtsExecutionContext.mimo(),
         voice: voice,
         text: previewSampleText,
-        directorPrompt: '',
         cloneSampleBase64: cloneSampleBase64,
       );
       if (_disposed || generation != _generation) {

@@ -32,29 +32,26 @@ String _repeat(String value, int count) => List.filled(count, value).join();
 
 void main() {
   group('MimoTtsRequestBuilder', () {
-    test('preset request sends the director prompt before legacy style', () {
+    test('preset request uses only voice audioDirection', () {
       final body = MimoTtsRequestBuilder().build(
         voice: const VoiceSnapshot(
-          profileName: 'Mia',
+          profileName: '独立书店老板',
           sourceKind: VoiceSourceKind.presetCopy,
           presetVoiceId: 'Mia',
           style: _style,
         ),
-        directorPrompt: '【表演】克制，停半拍',
         text: '[低声]Hello there.',
       );
+      final serialized = jsonEncode(body);
 
       expect(body.keys.toSet(), {'model', 'messages', 'audio'});
       expect(body['model'], 'mimo-v2.5-tts');
       expect(body['audio'], {'voice': 'Mia', 'format': 'mp3'});
       expect(body['messages'][0]['role'], 'user');
       final userContent = body['messages'][0]['content'] as String;
-      expect(userContent, contains('【表演】克制，停半拍'));
+      expect(userContent, contains('句尾自然一些'));
       expect(userContent, contains('温和耐心'));
-      expect(
-        userContent.indexOf('【表演】'),
-        lessThan(userContent.indexOf('温和耐心')),
-      );
+      expect(serialized, isNot(contains('独立书店老板')));
       expect(body['messages'].last, {
         'role': 'assistant',
         'content': '[低声]Hello there.',
@@ -63,24 +60,24 @@ void main() {
       expect(body.toString(), isNot(contains('modalities')));
     });
 
-    test('preset request sends a director prompt without legacy style', () {
+    test('preset request sends custom voice direction', () {
       final body = MimoTtsRequestBuilder().build(
         voice: const VoiceSnapshot(
           profileName: 'Mia',
           sourceKind: VoiceSourceKind.presetCopy,
           presetVoiceId: 'Mia',
+          style: VoiceStyle(customInstruction: '句尾放轻'),
         ),
-        directorPrompt: '【角色】Mia\n【表演】克制，停半拍',
         text: '[低声]Hello.',
       );
 
       expect(body['messages'], [
-        {'role': 'user', 'content': '【角色】Mia\n【表演】克制，停半拍'},
+        {'role': 'user', 'content': '请自然、清晰地朗读。句尾放轻'},
         {'role': 'assistant', 'content': '[低声]Hello.'},
       ]);
     });
 
-    test('preset keeps legacy style when the director prompt is empty', () {
+    test('preset request includes structured voice style', () {
       final body = MimoTtsRequestBuilder().build(
         voice: const VoiceSnapshot(
           profileName: 'Mia',
@@ -88,25 +85,24 @@ void main() {
           presetVoiceId: 'Mia',
           style: _style,
         ),
-        directorPrompt: ' ',
         text: 'Hello.',
       );
 
       expect(body['messages'][0]['role'], 'user');
       final userContent = body['messages'][0]['content'] as String;
       expect(userContent, contains('温和耐心'));
-      expect(userContent, isNot(contains('【角色与表演】')));
+      expect(userContent, contains('标准美式英语'));
+      expect(userContent, contains('句尾自然一些'));
       expect(body['messages'].last, {'role': 'assistant', 'content': 'Hello.'});
     });
 
-    test('preset omits the user message when prompt and style are empty', () {
+    test('preset omits the user message when voice style is empty', () {
       final body = MimoTtsRequestBuilder().build(
         voice: const VoiceSnapshot(
           profileName: 'Mia',
           sourceKind: VoiceSourceKind.presetCopy,
           presetVoiceId: 'Mia',
         ),
-        directorPrompt: ' \n ',
         text: 'Hello.',
       );
 
@@ -115,7 +111,7 @@ void main() {
       ]);
     });
 
-    test('design request combines description, director prompt and style', () {
+    test('design request combines description and voice audioDirection', () {
       final body = MimoTtsRequestBuilder().build(
         voice: const VoiceSnapshot(
           profileName: '课堂',
@@ -123,7 +119,6 @@ void main() {
           designPrompt: '年轻、清晰、像老师',
           style: _style,
         ),
-        directorPrompt: '【角色】Mia\n\n【表演】克制，停半拍',
         text: 'Open your books.',
       );
 
@@ -132,34 +127,31 @@ void main() {
       expect(body['messages'][0]['role'], 'user');
       final userContent = body['messages'][0]['content'] as String;
       expect(userContent, startsWith('【音色】年轻、清晰、像老师'));
-      expect(userContent, contains('【角色与表演】'));
-      expect(userContent, contains('【角色】Mia'));
-      expect(userContent, contains('【表演】克制，停半拍'));
       expect(userContent, contains('朗读要求：'));
       expect(userContent, contains('温和耐心'));
+      expect(userContent, contains('句尾自然一些'));
       expect(body['messages'].last, {
         'role': 'assistant',
         'content': 'Open your books.',
       });
     });
 
-    test('design omits an empty role section', () {
+    test('design request includes default audioDirection', () {
       final body = MimoTtsRequestBuilder().build(
         voice: const VoiceSnapshot(
           profileName: '课堂',
           sourceKind: VoiceSourceKind.design,
           designPrompt: '年轻、清晰、像老师',
         ),
-        directorPrompt: '',
         text: 'Open your books.',
       );
 
       final userContent = body['messages'][0]['content'] as String;
       expect(userContent, startsWith('【音色】年轻、清晰、像老师'));
-      expect(userContent, isNot(contains('【角色与表演】')));
+      expect(userContent, contains('朗读要求：请自然、清晰地朗读。'));
     });
 
-    test('clone request sends the director prompt before legacy style', () {
+    test('clone request sends only voice audioDirection', () {
       final body = MimoTtsRequestBuilder().build(
         voice: const VoiceSnapshot(
           profileName: '我的声音',
@@ -168,7 +160,6 @@ void main() {
           sampleSha256: 'hash',
           style: _style,
         ),
-        directorPrompt: '【角色】我的声音\n【表演】轻一点',
         cloneSampleBase64: 'QUJD',
         text: 'Hello.',
       );
@@ -180,13 +171,8 @@ void main() {
       });
       expect(body['messages'][0]['role'], 'user');
       final userContent = body['messages'][0]['content'] as String;
-      expect(userContent, contains('【角色】我的声音'));
-      expect(userContent, contains('【表演】轻一点'));
       expect(userContent, contains('温和耐心'));
-      expect(
-        userContent.indexOf('【表演】轻一点'),
-        lessThan(userContent.indexOf('温和耐心')),
-      );
+      expect(userContent, contains('句尾自然一些'));
       expect(body['messages'].last, {'role': 'assistant', 'content': 'Hello.'});
     });
 
@@ -201,7 +187,6 @@ void main() {
       ]);
       final body = MimoTtsRequestBuilder().build(
         voice: VoiceSnapshot.forTest(sourceKind: VoiceSourceKind.clone),
-        directorPrompt: '',
         cloneSampleBase64: wavHeader,
         text: 'Hello.',
       );
@@ -219,22 +204,17 @@ void main() {
       );
 
       expect(
-        () => builder.build(voice: cloneVoice, directorPrompt: '', text: 'Hi'),
+        () => builder.build(voice: cloneVoice, text: 'Hi'),
+        throwsA(isA<MimoException>()),
+      );
+      expect(
+        () =>
+            builder.build(voice: cloneVoice, text: 'Hi', cloneSampleBase64: ''),
         throwsA(isA<MimoException>()),
       );
       expect(
         () => builder.build(
           voice: cloneVoice,
-          directorPrompt: '',
-          text: 'Hi',
-          cloneSampleBase64: '',
-        ),
-        throwsA(isA<MimoException>()),
-      );
-      expect(
-        () => builder.build(
-          voice: cloneVoice,
-          directorPrompt: '',
           text: 'Hi',
           cloneSampleBase64: _repeat('A', 10 * 1024 * 1024 + 1),
         ),
@@ -261,10 +241,9 @@ void main() {
           profileName: 'Mia',
           sourceKind: VoiceSourceKind.presetCopy,
           presetVoiceId: 'Mia',
-          style: VoiceStyle(),
+          style: VoiceStyle(customInstruction: '句尾放轻'),
         ),
         text: 'Hi',
-        directorPrompt: '【表演】克制，停半拍',
       );
 
       expect(bytes, [1, 2, 3]);
@@ -276,7 +255,7 @@ void main() {
       expect(adapter.lastOptions.data, {
         'model': 'mimo-v2.5-tts',
         'messages': [
-          {'role': 'user', 'content': '【表演】克制，停半拍'},
+          {'role': 'user', 'content': '请自然、清晰地朗读。句尾放轻'},
           {'role': 'assistant', 'content': 'Hi'},
         ],
         'audio': {'voice': 'Mia', 'format': 'mp3'},
@@ -293,7 +272,6 @@ void main() {
           apiKey: 'k',
           voice: VoiceSnapshot.forTest(),
           text: 'Hi',
-          directorPrompt: '',
         ),
         throwsA(
           isA<MimoException>().having(
@@ -326,7 +304,6 @@ void main() {
               apiKey: 'k',
               voice: VoiceSnapshot.forTest(),
               text: 'Hi',
-              directorPrompt: '',
             ),
             throwsA(
               isA<MimoException>().having(
@@ -365,7 +342,6 @@ void main() {
             apiKey: 'secret',
             voice: VoiceSnapshot.forTest(),
             text: 'Hi',
-            directorPrompt: '',
           ),
           throwsA(
             isA<MimoException>().having(
@@ -396,7 +372,6 @@ void main() {
             style: VoiceStyle(),
           ),
           text: 'Hi',
-          directorPrompt: '',
           cloneSampleBase64: 'c2FtcGxlLXNlY3JldA==',
         ),
         throwsA(
@@ -423,7 +398,6 @@ void main() {
           apiKey: 'k',
           voice: VoiceSnapshot.forTest(sourceKind: VoiceSourceKind.clone),
           text: 'Hi',
-          directorPrompt: '',
           cloneSampleBase64: _repeat('A', 10 * 1024 * 1024 + 1),
         ),
         throwsA(isA<MimoException>()),
@@ -442,7 +416,6 @@ void main() {
         apiKey: 'k',
         voice: VoiceSnapshot.forTest(),
         text: 'Hi',
-        directorPrompt: '',
         cancelToken: cancelToken,
       );
 

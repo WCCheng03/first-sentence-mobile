@@ -356,9 +356,6 @@ class LocalChatSpeechCoordinator {
           isMimo &&
           synthesisVoice.sourceKind == VoiceSourceKind.design &&
           (anchor == null || anchor.isEmpty);
-      final directorPrompt = isMimo
-          ? current.roleSnapshot?.directorPrompt ?? ''
-          : '';
       final String path;
       if (needsDesignAnchor) {
         final result = await audioService.synthesizeDesignAndStore(
@@ -368,7 +365,6 @@ class LocalChatSpeechCoordinator {
           messageId: segment.messageId,
           seq: segment.seq,
           text: segment.text,
-          directorPrompt: directorPrompt,
           cancelToken: cancelToken(),
         );
         path = result.path;
@@ -393,7 +389,6 @@ class LocalChatSpeechCoordinator {
           messageId: segment.messageId,
           seq: segment.seq,
           text: segment.text,
-          directorPrompt: directorPrompt,
           cancelToken: cancelToken(),
         );
       }

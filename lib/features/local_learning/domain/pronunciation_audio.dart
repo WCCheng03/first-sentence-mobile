@@ -8,6 +8,9 @@ import 'canonical_words.dart';
 const String pronunciationCacheFormat = 'langrage.word-pronunciation.v1';
 const String pronunciationModelId = 'mimo-v2.5-tts';
 const String pronunciationDirectorPrompt = '请清晰、自然地朗读这个单词，不要添加解释、例句或额外内容。';
+const VoiceStyle pronunciationVoiceStyle = VoiceStyle(
+  customInstruction: pronunciationDirectorPrompt,
+);
 
 const String _pronunciationInstructionVersion = '1';
 const String _pronunciationMimeType = 'audio/mpeg';
@@ -30,9 +33,8 @@ String pronunciationVoiceFingerprint({required String voiceId}) {
   return _sha256Json({
     'voiceSourceKind': VoiceSourceKind.presetCopy.name,
     'voiceId': voiceId,
-    'style': const VoiceStyle().toJson(),
+    'style': pronunciationVoiceStyle.toJson(),
     'instructionVersion': _pronunciationInstructionVersion,
-    'directorPrompt': pronunciationDirectorPrompt,
     'model': pronunciationModelId,
   });
 }

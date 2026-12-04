@@ -5,11 +5,9 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/application/audio_pipeline.dart';
-import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
@@ -264,7 +262,6 @@ void main() {
       messageId: 'm',
       seq: 1,
       text: 'Hi',
-      directorPrompt: '',
     );
 
     expect(tts.calls, 3);
@@ -276,8 +273,13 @@ void main() {
     expect(await fixture.files.readRelative(path), [1, 2, 3]);
   });
 
-  test('director prompt reaches TTS unchanged', () async {
-    const directorPrompt = '【角色】\nMia\n\n【表演】克制，停半拍';
+  test('TTS receives the snapshotted voice direction', () async {
+    const voice = VoiceSnapshot(
+      profileName: 'Mia',
+      sourceKind: VoiceSourceKind.presetCopy,
+      presetVoiceId: 'Mia',
+      style: VoiceStyle(customInstruction: '句尾放轻'),
+    );
     final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([4]),
     ]);
@@ -286,17 +288,17 @@ void main() {
         .service(tts, delay: (_) async {})
         .synthesizeAndStore(
           context: const TtsExecutionContext.mimo(),
-          voice: VoiceSnapshot.forTest(),
+          voice: voice,
           sessionId: 's',
           messageId: 'm',
           seq: 1,
           text: 'Hi',
-          directorPrompt: directorPrompt,
         );
 
-    expect(tts.directorPrompts, [directorPrompt]);
+    expect(tts.voices, [same(voice)]);
     expect(tts.texts, ['Hi']);
     expect(tts.contexts.single.provider, TtsProviderKind.mimo);
+    expect(tts.voices.single.style.instruction, contains('句尾放轻'));
   });
 
   test('network errors are retryable', () async {
@@ -313,7 +315,6 @@ void main() {
       messageId: 'm',
       seq: 1,
       text: 'Hi',
-      directorPrompt: '',
     );
 
     expect(tts.calls, 2);
@@ -336,7 +337,6 @@ void main() {
             messageId: 'm',
             seq: 1,
             text: 'Hi',
-            directorPrompt: '',
           ),
       throwsA(isA<TtsException>()),
     );
@@ -357,7 +357,6 @@ void main() {
             messageId: 'm',
             seq: 1,
             text: 'Hi',
-            directorPrompt: '',
           ),
       throwsA(isA<TtsException>()),
     );
@@ -376,7 +375,6 @@ void main() {
             messageId: 'm',
             seq: 1,
             text: 'Hi',
-            directorPrompt: '',
           ),
       throwsA(isA<TtsException>()),
     );
@@ -403,7 +401,6 @@ void main() {
               messageId: 'm',
               seq: 1,
               text: 'Hi',
-              directorPrompt: '',
             );
         fail('expected empty audio to fail for ${context.provider.name}');
       } on TtsException catch (error) {
@@ -434,7 +431,6 @@ void main() {
         messageId: 'm',
         seq: 1,
         text: '[低声]Hello.',
-        directorPrompt: '',
       );
 
       expect(tts.calls, 2);
@@ -462,7 +458,6 @@ void main() {
               messageId: 'm',
               seq: 1,
               text: '[低声]Hello.',
-              directorPrompt: '',
               cancelToken: token,
             ),
         throwsA(isA<TtsException>()),
@@ -497,7 +492,6 @@ void main() {
       messageId: 'm',
       seq: 2,
       text: 'Clone',
-      directorPrompt: '',
       cancelToken: token,
     );
 
@@ -505,21 +499,11 @@ void main() {
     expect(tts.cancelTokens.single, same(token));
   });
 
-  test('segment audio service provider is bound to one space', () async {
+  test('segment audio service is bound to one space', () async {
     final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList([5]),
     ]);
-    final container = ProviderContainer(
-      overrides: [
-        ttsGatewayProvider.overrideWith((ref, space) => tts),
-        voiceAssetRepositoryProvider.overrideWithValue(fixture.assets),
-        localAiFileStoreProvider.overrideWithValue(fixture.files),
-      ],
-    );
-    addTearDown(container.dispose);
-    final service = container.read(
-      segmentAudioServiceProvider(SpaceId.forUser(4)),
-    );
+    final service = fixture.service(tts, space: SpaceId.forUser(4));
 
     final path = await service.synthesizeAndStore(
       context: const TtsExecutionContext.mimo(),
@@ -528,7 +512,6 @@ void main() {
       messageId: 'm',
       seq: 1,
       text: 'Hi',
-      directorPrompt: '',
     );
 
     expect(path, 'spaces/user_4/sessions/s/audio/m/000001.mp3');

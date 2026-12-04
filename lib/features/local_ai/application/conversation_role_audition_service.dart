@@ -85,7 +85,6 @@ class ConversationRoleAuditionService {
       final audioBytes = await _synthesize(
         voice: voice,
         text: speechText,
-        directorPrompt: role.directorPrompt,
         cloneSampleBase64: resolvedCloneSample,
         cancelToken: cancelToken,
       );
@@ -99,7 +98,6 @@ class ConversationRoleAuditionService {
       final audioBytes = await _synthesize(
         voice: voice,
         text: speechSegment.speechText,
-        directorPrompt: role.directorPrompt,
         cloneSampleBase64: resolvedCloneSample,
         cancelToken: cancelToken,
       );
@@ -139,7 +137,6 @@ class ConversationRoleAuditionService {
   Future<Uint8List> _synthesize({
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     required String? cloneSampleBase64,
     required CancelToken? cancelToken,
   }) async {
@@ -148,7 +145,6 @@ class ConversationRoleAuditionService {
       return await _requestAudio(
         voice: voice,
         text: text,
-        directorPrompt: directorPrompt,
         cloneSampleBase64: cloneSampleBase64,
         cancelToken: cancelToken,
       );
@@ -161,7 +157,6 @@ class ConversationRoleAuditionService {
       return _requestAudio(
         voice: voice,
         text: taglessText,
-        directorPrompt: directorPrompt,
         cloneSampleBase64: cloneSampleBase64,
         cancelToken: cancelToken,
       );
@@ -171,7 +166,6 @@ class ConversationRoleAuditionService {
   Future<Uint8List> _requestAudio({
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     required String? cloneSampleBase64,
     required CancelToken? cancelToken,
   }) async {
@@ -179,7 +173,6 @@ class ConversationRoleAuditionService {
       context: const TtsExecutionContext.mimo(),
       voice: voice,
       text: text,
-      directorPrompt: directorPrompt,
       cloneSampleBase64: cloneSampleBase64,
       cancelToken: cancelToken,
     );

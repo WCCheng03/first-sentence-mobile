@@ -257,7 +257,7 @@ class MimoWordPronouncer implements WordPronouncer {
       profileName: '单词发音',
       sourceKind: VoiceSourceKind.presetCopy,
       presetVoiceId: voiceId,
-      style: const VoiceStyle(),
+      style: pronunciationVoiceStyle,
     );
     var retries = 0;
     while (true) {
@@ -266,7 +266,6 @@ class MimoWordPronouncer implements WordPronouncer {
           context: const TtsExecutionContext.mimo(),
           voice: voice,
           text: text,
-          directorPrompt: pronunciationDirectorPrompt,
         );
         if (bytes.isEmpty) {
           throw const TtsException(TtsFailureKind.invalidResponse);

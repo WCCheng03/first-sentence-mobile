@@ -73,7 +73,6 @@ class _FakeTts implements TtsSynthesizer {
     required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) async {

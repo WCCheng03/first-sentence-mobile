@@ -19,7 +19,6 @@ abstract interface class TtsSynthesizer {
     required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   });
@@ -62,7 +61,6 @@ class TtsGateway implements TtsSynthesizer {
     required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) {
@@ -70,7 +68,6 @@ class TtsGateway implements TtsSynthesizer {
       TtsProviderKind.mimo => _synthesizeMimo(
         voice: voice,
         text: text,
-        directorPrompt: directorPrompt,
         cloneSampleBase64: cloneSampleBase64,
         cancelToken: cancelToken,
       ),
@@ -85,7 +82,6 @@ class TtsGateway implements TtsSynthesizer {
   Future<Uint8List> _synthesizeMimo({
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) async {
@@ -104,7 +100,6 @@ class TtsGateway implements TtsSynthesizer {
         apiKey: apiKey,
         voice: voice,
         text: text,
-        directorPrompt: directorPrompt,
         cloneSampleBase64: cloneSampleBase64,
         cancelToken: cancelToken,
       );

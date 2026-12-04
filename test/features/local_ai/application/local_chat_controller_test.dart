@@ -309,6 +309,7 @@ final class _ChatFixture {
       mode: LocalChatMode.general,
       ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
+      voice: VoiceSnapshot.forTest(),
       autoPlay: true,
     );
     return _ChatFixture(
@@ -357,6 +358,7 @@ void main() {
       mode: LocalChatMode.structured,
       ttsContext: const TtsExecutionContext.mimo(),
       role: await fixture.defaultRoleResolution(space),
+      voice: VoiceSnapshot.forTest(),
       languageName: '英语',
       level: 'B1',
       topic: '点咖啡',
@@ -434,9 +436,6 @@ void main() {
           performance: '自然、松弛，句尾轻。',
           languagePractice: '用目标语言聊天。',
         ),
-        sourceKind: VoiceSourceKind.design,
-        designPrompt: '二十岁出头，音色自然松弛，像刚下课的年轻人。',
-        style: VoiceStyle(),
       ),
     );
     final resolution = await fixture.roles.resolveRole(space, role.id);
@@ -445,6 +444,11 @@ void main() {
       mode: LocalChatMode.general,
       ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
+      voice: const VoiceSnapshot(
+        profileName: 'Mia 的设计音色',
+        sourceKind: VoiceSourceKind.design,
+        designPrompt: '二十岁出头，音色自然松弛，像刚下课的年轻人。',
+      ),
       autoPlay: true,
     );
   }
@@ -458,6 +462,7 @@ void main() {
         model: FishTtsModel.s3Pro,
         referenceId: 'fish-reference',
       ),
+      role: await fixture.defaultRoleResolution(space),
       autoPlay: true,
     );
     return LocalSession(
@@ -652,10 +657,7 @@ void main() {
     await _waitUntil(() => llm.hasPendingReply);
     llm.complete('你好。');
     await _waitUntil(() => tts.calls == 1);
-    expect(
-      tts.directorPrompts.single,
-      fixture.session.roleSnapshot!.directorPrompt,
-    );
+    expect(tts.voices.single.style.instruction, isNotEmpty);
     expect(controller.state.messages.last.text, isEmpty);
 
     speech.complete(Uint8List.fromList([1]));
@@ -695,7 +697,6 @@ void main() {
 
       expect(tts.contexts.single.provider, TtsProviderKind.fish);
       expect(tts.contexts.single.fishReferenceId, 'fish-reference');
-      expect(tts.directorPrompts.single, isEmpty);
       expect(tts.cloneSamples.single, isNull);
     },
   );
@@ -1358,7 +1359,6 @@ void main() {
 
       expect(controller.state.messages.last.text, 'Hello.');
       expect(tts.texts, ['[低声]Hello.']);
-      expect(tts.directorPrompts, ['']);
       expect(output.paths, hasLength(1));
     },
   );
@@ -2329,6 +2329,7 @@ void main() {
       mode: LocalChatMode.structured,
       ttsContext: const TtsExecutionContext.mimo(),
       role: await fixture.defaultRoleResolution(space),
+      voice: VoiceSnapshot.forTest(),
       topic: 'Guest topic',
       autoPlay: true,
     );

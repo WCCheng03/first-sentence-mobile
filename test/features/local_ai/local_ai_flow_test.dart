@@ -192,7 +192,6 @@ final class _RecordingGuardTts implements TtsSynthesizer {
     required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) {
@@ -203,7 +202,6 @@ final class _RecordingGuardTts implements TtsSynthesizer {
       context: context,
       voice: voice,
       text: text,
-      directorPrompt: directorPrompt,
       cloneSampleBase64: cloneSampleBase64,
       cancelToken: cancelToken,
     );

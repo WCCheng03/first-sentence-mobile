@@ -60,7 +60,10 @@ void main() {
     expect(await fixture.files.exists(record.relativePath), isTrue);
     expect(fixture.tts.lastVoice!.presetVoiceId, 'Mia');
     expect(fixture.tts.lastText, 'study');
-    expect(fixture.tts.lastDirectorPrompt, pronunciationDirectorPrompt);
+    expect(
+      fixture.tts.lastVoice!.style.instruction,
+      contains(pronunciationDirectorPrompt),
+    );
   });
 
   test('superseded request does not play but keeps cache', () async {
@@ -342,14 +345,12 @@ class _FakeTts implements TtsSynthesizer {
   final List<TtsExecutionContext> contexts = [];
   String? lastText;
   VoiceSnapshot? lastVoice;
-  String? lastDirectorPrompt;
 
   @override
   Future<Uint8List> synthesize({
     required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) async {
@@ -357,7 +358,6 @@ class _FakeTts implements TtsSynthesizer {
     contexts.add(context);
     lastText = text;
     lastVoice = voice;
-    lastDirectorPrompt = directorPrompt;
     if (gateFirst && calls == 1) {
       await _gate.future;
     }

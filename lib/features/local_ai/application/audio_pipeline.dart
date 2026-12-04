@@ -370,7 +370,6 @@ class SegmentAudioService {
     required String messageId,
     required int seq,
     required String text,
-    required String directorPrompt,
     required TtsExecutionContext context,
     CancelToken? cancelToken,
   }) async {
@@ -378,7 +377,6 @@ class SegmentAudioService {
       context: context,
       voice: voice,
       text: text,
-      directorPrompt: directorPrompt,
       cancelToken: cancelToken,
     );
     return _files.writeAudioSegment(
@@ -399,7 +397,6 @@ class SegmentAudioService {
     required String messageId,
     required int seq,
     required String text,
-    required String directorPrompt,
     required TtsExecutionContext context,
     CancelToken? cancelToken,
   }) async {
@@ -407,7 +404,6 @@ class SegmentAudioService {
       context: context,
       voice: voice,
       text: text,
-      directorPrompt: directorPrompt,
       cancelToken: cancelToken,
     );
     final path = await _files.writeAudioSegment(
@@ -441,7 +437,6 @@ class SegmentAudioService {
     required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     CancelToken? cancelToken,
   }) async {
     String? cloneSampleBase64;
@@ -474,7 +469,6 @@ class SegmentAudioService {
           context: context,
           voice: voice,
           text: requestText,
-          directorPrompt: directorPrompt,
           cloneSampleBase64: cloneSampleBase64,
           cancelToken: cancelToken,
         );

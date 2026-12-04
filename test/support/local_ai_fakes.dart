@@ -78,7 +78,6 @@ class FakeTtsSynthesizer implements MimoTtsSynthesizer {
   int peak = 0;
   final List<String> texts = [];
   final List<VoiceSnapshot> voices = [];
-  final List<String> directorPrompts = [];
   final List<String?> cloneSamples = [];
   final List<CancelToken?> cancelTokens = [];
 
@@ -87,7 +86,6 @@ class FakeTtsSynthesizer implements MimoTtsSynthesizer {
     required String apiKey,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) async {
@@ -95,7 +93,6 @@ class FakeTtsSynthesizer implements MimoTtsSynthesizer {
     calls++;
     texts.add(text);
     voices.add(voice);
-    directorPrompts.add(directorPrompt);
     cloneSamples.add(cloneSampleBase64);
     cancelTokens.add(cancelToken);
     active++;
@@ -135,7 +132,6 @@ class FakeGatewayTtsSynthesizer implements gateway.TtsSynthesizer {
   final List<TtsExecutionContext> contexts = [];
   final List<String> texts = [];
   final List<VoiceSnapshot> voices = [];
-  final List<String> directorPrompts = [];
   final List<String?> cloneSamples = [];
   final List<CancelToken?> cancelTokens = [];
 
@@ -144,7 +140,6 @@ class FakeGatewayTtsSynthesizer implements gateway.TtsSynthesizer {
     required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) async {
@@ -153,7 +148,6 @@ class FakeGatewayTtsSynthesizer implements gateway.TtsSynthesizer {
     contexts.add(context);
     texts.add(text);
     voices.add(voice);
-    directorPrompts.add(directorPrompt);
     cloneSamples.add(cloneSampleBase64);
     cancelTokens.add(cancelToken);
     active++;

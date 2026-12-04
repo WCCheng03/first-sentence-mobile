@@ -47,7 +47,6 @@ final class _TtsCall {
     required this.context,
     required this.voice,
     required this.text,
-    required this.directorPrompt,
     required this.cloneSampleBase64,
     required this.cancelToken,
   });
@@ -55,7 +54,6 @@ final class _TtsCall {
   final TtsExecutionContext context;
   final VoiceSnapshot voice;
   final String text;
-  final String directorPrompt;
   final String? cloneSampleBase64;
   final CancelToken? cancelToken;
 }
@@ -71,7 +69,6 @@ final class _RecordingTts implements TtsSynthesizer {
     required TtsExecutionContext context,
     required VoiceSnapshot voice,
     required String text,
-    required String directorPrompt,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
   }) async {
@@ -80,7 +77,6 @@ final class _RecordingTts implements TtsSynthesizer {
         context: context,
         voice: voice,
         text: text,
-        directorPrompt: directorPrompt,
         cloneSampleBase64: cloneSampleBase64,
         cancelToken: cancelToken,
       ),
@@ -198,11 +194,9 @@ void main() {
       expect(tts.calls[0].context.provider, TtsProviderKind.mimo);
       expect(tts.calls[0].voice, same(_voice));
       expect(tts.calls[0].text, '[低声]Oof.');
-      expect(tts.calls[0].directorPrompt, _role.directorPrompt);
       expect(tts.calls[0].cancelToken, same(cancelToken));
       expect(tts.calls[1].text, '[轻笑]Tell me more.');
       expect(tts.calls[1].context.provider, TtsProviderKind.mimo);
-      expect(tts.calls[1].directorPrompt, _role.directorPrompt);
       expect(tts.calls[1].cancelToken, same(cancelToken));
 
       expect(await fixture.db.select(fixture.db.chatSessions).get(), isEmpty);
@@ -333,7 +327,6 @@ void main() {
     expect(tts.calls, hasLength(1));
     expect(tts.calls.single.cloneSampleBase64, base64Encode(sample));
     expect(tts.calls.single.voice, same(cloneVoice));
-    expect(tts.calls.single.directorPrompt, _role.directorPrompt);
   });
 
   test('unsaved clone bytes can be auditioned without a saved asset', () async {

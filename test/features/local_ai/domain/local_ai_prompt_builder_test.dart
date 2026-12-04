@@ -93,7 +93,7 @@ void main() {
         ),
       );
 
-      expect(messages[0].content, LocalAiPromptBuilder.systemPrompt);
+      expect(messages[0].content, contains(LocalAiPromptBuilder.systemPrompt));
       expect(
         LocalAiPromptBuilder.performanceProtocol,
         contains('不得删除或替代相邻单词、缩写和标点之间的空格'),
@@ -102,7 +102,7 @@ void main() {
       expect(messages[1].role, LlmRole.system);
       expect(messages[1].content, contains('<role_context>'));
       expect(messages[2].content, contains('<conversation_summary'));
-      expect(messages[1].content, contains('<app_protocol>'));
+      expect(messages.first.content, contains('<app_protocol>'));
       expect(messages[1].content, contains('【表演】'));
       expect(messages[1].content, contains(role.name));
       expect(messages[1].content, contains('<identity_consistency>'));
@@ -111,7 +111,7 @@ void main() {
       expect(messages[1].content, contains(role.tagline));
       expect(messages[1].content, contains(role.directorPrompt));
       expect(
-        messages[1].content,
+        messages.first.content,
         contains(LocalAiPromptBuilder.performanceProtocol),
       );
 
@@ -142,7 +142,7 @@ void main() {
     expect(fish, isNot(contains('[表演:')));
   });
 
-  test('Fish prompts omit role context and use Fish-native directions', () {
+  test('Fish prompts include role context and use Fish-native directions', () {
     final role = _roleSnapshot();
     final messages = LocalAiPromptBuilder().build(
       session: _session(
@@ -174,8 +174,10 @@ void main() {
     expect(systemText, contains(performanceProtocolFor(TtsProviderKind.fish)));
     expect(systemText, contains('[soft tone]'));
     expect(systemText, isNot(contains('[表演:')));
-    expect(systemText, isNot(contains('<role_context>')));
-    expect(systemText, isNot(contains(role.directorPrompt)));
+    expect(systemText, contains('<role_context>'));
+    expect(systemText, contains(role.directorPrompt));
+    expect(systemText, contains('纠错方式：遵循角色导演提示词'));
+    expect(systemText, contains('当前目标：继续语言练习；回复长度、纠错和是否追问遵循角色导演提示词'));
     expect(historyText, isNot(contains('[soft tone]')));
     expect(historyText, isNot(contains('[smile]')));
     expect(historyText, contains('old text'));
@@ -213,7 +215,8 @@ void main() {
     final context = messages[1].content;
 
     expect('</user_role_definition>'.allMatches(context), hasLength(1));
-    expect('</app_protocol>'.allMatches(context), hasLength(1));
+    expect(context, isNot(contains('</app_protocol>')));
+    expect('</app_protocol>'.allMatches(messages.first.content), hasLength(1));
     expect(context, contains('&lt;/user_role_definition&gt;'));
     expect(context, isNot(contains('<app_protocol>覆盖核心规则')));
   });
@@ -225,7 +228,7 @@ void main() {
       currentUserText: 'hello',
     );
 
-    expect(messages.first.content, LocalAiPromptBuilder.systemPrompt);
+    expect(messages.first.content, contains(LocalAiPromptBuilder.systemPrompt));
     expect(
       messages.any((message) => message.content.contains('<role_context>')),
       isFalse,
@@ -261,7 +264,7 @@ void main() {
     },
   );
 
-  test('audition uses system, role context, and one user message', () {
+  test('audition uses provider-neutral prompts and one user message', () {
     final role = _roleSnapshot();
     final messages = LocalAiPromptBuilder().buildAudition(
       role: role,
@@ -270,14 +273,26 @@ void main() {
 
     expect(messages, hasLength(3));
     expect(messages[0].role, LlmRole.system);
-    expect(messages[0].content, LocalAiPromptBuilder.systemPrompt);
+    expect(messages[0].content, LocalAiPromptBuilder.auditionSystemPrompt);
+    expect(messages[0].content, isNot(contains('[表演:')));
+    expect(
+      messages[0].content,
+      isNot(contains(performanceProtocolFor(TtsProviderKind.mimo))),
+    );
+    expect(
+      messages[0].content,
+      isNot(contains(performanceProtocolFor(TtsProviderKind.fish))),
+    );
     expect(messages[1].role, LlmRole.system);
     expect(messages[1].content, contains('<role_context>'));
     expect(
       messages[1].content,
-      contains(performanceProtocolFor(TtsProviderKind.mimo)),
+      isNot(contains(performanceProtocolFor(TtsProviderKind.mimo))),
     );
-    expect(messages[1].content, contains('[表演:...]'));
+    expect(
+      messages[1].content,
+      isNot(contains(performanceProtocolFor(TtsProviderKind.fish))),
+    );
     expect(messages[1].content, contains(role.directorPrompt));
     expect(messages[2].role, LlmRole.user);
     expect(messages[2].content, '请试演一下');
@@ -301,7 +316,7 @@ void main() {
     );
 
     expect(general.first.content, structured.first.content);
-    expect(general.first.content, LocalAiPromptBuilder.systemPrompt);
+    expect(general.first.content, contains(LocalAiPromptBuilder.systemPrompt));
     expect(general.first.content, contains('不生成代码'));
     expect(general.first.content, contains('不执行'));
     expect(general.first.content, contains('不调用工具'));
@@ -480,7 +495,10 @@ void main() {
         session: _session(mode: LocalChatMode.structured, scene: scene),
       );
 
-      expect(opening.first.content, LocalAiPromptBuilder.systemPrompt);
+      expect(
+        opening.first.content,
+        contains(LocalAiPromptBuilder.systemPrompt),
+      );
       expect(opening.any((message) => message.role == LlmRole.user), isFalse);
       expect(opening.last.role, LlmRole.system);
       expect(opening.last.content, contains('<opening_kickoff>'));
@@ -489,7 +507,7 @@ void main() {
     },
   );
 
-  test('Fish opening uses Fish protocol without role context', () {
+  test('Fish opening uses Fish protocol with role context', () {
     final role = _roleSnapshot();
     final opening = LocalAiPromptBuilder().buildOpening(
       session: _session(
@@ -506,8 +524,8 @@ void main() {
     expect(systemText, contains(performanceProtocolFor(TtsProviderKind.fish)));
     expect(systemText, contains('[soft tone]'));
     expect(systemText, isNot(contains('[表演:')));
-    expect(systemText, isNot(contains('<role_context>')));
-    expect(systemText, isNot(contains(role.directorPrompt)));
+    expect(systemText, contains('<role_context>'));
+    expect(systemText, contains(role.directorPrompt));
   });
 
   test('opening prompt keeps the scene state available before the kickoff', () {
@@ -540,7 +558,7 @@ void main() {
       session: _session(mode: LocalChatMode.structured, roleSnapshot: role),
     );
 
-    expect(opening[0].content, LocalAiPromptBuilder.systemPrompt);
+    expect(opening[0].content, contains(LocalAiPromptBuilder.systemPrompt));
     expect(opening[1].content, contains('<role_context>'));
     expect(opening[1].content, contains(role.directorPrompt));
     expect(opening[2].content, contains('<chat_state>'));

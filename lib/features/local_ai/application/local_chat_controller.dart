@@ -1226,9 +1226,6 @@ class LocalChatController extends StateNotifier<LocalChatState> {
         messageId: segment.messageId,
         seq: segment.seq,
         text: segment.text,
-        directorPrompt: session.ttsContext.provider == TtsProviderKind.mimo
-            ? session.roleSnapshot?.directorPrompt ?? ''
-            : '',
       );
       final ready = await _sessions.updateAudioSegment(
         space: space,

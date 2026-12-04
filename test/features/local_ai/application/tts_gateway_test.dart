@@ -125,7 +125,6 @@ void main() {
           context: _mimoContext,
           voice: _voice,
           text: 'MiMo hello.',
-          directorPrompt: 'calm director',
           cloneSampleBase64: 'ignored-for-preset',
         );
 
@@ -135,7 +134,9 @@ void main() {
         final request = fixture.mimoAdapter.lastOptions;
         expect(request.headers['Authorization'], 'Bearer mimo-key');
         expect(request.data['audio']['voice'], _voice.presetVoiceId);
-        expect(request.data['messages'].toString(), contains('calm director'));
+        expect(request.data['messages'], [
+          {'role': 'assistant', 'content': 'MiMo hello.'},
+        ]);
       },
     );
 
@@ -148,7 +149,6 @@ void main() {
           context: _fishContext,
           voice: _voice,
           text: 'Fish hello.',
-          directorPrompt: 'must not reach Fish',
           cloneSampleBase64: 'must not reach Fish',
         );
 
@@ -171,7 +171,6 @@ void main() {
         context: _fishContext,
         voice: _voice,
         text: '[happy]Hello [smile]world.',
-        directorPrompt: '',
       );
 
       expect(
@@ -192,7 +191,6 @@ void main() {
         context: _fishContext,
         voice: _voice,
         text: '[happy]Hello [x] [smile]world.',
-        directorPrompt: '',
       );
 
       expect(bytes, _validMp3Bytes);
@@ -220,7 +218,6 @@ void main() {
         context: _fishContext,
         voice: _voice,
         text: '[happy]Hello.',
-        directorPrompt: '',
       );
 
       expect(bytes, _validMp3Bytes);
@@ -240,7 +237,6 @@ void main() {
           context: _fishContext,
           voice: _voice,
           text: '[happy]Hello.',
-          directorPrompt: '',
         ),
         _ttsFailure(TtsFailureKind.invalidResponse),
       );
@@ -260,7 +256,6 @@ void main() {
           context: _fishContext,
           voice: _voice,
           text: 'Hello.',
-          directorPrompt: '',
         ),
         _ttsFailure(TtsFailureKind.invalidResponse),
       );
@@ -285,7 +280,6 @@ void main() {
           context: _fishContext,
           voice: _voice,
           text: '[happy]Hello.',
-          directorPrompt: '',
         ),
         _ttsFailure(TtsFailureKind.server, statusCode: 500),
       );
@@ -329,7 +323,6 @@ void main() {
             context: _fishContext,
             voice: _voice,
             text: '[happy]Hello.',
-            directorPrompt: '',
           ),
           _ttsFailure(testCase.kind, statusCode: testCase.status),
           reason: 'status ${testCase.status}',
@@ -358,7 +351,6 @@ void main() {
           context: _fishContext,
           voice: _voice,
           text: '[happy]Hello.',
-          directorPrompt: '',
           cancelToken: CancelToken(),
         ),
         _ttsFailure(TtsFailureKind.cancelled),
@@ -384,7 +376,6 @@ void main() {
           context: _fishContext,
           voice: _voice,
           text: '[happy]Hello.',
-          directorPrompt: '',
         ),
         _ttsFailure(TtsFailureKind.network),
       );
@@ -401,7 +392,6 @@ void main() {
           context: _fishContext,
           voice: _voice,
           text: 'Hello.',
-          directorPrompt: '',
         ),
         throwsA(
           isA<TtsException>()
@@ -434,7 +424,6 @@ void main() {
           ),
           voice: _voice,
           text: 'Hello.',
-          directorPrompt: '',
         ),
         _ttsFailure(TtsFailureKind.invalidRequest),
       );
@@ -455,7 +444,6 @@ void main() {
           ),
           voice: _voice,
           text: 'Hello.',
-          directorPrompt: '',
         ),
         throwsA(
           isA<TtsException>()
@@ -489,7 +477,6 @@ void main() {
           context: _mimoContext,
           voice: _voice,
           text: 'Hello.',
-          directorPrompt: '',
         ),
         _ttsFailure(TtsFailureKind.unauthorized, statusCode: 401),
       );
