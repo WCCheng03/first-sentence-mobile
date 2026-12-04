@@ -146,11 +146,12 @@ const StructuredChatScene _scene = StructuredChatScene(
 
 StructuredChatDraft _draft({
   String languageCode = 'en',
+  String level = 'A1',
   String topic = '在咖啡店点单',
 }) => StructuredChatDraft(
   languageCode: languageCode,
   languageName: '过时名称',
-  level: 'A1',
+  level: level,
   topic: topic,
 );
 
@@ -298,7 +299,7 @@ void main() {
           isA<ArgumentError>().having(
             (error) => error.message,
             'message',
-            contains('角色'),
+            '请选择一个对话角色',
           ),
         ),
       );
@@ -332,7 +333,7 @@ void main() {
           isA<ArgumentError>().having(
             (error) => error.message,
             'message',
-            contains('角色或声音'),
+            '所选角色或声音已更新，请重新选择',
           ),
         ),
       );
@@ -400,7 +401,13 @@ void main() {
     () async {
       await expectLater(
         controller.createGeneralChat(ttsContext: _mimo, roleId: 'missing-role'),
-        throwsArgumentError,
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            '所选角色或声音已更新，请重新选择',
+          ),
+        ),
       );
 
       expect(controller.state.sessions, isEmpty);
@@ -415,7 +422,13 @@ void main() {
         ttsContext: _mimo,
         roleId: 'missing-role',
       ),
-      throwsArgumentError,
+      throwsA(
+        isA<ArgumentError>().having(
+          (error) => error.message,
+          'message',
+          '所选角色或声音已更新，请重新选择',
+        ),
+      ),
     );
 
     expect(designer.calls, 0);
@@ -603,20 +616,44 @@ void main() {
     expect(controller.state.sessions.single.id, id);
   });
 
-  test('rejects a stale language before designing', () async {
-    await expectLater(
-      controller.createStructuredChat(
-        _draft(languageCode: 'xx'),
-        ttsContext: _mimo,
-        roleId: 'unused',
-      ),
-      throwsA(isA<ArgumentError>()),
-    );
+  test(
+    'stale language and level use the generic stale-options message',
+    () async {
+      const expectedMessage = '选项已更新，请重新选择';
+      await expectLater(
+        controller.createStructuredChat(
+          _draft(languageCode: 'xx'),
+          ttsContext: _mimo,
+          roleId: 'unused',
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            expectedMessage,
+          ),
+        ),
+      );
+      await expectLater(
+        controller.createStructuredChat(
+          _draft(level: 'C2'),
+          ttsContext: _mimo,
+          roleId: 'unused',
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            expectedMessage,
+          ),
+        ),
+      );
 
-    expect(designer.calls, 0);
-    expect(controller.state.sessions, isEmpty);
-    expect(controller.state.designingScene, isFalse);
-  });
+      expect(designer.calls, 0);
+      expect(controller.state.sessions, isEmpty);
+      expect(controller.state.designingScene, isFalse);
+    },
+  );
 
   test('blocks structured start when no text model is configured', () async {
     controller.dispose();

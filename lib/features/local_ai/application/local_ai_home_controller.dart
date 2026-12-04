@@ -82,7 +82,8 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   }) : super(const LocalAiHomeState());
 
   static const _levels = {'A1', 'A2', 'B1', 'B2', 'C1'};
-  static const _optionMismatch = '所选角色或声音已更新，请重新选择';
+  static const _optionMismatch = '选项已更新，请重新选择';
+  static const _roleVoiceMismatch = '所选角色或声音已更新，请重新选择';
   static const _missingRole = '请选择一个对话角色';
   static const _missingTextModel = '请先在 AI 服务设置中选择并配置文本模型';
   static const _designFailed = '场景生成失败，请重试';
@@ -241,7 +242,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     }
     final resolution = await _roles.resolveRole(space, id);
     if (resolution == null) {
-      throw ArgumentError.value(id, 'roleId', _optionMismatch);
+      throw ArgumentError.value(id, 'roleId', _roleVoiceMismatch);
     }
     return resolution;
   }
@@ -257,7 +258,11 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     try {
       return await _voices.resolveSelection(space, selection);
     } on ArgumentError {
-      throw ArgumentError.value(selection, 'voiceSelection', _optionMismatch);
+      throw ArgumentError.value(
+        selection,
+        'voiceSelection',
+        _roleVoiceMismatch,
+      );
     }
   }
 
