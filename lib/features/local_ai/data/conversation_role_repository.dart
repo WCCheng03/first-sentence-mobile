@@ -8,9 +8,7 @@ import '../../../core/state/app_data_change.dart';
 import '../domain/conversation_role.dart';
 import '../domain/conversation_role_prompt_composer.dart';
 import '../domain/conversation_style.dart';
-import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
-import '../domain/voice_preset_catalog.dart';
 
 /// The editable fields accepted when creating or updating a conversation role.
 class ConversationRoleDraft {
@@ -20,11 +18,6 @@ class ConversationRoleDraft {
     required this.templateId,
     required this.directorPrompt,
     required this.directorFields,
-    required this.sourceKind,
-    this.presetVoiceId,
-    this.designPrompt,
-    this.sampleAssetId,
-    required this.style,
   });
 
   final String name;
@@ -32,23 +25,13 @@ class ConversationRoleDraft {
   final String templateId;
   final String directorPrompt;
   final DirectorFields directorFields;
-  final VoiceSourceKind sourceKind;
-  final String? presetVoiceId;
-  final String? designPrompt;
-  final String? sampleAssetId;
-  final VoiceStyle style;
 }
 
 /// The cleanup information produced by deleting a role.
 class RoleDeletion {
-  const RoleDeletion({
-    required this.roleId,
-    this.orphanedSampleAssetId,
-    this.replacementDefaultRoleId,
-  });
+  const RoleDeletion({required this.roleId, this.replacementDefaultRoleId});
 
   final String roleId;
-  final String? orphanedSampleAssetId;
   final String? replacementDefaultRoleId;
 
   @override
@@ -56,17 +39,14 @@ class RoleDeletion {
       identical(this, other) ||
       other is RoleDeletion &&
           other.roleId == roleId &&
-          other.orphanedSampleAssetId == orphanedSampleAssetId &&
           other.replacementDefaultRoleId == replacementDefaultRoleId;
 
   @override
-  int get hashCode =>
-      Object.hash(roleId, orphanedSampleAssetId, replacementDefaultRoleId);
+  int get hashCode => Object.hash(roleId, replacementDefaultRoleId);
 
   @override
   String toString() =>
       'RoleDeletion(roleId: $roleId, '
-      'orphanedSampleAssetId: $orphanedSampleAssetId, '
       'replacementDefaultRoleId: $replacementDefaultRoleId)';
 }
 
@@ -84,6 +64,7 @@ class ConversationRoleRepository {
   static const String _defaultRoleName = '默认语伴';
   static const String _starterRoleName = '学习搭子';
   static const String _defaultTemplateId = 'patient_tutor';
+  static const String _legacyUnassignedVoiceSourceKind = 'unassigned';
 
   final app_db.AppDatabase _database;
   final Uuid _uuid;
@@ -129,7 +110,7 @@ class ConversationRoleRepository {
     ConversationRoleDraft draft,
   ) {
     return _database.transaction(() async {
-      final canonical = await _validateDraft(space, draft);
+      final canonical = _validateDraft(draft);
       final now = _clock();
       final role = await _insertRole(space, canonical, now);
 
@@ -155,7 +136,7 @@ class ConversationRoleRepository {
           'conversation role does not belong to this space',
         );
       }
-      final canonical = await _validateDraft(space, draft);
+      final canonical = _validateDraft(draft);
       final now = _clock();
       final revision = existing.revision + 1;
 
@@ -173,16 +154,6 @@ class ConversationRoleRepository {
                 jsonEncode(canonical.directorFields.toJson()),
               ),
               revision: drift.Value(revision),
-              sourceKind: drift.Value(canonical.sourceKind.name),
-              presetVoiceId: drift.Value(canonical.presetVoiceId),
-              designPrompt: drift.Value(canonical.designPrompt),
-              sampleAssetId: drift.Value(canonical.sampleAssetId),
-              playbackRate: drift.Value(canonical.style.playbackRate),
-              pace: drift.Value(canonical.style.pace.name),
-              emotion: drift.Value(canonical.style.emotion),
-              accent: drift.Value(canonical.style.accent),
-              role: drift.Value(canonical.style.role),
-              customInstruction: drift.Value(canonical.style.customInstruction),
               updatedAt: drift.Value(now),
             ),
           );
@@ -196,11 +167,6 @@ class ConversationRoleRepository {
         directorPrompt: canonical.directorPrompt,
         directorFields: canonical.directorFields,
         revision: revision,
-        sourceKind: canonical.sourceKind,
-        presetVoiceId: canonical.presetVoiceId,
-        designPrompt: canonical.designPrompt,
-        sampleAssetId: canonical.sampleAssetId,
-        style: canonical.style,
         createdAt: existing.createdAt.toUtc(),
         updatedAt: now,
       );
@@ -232,11 +198,6 @@ class ConversationRoleRepository {
     }
 
     final role = _roleFromRow(row, space);
-    final sourceKind = VoiceSourceKind.values.byName(row.sourceKind);
-    String? sampleSha256;
-    if (sourceKind == VoiceSourceKind.clone && row.sampleAssetId != null) {
-      sampleSha256 = (await _findAssetRow(space, row.sampleAssetId!))?.sha256;
-    }
 
     return ConversationRoleResolution(
       role: role,
@@ -247,16 +208,6 @@ class ConversationRoleRepository {
         directorPrompt: role.directorPrompt,
         templateId: role.templateId,
         revision: role.revision,
-      ),
-      voice: VoiceSnapshot(
-        profileName: role.name,
-        sourceKind: sourceKind,
-        presetVoiceId: role.presetVoiceId,
-        designPrompt: role.designPrompt,
-        sampleAssetId: role.sampleAssetId,
-        sampleSha256: sampleSha256,
-        style: role.style,
-        instructionVersion: 1,
       ),
     );
   }
@@ -335,21 +286,9 @@ class ConversationRoleRepository {
         await _writeDefault(space, replacement.id, _clock());
       }
 
-      String? orphanedSampleAssetId;
-      final sampleAssetId = existing.sampleAssetId;
-      if (sampleAssetId != null) {
-        final asset = await _findAssetRow(space, sampleAssetId);
-        if (asset != null &&
-            !await _hasRoleReference(space, sampleAssetId) &&
-            !await _hasSessionReference(space, sampleAssetId)) {
-          orphanedSampleAssetId = sampleAssetId;
-        }
-      }
-
       return RoleDeletion(
         roleId: roleId,
         replacementDefaultRoleId: replacementDefaultRoleId,
-        orphanedSampleAssetId: orphanedSampleAssetId,
       );
     });
     _bus.notify();
@@ -377,18 +316,10 @@ class ConversationRoleRepository {
       templateId: _defaultTemplateId,
       directorPrompt: composed.directorPrompt,
       directorFields: composed.directorFields,
-      sourceKind: VoiceSourceKind.presetCopy,
-      presetVoiceId: defaultSystemVoiceId,
-      designPrompt: null,
-      sampleAssetId: null,
-      style: const VoiceStyle(),
     );
   }
 
-  Future<_CanonicalRoleDraft> _validateDraft(
-    SpaceId space,
-    ConversationRoleDraft draft,
-  ) async {
+  _CanonicalRoleDraft _validateDraft(ConversationRoleDraft draft) {
     final name = draft.name.trim();
     final tagline = draft.tagline.trim();
     final templateId = draft.templateId.trim();
@@ -397,9 +328,6 @@ class ConversationRoleRepository {
     final validationError = _composer.validateRoleDraft(
       name: name,
       tagline: tagline,
-      voiceDesignPrompt: draft.sourceKind == VoiceSourceKind.design
-          ? draft.designPrompt?.trim() ?? ''
-          : 'preset',
       directorPrompt: directorPrompt,
     );
     if (validationError != null) {
@@ -413,46 +341,12 @@ class ConversationRoleRepository {
       );
     }
 
-    String? presetVoiceId;
-    String? designPrompt;
-    String? sampleAssetId;
-    switch (draft.sourceKind) {
-      case VoiceSourceKind.presetCopy:
-        final normalizedPresetId = draft.presetVoiceId?.trim() ?? '';
-        if (_findPreset(normalizedPresetId) == null) {
-          throw ArgumentError.value(
-            draft.presetVoiceId,
-            'presetVoiceId',
-            'unknown system voice preset',
-          );
-        }
-        presetVoiceId = normalizedPresetId;
-      case VoiceSourceKind.design:
-        designPrompt = draft.designPrompt!.trim();
-      case VoiceSourceKind.clone:
-        final normalizedAssetId = draft.sampleAssetId?.trim() ?? '';
-        if (normalizedAssetId.isEmpty ||
-            await _findAssetRow(space, normalizedAssetId) == null) {
-          throw ArgumentError.value(
-            draft.sampleAssetId,
-            'sampleAssetId',
-            'clone sample does not belong to this space',
-          );
-        }
-        sampleAssetId = normalizedAssetId;
-    }
-
     return _CanonicalRoleDraft(
       name: name,
       tagline: tagline,
       templateId: templateId,
       directorPrompt: directorPrompt,
       directorFields: draft.directorFields,
-      sourceKind: draft.sourceKind,
-      presetVoiceId: presetVoiceId,
-      designPrompt: designPrompt,
-      sampleAssetId: sampleAssetId,
-      style: draft.style,
     );
   }
 
@@ -476,16 +370,7 @@ class ConversationRoleRepository {
               jsonEncode(draft.directorFields.toJson()),
             ),
             revision: const drift.Value(1),
-            sourceKind: draft.sourceKind.name,
-            presetVoiceId: drift.Value(draft.presetVoiceId),
-            designPrompt: drift.Value(draft.designPrompt),
-            sampleAssetId: drift.Value(draft.sampleAssetId),
-            playbackRate: drift.Value(draft.style.playbackRate),
-            pace: drift.Value(draft.style.pace.name),
-            emotion: drift.Value(draft.style.emotion),
-            accent: drift.Value(draft.style.accent),
-            role: drift.Value(draft.style.role),
-            customInstruction: drift.Value(draft.style.customInstruction),
+            sourceKind: _legacyUnassignedVoiceSourceKind,
             createdAt: now,
             updatedAt: now,
           ),
@@ -500,11 +385,6 @@ class ConversationRoleRepository {
       directorPrompt: draft.directorPrompt,
       directorFields: draft.directorFields,
       revision: 1,
-      sourceKind: draft.sourceKind,
-      presetVoiceId: draft.presetVoiceId,
-      designPrompt: draft.designPrompt,
-      sampleAssetId: draft.sampleAssetId,
-      style: draft.style,
       createdAt: now,
       updatedAt: now,
     );
@@ -550,40 +430,6 @@ class ConversationRoleRepository {
         );
   }
 
-  Future<app_db.VoiceAsset?> _findAssetRow(SpaceId space, String assetId) {
-    return (_database.select(_database.voiceAssets)..where(
-          (table) =>
-              table.id.equals(assetId) & table.spaceId.equals(space.value),
-        ))
-        .getSingleOrNull();
-  }
-
-  Future<bool> _hasRoleReference(SpaceId space, String assetId) async {
-    final count = _database.conversationRoles.id.count();
-    final row =
-        await (_database.selectOnly(_database.conversationRoles)
-              ..addColumns([count])
-              ..where(
-                _database.conversationRoles.spaceId.equals(space.value) &
-                    _database.conversationRoles.sampleAssetId.equals(assetId),
-              ))
-            .getSingle();
-    return (row.read(count) ?? 0) > 0;
-  }
-
-  Future<bool> _hasSessionReference(SpaceId space, String assetId) async {
-    final count = _database.chatSessions.id.count();
-    final row =
-        await (_database.selectOnly(_database.chatSessions)
-              ..addColumns([count])
-              ..where(
-                _database.chatSessions.spaceId.equals(space.value) &
-                    _database.chatSessions.snapshotVoiceAssetId.equals(assetId),
-              ))
-            .getSingle();
-    return (row.read(count) ?? 0) > 0;
-  }
-
   ConversationRole _roleFromRow(app_db.ConversationRole row, SpaceId space) {
     return ConversationRole(
       id: row.id,
@@ -594,11 +440,6 @@ class ConversationRoleRepository {
       directorPrompt: row.directorPrompt,
       directorFields: _decodeDirectorFields(row.directorFieldsJson),
       revision: row.revision,
-      sourceKind: VoiceSourceKind.values.byName(row.sourceKind),
-      presetVoiceId: row.presetVoiceId,
-      designPrompt: row.designPrompt,
-      sampleAssetId: row.sampleAssetId,
-      style: _styleFromRow(row),
       createdAt: row.createdAt.toUtc(),
       updatedAt: row.updatedAt.toUtc(),
     );
@@ -615,26 +456,6 @@ class ConversationRoleRepository {
     }
     return DirectorFields.fromJson(const {});
   }
-
-  VoiceStyle _styleFromRow(app_db.ConversationRole row) {
-    return VoiceStyle(
-      playbackRate: row.playbackRate,
-      pace: VoicePace.fromJson(row.pace),
-      role: row.role,
-      emotion: row.emotion,
-      accent: row.accent,
-      customInstruction: row.customInstruction,
-    );
-  }
-
-  SystemVoicePreset? _findPreset(String presetVoiceId) {
-    for (final preset in systemVoicePresets) {
-      if (preset.providerVoiceId == presetVoiceId) {
-        return preset;
-      }
-    }
-    return null;
-  }
 }
 
 class _CanonicalRoleDraft {
@@ -644,11 +465,6 @@ class _CanonicalRoleDraft {
     required this.templateId,
     required this.directorPrompt,
     required this.directorFields,
-    required this.sourceKind,
-    required this.presetVoiceId,
-    required this.designPrompt,
-    required this.sampleAssetId,
-    required this.style,
   });
 
   final String name;
@@ -656,9 +472,4 @@ class _CanonicalRoleDraft {
   final String templateId;
   final String directorPrompt;
   final DirectorFields directorFields;
-  final VoiceSourceKind sourceKind;
-  final String? presetVoiceId;
-  final String? designPrompt;
-  final String? sampleAssetId;
-  final VoiceStyle style;
 }

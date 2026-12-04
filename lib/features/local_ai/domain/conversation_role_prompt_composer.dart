@@ -5,13 +5,11 @@ import 'conversation_style.dart';
 class ComposedRolePrompts {
   const ComposedRolePrompts({
     required this.tagline,
-    required this.voiceDesignPrompt,
     required this.directorPrompt,
     required this.directorFields,
   });
 
   final String tagline;
-  final String voiceDesignPrompt;
   final String directorPrompt;
   final DirectorFields directorFields;
 }
@@ -22,10 +20,8 @@ class RolePromptComposer {
 
   static const int _maxNameRunes = 40;
   static const int _maxTaglineRunes = 80;
-  static const int _maxVoiceDesignPromptRunes = 300;
   static const int _maxDirectorPromptRunes = 1200;
   static const int _maxCreationTextRunes = 300;
-  static const String _stylePriority = '以下风格优先于其他段落中关于语气、节奏、幽默、施压、纠错和追问的描述。';
 
   ComposedRolePrompts compose({
     required String templateId,
@@ -63,11 +59,12 @@ class RolePromptComposer {
     final styleTitle = style?.title ?? '自定义风格';
 
     final fields = DirectorFields(
-      identity: hasBrief ? '$identity\n用户补充：$brief' : identity,
+      identity: identity,
+      stylePresetId: styleId,
+      expressionStyle: stylePrompt,
       speechHabits: template?.speechHabits ?? '',
       performance: template?.performance ?? '',
       languagePractice: template?.languagePractice ?? '',
-      conversationStyle: stylePrompt,
       userBrief: hasBrief ? brief : '',
     );
 
@@ -75,7 +72,6 @@ class RolePromptComposer {
       tagline: hasBrief
           ? String.fromCharCodes(brief.runes.take(_maxTaglineRunes))
           : '$identityTitle · $styleTitle',
-      voiceDesignPrompt: template?.voiceSeed ?? neutralCustomVoiceSeed,
       directorPrompt: buildDirectorPrompt(name: name, fields: fields),
       directorFields: fields,
     );
@@ -94,18 +90,47 @@ class RolePromptComposer {
       sections.add('【角色】\n$roleBody');
     }
 
-    if (fields.conversationStyle.isNotEmpty) {
-      sections.add('【对话风格】\n$_stylePriority\n${fields.conversationStyle}');
+    if (fields.relationship.isNotEmpty) {
+      sections.add('【与用户的关系】\n${fields.relationship}');
     }
 
-    if (fields.speechHabits.isNotEmpty) {
-      sections.add('【说话习惯】\n${fields.speechHabits}');
+    final personalityAndTone = <String>[
+      if (fields.personality.isNotEmpty) '性格：${fields.personality}',
+      if (fields.tone.isNotEmpty) '语气：${fields.tone}',
+    ];
+    if (personalityAndTone.isNotEmpty) {
+      sections.add('【性格与整体语气】\n${personalityAndTone.join('\n')}');
     }
-    if (fields.performance.isNotEmpty) {
-      sections.add('【表演】\n${fields.performance}');
+
+    if (fields.expressionStyle.isNotEmpty) {
+      sections.add('【表达方式】\n${fields.expressionStyle}');
     }
-    if (fields.languagePractice.isNotEmpty) {
-      sections.add('【语言练习】\n${fields.languagePractice}');
+
+    sections.add('【回复长度】\n${fields.responseLength.label}');
+    sections.add('【主动程度】\n${fields.initiative.label}');
+    sections.add('【追问频率】\n${fields.followUp.label}');
+    sections.add('【幽默程度】\n${fields.humor.label}');
+
+    final correctionLines = <String>[
+      fields.correction.label,
+      if (fields.correctionNote.isNotEmpty) '补充说明：${fields.correctionNote}',
+    ];
+    sections.add('【纠错方式】\n${correctionLines.join('\n')}');
+
+    if (fields.boundaries.isNotEmpty) {
+      sections.add('【表达边界】\n${fields.boundaries}');
+    }
+
+    final legacySupplements = <String>[
+      if (fields.conversationStyle.isNotEmpty)
+        '旧版对话风格：${fields.conversationStyle}',
+      if (fields.speechHabits.isNotEmpty) '说话习惯：${fields.speechHabits}',
+      if (fields.performance.isNotEmpty) '表演：${fields.performance}',
+      if (fields.languagePractice.isNotEmpty) '语言练习：${fields.languagePractice}',
+      if (fields.userBrief.isNotEmpty) '用户补充：${fields.userBrief}',
+    ];
+    if (legacySupplements.isNotEmpty) {
+      sections.add('【补充设定】\n${legacySupplements.join('\n')}');
     }
 
     return sections.join('\n\n');
@@ -153,7 +178,6 @@ class RolePromptComposer {
   String? validateRoleDraft({
     required String name,
     required String tagline,
-    required String voiceDesignPrompt,
     required String directorPrompt,
   }) {
     final trimmedName = name.trim();
@@ -164,12 +188,6 @@ class RolePromptComposer {
     final trimmedTagline = tagline.trim();
     if (trimmedTagline.runes.length > _maxTaglineRunes) {
       return '一句话介绍不能超过 80 个字符';
-    }
-
-    final trimmedVoiceDesignPrompt = voiceDesignPrompt.trim();
-    if (trimmedVoiceDesignPrompt.isEmpty ||
-        trimmedVoiceDesignPrompt.runes.length > _maxVoiceDesignPromptRunes) {
-      return '音色描述不能为空且不能超过 300 个字符';
     }
 
     final trimmedDirectorPrompt = directorPrompt.trim();

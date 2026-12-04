@@ -1,13 +1,74 @@
-import 'local_ai_models.dart';
 import 'space_id.dart';
+
+enum RoleResponseLength {
+  concise('简短'),
+  balanced('均衡'),
+  detailed('充分');
+
+  const RoleResponseLength(this.label);
+
+  final String label;
+}
+
+enum RoleInitiative {
+  listening('倾听'),
+  balanced('均衡'),
+  leading('主动推进');
+
+  const RoleInitiative(this.label);
+
+  final String label;
+}
+
+enum RoleFollowUp {
+  rare('少'),
+  balanced('适中'),
+  frequent('多');
+
+  const RoleFollowUp(this.label);
+
+  final String label;
+}
+
+enum RoleHumor {
+  none('无'),
+  light('偶尔'),
+  frequent('明显');
+
+  const RoleHumor(this.label);
+
+  final String label;
+}
+
+enum RoleCorrection {
+  gentle('温和'),
+  balanced('均衡'),
+  direct('直接');
+
+  const RoleCorrection(this.label);
+
+  final String label;
+}
 
 /// The guided sections that compose a role's director prompt.
 class DirectorFields {
   const DirectorFields({
     required this.identity,
-    required this.speechHabits,
-    required this.performance,
-    required this.languagePractice,
+    this.stylePresetId = '',
+    this.expressionStyle = '',
+    this.relationship = '',
+    this.personality = '',
+    this.tone = '',
+    this.responseLength = RoleResponseLength.balanced,
+    this.initiative = RoleInitiative.balanced,
+    this.followUp = RoleFollowUp.rare,
+    this.humor = RoleHumor.none,
+    this.correction = RoleCorrection.balanced,
+    this.correctionNote = '',
+    this.boundaries = '',
+    this.speechHabits = '',
+    this.performance = '',
+    this.languagePractice = '',
     this.conversationStyle = '',
     this.userBrief = '',
   });
@@ -15,6 +76,18 @@ class DirectorFields {
   factory DirectorFields.fromJson(Map<String, dynamic> json) {
     return DirectorFields(
       identity: json['identity'] as String? ?? '',
+      stylePresetId: json['stylePresetId'] as String? ?? '',
+      expressionStyle: json['expressionStyle'] as String? ?? '',
+      relationship: json['relationship'] as String? ?? '',
+      personality: json['personality'] as String? ?? '',
+      tone: json['tone'] as String? ?? '',
+      responseLength: _roleResponseLengthFromJson(json['responseLength']),
+      initiative: _roleInitiativeFromJson(json['initiative']),
+      followUp: _roleFollowUpFromJson(json['followUp']),
+      humor: _roleHumorFromJson(json['humor']),
+      correction: _roleCorrectionFromJson(json['correction']),
+      correctionNote: json['correctionNote'] as String? ?? '',
+      boundaries: json['boundaries'] as String? ?? '',
       speechHabits: json['speechHabits'] as String? ?? '',
       performance: json['performance'] as String? ?? '',
       languagePractice: json['languagePractice'] as String? ?? '',
@@ -24,11 +97,25 @@ class DirectorFields {
   }
 
   final String identity;
+  final String stylePresetId;
+  final String expressionStyle;
+  final String relationship;
+  final String personality;
+  final String tone;
+  final RoleResponseLength responseLength;
+  final RoleInitiative initiative;
+  final RoleFollowUp followUp;
+  final RoleHumor humor;
+  final RoleCorrection correction;
+  final String correctionNote;
+  final String boundaries;
+
+  /// Legacy text fields stay readable and are compiled as supplements.
   final String speechHabits;
   final String performance;
   final String languagePractice;
 
-  /// The selected style prompt, or an empty string for legacy roles.
+  /// The legacy single-field style prompt, or an empty string for new roles.
   final String conversationStyle;
 
   /// The user's optional one-sentence customization.
@@ -36,6 +123,18 @@ class DirectorFields {
 
   Map<String, dynamic> toJson() => {
     'identity': identity,
+    'stylePresetId': stylePresetId,
+    'expressionStyle': expressionStyle,
+    'relationship': relationship,
+    'personality': personality,
+    'tone': tone,
+    'responseLength': responseLength.name,
+    'initiative': initiative.name,
+    'followUp': followUp.name,
+    'humor': humor.name,
+    'correction': correction.name,
+    'correctionNote': correctionNote,
+    'boundaries': boundaries,
     'speechHabits': speechHabits,
     'performance': performance,
     'languagePractice': languagePractice,
@@ -44,7 +143,52 @@ class DirectorFields {
   };
 }
 
-/// A persisted conversation role and its selected voice configuration.
+RoleResponseLength _roleResponseLengthFromJson(Object? value) {
+  for (final item in RoleResponseLength.values) {
+    if (item.name == value) {
+      return item;
+    }
+  }
+  return RoleResponseLength.balanced;
+}
+
+RoleInitiative _roleInitiativeFromJson(Object? value) {
+  for (final item in RoleInitiative.values) {
+    if (item.name == value) {
+      return item;
+    }
+  }
+  return RoleInitiative.balanced;
+}
+
+RoleFollowUp _roleFollowUpFromJson(Object? value) {
+  for (final item in RoleFollowUp.values) {
+    if (item.name == value) {
+      return item;
+    }
+  }
+  return RoleFollowUp.rare;
+}
+
+RoleHumor _roleHumorFromJson(Object? value) {
+  for (final item in RoleHumor.values) {
+    if (item.name == value) {
+      return item;
+    }
+  }
+  return RoleHumor.none;
+}
+
+RoleCorrection _roleCorrectionFromJson(Object? value) {
+  for (final item in RoleCorrection.values) {
+    if (item.name == value) {
+      return item;
+    }
+  }
+  return RoleCorrection.balanced;
+}
+
+/// A persisted text-only conversation role.
 class ConversationRole {
   const ConversationRole({
     required this.id,
@@ -55,11 +199,6 @@ class ConversationRole {
     required this.directorPrompt,
     required this.directorFields,
     required this.revision,
-    required this.sourceKind,
-    this.presetVoiceId,
-    this.designPrompt,
-    this.sampleAssetId,
-    this.style = const VoiceStyle(),
     required this.createdAt,
     required this.updatedAt,
   });
@@ -72,11 +211,6 @@ class ConversationRole {
   final String directorPrompt;
   final DirectorFields directorFields;
   final int revision;
-  final VoiceSourceKind sourceKind;
-  final String? presetVoiceId;
-  final String? designPrompt;
-  final String? sampleAssetId;
-  final VoiceStyle style;
   final DateTime createdAt;
   final DateTime updatedAt;
 }
@@ -125,12 +259,10 @@ class ConversationRoleResolution {
   const ConversationRoleResolution({
     required this.role,
     required this.snapshot,
-    required this.voice,
   });
 
   final ConversationRole role;
   final ConversationRoleSnapshot snapshot;
-  final VoiceSnapshot voice;
 }
 
 /// A built-in starting point for creating a conversation role.

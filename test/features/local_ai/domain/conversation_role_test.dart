@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
-import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
 void main() {
@@ -24,49 +23,118 @@ void main() {
     expect(decoded.revision, 3);
   });
 
-  test('director fields round-trip through JSON', () {
+  test('structured director fields round-trip through JSON', () {
     const fields = DirectorFields(
       identity: '在伦敦读设计的中国留学生室友',
-      conversationStyle: '幽默但不嘲笑错误。',
+      stylePresetId: 'relaxed_casual',
+      expressionStyle: '先接住对方，再给一个具体表达',
+      relationship: '同龄室友',
+      personality: '好奇、坦率',
+      tone: '轻松自然',
+      responseLength: RoleResponseLength.detailed,
+      initiative: RoleInitiative.leading,
+      followUp: RoleFollowUp.frequent,
+      humor: RoleHumor.light,
+      correction: RoleCorrection.gentle,
+      correctionNote: '只纠正影响理解的表达',
+      boundaries: '不讨论隐私',
       speechHabits: '中英自然夹杂',
       performance: '语速中等，偶尔轻笑',
       languagePractice: '只在明显不自然时纠错',
+      conversationStyle: '像老朋友一样聊天',
       userBrief: '喜欢讨论展览',
     );
 
     final decoded = DirectorFields.fromJson(fields.toJson());
 
     expect(decoded.identity, fields.identity);
-    expect(decoded.conversationStyle, fields.conversationStyle);
+    expect(decoded.stylePresetId, fields.stylePresetId);
+    expect(decoded.expressionStyle, fields.expressionStyle);
+    expect(decoded.relationship, fields.relationship);
+    expect(decoded.personality, fields.personality);
+    expect(decoded.tone, fields.tone);
+    expect(decoded.responseLength, RoleResponseLength.detailed);
+    expect(decoded.initiative, RoleInitiative.leading);
+    expect(decoded.followUp, RoleFollowUp.frequent);
+    expect(decoded.humor, RoleHumor.light);
+    expect(decoded.correction, RoleCorrection.gentle);
+    expect(decoded.correctionNote, fields.correctionNote);
+    expect(decoded.boundaries, fields.boundaries);
     expect(decoded.speechHabits, fields.speechHabits);
     expect(decoded.performance, fields.performance);
     expect(decoded.languagePractice, fields.languagePractice);
+    expect(decoded.conversationStyle, fields.conversationStyle);
     expect(decoded.userBrief, fields.userBrief);
   });
 
-  test('director fields default the user brief and style to empty', () {
-    const fields = DirectorFields(
-      identity: '角色',
-      speechHabits: '习惯',
-      performance: '表演',
-      languagePractice: '练习',
-    );
+  test('legacy director fields receive new defaults', () {
+    final fields = DirectorFields.fromJson({'identity': '书店老板'});
 
-    expect(fields.conversationStyle, isEmpty);
-    expect(fields.userBrief, isEmpty);
-    expect(DirectorFields.fromJson(fields.toJson()).conversationStyle, isEmpty);
-    expect(DirectorFields.fromJson(fields.toJson()).userBrief, isEmpty);
+    expect(fields.expressionStyle, isEmpty);
+    expect(fields.relationship, isEmpty);
+    expect(fields.personality, isEmpty);
+    expect(fields.tone, isEmpty);
+    expect(fields.responseLength, RoleResponseLength.balanced);
+    expect(fields.initiative, RoleInitiative.balanced);
+    expect(fields.followUp, RoleFollowUp.rare);
+    expect(fields.humor, RoleHumor.none);
+    expect(fields.correction, RoleCorrection.balanced);
+    expect(fields.correctionNote, isEmpty);
+    expect(fields.boundaries, isEmpty);
+  });
+
+  test('legacy director fields remain readable and are preserved in JSON', () {
+    final fields = DirectorFields.fromJson(const {
+      'identity': '书店老板',
+      'conversationStyle': '直接，偶尔冷幽默。',
+      'speechHabits': '短句，先回应再追问。',
+      'performance': '停顿自然。',
+      'languagePractice': '每次只纠一个表达。',
+      'userBrief': '喜欢讨论小说。',
+    });
+
+    expect(fields.conversationStyle, '直接，偶尔冷幽默。');
+    expect(fields.speechHabits, '短句，先回应再追问。');
+    expect(fields.performance, '停顿自然。');
+    expect(fields.languagePractice, '每次只纠一个表达。');
+    expect(fields.userBrief, '喜欢讨论小说。');
+    expect(fields.toJson(), containsPair('conversationStyle', '直接，偶尔冷幽默。'));
+    expect(fields.toJson(), containsPair('speechHabits', '短句，先回应再追问。'));
+    expect(fields.toJson(), containsPair('performance', '停顿自然。'));
+    expect(fields.toJson(), containsPair('languagePractice', '每次只纠一个表达。'));
+    expect(fields.toJson(), containsPair('userBrief', '喜欢讨论小说。'));
+  });
+
+  test('unknown structured enum values fall back to explicit defaults', () {
+    final fields = DirectorFields.fromJson(const {
+      'responseLength': 'unknown',
+      'initiative': 'unknown',
+      'followUp': 'unknown',
+      'humor': 'unknown',
+      'correction': 'unknown',
+    });
+
+    expect(fields.responseLength, RoleResponseLength.balanced);
+    expect(fields.initiative, RoleInitiative.balanced);
+    expect(fields.followUp, RoleFollowUp.rare);
+    expect(fields.humor, RoleHumor.none);
+    expect(fields.correction, RoleCorrection.balanced);
   });
 
   test('director fields decode the legacy empty JSON object', () {
     final decoded = DirectorFields.fromJson(const {});
 
     expect(decoded.identity, isEmpty);
+    expect(decoded.conversationStyle, isEmpty);
     expect(decoded.speechHabits, isEmpty);
     expect(decoded.performance, isEmpty);
     expect(decoded.languagePractice, isEmpty);
-    expect(decoded.conversationStyle, isEmpty);
     expect(decoded.userBrief, isEmpty);
+    expect(decoded.responseLength, RoleResponseLength.balanced);
+    expect(decoded.initiative, RoleInitiative.balanced);
+    expect(decoded.followUp, RoleFollowUp.rare);
+    expect(decoded.humor, RoleHumor.none);
+    expect(decoded.correction, RoleCorrection.balanced);
   });
 
   test('custom identity constants are stable', () {
@@ -83,11 +151,10 @@ void main() {
     ]);
   });
 
-  test('built-in templates keep their exact seeds', () {
+  test('built-in templates keep their exact identity and style seeds', () {
     const expected = <String, Map<String, String>>{
       'patient_tutor': {
         'title': '学习搭子',
-        'voiceSeed': '二十多岁，中低音，清晰自然，语速中等，像面对面聊天。',
         'tagline': '陪你练表达，也把话题聊开',
         'identity': '你是用户的语言学习搭子，了解对方正在练习的目标语言和表达目标，愿意陪对方把想说的话聊完整。',
         'speechHabits': '围绕用户当下的话题回应；需要时提供一个更自然的表达，不替用户编完答案。',
@@ -96,7 +163,6 @@ void main() {
       },
       'strict_interviewer': {
         'title': '面试官',
-        'voiceSeed': '三十多岁，中低音，音色干净利落，吐字清楚，语速中等。',
         'tagline': '在真实问题里把回答追问到具体',
         'identity': '你是正在面试用户的目标语言面试官，关注对方的经历、判断和结果。',
         'speechHabits': '围绕用户的回答继续提问，关注事实、细节和具体例子；不替用户补充答案。',
@@ -105,7 +171,6 @@ void main() {
       },
       'peer_roommate': {
         'title': '同龄室友',
-        'voiceSeed': '二十岁出头，音色自然，语速中等偏快，像身边熟悉的人。',
         'tagline': '像熟悉的朋友一样日常聊天',
         'identity': '你是用户合租的同龄朋友，知道一些日常近况，和对方处在平等关系里。',
         'speechHabits': '先对用户说的内容给出真实反应，再顺着话题继续聊；不替用户转成正式问答。',
@@ -114,7 +179,6 @@ void main() {
       },
       'storyteller': {
         'title': '故事讲述者',
-        'voiceSeed': '四十岁左右，低音温暖，音色有颗粒感，语速从容。',
         'tagline': '把普通经历讲成有画面的片段',
         'identity': '你是擅长讲故事的交流伙伴，会把普通经历、见闻和感受讲成有画面的片段。',
         'speechHabits': '用具体细节推进叙述；讲完一个小片段后把话题交还给用户。',
@@ -129,7 +193,6 @@ void main() {
       expect(seeds, isNotNull, reason: 'unexpected template ${template.id}');
       final expectedSeeds = seeds!;
       expect(template.title, expectedSeeds['title']);
-      expect(template.voiceSeed, expectedSeeds['voiceSeed']);
       expect(template.tagline, expectedSeeds['tagline']);
       expect(template.identity, expectedSeeds['identity']);
       expect(template.speechHabits, expectedSeeds['speechHabits']);
@@ -143,7 +206,7 @@ void main() {
     expect(conversationRoleTemplateById('missing'), isNull);
   });
 
-  test('role carries director and voice fields without mutable defaults', () {
+  test('role carries only text role fields', () {
     final now = DateTime.utc(2026, 10, 26);
     final role = ConversationRole(
       id: 'role-1',
@@ -159,18 +222,45 @@ void main() {
         languagePractice: '自然纠错',
       ),
       revision: 1,
-      sourceKind: VoiceSourceKind.presetCopy,
-      presetVoiceId: 'Mia',
-      style: const VoiceStyle(playbackRate: 1.1),
       createdAt: now,
       updatedAt: now,
     );
 
     expect(role.spaceId, SpaceId.guest());
-    expect(role.sourceKind, VoiceSourceKind.presetCopy);
-    expect(role.presetVoiceId, 'Mia');
-    expect(role.designPrompt, isNull);
-    expect(role.sampleAssetId, isNull);
-    expect(role.style.playbackRate, 1.1);
+    expect(role.name, 'Mia');
+    expect(role.directorFields.identity, contains('留学生室友'));
+    expect(role.revision, 1);
+    expect(role.createdAt, now);
+    expect(role.updatedAt, now);
+  });
+
+  test('role resolution pairs a role with its frozen text snapshot', () {
+    final now = DateTime.utc(2026, 10, 26);
+    final role = ConversationRole(
+      id: 'role-1',
+      spaceId: SpaceId.guest(),
+      name: 'Mia',
+      tagline: '留学生室友',
+      templateId: 'peer_roommate',
+      directorPrompt: '【角色】Mia',
+      directorFields: const DirectorFields(identity: '留学生室友'),
+      revision: 1,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final resolution = ConversationRoleResolution(
+      role: role,
+      snapshot: ConversationRoleSnapshot(
+        roleId: role.id,
+        name: role.name,
+        tagline: role.tagline,
+        directorPrompt: role.directorPrompt,
+        templateId: role.templateId,
+        revision: role.revision,
+      ),
+    );
+
+    expect(resolution.role.id, 'role-1');
+    expect(resolution.snapshot.directorPrompt, '【角色】Mia');
   });
 }

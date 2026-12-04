@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/conversation_role_repository.dart';
-import '../data/voice_asset_repository.dart';
 import '../domain/conversation_role.dart';
 import '../domain/space_id.dart';
 
@@ -29,19 +28,15 @@ class ConversationRoleLibraryState {
   }
 }
 
-/// Keeps the role list, the one-role invariant, and deletion cleanup
-/// behind one controller so the library screen never touches repositories.
+/// Keeps the role list and the one-role invariant behind one controller so the
+/// library screen never touches repositories.
 class ConversationRoleLibraryController
     extends StateNotifier<ConversationRoleLibraryState> {
-  ConversationRoleLibraryController({
-    required this.space,
-    required this._roles,
-    required this._assets,
-  }) : super(const ConversationRoleLibraryState());
+  ConversationRoleLibraryController({required this.space, required this._roles})
+    : super(const ConversationRoleLibraryState());
 
   final SpaceId space;
   final ConversationRoleRepository _roles;
-  final VoiceAssetRepository _assets;
 
   /// Creates a starter role only when the space has no roles, then reads the
   /// list without consulting the legacy default-role setting.
@@ -58,11 +53,7 @@ class ConversationRoleLibraryController
     }
   }
 
-  /// Deletes the role and removes its clone sample when nothing references it.
-  ///
-  /// Repository deletion and UI refresh are separated from asset cleanup: once
-  /// [ConversationRoleRepository.deleteRole] succeeds the role is gone, so the
-  /// state must reflect that even when cleanup or the refresh read fails.
+  /// Deletes the role and keeps the state consistent when the refresh fails.
   Future<void> delete(String roleId) async {
     final RoleDeletion deletion;
     try {
@@ -79,17 +70,6 @@ class ConversationRoleLibraryController
     // Remove the deleted role immediately so it cannot stay visible after a
     // refresh error.
     _applyDeletion(deletion);
-
-    // Asset cleanup is best-effort: a failure leaves the sample for a later
-    // startup sweep instead of reporting the role deletion as failed.
-    final assetId = deletion.orphanedSampleAssetId;
-    if (assetId != null) {
-      try {
-        await _assets.deleteIfUnreferenced(space, assetId);
-      } catch (_) {
-        // Deferred cleanup; the next load or startup can retry it.
-      }
-    }
 
     try {
       state = state.copyWith(roles: await _roles.listRoles(space));

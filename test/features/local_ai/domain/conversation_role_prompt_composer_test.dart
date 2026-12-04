@@ -14,24 +14,13 @@ void main() {
 
       final template = conversationRoleTemplateById('peer_roommate')!;
       final style = conversationStyleTemplateById('humorous_banter')!;
-      expect(result.directorFields.identity, contains('同龄朋友'));
       expect(result.directorFields.identity, template.identity);
-      expect(result.directorFields.conversationStyle, style.prompt);
+      expect(result.directorFields.stylePresetId, 'humorous_banter');
+      expect(result.directorFields.expressionStyle, style.prompt);
+      expect(result.directorFields.conversationStyle, isEmpty);
       expect(result.tagline, '同龄室友 · 幽默打趣');
-      expect(result.voiceDesignPrompt, template.voiceSeed);
-      expect(result.directorPrompt, contains('【对话风格】'));
-      expect(
-        result.directorPrompt,
-        contains('以下风格优先于其他段落中关于语气、节奏、幽默、施压、纠错和追问的描述。'),
-      );
-      expect(
-        result.directorPrompt.indexOf('【角色】'),
-        lessThan(result.directorPrompt.indexOf('【对话风格】')),
-      );
-      expect(
-        result.directorPrompt.indexOf('【对话风格】'),
-        lessThan(result.directorPrompt.indexOf('【说话习惯】')),
-      );
+      expect(result.directorPrompt, contains('【表达方式】'));
+      expect(result.directorPrompt, contains(style.prompt));
     });
 
     test('all built-in identity and style combinations are valid', () {
@@ -49,7 +38,6 @@ void main() {
             composer.validateRoleDraft(
               name: 'Mia',
               tagline: composed.tagline,
-              voiceDesignPrompt: composed.voiceDesignPrompt,
               directorPrompt: composed.directorPrompt,
             ),
             isNull,
@@ -59,7 +47,7 @@ void main() {
       }
     });
 
-    test('uses a built-in identity brief and truncates its tagline', () {
+    test('uses a built-in identity brief as a legacy supplement', () {
       final template = conversationRoleTemplateById('peer_roommate')!;
       final brief = List.filled(81, '😀').join();
 
@@ -70,17 +58,33 @@ void main() {
         brief: brief,
       );
 
-      expect(
-        composed.directorFields.identity,
-        '${template.identity}\n用户补充：$brief',
-      );
+      expect(composed.directorFields.identity, template.identity);
       expect(composed.directorFields.userBrief, brief);
       expect(composed.tagline, List.filled(80, '😀').join());
       expect(composed.directorPrompt, contains('用户补充：$brief'));
+      expect(
+        composed.directorPrompt.indexOf('【表达方式】'),
+        lessThan(composed.directorPrompt.indexOf('【补充设定】')),
+      );
+    });
+
+    test('custom expression style is compiled into the text prompt', () {
+      final result = const RolePromptComposer().compose(
+        templateId: customIdentityTemplateId,
+        styleId: customStyleTemplateId,
+        name: 'Mia',
+        customIdentity: '独立书店老板',
+        customStyle: '先接住对方，再给一个具体表达',
+      );
+
+      expect(result.directorFields.stylePresetId, customStyleTemplateId);
+      expect(result.directorFields.expressionStyle, '先接住对方，再给一个具体表达');
+      expect(result.directorPrompt, contains('【表达方式】'));
+      expect(result.directorPrompt, contains('先接住对方'));
     });
 
     test(
-      'composes custom identity and style without neutral filler sections',
+      'composes custom identity and style without legacy filler sections',
       () {
         final custom = RolePromptComposer().compose(
           templateId: customIdentityTemplateId,
@@ -91,12 +95,8 @@ void main() {
         );
 
         expect(custom.directorFields.identity, '一位在伦敦生活的独立书店老板。');
-        expect(custom.directorFields.conversationStyle, '像老朋友一样直接，偶尔冷幽默。');
         expect(custom.tagline, '自定义身份 · 自定义风格');
-        expect(custom.directorPrompt, isNot(contains('【说话习惯】')));
-        expect(custom.directorPrompt, isNot(contains('【表演】')));
-        expect(custom.directorPrompt, isNot(contains('【语言练习】')));
-        expect(custom.voiceDesignPrompt, '自然、清晰、贴近真实对话的声音，语速中等，不播音腔。');
+        expect(custom.directorPrompt, isNot(contains('补充设定')));
       },
     );
 
@@ -110,6 +110,7 @@ void main() {
       );
 
       expect(custom.directorFields.identity, '一位独立书店老板。');
+      expect(custom.directorFields.userBrief, isEmpty);
       expect(custom.directorPrompt, isNot(contains('用户补充：')));
       expect(custom.directorPrompt, isNot(contains('这段补充不应进入自定义身份')));
     });
@@ -225,43 +226,26 @@ void main() {
   });
 
   group('RolePromptComposer.buildDirectorPrompt', () {
-    test('keeps the legacy four-section output byte-for-byte unchanged', () {
-      const fields = DirectorFields(
-        identity: '一位在中国生活的朋友。',
-        speechHabits: '短句，先回应再追问。',
-        performance: '语速自然，句尾轻。',
-        languagePractice: '用目标语言，每次纠一个表达。',
-      );
-
-      final prompt = RolePromptComposer().buildDirectorPrompt(
-        name: 'Mia',
-        fields: fields,
-      );
-
-      expect(
-        prompt,
-        '【角色】\n'
-        'Mia\n'
-        '一位在中国生活的朋友。\n'
-        '\n'
-        '【说话习惯】\n'
-        '短句，先回应再追问。\n'
-        '\n'
-        '【表演】\n'
-        '语速自然，句尾轻。\n'
-        '\n'
-        '【语言练习】\n'
-        '用目标语言，每次纠一个表达。',
-      );
-    });
-
-    test('places style after the role and omits every empty section', () {
+    test('compiles structured sections in the required order', () {
       const fields = DirectorFields(
         identity: '一位独立书店老板。',
-        speechHabits: '',
-        performance: '',
-        languagePractice: '',
-        conversationStyle: '直接，偶尔冷幽默。',
+        stylePresetId: 'custom_style',
+        relationship: '平等的老朋友',
+        personality: '好奇心强，坦率',
+        tone: '轻松自然',
+        expressionStyle: '少用感叹句，描述具体',
+        responseLength: RoleResponseLength.detailed,
+        initiative: RoleInitiative.leading,
+        followUp: RoleFollowUp.frequent,
+        humor: RoleHumor.light,
+        correction: RoleCorrection.gentle,
+        correctionNote: '先复述再给自然说法',
+        boundaries: '不评价外貌',
+        speechHabits: '短句，先回应再追问。',
+        performance: '语速自然，句尾轻。',
+        languagePractice: '每次纠一个表达。',
+        conversationStyle: '像老朋友一样直接。',
+        userBrief: '喜欢讨论小说。',
       );
 
       final prompt = RolePromptComposer().buildDirectorPrompt(
@@ -275,10 +259,69 @@ void main() {
         'Mia\n'
         '一位独立书店老板。\n'
         '\n'
-        '【对话风格】\n'
-        '以下风格优先于其他段落中关于语气、节奏、幽默、施压、纠错和追问的描述。\n'
-        '直接，偶尔冷幽默。',
+        '【与用户的关系】\n'
+        '平等的老朋友\n'
+        '\n'
+        '【性格与整体语气】\n'
+        '性格：好奇心强，坦率\n'
+        '语气：轻松自然\n'
+        '\n'
+        '【表达方式】\n'
+        '少用感叹句，描述具体\n'
+        '\n'
+        '【回复长度】\n'
+        '充分\n'
+        '\n'
+        '【主动程度】\n'
+        '主动推进\n'
+        '\n'
+        '【追问频率】\n'
+        '多\n'
+        '\n'
+        '【幽默程度】\n'
+        '偶尔\n'
+        '\n'
+        '【纠错方式】\n'
+        '温和\n'
+        '补充说明：先复述再给自然说法\n'
+        '\n'
+        '【表达边界】\n'
+        '不评价外貌\n'
+        '\n'
+        '【补充设定】\n'
+        '旧版对话风格：像老朋友一样直接。\n'
+        '说话习惯：短句，先回应再追问。\n'
+        '表演：语速自然，句尾轻。\n'
+        '语言练习：每次纠一个表达。\n'
+        '用户补充：喜欢讨论小说。',
       );
+    });
+
+    test('legacy fields are preserved as final supplements', () {
+      const fields = DirectorFields(
+        identity: '一位在中国生活的朋友。',
+        speechHabits: '短句，先回应再追问。',
+        performance: '语速自然，句尾轻。',
+        languagePractice: '用目标语言，每次纠一个表达。',
+        conversationStyle: '直接，偶尔冷幽默。',
+        userBrief: '喜欢讨论小说。',
+      );
+
+      final prompt = RolePromptComposer().buildDirectorPrompt(
+        name: 'Mia',
+        fields: fields,
+      );
+
+      expect(prompt, contains('【角色】'));
+      expect(prompt, isNot(contains('【表达方式】')));
+      expect(prompt, contains('【补充设定】'));
+      expect(prompt, contains('旧版对话风格：直接，偶尔冷幽默。'));
+      expect(prompt, contains('说话习惯：短句，先回应再追问。'));
+      expect(prompt, contains('表演：语速自然，句尾轻。'));
+      expect(prompt, contains('语言练习：用目标语言，每次纠一个表达。'));
+      expect(prompt, contains('用户补充：喜欢讨论小说。'));
+      expect(prompt.indexOf('【表达边界】'), lessThan(prompt.indexOf('【补充设定】')));
+      expect(prompt.indexOf('【补充设定】'), greaterThan(-1));
     });
   });
 
@@ -290,7 +333,6 @@ void main() {
         composer.validateRoleDraft(
           name: List.filled(40, '名').join(),
           tagline: List.filled(80, '简').join(),
-          voiceDesignPrompt: List.filled(300, '声').join(),
           directorPrompt: List.filled(1200, '导').join(),
         ),
         isNull,
@@ -302,7 +344,6 @@ void main() {
         composer.validateRoleDraft(
           name: 'Mia',
           tagline: '',
-          voiceDesignPrompt: '音色',
           directorPrompt: '导演',
         ),
         isNull,
@@ -314,7 +355,6 @@ void main() {
         composer.validateRoleDraft(
           name: '',
           tagline: '简介',
-          voiceDesignPrompt: '音色',
           directorPrompt: '导演',
         ),
         isNotNull,
@@ -323,7 +363,6 @@ void main() {
         composer.validateRoleDraft(
           name: '   ',
           tagline: '简介',
-          voiceDesignPrompt: '音色',
           directorPrompt: '导演',
         ),
         isNotNull,
@@ -335,7 +374,6 @@ void main() {
         composer.validateRoleDraft(
           name: List.filled(41, '名').join(),
           tagline: '简介',
-          voiceDesignPrompt: '音色',
           directorPrompt: '导演',
         ),
         isNotNull,
@@ -347,26 +385,10 @@ void main() {
         composer.validateRoleDraft(
           name: 'Mia',
           tagline: List.filled(81, '简').join(),
-          voiceDesignPrompt: '音色',
           directorPrompt: '导演',
         ),
         isNotNull,
       );
-    });
-
-    test('rejects empty, whitespace-only, or overlong voice prompts', () {
-      for (final prompt in ['', '   ', List.filled(301, '声').join()]) {
-        expect(
-          composer.validateRoleDraft(
-            name: 'Mia',
-            tagline: '简介',
-            voiceDesignPrompt: prompt,
-            directorPrompt: '导演',
-          ),
-          isNotNull,
-          reason: 'voice prompt should be invalid: ${prompt.runes.length}',
-        );
-      }
     });
 
     test('rejects empty, whitespace-only, or overlong director prompts', () {
@@ -375,7 +397,6 @@ void main() {
           composer.validateRoleDraft(
             name: 'Mia',
             tagline: '简介',
-            voiceDesignPrompt: '音色',
             directorPrompt: prompt,
           ),
           isNotNull,
