@@ -183,37 +183,39 @@ void main() {
     return tester.widget<Text>(find.textContaining('tab=')).data!;
   }
 
-  testWidgets('shows the role library, MiMo notice, and template entry', (
-    tester,
-  ) async {
-    useTallSurface(tester);
+  testWidgets(
+    'shows the role library and template entry without feature prose',
+    (tester) async {
+      useTallSurface(tester);
 
-    await tester.pumpWidget(app());
-    await tester.pumpAndSettle();
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
 
-    expect(find.text('对话角色'), findsOneWidget);
-    expect(find.text('声音偏好'), findsNothing);
-    expect(
-      find.text('对话角色仅用于 MiMo。Fish Audio 对话直接使用参考音频，不使用角色。'),
-      findsOneWidget,
-    );
-    expect(find.text('默认角色'), findsNothing);
-    expect(find.text('设为默认'), findsNothing);
-    expect(find.text('新建对话角色'), findsOneWidget);
+      expect(find.text('对话角色'), findsOneWidget);
+      expect(find.text('声音偏好'), findsNothing);
+      expect(
+        find.byKey(const Key('conversation-role-mimo-only-notice')),
+        findsNothing,
+      );
+      expect(find.textContaining('对话角色仅用于 MiMo'), findsNothing);
+      expect(find.text('默认角色'), findsNothing);
+      expect(find.text('设为默认'), findsNothing);
+      expect(find.text('新建对话角色'), findsOneWidget);
 
-    await tester.tap(find.text('新建对话角色'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('新建对话角色'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('先选身份'), findsOneWidget);
-    expect(
-      find.byKey(const Key('role-identity-patient_tutor')),
-      findsOneWidget,
-    );
-    expect(find.text('面试官'), findsOneWidget);
-    expect(find.text('同龄室友'), findsOneWidget);
-    expect(find.text('故事讲述者'), findsOneWidget);
-    expect(find.text('自定义身份'), findsOneWidget);
-  });
+      expect(find.text('先选身份'), findsOneWidget);
+      expect(
+        find.byKey(const Key('role-identity-patient_tutor')),
+        findsOneWidget,
+      );
+      expect(find.text('面试官'), findsOneWidget);
+      expect(find.text('同龄室友'), findsOneWidget);
+      expect(find.text('故事讲述者'), findsOneWidget);
+      expect(find.text('自定义身份'), findsOneWidget);
+    },
+  );
 
   testWidgets('lists roles by recency without a default badge or ordering', (
     tester,

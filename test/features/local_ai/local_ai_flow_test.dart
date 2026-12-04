@@ -434,8 +434,8 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(find.byKey(const Key('chat-fish-boundary')), findsOneWidget);
-      expect(find.text('Fish Audio 使用已保存的参考音频，不使用对话角色。'), findsOneWidget);
+      expect(find.byKey(const Key('chat-fish-boundary')), findsNothing);
+      expect(find.textContaining('Fish Audio 使用已保存的参考音频'), findsNothing);
     },
   );
 

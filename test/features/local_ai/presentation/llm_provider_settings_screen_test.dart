@@ -313,7 +313,7 @@ void main() {
     expect(find.byKey(const Key('voice-save')), findsOneWidget);
   });
 
-  testWidgets('fish settings show key reference and model fields', (
+  testWidgets('voice settings keep controls and omit feature prose', (
     tester,
   ) async {
     await pumpSettings(tester);
@@ -324,16 +324,11 @@ void main() {
     expect(find.byKey(const Key('fish-model')), findsOneWidget);
     expect(find.byKey(const Key('fish-save-key')), findsOneWidget);
     expect(find.byKey(const Key('fish-save-config')), findsOneWidget);
-    expect(find.textContaining('每个对话单独选择'), findsOneWidget);
-    expect(find.textContaining('当前草稿'), findsOneWidget);
-    expect(find.textContaining('已保存的 API Key'), findsOneWidget);
-    expect(
-      find.text(
-        'Fish 对话使用当前保存的 API Key。模型和 reference_id 会复制到每个新建的 '
-        'Fish 对话，之后修改只影响新对话；替换或清除 API Key 会立即影响所有 Fish 对话。',
-      ),
-      findsOneWidget,
-    );
+    expect(find.textContaining('每个对话单独选择'), findsNothing);
+    expect(find.textContaining('当前草稿'), findsNothing);
+    expect(find.textContaining('已保存的 API Key'), findsNothing);
+    expect(find.textContaining('不会自动切换到其他配置'), findsNothing);
+    expect(find.text('填写 Key 和 reference_id 后可试听'), findsOneWidget);
     expect(find.textContaining('配置修改只影响之后新建的对话'), findsNothing);
     expect(find.byKey(const Key('tts-default-provider')), findsNothing);
   });

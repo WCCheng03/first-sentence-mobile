@@ -228,6 +228,9 @@ void main() {
     expect(find.text('资源素材'), findsOneWidget);
     expect(find.text('添加资源素材'), findsOneWidget);
     expect(find.text('学习资料'), findsNothing);
+    expect(find.textContaining('管理本机资源素材与配置迁移'), findsNothing);
+    expect(find.textContaining('管理已安装的资源素材'), findsNothing);
+    expect(find.textContaining('统一迁移资源素材'), findsNothing);
 
     await tester.tap(find.byKey(const Key('add-resource-material')));
     await tester.pumpAndSettle();

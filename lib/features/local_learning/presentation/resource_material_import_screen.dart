@@ -71,8 +71,7 @@ class _ResourceMaterialImportScreenState
             Text('从本机导入资源素材', style: AppType.title.copyWith(color: tokens.ink)),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '选择一份学习资料 JSON 或 SQLite 文件（.json / .db / .sqlite）。'
-              '导入前会先显示内容和冲突，确认后才会写入本机。',
+              'JSON (.json) / SQLite (.db / .sqlite)',
               style: AppType.body.copyWith(color: tokens.inkSoft),
             ),
             const SizedBox(height: AppSpacing.lg),
@@ -140,7 +139,7 @@ class _ResourceMaterialImportScreenState
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
-                          '导入后不会自动加入当前学习计划，可稍后在计划中勾选。',
+                          '导入后可在学习计划中选择。',
                           style: AppType.caption.copyWith(
                             color: tokens.inkSoft,
                           ),

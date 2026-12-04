@@ -385,6 +385,9 @@ void main() {
 
     expect(find.text('选择语音服务'), findsOneWidget);
     expect(find.text('这次和谁聊？'), findsNothing);
+    expect(find.text('每个新对话会固定使用这里选择的服务。'), findsNothing);
+    expect(find.text('对话角色 · MiMo 语音'), findsOneWidget);
+    expect(find.text('参考音频 · Fish 语音'), findsOneWidget);
     expect(
       find.byKey(const Key('new-conversation-model-required')),
       findsNothing,

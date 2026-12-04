@@ -184,6 +184,7 @@ void main() {
     expect(find.text('已完成 3/9 段'), findsOneWidget);
     expect(find.text('并行处理 2 段'), findsOneWidget);
     expect(find.textContaining('可以离开此页'), findsOneWidget);
+    expect(find.textContaining('原文、分段和模型草稿'), findsNothing);
 
     await tester.tap(find.text('取消任务'));
     await tester.pumpAndSettle();

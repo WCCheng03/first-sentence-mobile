@@ -263,7 +263,8 @@ void main() {
     final appBar = tester.widget<AppBar>(appBarFinder);
     expect((appBar.title! as Text).data, '修改学习计划');
     expect(appBar.preferredSize.height, kToolbarHeight);
-    expect(find.textContaining('选择语言并勾选'), findsOneWidget);
+    expect(find.textContaining('选择语言并勾选'), findsNothing);
+    expect(find.text('修改不会清空已有学习进度。'), findsOneWidget);
   });
 
   testWidgets('plan editor lists resource materials without domains', (

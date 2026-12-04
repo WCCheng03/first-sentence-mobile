@@ -4,7 +4,15 @@
 
 ## 提交前检查
 
-从最新 `main` 切出分支，使用 Conventional Commits 写提交信息，并在本地依次运行：
+从最新 `main` 切出分支，使用 Conventional Commits。提交类型和 scope 可保留英文，但提交标题与提交说明正文必须使用中文，例如：
+
+```text
+feat(ui): 精简页面说明文案
+
+将功能解释集中到功能说明页，并更新相关页面与测试。
+```
+
+提交前在本地依次运行：
 
 ```powershell
 dart format --output=none --set-exit-if-changed lib test
@@ -18,6 +26,8 @@ dart run scripts/check_repository_safety.dart
 ## Pull Request
 
 PR 请说明改动动机、验证方式和兼容性影响。涉及以下内容时尤其要写清楚：Drift schema、数据库快照格式、JSON Schema、路由、Android 权限、签名或构建脚本。新增功能应附带测试；修复 bug 应包含能复现原问题的回归测试。
+
+涉及界面文案时，请说明哪些功能说明已迁移到“功能说明”页，以及页面内保留的删除、权限、网络发送或不可逆操作提示。页面只保留操作、状态、错误和现场必要限制，不在各页面重复产品功能介绍。
 
 不要提交 API Key、用户数据、数据库快照、keystore、`android/key.properties` 或 `android/local.properties`。诊断输出、日志和导出文件必须继续保持脱敏。
 

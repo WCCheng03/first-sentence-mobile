@@ -4,7 +4,7 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/home/presentation/feature_guide_screen.dart';
 
 void main() {
-  testWidgets('feature guide describes DB-only config migration', (
+  testWidgets('feature guide centralizes feature and page explanations', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(1000, 4000);
@@ -20,19 +20,15 @@ void main() {
 
     expect(find.textContaining('统一配置'), findsNothing);
     expect(find.textContaining('数据库快照'), findsWidgets);
+    expect(find.textContaining('新建对话时固定选择 MiMo 或 Fish Audio'), findsOneWidget);
     expect(
-      find.text('每个新对话选择 MiMo 或 Fish Audio，再用普通聊天或结构化场景练习。'),
+      find.textContaining('Fish Audio 使用已保存的 reference_id 和模型'),
       findsOneWidget,
     );
-    expect(
-      find.text('MiMo 使用对话角色；Fish Audio 使用已保存的参考音频，不使用角色。'),
-      findsOneWidget,
-    );
-    expect(find.text('仅用于 MiMo，可在新建对话的 MiMo 角色步骤进入管理。'), findsOneWidget);
-    expect(
-      find.text('语音输入使用 MiMo ASR（需 MiMo Key）；回复朗读按会话选择 MiMo 或 Fish Audio。'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('服务失败时不会自动改用另一个服务'), findsOneWidget);
+    expect(find.textContaining('学习完成后，再提醒当天尚未进行的 AI 对话'), findsOneWidget);
+    expect(find.textContaining('导入后仍需在学习计划中选择'), findsOneWidget);
+    expect(find.textContaining('本机加密临时文件'), findsOneWidget);
     expect(find.textContaining('设为默认'), findsNothing);
     expect(find.textContaining('默认角色'), findsNothing);
   });

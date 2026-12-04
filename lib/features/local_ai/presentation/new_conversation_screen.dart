@@ -326,17 +326,12 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   '选择语音服务',
                   style: AppType.headline.copyWith(color: tokens.ink),
                 ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  '每个新对话会固定使用这里选择的服务。',
-                  style: AppType.body.copyWith(color: tokens.inkSoft),
-                ),
                 const SizedBox(height: AppSpacing.md),
                 _ProviderOptionCard(
                   key: const Key('new-conversation-provider-mimo'),
                   provider: TtsProviderKind.mimo,
                   title: 'MiMo',
-                  subtitle: '使用对话角色和 MiMo 语音。',
+                  subtitle: '对话角色 · MiMo 语音',
                   selected: _selectedProvider == TtsProviderKind.mimo,
                   onSelect: () => _selectProvider(TtsProviderKind.mimo),
                 ),
@@ -345,7 +340,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   key: const Key('new-conversation-provider-fish'),
                   provider: TtsProviderKind.fish,
                   title: 'Fish Audio',
-                  subtitle: '使用已保存的 Fish 声音，不使用对话角色。',
+                  subtitle: '参考音频 · Fish 语音',
                   selected: _selectedProvider == TtsProviderKind.fish,
                   onSelect: () => _selectProvider(TtsProviderKind.fish),
                 ),
@@ -528,8 +523,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   key: const Key('new-conversation-mode-general'),
                   title: '普通聊天',
                   subtitle: _selectedProvider == TtsProviderKind.fish
-                      ? '使用已保存的参考音频聊天。'
-                      : '和选定的角色自由聊。',
+                      ? '参考音频 · Fish 语音'
+                      : '角色 · 自由交流',
                   selected: _mode == _ChatModeChoice.general,
                   onSelect: () =>
                       setState(() => _mode = _ChatModeChoice.general),
@@ -538,7 +533,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                 _ModeOptionCard(
                   key: const Key('new-conversation-mode-structured'),
                   title: '结构化聊天',
-                  subtitle: '选语言、场景和话题，由 AI 设计对话场景。',
+                  subtitle: '场景 · 结构化练习',
                   selected: structured,
                   onSelect: () =>
                       setState(() => _mode = _ChatModeChoice.structured),

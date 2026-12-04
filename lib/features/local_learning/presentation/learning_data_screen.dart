@@ -198,11 +198,6 @@ class _LearningDataScreenState extends ConsumerState<LearningDataScreen> {
           ),
           children: [
             Text('本机数据', style: AppType.title.copyWith(color: tokens.ink)),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '管理本机资源素材与配置迁移。所有操作均在本机完成。',
-              style: AppType.body.copyWith(color: tokens.inkSoft),
-            ),
             const SizedBox(height: AppSpacing.md),
             if ((materials.valueOrNull?.isNotEmpty ?? false) &&
                 currentPlan.hasValue &&
@@ -284,11 +279,6 @@ class _ResourceMaterialManagementCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SectionHeader(eyebrow: '本机内容', title: '资源素材'),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '管理已安装的资源素材。删除只会移除本机素材，已有学习历史会保留。',
-            style: AppType.body.copyWith(color: tokens.inkSoft),
-          ),
           const SizedBox(height: AppSpacing.lg),
           SizedBox(
             width: double.infinity,
@@ -370,17 +360,11 @@ class _ConfigTransferCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SectionHeader(eyebrow: '配置迁移', title: '导出或导入配置'),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '统一迁移资源素材、学习进度、AI 服务设置、对话角色、音色参数和语言。',
-            style: AppType.body.copyWith(color: tokens.inkSoft),
-          ),
           const SizedBox(height: AppSpacing.lg),
           Wrap(
             spacing: AppSpacing.sm,

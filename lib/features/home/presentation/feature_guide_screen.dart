@@ -30,17 +30,29 @@ class FeatureGuideScreen extends StatelessWidget {
             const _FeatureCard(
               icon: Icons.school_outlined,
               title: '本地学习',
-              summary: '用本机资料完成每日新词、到期复习和学习统计。',
+              summary: '导入资料并设定计划，学习、复习和统计都在本机完成。',
               items: [
-                _GuideItem(title: '每日学习', body: '新词学习后立即练习，部分完成后可从原位置继续。'),
-                _GuideItem(title: '到期复习', body: '旧词只在到期时进入强化，答错的题会回到队尾。'),
-                _GuideItem(title: '资料与统计', body: '导入或生成学习资料，并查看已学、已掌握和待复习数量。'),
                 _GuideItem(
-                  title: '资料入口',
+                  title: '学习计划',
                   body:
-                      '“导入学习资料”添加单词和题目；'
-                      '“AI 生成学习资料”从文本或 PDF 生成；'
-                      '“导入配置”迁移整套本机设置。',
+                      '选择一种学习语言和一份或多份资源素材，设置每日新词数；'
+                      '修改计划不会清空已有学习进度。',
+                ),
+                _GuideItem(
+                  title: '每日学习',
+                  body: '新词和到期复习自动排入当天任务；答错题回到队尾，当天可分次完成。',
+                ),
+                _GuideItem(
+                  title: '资源准备',
+                  body:
+                      '支持 JSON / SQLite 导入，也可用 AI 从 PDF / TXT / Markdown 生成；'
+                      '导入后仍需在学习计划中选择。',
+                ),
+                _GuideItem(
+                  title: '学习提醒',
+                  body:
+                      '当天没有学习计划时，只在尚未对话时提醒；'
+                      '有学习任务时，先提醒未完成的学习，学习完成后，再提醒当天尚未进行的 AI 对话。',
                 ),
               ],
             ),
@@ -48,20 +60,51 @@ class FeatureGuideScreen extends StatelessWidget {
             const _FeatureCard(
               icon: Icons.forum_outlined,
               title: 'AI 对话',
-              summary: '每个新对话选择 MiMo 或 Fish Audio，再用普通聊天或结构化场景练习。',
+              summary: '用自带文本模型进行普通聊天或结构化场景练习。',
               items: [
                 _GuideItem(
-                  title: '对话服务',
-                  body: 'MiMo 使用对话角色；Fish Audio 使用已保存的参考音频，不使用角色。',
+                  title: '模型配置',
+                  body: '支持 OpenAI / Anthropic 兼容端点；没有已选文本模型时，文本 AI 会停用。',
+                ),
+                _GuideItem(
+                  title: '两种模式',
+                  body: '普通聊天自由交流；结构化聊天按语言、水平和话题生成场景后再开始。',
                 ),
                 _GuideItem(
                   title: '对话角色',
-                  body: '仅用于 MiMo，可在新建对话的 MiMo 角色步骤进入管理。',
+                  body: '仅用于 MiMo，包含身份、导演设定和 MiMo 音色；Fish Audio 不使用角色。',
                 ),
-                _GuideItem(title: '两种模式', body: '普通聊天自由交流；结构化模式先生成场景，再开始对话。'),
                 _GuideItem(
-                  title: '语音',
-                  body: '语音输入使用 MiMo ASR（需 MiMo Key）；回复朗读按会话选择 MiMo 或 Fish Audio。',
+                  title: '历史与翻译',
+                  body: '对话保存在本机，可按需生成中文翻译；删除会话会同时清理本地音频缓存。',
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            const _FeatureCard(
+              icon: Icons.graphic_eq,
+              title: '语音服务',
+              summary: '语音输入使用 MiMo；回复朗读按会话选择 MiMo 或 Fish Audio。',
+              items: [
+                _GuideItem(
+                  title: '选择服务',
+                  body: '新建对话时固定选择 MiMo 或 Fish Audio；已有对话不会自动切换服务。',
+                ),
+                _GuideItem(
+                  title: 'MiMo',
+                  body: 'MiMo 使用对话角色；语音 Key 用于合成、识别和声音克隆，不影响文本模型。',
+                ),
+                _GuideItem(
+                  title: 'Fish Audio',
+                  body:
+                      'Fish Audio 使用已保存的 reference_id 和模型；'
+                      '配置会复制到新对话，更换或清除 Key 会影响所有 Fish 对话。',
+                ),
+                _GuideItem(
+                  title: '失败与 Key',
+                  body:
+                      '服务失败时不会自动改用另一个服务；'
+                      'Key 默认不进入数据库、日志或学习备份，迁移时需显式导出并加密。',
                 ),
               ],
             ),
@@ -75,6 +118,12 @@ class FeatureGuideScreen extends StatelessWidget {
                 _GuideItem(
                   title: '统一迁移',
                   body: '数据库快照可携带资料、进度、AI 设置、角色、音色、语言和聊天记录。',
+                ),
+                _GuideItem(
+                  title: 'AI 生成资料',
+                  body:
+                      '文件内容会发送给当前文本模型；'
+                      '原文、分段和草稿只保存在本机加密临时文件，完成或取消后清理。',
                 ),
                 _GuideItem(title: '主动联网', body: 'AI 对话、生成资料和语音只在你发起时访问外部服务。'),
               ],

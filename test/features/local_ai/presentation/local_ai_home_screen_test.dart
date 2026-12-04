@@ -620,9 +620,7 @@ void main() {
     expect(find.byType(StructuredChatForm), findsOneWidget);
   });
 
-  testWidgets('Fish general chat subtitle describes reference audio only', (
-    tester,
-  ) async {
+  testWidgets('Fish general chat subtitle stays concise', (tester) async {
     await _pumpHomeWithRouter(tester, db: db, files: files);
 
     await tester.tap(find.byKey(const Key('ai-home-start-new')));
@@ -632,7 +630,8 @@ void main() {
     await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pumpAndSettle();
 
-    expect(find.text('使用已保存的参考音频聊天。'), findsOneWidget);
+    expect(find.text('参考音频 · Fish 语音'), findsOneWidget);
+    expect(find.text('使用已保存的参考音频聊天。'), findsNothing);
     expect(find.text('和选定的角色自由聊。'), findsNothing);
   });
 

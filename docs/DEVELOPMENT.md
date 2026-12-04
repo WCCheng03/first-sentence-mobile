@@ -93,12 +93,26 @@ first-sentence-mobile/
 ## 开发工作流与代码规范
 
 1. 从最新 `main` 切分支（前缀 `codex/` 或团队约定），改动前先跑一遍基线命令确认是绿的。
-2. 提交信息用 Conventional Commits：`feat(chat): ...`、`fix(ui): ...`、`perf: ...`、`chore: ...`。
+2. 提交信息用 Conventional Commits；类型和 scope 可保留英文，但提交标题与提交说明正文必须使用中文，例如 `feat(ui): 精简页面说明文案`。
 3. Dart 代码遵守仓库根目录 `analysis_options.yaml`（flutter_lints）；提交前格式化。
 4. 新增 UI 状态尽量复用 `lib/core/ui/state_views.dart` 的加载 / 空态 / 错误态视图。
 5. 任何持久化或诊断输出不得包含 API Key、聊天内容或学习内容；新增存储要确认 Android 备份排除规则仍然覆盖。
 6. PR 描述中说明兼容性影响（改了 Drift 表、数据库快照格式、路由或构建脚本时必须写）。
 7. 开发阶段的设计、计划、临时日志、审查 diff 和非运行时脚本只保留在本地，不提交到 Git：`.superpowers/`、`docs/superpowers/`、`tool/`、本地词库转换测试入口和生成数据目录均已加入 `.gitignore`。`docs/` 只提交长期有效的用户说明、维护文档和当前支持的 JSON Schema。
+
+### 界面文案与功能说明
+
+- 产品能力解释的唯一集中入口是 `FeatureGuideScreen`（`lib/features/home/presentation/feature_guide_screen.dart`，路由 `/features`）。日常页面不要重复添加功能概览、provider 策略卡片或跨页面操作说明。
+- 适合集中到功能说明的内容包括：学习流程、对话模式、角色适用范围、MiMo / Fish Audio 边界、服务失败策略、提醒优先级、导入后是否自动加入计划、生成临时文件处理和 Key / 数据存储范围。
+- 删除、覆盖、权限、网络发送、计费、校验失败和不可逆操作提示必须留在操作现场；不要为了减少页面文字而移走这些会影响当前决策的信息。
+- 调整页面文案时同步更新对应 Widget 测试与 `test/features/home/feature_guide_screen_test.dart`：页面测试确认重复说明已移除，功能说明测试确认迁移后的内容仍可找到。
+
+### 设计检查工具（可选）
+
+- 项目可使用 Impeccable 做 UI 文案与设计检查：项目级 skill 位于 `.agents/skills/impeccable/`，Codex hook 位于 `.codex/hooks.json`，共享配置和本机 consent 分别位于 `.impeccable/config.json`、`.impeccable/config.local.json`。
+- Codex 首次启用 hook 时需要在 `/hooks` 中批准；未批准时不要假定自动检查已经运行。
+- 检查状态可运行 `npx impeccable doctor --json`；Windows 下也可运行 `.\.agents\skills\impeccable\scripts\impeccable.cmd hooks status`，并用 `engine-probe` 确认检测引擎可用。
+- 检测引擎缓存在用户目录 `~/.impeccable/bin/`，不属于仓库内容。Impeccable 只是补充检查，不能替代 `flutter analyze`、Widget 测试、全量测试和真机 / 模拟器渲染检查。
 
 ## 常见修改点
 
@@ -111,6 +125,7 @@ first-sentence-mobile/
 | 版本号                | `pubspec.yaml`                                                               | `version: 1.0.0-rc1+2004`，`+` 后是 build number。不要手改 `android/local.properties`。 |
 | 默认模型预设             | `lib/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart`   | OpenAI / Anthropic 默认 Base URL 示例。                                             |
 | 语音后端地址             | `lib/features/local_ai/data/mimo_service_config.dart`、`mimo_tts_client.dart`、`fish_tts_client.dart` | MiMo 使用固定服务地址；Fish Audio 使用独立客户端与会话模型/`reference_id`。 |
+| 功能说明与页面文案           | `lib/features/home/presentation/feature_guide_screen.dart` 及 `lib/features/*/presentation/` | 功能解释集中到“功能说明”；页面只保留操作、状态、错误和现场必要限制。 |
 | 主题与配色              | `lib/core/theme.dart`                                                        | Material 主题。                                                                   |
 | 页面与路由              | `lib/app_router.dart`、`lib/features/`                                        | 每个功能一个子目录，页面在 `presentation/`。                                                 |
 | 内置资料 / 词表          | `pubspec.yaml` + assets                                                      | 仓库不附带词表；内置资料需自行声明 assets。                                                      |

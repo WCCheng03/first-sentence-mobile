@@ -37,11 +37,6 @@ class LearningLanguageManagementScreen extends ConsumerWidget {
                 AppSpacing.xxl,
               ),
               children: [
-                Text(
-                  '学习语言是学习计划、词库与 AI 对话共用的唯一目录。',
-                  style: AppType.body.copyWith(color: tokens.inkSoft),
-                ),
-                const SizedBox(height: AppSpacing.md),
                 FilledButton.tonal(
                   key: const Key('add-language'),
                   onPressed: state.busy

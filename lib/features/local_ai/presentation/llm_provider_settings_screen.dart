@@ -551,7 +551,6 @@ class _LlmProviderSettingsScreenState
       ),
       children: [
         SectionHeader(
-          eyebrow: 'TEXT MODEL',
           title: '文本模型',
           trailing: TextButton.icon(
             onPressed: busy ? null : () => _openEditor(),
@@ -597,36 +596,14 @@ class _LlmProviderSettingsScreenState
         AppSpacing.xl,
       ),
       children: [
-        const SectionHeader(eyebrow: 'VOICE', title: '语音服务'),
+        const SectionHeader(title: '语音服务'),
         const SizedBox(height: AppSpacing.md),
-        AppCard(
-          muted: true,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.call_split, color: tokens.primary),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text(
-                  '每个对话单独选择 MiMo 或 Fish Audio。Fish 对话不使用对话角色；角色管理仅用于 MiMo。',
-                  style: AppType.body.copyWith(color: tokens.inkSoft),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
         Text('MiMo', style: AppType.headline.copyWith(color: tokens.ink)),
         const SizedBox(height: AppSpacing.sm),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'MiMo 语音 Key 只用于语音合成、识别与声音克隆，仅保存在本机安全存储；不影响文本模型配置。',
-                style: AppType.body.copyWith(color: tokens.inkSoft),
-              ),
-              const SizedBox(height: AppSpacing.md),
               TextField(
                 key: const Key('voice-api-key'),
                 controller: _voiceKeyController,
@@ -647,9 +624,7 @@ class _LlmProviderSettingsScreenState
                 decoration: InputDecoration(
                   labelText: 'MiMo API Key *',
                   hintText: '输入 MiMo API Key',
-                  helperText: _voiceKeyUsingStored
-                      ? '已保存；点击眼睛图标可查看原 Key，输入新 Key 可替换'
-                      : '只保存在本机安全存储，不会写入日志或导出',
+                  helperText: _voiceKeyUsingStored ? '已保存，可查看或替换' : '仅保存在本机',
                   suffixIcon: IconButton(
                     tooltip: _obscureVoiceKey ? '显示 Key' : '隐藏 Key',
                     onPressed: busy ? null : _toggleVoiceKeyVisibility,
@@ -711,36 +686,12 @@ class _LlmProviderSettingsScreenState
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        AppCard(
-          muted: true,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.lock_outline, color: tokens.primary),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Text(
-                  'Key 只保存在本机安全存储中，不进入数据库、日志、学习备份或语音配置导出。当前配置失效时不会自动切换到其他配置。',
-                  style: AppType.body.copyWith(color: tokens.inkSoft),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
         Text('Fish Audio', style: AppType.headline.copyWith(color: tokens.ink)),
         const SizedBox(height: AppSpacing.sm),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Fish 对话使用当前保存的 API Key。模型和 reference_id '
-                '会复制到每个新建的 Fish 对话，之后修改只影响新对话；'
-                '替换或清除 API Key 会立即影响所有 Fish 对话。',
-                style: AppType.body.copyWith(color: tokens.inkSoft),
-              ),
-              const SizedBox(height: AppSpacing.md),
               TextField(
                 key: const Key('fish-api-key'),
                 controller: _fishKeyController,
@@ -762,8 +713,8 @@ class _LlmProviderSettingsScreenState
                   labelText: 'Fish Audio API Key *',
                   hintText: '输入 Fish Audio API Key',
                   helperText: _fishKeyUsingStored
-                      ? '已保存；输入新 Key 可替换，原 Key 不会再次显示'
-                      : '只保存在本机安全存储，不会写入日志或导出',
+                      ? '已保存，可输入新 Key 替换'
+                      : '仅保存在本机',
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -815,7 +766,7 @@ class _LlmProviderSettingsScreenState
                 decoration: const InputDecoration(
                   labelText: 'reference_id *',
                   hintText: '输入 Fish Audio voice reference_id',
-                  helperText: '用于新建 Fish 对话的声音引用，保存后会去除首尾空格',
+                  helperText: '保存后会去除首尾空格',
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -877,7 +828,7 @@ class _LlmProviderSettingsScreenState
                   _fishReferenceController.text.trim().isEmpty) ...[
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  '试听使用当前草稿中的模型和 reference_id，以及已保存的 API Key。',
+                  '填写 Key 和 reference_id 后可试听',
                   style: AppType.caption.copyWith(color: tokens.inkSoft),
                 ),
               ],

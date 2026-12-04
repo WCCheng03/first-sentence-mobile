@@ -70,7 +70,6 @@ class _LearningGenerationTaskProgressScreenState
   Widget build(BuildContext context) {
     final taskState = ref.watch(learningGenerationTaskControllerProvider);
     final snapshot = taskState.snapshot;
-    final tokens = context.tokens;
 
     ref.listen<LearningGenerationTaskState>(
       learningGenerationTaskControllerProvider,
@@ -105,11 +104,6 @@ class _LearningGenerationTaskProgressScreenState
                 taskState.failure ?? snapshot.typedFailure,
                 taskState.busy,
               ),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              '原文、分段和模型草稿只保存在本机加密临时文件中；导入成功或取消后会删除。',
-              style: AppType.caption.copyWith(color: tokens.inkSoft),
-            ),
           ],
         ),
       ),

@@ -1577,7 +1577,7 @@ void main() {
     });
 
     testWidgets(
-      'Fish chat shows its provider and reference-audio boundary without a role',
+      'Fish chat shows its provider and reference audio without feature prose',
       (tester) async {
         await _pumpScreen(tester, await _createFishGeneralSession());
 
@@ -1588,9 +1588,9 @@ void main() {
           ),
           findsOneWidget,
         );
-        expect(find.byKey(const Key('chat-fish-boundary')), findsOneWidget);
-        expect(find.text('Fish Audio 使用已保存的参考音频，不使用对话角色。'), findsOneWidget);
-        expect(find.text('参考音频 · 不使用对话角色'), findsOneWidget);
+        expect(find.byKey(const Key('chat-fish-boundary')), findsNothing);
+        expect(find.textContaining('Fish Audio 使用已保存的参考音频'), findsNothing);
+        expect(find.text('参考音频'), findsOneWidget);
         expect(find.text('旧版音色'), findsNothing);
       },
     );

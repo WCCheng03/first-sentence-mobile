@@ -111,6 +111,7 @@ void main() {
     expect(find.text('日语 (ja)'), findsOneWidget);
     expect(find.text('0 份资源素材'), findsOneWidget);
     expect(find.textContaining('领域'), findsNothing);
+    expect(find.textContaining('学习语言是学习计划'), findsNothing);
   });
 
   testWidgets('add language dialog submits only a language', (tester) async {

@@ -168,6 +168,8 @@ void main() {
 
     expect(find.textContaining('SQLite'), findsOneWidget);
     expect(find.textContaining('.json'), findsOneWidget);
+    expect(find.textContaining('导入前会先显示内容和冲突'), findsNothing);
+    expect(find.text('JSON (.json) / SQLite (.db / .sqlite)'), findsOneWidget);
   });
 
   testWidgets('previews then imports one material without selecting it', (

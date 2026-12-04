@@ -35,19 +35,6 @@ class LearningPlanScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.lg,
-                AppSpacing.lg,
-                AppSpacing.md,
-              ),
-              child: Text(
-                '选择语言并勾选一份或多份资源素材。'
-                '修改后原有学习进度会按冻结日期保留。',
-                style: AppType.body.copyWith(color: context.tokens.inkSoft),
-              ),
-            ),
             ...languages.when(
               loading: () => const [
                 Padding(
@@ -240,8 +227,7 @@ class _PlanEditorCardState extends ConsumerState<_PlanEditorCard> {
           const SectionHeader(eyebrow: '当前计划', title: '筛选学习范围'),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            '所有修改都会保存到同一个学习计划。'
-            '已完成的复习记录和统计不会被清空。',
+            '修改不会清空已有学习进度。',
             style: AppType.body.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.xl),

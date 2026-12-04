@@ -98,9 +98,7 @@ class _ConversationRoleLibraryScreenState
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除角色？'),
-        content: Text(
-          '将删除“${role.name}”及其未被使用的克隆样本。',
-        ),
+        content: Text('将删除“${role.name}”及其未被使用的克隆样本。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -166,8 +164,6 @@ class _ConversationRoleLibraryScreenState
             : ListView(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 children: [
-                  const _MimoOnlyRoleNotice(),
-                  const SizedBox(height: AppSpacing.md),
                   FilledButton.icon(
                     onPressed: _openTemplateSheet,
                     icon: const Icon(Icons.add),
@@ -194,39 +190,6 @@ class _ConversationRoleLibraryScreenState
                     ),
                 ],
               ),
-      ),
-    );
-  }
-}
-
-class _MimoOnlyRoleNotice extends StatelessWidget {
-  const _MimoOnlyRoleNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Container(
-      key: const Key('conversation-role-mimo-only-notice'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.primary.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, size: 18, color: tokens.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              '对话角色仅用于 MiMo。Fish Audio 对话直接使用参考音频，不使用角色。',
-              style: AppType.caption.copyWith(color: tokens.inkSoft),
-            ),
-          ),
-        ],
       ),
     );
   }

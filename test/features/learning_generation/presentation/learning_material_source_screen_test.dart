@@ -822,7 +822,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('支持 PDF、TXT 和 Markdown 文件'), findsOneWidget);
-    expect(find.text('文件内容仅用于生成学习资料'), findsOneWidget);
+    expect(find.text('文件内容会发送给当前文本模型。'), findsOneWidget);
+    expect(find.text('文件内容仅用于生成学习资料'), findsNothing);
+    expect(find.textContaining('只显示语言管理中已有'), findsNothing);
     expect(find.textContaining('本地模型'), findsOneWidget);
     expect(find.byKey(const Key('generate-learning-language')), findsNothing);
     expect(find.text('已自动选择唯一语言'), findsOneWidget);

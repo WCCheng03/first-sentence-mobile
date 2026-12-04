@@ -379,16 +379,6 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                   onRetryOpening: controller.retryAssistantOpening,
                 ),
               ),
-            if (session?.ttsContext.provider == TtsProviderKind.fish)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                  AppSpacing.lg,
-                  0,
-                ),
-                child: _FishAudioBoundaryNotice(),
-              ),
             Expanded(
               child: state.loading
                   ? const LoadingView(message: '正在加载数据…')
@@ -859,7 +849,7 @@ class _ChatHeaderTitle extends StatelessWidget {
     final provider = session?.ttsContext.provider;
     final snapshot = session?.roleSnapshot;
     final roleLine = provider == TtsProviderKind.fish
-        ? '参考音频 · 不使用对话角色'
+        ? '参考音频'
         : snapshot == null
         ? '旧版音色'
         : '${snapshot.name} · ${snapshot.tagline}';
@@ -905,38 +895,6 @@ class _ChatHeaderTitle extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _FishAudioBoundaryNotice extends StatelessWidget {
-  const _FishAudioBoundaryNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return Container(
-      key: const Key('chat-fish-boundary'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.green.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
-      child: Row(
-        children: [
-          Icon(Icons.graphic_eq, size: 18, color: tokens.green),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              'Fish Audio 使用已保存的参考音频，不使用对话角色。',
-              style: AppType.caption.copyWith(color: tokens.ink),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -1096,12 +1054,6 @@ class _EmptyConversation extends StatelessWidget {
           Icon(Icons.chat_bubble_outline, size: 40, color: tokens.inkSoft),
           const SizedBox(height: AppSpacing.md),
           Text('开始一段新对话', style: AppType.headline),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '输入一句话开始聊天，每句语音准备好后会同步显示并自动播放。',
-            textAlign: TextAlign.center,
-            style: AppType.body.copyWith(color: tokens.inkSoft),
-          ),
         ],
       ),
     );

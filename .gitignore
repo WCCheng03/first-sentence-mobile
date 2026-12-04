@@ -48,3 +48,8 @@ docs/sqlite-lean/
 # Generated dictionary data snapshots and smoke output
 docs/dictionary/
 docs/sqlite/
+
+# Local Impeccable tooling, hook state and consent
+/.agents/skills/impeccable/
+/.codex/hooks.json
+/.impeccable/

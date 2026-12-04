@@ -62,7 +62,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('学习提醒'), findsOneWidget);
-    expect(find.textContaining('先提醒未完成的学习任务'), findsOneWidget);
+    expect(find.textContaining('先提醒未完成的学习任务'), findsNothing);
     expect(find.text('通知权限'), findsOneWidget);
     expect(find.text('精确提醒'), findsNothing);
     expect(find.text('后台送达'), findsOneWidget);

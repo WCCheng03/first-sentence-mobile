@@ -45,10 +45,9 @@ hooks:
   user_defines:
     sqlite3:
       source:
-        android: system
+        android: sqlite3
         windows: system
         default: sqlite3
       name:
-        android: sqlite3
         windows: winsqlite3
 

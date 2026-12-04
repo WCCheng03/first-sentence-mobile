@@ -6,3 +6,6 @@
 # plugin stack (SQLite/JNI, PDF, audio and foreground service) under R8.
 -dontobfuscate
 
+# PDFBox references an optional JPEG 2000 decoder. Text extraction does not
+# use this path, so R8 can safely ignore the missing optional dependency.
+-dontwarn com.gemalto.jp2.JP2Decoder

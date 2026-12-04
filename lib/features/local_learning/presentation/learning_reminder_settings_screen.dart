@@ -133,15 +133,6 @@ class _LearningReminderSettingsScreenState
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                child: Text(
-                  '当天没有学习计划时，只在尚未进行 AI 对话时提醒。\n'
-                  '有学习计划时，先提醒未完成的学习任务；学习完成后，再提醒当天尚未进行的 AI 对话。',
-                  style: AppType.body.copyWith(color: tokens.inkSoft),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
               AppCard(
                 child: Column(
                   children: [

@@ -54,11 +54,6 @@ class AddResourceMaterialSheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('添加资源素材', style: AppType.title.copyWith(color: tokens.ink)),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '导入现有 JSON 文件，或让 AI 生成一套带题目的新资料。',
-            style: AppType.body.copyWith(color: tokens.inkSoft),
-          ),
           const SizedBox(height: AppSpacing.md),
           _ActionTile(
             tileKey: const Key('import-resource-material'),

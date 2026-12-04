@@ -31,7 +31,6 @@ class LearningMaterialSourceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(learningGuestLlmProfileProvider);
-    final tokens = context.tokens;
 
     return Scaffold(
       appBar: AppBar(title: const Text('AI 生成学习资料')),
@@ -43,14 +42,7 @@ class LearningMaterialSourceScreen extends ConsumerWidget {
             AppSpacing.lg,
             AppSpacing.xxl,
           ),
-          children: [
-            _ModelReadyBody(profile: profile),
-            const SizedBox(height: AppSpacing.lg),
-            Text(
-              '文件内容会发送给当前文本模型；请勿上传包含敏感个人信息的文件。',
-              style: AppType.caption.copyWith(color: tokens.inkSoft),
-            ),
-          ],
+          children: [_ModelReadyBody(profile: profile)],
         ),
       ),
     );
@@ -129,7 +121,7 @@ class _ModelReadyBodyState extends ConsumerState<_ModelReadyBody> {
         ),
         const SizedBox(height: AppSpacing.xs),
         Text(
-          '文件内容仅用于生成学习资料',
+          '文件内容会发送给当前文本模型。',
           style: AppType.body.copyWith(color: tokens.inkSoft),
         ),
         const SizedBox(height: AppSpacing.md),
@@ -139,11 +131,6 @@ class _ModelReadyBodyState extends ConsumerState<_ModelReadyBody> {
         ),
         const SizedBox(height: AppSpacing.lg),
         Text('目标语言', style: AppType.label.copyWith(color: tokens.ink)),
-        const SizedBox(height: AppSpacing.xs),
-        Text(
-          '只显示语言管理中已有的语言。所选语言会固定用于全部生成分段。',
-          style: AppType.caption.copyWith(color: tokens.inkSoft),
-        ),
         const SizedBox(height: AppSpacing.sm),
         if (languagesAsync.isLoading) ...[
           const LinearProgressIndicator(),
