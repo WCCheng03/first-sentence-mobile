@@ -627,8 +627,10 @@ class LocalVoiceRepository {
       }
       final profileReference = await _hasProfileReference(space, sampleAssetId);
       final sessionReference = await _hasSessionReference(space, sampleAssetId);
+      final roleReference = await _hasRoleReference(space, sampleAssetId);
       return VoiceDeletionResult(
-        orphanedSampleAssetId: !profileReference && !sessionReference
+        orphanedSampleAssetId:
+            !profileReference && !sessionReference && !roleReference
             ? sampleAssetId
             : null,
       );
@@ -836,6 +838,19 @@ class LocalVoiceRepository {
               ..where(
                 _database.chatSessions.spaceId.equals(space.value) &
                     _database.chatSessions.snapshotVoiceAssetId.equals(assetId),
+              ))
+            .getSingle();
+    return (row.read(count) ?? 0) > 0;
+  }
+
+  Future<bool> _hasRoleReference(SpaceId space, String assetId) async {
+    final count = _database.conversationRoles.id.count();
+    final row =
+        await (_database.selectOnly(_database.conversationRoles)
+              ..addColumns([count])
+              ..where(
+                _database.conversationRoles.spaceId.equals(space.value) &
+                    _database.conversationRoles.sampleAssetId.equals(assetId),
               ))
             .getSingle();
     return (row.read(count) ?? 0) > 0;

@@ -53,6 +53,7 @@ class LocalAiBootstrap {
           .select(_database.voiceProfiles)
           .get();
       final sessions = await _database.select(_database.chatSessions).get();
+      final roles = await _database.select(_database.conversationRoles).get();
       final referencedAssetIds = <String>{
         // Legacy profiles are retained read-only for compatibility. A migrated
         // role may share its sample with the original profile, so startup
@@ -62,6 +63,8 @@ class LocalAiBootstrap {
         for (final session in sessions)
           if (session.snapshotVoiceAssetId != null)
             session.snapshotVoiceAssetId!,
+        for (final role in roles)
+          if (role.sampleAssetId != null) role.sampleAssetId!,
       };
       final assets = await _database.select(_database.voiceAssets).get();
       final orphanAssetIds = assets

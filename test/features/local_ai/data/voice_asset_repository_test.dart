@@ -115,28 +115,30 @@ void main() {
     },
   );
 
-  test('legacy role voice columns do not retain clone assets', () async {
-    final space = SpaceId.guest();
-    final asset = await fixture.assets.createCloneAsset(
-      space: space,
-      bytes: Uint8List.fromList([1, 2, 3]),
-      mimeType: 'audio/mpeg',
-      fileName: 'voice.mp3',
-    );
-    const fields = DirectorFields(
-      identity: '你是语言伙伴。',
-      speechHabits: '自然回应。',
-      performance: '语速平稳。',
-      languagePractice: '使用目标语言。',
-    );
-    final roles = ConversationRoleRepository(fixture.db);
-    final role = await roles.createRole(
-      space,
-      ConversationRoleDraft(
-        name: 'Clone role',
-        tagline: '保留克隆样本',
-        templateId: 'patient_tutor',
-        directorPrompt: '''【角色】
+  test(
+    'clone asset remains while a legacy role column references it',
+    () async {
+      final space = SpaceId.guest();
+      final asset = await fixture.assets.createCloneAsset(
+        space: space,
+        bytes: Uint8List.fromList([1, 2, 3]),
+        mimeType: 'audio/mpeg',
+        fileName: 'voice.mp3',
+      );
+      const fields = DirectorFields(
+        identity: '你是语言伙伴。',
+        speechHabits: '自然回应。',
+        performance: '语速平稳。',
+        languagePractice: '使用目标语言。',
+      );
+      final roles = ConversationRoleRepository(fixture.db);
+      final role = await roles.createRole(
+        space,
+        ConversationRoleDraft(
+          name: 'Clone role',
+          tagline: '保留克隆样本',
+          templateId: 'patient_tutor',
+          directorPrompt: '''【角色】
 Clone role
 你是语言伙伴。
 
@@ -148,20 +150,24 @@ Clone role
 
 【语言练习】
 使用目标语言。''',
-        directorFields: fields,
-      ),
-    );
-    await (fixture.db.update(
-      fixture.db.conversationRoles,
-    )..where((table) => table.id.equals(role.id))).write(
-      app_db.ConversationRolesCompanion(sampleAssetId: Value(asset.id)),
-    );
+          directorFields: fields,
+        ),
+      );
+      await (fixture.db.update(
+        fixture.db.conversationRoles,
+      )..where((table) => table.id.equals(role.id))).write(
+        app_db.ConversationRolesCompanion(sampleAssetId: Value(asset.id)),
+      );
 
-    await fixture.assets.deleteIfUnreferenced(space, asset.id);
+      await fixture.assets.deleteIfUnreferenced(space, asset.id);
 
-    expect(await fixture.db.select(fixture.db.voiceAssets).get(), isEmpty);
-    expect(await fixture.files.resolveRelative(asset.relativePath), isNull);
-  });
+      expect(
+        await fixture.db.select(fixture.db.voiceAssets).get(),
+        hasLength(1),
+      );
+      expect(await fixture.assets.readCloneSample(space, asset.id), [1, 2, 3]);
+    },
+  );
 
   test('clone asset remains while any session references it', () async {
     final space = SpaceId.guest();

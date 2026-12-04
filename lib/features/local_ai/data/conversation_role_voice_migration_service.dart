@@ -5,10 +5,12 @@ import '../domain/conversation_role_audio_direction.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/voice_preset_catalog.dart';
+import 'local_ai_file_store.dart';
 
 class ConversationRoleVoiceMigrationService {
   ConversationRoleVoiceMigrationService({
     required this._database,
+    required this._files,
     DateTime Function()? clock,
     this._onError,
   }) : _clock = clock ?? (() => DateTime.now().toUtc());
@@ -19,6 +21,7 @@ class ConversationRoleVoiceMigrationService {
   static const String _unassignedSourceKind = 'unassigned';
 
   final app_db.AppDatabase _database;
+  final LocalAiFileStore _files;
   final DateTime Function() _clock;
   final void Function(Object error, StackTrace stackTrace, String source)?
   _onError;
@@ -35,6 +38,8 @@ class ConversationRoleVoiceMigrationService {
       return;
     }
 
+    Object? firstError;
+    StackTrace? firstStackTrace;
     await _database.transaction(() async {
       if (await _isComplete()) {
         return;
@@ -54,21 +59,28 @@ class ConversationRoleVoiceMigrationService {
         } catch (error, stackTrace) {
           failedRoleIds.add(role.id);
           _recordDiagnostic(error, stackTrace);
+          firstError ??= error;
+          firstStackTrace ??= stackTrace;
         }
       }
 
       await _repairDefaultVoice(space, migratedVoiceIds, failedRoleIds);
-      await _database
-          .into(_database.syncState)
-          .insert(
-            app_db.SyncStateCompanion.insert(
-              key: migrationKey,
-              value: drift.Value('true'),
-              updatedAt: drift.Value(_clock().toUtc()),
-            ),
-            mode: drift.InsertMode.insertOrIgnore,
-          );
+      if (failedRoleIds.isEmpty) {
+        await _database
+            .into(_database.syncState)
+            .insert(
+              app_db.SyncStateCompanion.insert(
+                key: migrationKey,
+                value: drift.Value('true'),
+                updatedAt: drift.Value(_clock().toUtc()),
+              ),
+              mode: drift.InsertMode.insertOrIgnore,
+            );
+      }
     });
+    if (firstError != null) {
+      Error.throwWithStackTrace(firstError!, firstStackTrace!);
+    }
   }
 
   Future<bool> _isComplete() async {
@@ -205,6 +217,13 @@ class ConversationRoleVoiceMigrationService {
             'clone sample does not belong to this space',
           );
         }
+        if (await _files.resolveRelative(asset.relativePath) == null) {
+          throw ArgumentError.value(
+            role.sampleAssetId,
+            'sampleAssetId',
+            'clone sample file is missing',
+          );
+        }
         return (
           presetVoiceId: null,
           designPrompt: null,
@@ -253,12 +272,12 @@ class ConversationRoleVoiceMigrationService {
           if (selectedProfileId != null) {
             final migratedProfileId = migratedVoiceIds[selectedProfileId];
             if (migratedProfileId != null &&
-                await _profileExists(space, migratedProfileId)) {
+                await _usableProfile(space, migratedProfileId)) {
               await _writeCustomSelection(space, migratedProfileId);
               return;
             }
             if (!failedRoleIds.contains(selectedProfileId) &&
-                await _profileExists(space, selectedProfileId)) {
+                await _usableProfile(space, selectedProfileId)) {
               return;
             }
           }
@@ -273,14 +292,14 @@ class ConversationRoleVoiceMigrationService {
         ? null
         : migratedVoiceIds[defaultRoleId];
     if (migratedDefaultId != null &&
-        await _profileExists(space, migratedDefaultId)) {
+        await _usableProfile(space, migratedDefaultId)) {
       await _writeCustomSelection(space, migratedDefaultId);
       return;
     }
     await _writePresetSelection(space, defaultSystemVoiceId);
   }
 
-  Future<bool> _profileExists(SpaceId space, String profileId) async {
+  Future<bool> _usableProfile(SpaceId space, String profileId) async {
     final row =
         await (_database.select(_database.voiceProfiles)..where(
               (table) =>
@@ -288,7 +307,38 @@ class ConversationRoleVoiceMigrationService {
                   table.spaceId.equals(space.value),
             ))
             .getSingleOrNull();
-    return row != null;
+    if (row == null ||
+        !row.playbackRate.isFinite ||
+        row.playbackRate <= 0 ||
+        VoicePace.tryParse(row.pace) == null) {
+      return false;
+    }
+    final sourceKind = VoiceSourceKind.values
+        .where((kind) => kind.name == row.sourceKind)
+        .firstOrNull;
+    if (sourceKind == null) {
+      return false;
+    }
+    switch (sourceKind) {
+      case VoiceSourceKind.presetCopy:
+        return _findPreset(row.presetVoiceId) != null;
+      case VoiceSourceKind.design:
+        return row.designPrompt?.trim().isNotEmpty ?? false;
+      case VoiceSourceKind.clone:
+        final sampleAssetId = row.sampleAssetId?.trim();
+        if (sampleAssetId == null || sampleAssetId.isEmpty) {
+          return false;
+        }
+        final asset =
+            await (_database.select(_database.voiceAssets)..where(
+                  (table) =>
+                      table.id.equals(sampleAssetId) &
+                      table.spaceId.equals(space.value),
+                ))
+                .getSingleOrNull();
+        return asset != null &&
+            await _files.resolveRelative(asset.relativePath) != null;
+    }
   }
 
   Future<void> _writePresetSelection(

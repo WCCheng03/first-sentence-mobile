@@ -44,7 +44,10 @@ final class _BootstrapFixture {
       database: db,
       roles: roles,
     );
-    final voiceMigration = ConversationRoleVoiceMigrationService(database: db);
+    final voiceMigration = ConversationRoleVoiceMigrationService(
+      database: db,
+      files: files,
+    );
     return _BootstrapFixture(
       root: root,
       db: db,
@@ -351,6 +354,7 @@ Keep
         );
     final voiceMigration = _ObservingConversationRoleVoiceMigration(
       database: fixture.db,
+      files: fixture.files,
       onPrompt: (prompt) => promptSeenByVoiceMigration = prompt,
     );
     final bootstrap = LocalAiBootstrap(
@@ -385,6 +389,7 @@ Keep
         migration: fixture.migration,
         voiceMigration: _FailingConversationRoleVoiceMigration(
           database: fixture.db,
+          files: fixture.files,
         ),
         onError: (error, stackTrace, source) {
           capturedError = error;
@@ -439,6 +444,7 @@ Keep
         migration: fixture.migration,
         voiceMigration: _FailingConversationRoleVoiceMigration(
           database: fixture.db,
+          files: fixture.files,
         ),
       );
 
@@ -477,6 +483,56 @@ Keep
       ]);
     },
   );
+
+  test(
+    'completed voice migration still protects legacy role sample references',
+    () async {
+      final space = SpaceId.guest();
+      final asset = await fixture.assets.createCloneAsset(
+        space: space,
+        bytes: Uint8List.fromList([41, 42, 43]),
+        mimeType: 'audio/mpeg',
+        fileName: 'legacy-role-reference.mp3',
+      );
+      final now = DateTime.utc(2026, 11, 2, 12);
+      await fixture.db
+          .into(fixture.db.conversationRoles)
+          .insert(
+            app_db.ConversationRolesCompanion.insert(
+              id: 'legacy-only-reference',
+              spaceId: space.value,
+              name: '旧角色引用',
+              templateId: 'legacy_voice',
+              directorPrompt: '【角色】\n旧角色引用',
+              sourceKind: VoiceSourceKind.clone.name,
+              sampleAssetId: drift.Value(asset.id),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      await fixture.db
+          .into(fixture.db.syncState)
+          .insert(
+            app_db.SyncStateCompanion.insert(
+              key: ConversationRoleVoiceMigrationService.migrationKey,
+              value: const drift.Value('true'),
+              updatedAt: drift.Value(now),
+            ),
+          );
+
+      await fixture.bootstrap.run();
+
+      expect(
+        await fixture.db.select(fixture.db.voiceAssets).get(),
+        hasLength(1),
+      );
+      expect(await fixture.assets.readCloneSample(space, asset.id), [
+        41,
+        42,
+        43,
+      ]);
+    },
+  );
 }
 
 final class _FailingConversationRoleMigration
@@ -494,7 +550,10 @@ final class _FailingConversationRoleMigration
 
 final class _FailingConversationRoleVoiceMigration
     extends ConversationRoleVoiceMigrationService {
-  _FailingConversationRoleVoiceMigration({required super.database});
+  _FailingConversationRoleVoiceMigration({
+    required super.database,
+    required super.files,
+  });
 
   @override
   Future<void> run(SpaceId space) async {
@@ -506,10 +565,12 @@ final class _ObservingConversationRoleVoiceMigration
     extends ConversationRoleVoiceMigrationService {
   _ObservingConversationRoleVoiceMigration({
     required this.database,
+    required this.files,
     required this.onPrompt,
-  }) : super(database: database);
+  }) : super(database: database, files: files);
 
   final app_db.AppDatabase database;
+  final LocalAiFileStore files;
   final void Function(String prompt) onPrompt;
 
   @override

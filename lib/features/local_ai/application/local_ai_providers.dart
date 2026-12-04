@@ -195,6 +195,7 @@ final conversationRoleVoiceMigrationServiceProvider =
     Provider<ConversationRoleVoiceMigrationService>((ref) {
       return ConversationRoleVoiceMigrationService(
         database: ref.watch(appDatabaseProvider),
+        files: ref.watch(localAiFileStoreProvider),
         onError: (error, stackTrace, source) => ref
             .read(appDiagnosticsProvider)
             .record(error, stackTrace, source: source),

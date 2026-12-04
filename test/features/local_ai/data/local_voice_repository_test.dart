@@ -386,6 +386,48 @@ void main() {
   });
 
   test(
+    'clone sample is not orphaned while a legacy role references it',
+    () async {
+      final fixture = LocalAiDbFixture();
+      addTearDown(fixture.close);
+      final repo = LocalVoiceRepository(fixture.db);
+      final space = SpaceId.guest();
+      await _insertCloneAsset(fixture, id: 'asset-role-retained', space: space);
+      final profile = await repo.createProfile(
+        space: space,
+        name: 'Clone',
+        sourceKind: VoiceSourceKind.clone,
+        sampleAssetId: 'asset-role-retained',
+        style: const VoiceStyle(),
+      );
+      final now = DateTime.utc(2026, 10, 20, 13);
+      await fixture.db
+          .into(fixture.db.conversationRoles)
+          .insert(
+            app_db.ConversationRolesCompanion.insert(
+              id: 'legacy-role',
+              spaceId: space.value,
+              name: 'Legacy role',
+              templateId: 'legacy_voice',
+              directorPrompt: '【角色】\nLegacy role',
+              sourceKind: VoiceSourceKind.clone.name,
+              sampleAssetId: const Value('asset-role-retained'),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+
+      final result = await repo.deleteProfile(space, profile.id);
+
+      expect(result.orphanedSampleAssetId, isNull);
+      expect(
+        await fixture.db.select(fixture.db.voiceAssets).get(),
+        hasLength(1),
+      );
+    },
+  );
+
+  test(
     'clone sample is reported orphaned when no profile or session uses it',
     () async {
       final fixture = LocalAiDbFixture();

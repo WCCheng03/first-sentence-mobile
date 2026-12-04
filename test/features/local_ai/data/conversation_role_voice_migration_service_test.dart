@@ -1,8 +1,12 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_voice_migration_service.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role_audio_direction.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -33,9 +37,12 @@ const _legacyPrompt = '''
 
 final class _MigrationFixture {
   _MigrationFixture({this.onError})
-    : db = app_db.AppDatabase.forTesting(NativeDatabase.memory()) {
+    : root = Directory.systemTemp.createTempSync('role-voice-migration-'),
+      db = app_db.AppDatabase.forTesting(NativeDatabase.memory()) {
+    files = LocalAiFileStore(root);
     service = ConversationRoleVoiceMigrationService(
       database: db,
+      files: files,
       clock: clock,
       onError: onError,
     );
@@ -44,6 +51,8 @@ final class _MigrationFixture {
   final void Function(Object error, StackTrace stackTrace, String source)?
   onError;
   final app_db.AppDatabase db;
+  final Directory root;
+  late final LocalAiFileStore files;
   late final ConversationRoleVoiceMigrationService service;
   DateTime _next = DateTime.utc(2026, 11, 2, 9);
 
@@ -53,7 +62,12 @@ final class _MigrationFixture {
     return value;
   }
 
-  Future<void> close() => db.close();
+  Future<void> close() async {
+    await db.close();
+    if (await root.exists()) {
+      await root.delete(recursive: true);
+    }
+  }
 }
 
 Future<void> _seedRole(
@@ -244,6 +258,12 @@ void main() {
     'preset and clone source fields are copied without moving sample assets',
     () async {
       final now = fixture.clock();
+      final relativePath = await fixture.files.writeCloneSample(
+        space: space,
+        assetId: 'clone-asset',
+        extension: 'mp3',
+        bytes: Uint8List.fromList(const [1, 2, 3]),
+      );
       await fixture.db
           .into(fixture.db.voiceAssets)
           .insert(
@@ -251,7 +271,7 @@ void main() {
               id: 'clone-asset',
               spaceId: space.value,
               kind: 'cloneSample',
-              relativePath: 'spaces/guest/voices/clone.mp3',
+              relativePath: relativePath,
               mimeType: 'audio/mpeg',
               sha256: 'sha-clone',
               byteSize: 3,
@@ -303,7 +323,7 @@ void main() {
   );
 
   test(
-    'invalid legacy voice selects mimo_default and records diagnostics',
+    'invalid legacy voice falls back but leaves migration marker unset',
     () async {
       Object? capturedError;
       String? capturedSource;
@@ -322,16 +342,56 @@ void main() {
         sourceKind: 'broken',
       );
 
-      await fixture.service.run(space);
+      await expectLater(fixture.service.run(space), throwsArgumentError);
 
       expect(await fixture.db.select(fixture.db.voiceProfiles).get(), isEmpty);
       expect(capturedError, isA<ArgumentError>());
       expect(capturedSource, 'conversation-role-voice-migration');
+      expect(await _migrationMarker(fixture), isNull);
       final role = await fixture.db
           .select(fixture.db.conversationRoles)
           .getSingle();
       expect(role.name, '仍可读取');
       expect(role.directorPrompt, _legacyPrompt);
+      final selection = await fixture.db
+          .select(fixture.db.voiceSettings)
+          .getSingle();
+      expect(selection.enabledKind, VoiceSelectionKind.preset.name);
+      expect(selection.enabledPresetVoiceId, defaultSystemVoiceId);
+    },
+  );
+
+  test(
+    'clone metadata without a sample file is not migrated or selected',
+    () async {
+      final now = fixture.clock();
+      await fixture.db
+          .into(fixture.db.voiceAssets)
+          .insert(
+            app_db.VoiceAssetsCompanion.insert(
+              id: 'missing-clone-file',
+              spaceId: space.value,
+              kind: 'cloneSample',
+              relativePath: 'spaces/guest/voices/missing.mp3',
+              mimeType: 'audio/mpeg',
+              sha256: 'sha-missing',
+              byteSize: 3,
+              createdAt: now,
+            ),
+          );
+      await _seedRole(
+        fixture,
+        space: space,
+        id: 'missing-clone-role',
+        sourceKind: VoiceSourceKind.clone.name,
+        designPrompt: null,
+        sampleAssetId: 'missing-clone-file',
+      );
+
+      await expectLater(fixture.service.run(space), throwsArgumentError);
+
+      expect(await fixture.db.select(fixture.db.voiceProfiles).get(), isEmpty);
+      expect(await _migrationMarker(fixture), isNull);
       final selection = await fixture.db
           .select(fixture.db.voiceSettings)
           .getSingle();
@@ -378,13 +438,14 @@ void main() {
             ),
           );
 
-      await fixture.service.run(space);
+      await expectLater(fixture.service.run(space), throwsArgumentError);
 
       final selection = await fixture.db
           .select(fixture.db.voiceSettings)
           .getSingle();
       expect(selection.enabledKind, VoiceSelectionKind.preset.name);
       expect(selection.enabledPresetVoiceId, defaultSystemVoiceId);
+      expect(await _migrationMarker(fixture), isNull);
     },
   );
 

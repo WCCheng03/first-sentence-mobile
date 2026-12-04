@@ -412,7 +412,10 @@ void main() {
           database: db,
           roles: ConversationRoleRepository(db),
         ),
-        voiceMigration: ConversationRoleVoiceMigrationService(database: db),
+        voiceMigration: ConversationRoleVoiceMigrationService(
+          database: db,
+          files: files,
+        ),
       ).run();
 
       // The guest copies are referenced, so cleanup kept them and they replay

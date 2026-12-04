@@ -119,7 +119,11 @@ class VoiceAssetRepository {
         assetId,
       );
       final hasSessionReference = await _hasSessionReference(space, assetId);
-      if (hasProfileReference || hasSessionReference) {
+      final hasRoleReference = await _hasConversationRoleReference(
+        space,
+        assetId,
+      );
+      if (hasProfileReference || hasSessionReference || hasRoleReference) {
         return;
       }
 
@@ -173,6 +177,22 @@ class VoiceAssetRepository {
               ..where(
                 _database.chatSessions.spaceId.equals(space.value) &
                     _database.chatSessions.snapshotVoiceAssetId.equals(assetId),
+              ))
+            .getSingle();
+    return (row.read(count) ?? 0) > 0;
+  }
+
+  Future<bool> _hasConversationRoleReference(
+    SpaceId space,
+    String assetId,
+  ) async {
+    final count = _database.conversationRoles.id.count();
+    final row =
+        await (_database.selectOnly(_database.conversationRoles)
+              ..addColumns([count])
+              ..where(
+                _database.conversationRoles.spaceId.equals(space.value) &
+                    _database.conversationRoles.sampleAssetId.equals(assetId),
               ))
             .getSingle();
     return (row.read(count) ?? 0) > 0;

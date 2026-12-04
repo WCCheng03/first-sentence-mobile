@@ -910,7 +910,10 @@ void main() {
           database: db,
           roles: ConversationRoleRepository(db),
         ),
-        voiceMigration: ConversationRoleVoiceMigrationService(database: db),
+        voiceMigration: ConversationRoleVoiceMigrationService(
+          database: db,
+          files: files,
+        ),
       );
 
       final report = await bootstrap.run();
