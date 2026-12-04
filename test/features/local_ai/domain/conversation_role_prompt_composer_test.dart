@@ -47,6 +47,131 @@ void main() {
       }
     });
 
+    test('built-in templates seed only text-level role guidance', () {
+      const deliveryTerms = [
+        '播音',
+        '朗读',
+        '语速',
+        '音色',
+        '停顿',
+        '重音',
+        '吐字',
+        '低音',
+        '情绪',
+      ];
+      const composer = RolePromptComposer();
+
+      for (final template in conversationRoleTemplates) {
+        final composed = composer.compose(
+          templateId: template.id,
+          styleId: relaxedCasualStyleId,
+          name: 'Mia',
+        );
+        for (final term in deliveryTerms) {
+          expect(
+            composed.directorPrompt,
+            isNot(contains(term)),
+            reason: '${template.id} should not seed audio wording: $term',
+          );
+        }
+      }
+    });
+
+    test('preset styles seed consistent structured instructions', () {
+      const composer = RolePromptComposer();
+      const expected =
+          <
+            String,
+            ({
+              RoleResponseLength responseLength,
+              RoleInitiative initiative,
+              RoleFollowUp followUp,
+              RoleHumor humor,
+              RoleCorrection correction,
+            })
+          >{
+            'humorous_banter': (
+              responseLength: RoleResponseLength.balanced,
+              initiative: RoleInitiative.balanced,
+              followUp: RoleFollowUp.balanced,
+              humor: RoleHumor.light,
+              correction: RoleCorrection.gentle,
+            ),
+            'pressure_strict': (
+              responseLength: RoleResponseLength.concise,
+              initiative: RoleInitiative.leading,
+              followUp: RoleFollowUp.frequent,
+              humor: RoleHumor.none,
+              correction: RoleCorrection.direct,
+            ),
+            'relaxed_casual': (
+              responseLength: RoleResponseLength.balanced,
+              initiative: RoleInitiative.balanced,
+              followUp: RoleFollowUp.rare,
+              humor: RoleHumor.none,
+              correction: RoleCorrection.gentle,
+            ),
+            'gentle_encouragement': (
+              responseLength: RoleResponseLength.balanced,
+              initiative: RoleInitiative.balanced,
+              followUp: RoleFollowUp.balanced,
+              humor: RoleHumor.none,
+              correction: RoleCorrection.gentle,
+            ),
+            'calm_analytical': (
+              responseLength: RoleResponseLength.concise,
+              initiative: RoleInitiative.balanced,
+              followUp: RoleFollowUp.rare,
+              humor: RoleHumor.none,
+              correction: RoleCorrection.balanced,
+            ),
+            'enthusiastic_support': (
+              responseLength: RoleResponseLength.balanced,
+              initiative: RoleInitiative.leading,
+              followUp: RoleFollowUp.balanced,
+              humor: RoleHumor.light,
+              correction: RoleCorrection.gentle,
+            ),
+            'dramatic_expressive': (
+              responseLength: RoleResponseLength.detailed,
+              initiative: RoleInitiative.leading,
+              followUp: RoleFollowUp.balanced,
+              humor: RoleHumor.light,
+              correction: RoleCorrection.balanced,
+            ),
+          };
+
+      for (final entry in expected.entries) {
+        final composed = composer.compose(
+          templateId: 'peer_roommate',
+          styleId: entry.key,
+          name: 'Mia',
+        );
+        final fields = composed.directorFields;
+        expect(
+          fields.responseLength,
+          entry.value.responseLength,
+          reason: '${entry.key} response length',
+        );
+        expect(
+          fields.initiative,
+          entry.value.initiative,
+          reason: '${entry.key} initiative',
+        );
+        expect(
+          fields.followUp,
+          entry.value.followUp,
+          reason: '${entry.key} follow-up',
+        );
+        expect(fields.humor, entry.value.humor, reason: '${entry.key} humor');
+        expect(
+          fields.correction,
+          entry.value.correction,
+          reason: '${entry.key} correction',
+        );
+      }
+    });
+
     test('uses a built-in identity brief as a legacy supplement', () {
       final template = conversationRoleTemplateById('peer_roommate')!;
       final brief = List.filled(81, '😀').join();

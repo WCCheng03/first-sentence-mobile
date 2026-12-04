@@ -307,6 +307,40 @@ void main() {
     expect(find.byKey(const Key('role-style-preset')), findsOneWidget);
   });
 
+  testWidgets('built-in role prompt contains no audio delivery guidance', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'storyteller',
+        styleId: 'dramatic_expressive',
+        name: 'Mia',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openEditTab(tester);
+
+    final prompt = tester
+        .widget<TextField>(find.byKey(const Key('director-prompt')))
+        .controller!
+        .text;
+    for (final term in const [
+      '播音',
+      '朗读',
+      '语速',
+      '音色',
+      '停顿',
+      '重音',
+      '吐字',
+      '低音',
+      '情绪',
+    ]) {
+      expect(prompt, isNot(contains(term)), reason: term);
+    }
+  });
+
   testWidgets('custom identity and style populate prompt and style fields', (
     tester,
   ) async {
@@ -433,8 +467,48 @@ void main() {
         .draft
         .directorFields;
     expect(fields.stylePresetId, 'humorous_banter');
+    expect(fields.followUp, RoleFollowUp.balanced);
+    expect(fields.humor, RoleHumor.light);
+    expect(fields.correction, RoleCorrection.gentle);
     expect(fields.relationship, '一起住了三年的朋友');
     expect(fields.boundaries, '不拿隐私开玩笑');
+  });
+
+  testWidgets('selecting a preset applies matching structured defaults', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: customIdentityTemplateId,
+        styleId: customStyleTemplateId,
+        name: 'Mia',
+        customIdentity: '独立书店老板',
+        customStyle: '先接住对方，再给一个具体表达',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openEditTab(tester);
+
+    await tester.tap(find.byKey(const Key('role-style-preset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('压力严厉').last);
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConversationRoleEditorScreen)),
+    );
+    final fields = container
+        .read(conversationRoleEditorControllerProvider(SpaceId.guest()))
+        .draft
+        .directorFields;
+    expect(fields.stylePresetId, 'pressure_strict');
+    expect(fields.responseLength, RoleResponseLength.concise);
+    expect(fields.initiative, RoleInitiative.leading);
+    expect(fields.followUp, RoleFollowUp.frequent);
+    expect(fields.humor, RoleHumor.none);
+    expect(fields.correction, RoleCorrection.direct);
   });
 
   testWidgets('structured custom style seeds the draft and full prompt', (

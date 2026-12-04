@@ -367,7 +367,7 @@ void main() {
         '但不嘲笑错误、口音、身份、外貌和隐私。纠错时先用一句玩笑复述，'
         '再给出自然说法。","relationship":"","personality":"","tone":"",'
         '"responseLength":"balanced","initiative":"balanced",'
-        '"followUp":"rare","humor":"none","correction":"balanced",'
+        '"followUp":"balanced","humor":"light","correction":"gentle",'
         '"correctionNote":"","boundaries":"","speechHabits":"",'
         '"performance":"","languagePractice":"","conversationStyle":"",'
         '"userBrief":""};roleId=',

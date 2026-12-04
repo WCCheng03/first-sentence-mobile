@@ -114,11 +114,12 @@ class _ConversationRoleTemplateSheetState
     final style = conversationStyleTemplateById(styleId);
     setState(() {
       _styleId = styleId;
-      _styleFields = DirectorFields(
-        identity: '',
-        stylePresetId: styleId,
-        expressionStyle: style?.prompt ?? '',
-      );
+      _styleFields = style == null
+          ? DirectorFields(identity: '', stylePresetId: styleId)
+          : applyConversationStylePreset(
+              fields: const DirectorFields(identity: ''),
+              style: style,
+            );
     });
   }
 

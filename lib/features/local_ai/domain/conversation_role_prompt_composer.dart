@@ -58,7 +58,7 @@ class RolePromptComposer {
     final identityTitle = template?.title ?? '自定义身份';
     final styleTitle = style?.title ?? '自定义风格';
 
-    final fields = DirectorFields(
+    final baseFields = DirectorFields(
       identity: identity,
       stylePresetId: styleId,
       expressionStyle: stylePrompt,
@@ -67,6 +67,9 @@ class RolePromptComposer {
       languagePractice: template?.languagePractice ?? '',
       userBrief: hasBrief ? brief : '',
     );
+    final fields = style == null
+        ? baseFields
+        : applyConversationStylePreset(fields: baseFields, style: style);
 
     return ComposedRolePrompts(
       tagline: hasBrief

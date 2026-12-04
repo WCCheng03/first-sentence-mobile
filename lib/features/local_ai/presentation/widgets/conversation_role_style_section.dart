@@ -129,7 +129,7 @@ class _ConversationRoleStyleSectionState
       return;
     }
     widget.onChanged(
-      _with(stylePresetId: styleId, expressionStyle: template.prompt),
+      applyConversationStylePreset(fields: widget.fields, style: template),
     );
   }
 
@@ -223,7 +223,7 @@ class _ConversationRoleStyleSectionState
             decoration: const InputDecoration(
               labelText: '整体语气',
               alignLabelWithHint: true,
-              hintText: '例如：自然、克制，不用播音腔',
+              hintText: '例如：自然、克制，先接住对方再表达判断',
             ),
             onChanged: (value) => widget.onChanged(_with(tone: value)),
           ),
