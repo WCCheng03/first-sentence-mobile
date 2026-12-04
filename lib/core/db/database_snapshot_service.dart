@@ -7,6 +7,8 @@ import 'package:sqlite3/sqlite3.dart';
 import 'app_database.dart';
 import '../io/snapshot_file_gateway.dart';
 import '../io/transfer_file_limits.dart';
+import '../../features/local_ai/domain/conversation_style.dart';
+import '../../features/local_ai/domain/voice_preset_catalog.dart';
 
 /// Thrown when a picked snapshot file is not a usable app database.
 class SnapshotFormatException implements Exception {
@@ -75,8 +77,31 @@ class SnapshotPreview {
 const String apiKeyTableName = 'langrage_transfer_api_keys';
 const String apiKeyEnvelopeFormat = 'langrage.api-key-envelope.v1';
 const String _apiKeyRowId = 'api_keys';
+const String _conversationRolesTableName = 'conversation_roles';
 const String _voiceProfilesTableName = 'voice_profiles';
 const String _voiceAssetsTableName = 'voice_assets';
+const String _conversationRoleSnapshotColumns = '''
+id,
+space_id,
+name,
+tagline,
+template_id,
+director_prompt,
+director_fields_json,
+revision,
+'unassigned' AS source_kind,
+NULL AS preset_voice_id,
+NULL AS design_prompt,
+NULL AS sample_asset_id,
+1.0 AS playback_rate,
+'natural' AS pace,
+'' AS emotion,
+'' AS accent,
+'' AS role,
+'' AS custom_instruction,
+created_at,
+updated_at
+''';
 
 /// Exports and imports database snapshot files.
 ///
@@ -139,34 +164,35 @@ class DatabaseSnapshotService {
     String? encryptedApiKeyEnvelopeJson,
   ) async {
     final liveFile = await resolveDatabaseFile();
-    final sourcePath = _tempPath(liveFile.path, 'config-src-tmp');
     final targetPath = _tempPath(liveFile.path, 'config-out-tmp');
-    final sourceFile = File(sourcePath);
     final targetFile = File(targetPath);
-    await _deleteIfExists(sourceFile);
     await _deleteIfExists(targetFile);
     try {
-      await _database.customStatement('VACUUM INTO ?', [sourcePath]);
       final target = sqlite3.open(targetPath);
-      // `ATTACH` with a bound parameter needs SQLite >= 3.45; the bundled
-      // sqlite3 (pinned in pubspec.lock) satisfies that on all platforms.
-      target.execute('ATTACH DATABASE ? AS src', [sourcePath]);
       try {
+        target.execute('BEGIN IMMEDIATE');
         target.execute('PRAGMA foreign_keys = OFF');
-        final schemaRows = target
-            .select(
-              "SELECT sql FROM src.sqlite_master "
-              "WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%'",
+        final tableRows = await _database
+            .customSelect(
+              'SELECT sql FROM sqlite_master '
+              "WHERE type = 'table' AND sql IS NOT NULL "
+              "AND name NOT LIKE 'sqlite_%'",
             )
-            .toList();
-        for (final row in schemaRows) {
-          target.execute(row.values.first! as String);
+            .get();
+        for (final row in tableRows) {
+          target.execute(row.read<String>('sql'));
         }
-        // Carry the schema version over: without it drift treats the file
-        // as brand new and re-runs onCreate over the existing tables.
-        final userVersion =
-            target.select('PRAGMA src.user_version').first.values.first! as int;
-        target.execute('PRAGMA user_version = $userVersion');
+        final indexRows = await _database
+            .customSelect(
+              'SELECT sql FROM sqlite_master '
+              "WHERE type = 'index' AND sql IS NOT NULL "
+              "AND name NOT LIKE 'sqlite_%'",
+            )
+            .get();
+        for (final row in indexRows) {
+          target.execute(row.read<String>('sql'));
+        }
+        target.execute('PRAGMA user_version = ${_database.schemaVersion}');
         for (final section in configurationSnapshotSections) {
           if (!sections.contains(section)) {
             continue;
@@ -177,17 +203,22 @@ class DatabaseSnapshotService {
               // Clone sample metadata is local-only.
               continue;
             }
-            final where = name == _voiceProfilesTableName
-                ? " WHERE source_kind <> 'clone'"
-                : '';
-            target.execute(
-              'INSERT INTO main."$name" SELECT * FROM src."$name"$where',
+            await _copyLiveTableToSnapshot(
+              target,
+              name,
+              columns: name == _conversationRolesTableName
+                  ? _conversationRoleSnapshotColumns
+                  : null,
+              where: name == _voiceProfilesTableName
+                  ? "source_kind <> 'clone'"
+                  : null,
             );
           }
           if (section == SnapshotSection.learningMaterials) {
-            target.execute(
-              "INSERT INTO main.sync_state SELECT * FROM src.sync_state "
-              "WHERE key LIKE 'local_learning.daily_queue_generated.%'",
+            await _copyLiveTableToSnapshot(
+              target,
+              _database.syncState.actualTableName,
+              where: "key LIKE 'local_learning.daily_queue_generated.%'",
             );
           }
         }
@@ -195,6 +226,14 @@ class DatabaseSnapshotService {
           _sanitizeCloneVoiceRows(target);
         }
         _writeSnapshotManifest(target, sections);
+        target.execute('COMMIT');
+      } catch (_) {
+        try {
+          target.execute('ROLLBACK');
+        } on Object {
+          // The target is isolated and will be deleted below.
+        }
+        rethrow;
       } finally {
         target.close();
       }
@@ -207,8 +246,39 @@ class DatabaseSnapshotService {
         bytes: bytes,
       );
     } finally {
-      await _deleteIfExists(sourceFile);
       await _deleteIfExists(targetFile);
+    }
+  }
+
+  Future<void> _copyLiveTableToSnapshot(
+    Database target,
+    String tableName, {
+    String? columns,
+    String? where,
+  }) async {
+    final projection = columns ?? '*';
+    final whereClause = where == null ? '' : ' WHERE $where';
+    final rows = await _database
+        .customSelect(
+          'SELECT $projection FROM ${_quoteIdentifier(tableName)}$whereClause',
+        )
+        .get();
+    if (rows.isEmpty) {
+      return;
+    }
+    final names = rows.first.data.keys.toList(growable: false);
+    final quotedColumns = names.map(_quoteIdentifier).join(', ');
+    final placeholders = List.filled(names.length, '?').join(', ');
+    final statement = target.prepare(
+      'INSERT INTO ${_quoteIdentifier(tableName)} '
+      '($quotedColumns) VALUES ($placeholders)',
+    );
+    try {
+      for (final row in rows) {
+        statement.execute([for (final name in names) row.data[name]]);
+      }
+    } finally {
+      statement.close();
     }
   }
 
@@ -706,9 +776,22 @@ class DatabaseSnapshotService {
       'humor': {'none', 'light', 'frequent'},
       'correction': {'gentle', 'balanced', 'direct'},
     };
+    final knownStylePresetIds = {
+      for (final style in conversationStyleTemplates) style.id,
+      customStyleTemplateId,
+    };
     for (final row in snapshot.select(
-      'SELECT id, director_fields_json FROM conversation_roles',
+      'SELECT name, template_id, director_prompt, director_fields_json '
+      'FROM conversation_roles',
     )) {
+      if (row['name'] is! String ||
+          (row['name'] as String).trim().isEmpty ||
+          row['template_id'] is! String ||
+          (row['template_id'] as String).trim().isEmpty ||
+          row['director_prompt'] is! String ||
+          (row['director_prompt'] as String).trim().isEmpty) {
+        _throwCorruptRoleData();
+      }
       final json = row['director_fields_json'];
       if (json is! String) {
         _throwCorruptRoleData();
@@ -716,6 +799,17 @@ class DatabaseSnapshotService {
       try {
         final decoded = jsonDecode(json);
         if (decoded is! Map<String, dynamic>) {
+          _throwCorruptRoleData();
+        }
+        if (decoded['identity'] is! String ||
+            (decoded['identity'] as String).trim().isEmpty) {
+          _throwCorruptRoleData();
+        }
+        final stylePresetId = decoded['stylePresetId'];
+        if (stylePresetId != null &&
+            (stylePresetId is! String ||
+                (stylePresetId.trim().isNotEmpty &&
+                    !knownStylePresetIds.contains(stylePresetId)))) {
           _throwCorruptRoleData();
         }
         for (final field in roleStringFields) {
@@ -738,20 +832,27 @@ class DatabaseSnapshotService {
 
     const validVoiceSources = {'presetCopy', 'design', 'clone'};
     const validVoicePaces = {'natural', 'slow', 'verySlow', 'fast', 'veryFast'};
+    final knownVoicePresetIds = {
+      for (final preset in systemVoicePresets) preset.providerVoiceId,
+    };
     final voiceAssetIds = snapshot
         .select('SELECT id FROM voice_assets')
         .map((row) => row['id'])
         .whereType<String>()
         .toSet();
+    final voiceProfileIds = <String>{};
     for (final row in snapshot.select(
-      'SELECT name, source_kind, preset_voice_id, design_prompt, '
+      'SELECT id, name, source_kind, preset_voice_id, design_prompt, '
       'sample_asset_id, playback_rate, pace FROM voice_profiles',
     )) {
+      final id = row['id'];
       final name = row['name'];
       final sourceKind = row['source_kind'];
       final playbackRate = row['playback_rate'];
       final pace = row['pace'];
-      if (name is! String ||
+      if (id is! String ||
+          id.trim().isEmpty ||
+          name is! String ||
           name.trim().isEmpty ||
           sourceKind is! String ||
           !validVoiceSources.contains(sourceKind) ||
@@ -762,10 +863,11 @@ class DatabaseSnapshotService {
           playbackRate <= 0) {
         _throwCorruptVoiceData();
       }
+      voiceProfileIds.add(id);
       switch (sourceKind) {
         case 'presetCopy':
           if (row['preset_voice_id'] is! String ||
-              (row['preset_voice_id'] as String).trim().isEmpty) {
+              !knownVoicePresetIds.contains(row['preset_voice_id'])) {
             _throwCorruptVoiceData();
           }
         case 'design':
@@ -800,10 +902,30 @@ class DatabaseSnapshotService {
     }
 
     for (final row in snapshot.select(
-      'SELECT pace FROM voice_preset_settings',
+      'SELECT preset_voice_id, pace FROM voice_preset_settings',
     )) {
-      if (row['pace'] is! String || !validVoicePaces.contains(row['pace'])) {
+      if (!knownVoicePresetIds.contains(row['preset_voice_id']) ||
+          row['pace'] is! String ||
+          !validVoicePaces.contains(row['pace'])) {
         _throwCorruptVoiceData();
+      }
+    }
+
+    for (final row in snapshot.select(
+      'SELECT enabled_kind, enabled_preset_voice_id, enabled_profile_id '
+      'FROM voice_settings',
+    )) {
+      switch (row['enabled_kind']) {
+        case 'preset':
+          if (!knownVoicePresetIds.contains(row['enabled_preset_voice_id'])) {
+            _throwCorruptVoiceData();
+          }
+        case 'custom':
+          if (!voiceProfileIds.contains(row['enabled_profile_id'])) {
+            _throwCorruptVoiceData();
+          }
+        default:
+          _throwCorruptVoiceData();
       }
     }
   }

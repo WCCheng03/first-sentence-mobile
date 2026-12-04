@@ -767,6 +767,110 @@ void main() {
     );
   });
 
+  test(
+    'missing required role fields abort before replacing local roles',
+    () async {
+      final space = SpaceId.guest();
+      await ConversationRoleRepository(db).createRole(
+        space,
+        ConversationRoleDraft(
+          name: '导入角色',
+          tagline: '测试',
+          templateId: 'patient_tutor',
+          directorPrompt: '请耐心对话。',
+          directorFields: const DirectorFields(
+            identity: '学习伙伴',
+            stylePresetId: relaxedCasualStyleId,
+          ),
+        ),
+      );
+      await service.exportPartialSnapshot({SnapshotSection.conversationRoles});
+      final baseBytes = gateway.sharedBytes!;
+
+      final live = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(live.close);
+      final liveRoles = ConversationRoleRepository(live);
+      final original = await liveRoles.createRole(
+        space,
+        ConversationRoleDraft(
+          name: '原有角色',
+          tagline: '保留',
+          templateId: 'patient_tutor',
+          directorPrompt: '原有提示词。',
+          directorFields: const DirectorFields(identity: '原角色'),
+        ),
+      );
+      final liveService = DatabaseSnapshotService(
+        database: live,
+        gateway: _NoopSnapshotFileGateway(),
+      );
+      final tempDir = await Directory.systemTemp.createTemp(
+        'missing-role-field-',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+
+      final mutations = <(String, List<Object?>)>[
+        ('UPDATE conversation_roles SET name = ?', ['']),
+        ('UPDATE conversation_roles SET template_id = ?', ['']),
+        ('UPDATE conversation_roles SET director_prompt = ?', ['']),
+        (
+          'UPDATE conversation_roles SET director_fields_json = ?',
+          ['{"identity":""}'],
+        ),
+      ];
+      for (var index = 0; index < mutations.length; index++) {
+        final file = File('${tempDir.path}/invalid-$index.sqlite')
+          ..writeAsBytesSync(baseBytes);
+        final raw = sqlite3.open(file.path);
+        final mutation = mutations[index];
+        raw.execute(mutation.$1, mutation.$2);
+        raw.close();
+
+        await expectLater(
+          liveService.importPartialSnapshot(file.readAsBytesSync(), {
+            SnapshotSection.conversationRoles,
+          }),
+          throwsA(isA<SnapshotFormatException>()),
+        );
+        expect((await liveRoles.listRoles(space)).single.id, original.id);
+      }
+    },
+  );
+
+  test('unknown preset ids abort before replacing local voices', () async {
+    await _seedVoiceProfile(db, id: 'unknown-preset', sourceKind: 'presetCopy');
+    await service.exportPartialSnapshot({SnapshotSection.voicePreferences});
+    final tempDir = await Directory.systemTemp.createTemp('unknown-preset-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File('${tempDir.path}/unknown-preset.sqlite')
+      ..writeAsBytesSync(gateway.sharedBytes!);
+    final raw = sqlite3.open(file.path);
+    raw.execute('UPDATE voice_profiles SET preset_voice_id = ? WHERE id = ?', [
+      'missing-system-preset',
+      'unknown-preset',
+    ]);
+    raw.close();
+
+    final live = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(live.close);
+    await _seedVoiceProfile(live, id: 'original-voice', sourceKind: 'design');
+    final liveService = DatabaseSnapshotService(
+      database: live,
+      gateway: _NoopSnapshotFileGateway(),
+    );
+
+    await expectLater(
+      liveService.importPartialSnapshot(file.readAsBytesSync(), {
+        SnapshotSection.voicePreferences,
+      }),
+      throwsA(isA<SnapshotFormatException>()),
+    );
+    expect(
+      (await live.select(live.voiceProfiles).get()).single.id,
+      'original-voice',
+    );
+  });
+
   test('invalid current-schema voice data aborts the whole import', () async {
     await _seedVoiceProfile(
       db,

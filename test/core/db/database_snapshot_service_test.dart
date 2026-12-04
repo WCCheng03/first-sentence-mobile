@@ -282,6 +282,30 @@ void main() {
     expect(File('${liveFile.path}.config-out-tmp').existsSync(), isFalse);
   });
 
+  test('exportSnapshot never writes a full database source copy', () async {
+    final liveFile = await resolveDatabaseFile();
+    final sourcePath = '${liveFile.path}.config-src-tmp';
+    final sourceFile = File(sourcePath);
+    if (sourceFile.existsSync()) {
+      sourceFile.deleteSync();
+    }
+    final blockedSource = Directory(sourcePath);
+    if (blockedSource.existsSync()) {
+      blockedSource.deleteSync(recursive: true);
+    }
+    blockedSource.createSync(recursive: true);
+    addTearDown(() {
+      if (blockedSource.existsSync()) {
+        blockedSource.deleteSync(recursive: true);
+      }
+    });
+
+    await service.exportSnapshot();
+
+    expect(gateway.shareCalls, 1);
+    expect(gateway.sharedBytes, isNotNull);
+  });
+
   test('exportSnapshot embeds an encrypted key envelope', () async {
     const envelope = '{"mode":"encrypted"}';
     await service.exportSnapshot(encryptedApiKeyEnvelopeJson: envelope);
@@ -407,6 +431,57 @@ void main() {
             .map((row) => row['section']),
         ['conversationRoles'],
       );
+    });
+  });
+
+  test('role export strips legacy voice and clone fields', () async {
+    final role = await ConversationRoleRepository(db).createRole(
+      SpaceId.guest(),
+      ConversationRoleDraft(
+        name: 'Text only',
+        tagline: 'Role',
+        templateId: 'patient_tutor',
+        directorPrompt: 'Be patient.',
+        directorFields: const DirectorFields(identity: 'Tutor'),
+      ),
+    );
+    await (db.update(
+      db.conversationRoles,
+    )..where((table) => table.id.equals(role.id))).write(
+      ConversationRolesCompanion(
+        sourceKind: const Value('clone'),
+        presetVoiceId: const Value('legacy-preset'),
+        designPrompt: const Value('legacy design'),
+        sampleAssetId: const Value('legacy-clone-asset'),
+        playbackRate: const Value(0.7),
+        pace: const Value('slow'),
+        emotion: const Value('克制'),
+        accent: const Value('粤语'),
+        role: const Value('旁白'),
+        customInstruction: const Value('句尾放轻'),
+      ),
+    );
+
+    await service.exportPartialSnapshot({SnapshotSection.conversationRoles});
+
+    await _inSnapshot(gateway.sharedBytes!, (snapshot) {
+      final row = snapshot
+          .select(
+            'SELECT source_kind, preset_voice_id, design_prompt, '
+            'sample_asset_id, playback_rate, pace, emotion, accent, role, '
+            'custom_instruction FROM conversation_roles',
+          )
+          .single;
+      expect(row['source_kind'], 'unassigned');
+      expect(row['preset_voice_id'], isNull);
+      expect(row['design_prompt'], isNull);
+      expect(row['sample_asset_id'], isNull);
+      expect(row['playback_rate'], 1.0);
+      expect(row['pace'], 'natural');
+      expect(row['emotion'], isEmpty);
+      expect(row['accent'], isEmpty);
+      expect(row['role'], isEmpty);
+      expect(row['custom_instruction'], isEmpty);
     });
   });
 
