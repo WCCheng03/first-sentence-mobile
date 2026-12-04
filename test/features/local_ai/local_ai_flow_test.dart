@@ -23,6 +23,8 @@ import 'package:first_sentence_mobile/features/local_ai/application/voice_input_
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_voice_migration_service.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_migration.dart';
@@ -30,12 +32,15 @@ import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_reposi
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_service_config.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/mimo_tts_client.dart'
+    as mimo_tts;
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_prompt_builder.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
@@ -279,6 +284,178 @@ void main() {
     if (await root.exists()) {
       await root.delete(recursive: true);
     }
+  });
+
+  test('same role runs on MiMo and Fish with different audio paths', () async {
+    final space = SpaceId.guest();
+    const sharedPersona = '你是独立书店老板，先接住对方，再给一个具体表达。';
+    const audioDirectionMarker = '句尾放轻，不抢话。';
+    final role = await roles.createRole(
+      space,
+      ConversationRoleDraft(
+        name: '书店老板',
+        tagline: '克制但愿意接话',
+        templateId: 'patient_tutor',
+        directorPrompt: '【角色】\n书店老板\n$sharedPersona',
+        directorFields: const DirectorFields(
+          identity: sharedPersona,
+          speechHabits: '先回应对方，再给一个具体表达。',
+          performance: '保持克制。',
+          languagePractice: '用目标语言交流。',
+        ),
+      ),
+    );
+    final resolution = (await roles.resolveRole(space, role.id))!;
+    final profile = await voices.createProfile(
+      space: space,
+      name: '克制书店声线',
+      sourceKind: VoiceSourceKind.presetCopy,
+      presetVoiceId: 'mimo_default',
+      style: const VoiceStyle(
+        emotion: '克制',
+        pace: VoicePace.slow,
+        customInstruction: '句尾放轻，不抢话。',
+      ),
+    );
+    final mimoVoice = await voices.resolveSelection(
+      space,
+      VoiceSelection.custom(profile.id),
+    );
+    final mimoSession = await sessions.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
+      role: resolution,
+      voice: mimoVoice,
+      autoPlay: false,
+    );
+    final fishSession = await sessions.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'shared-fish-reference',
+      ),
+      role: resolution,
+      autoPlay: false,
+    );
+
+    expect(
+      mimoSession.roleSnapshot!.toJson(),
+      fishSession.roleSnapshot!.toJson(),
+    );
+    expect(fishSession.voiceSnapshot.profileName, 'Fish Audio');
+    expect(fishSession.voiceSnapshot.style.instruction, isNot(contains('克制')));
+
+    final promptBuilder = LocalAiPromptBuilder();
+    final mimoMessages = promptBuilder.build(
+      session: mimoSession,
+      recent: const [],
+      currentUserText: '你好。',
+    );
+    final fishMessages = promptBuilder.build(
+      session: fishSession,
+      recent: const [],
+      currentUserText: '你好。',
+    );
+    String roleContext(List<LlmMessage> messages) => messages
+        .singleWhere((message) => message.content.contains('<role_context>'))
+        .content;
+
+    expect(roleContext(mimoMessages), roleContext(fishMessages));
+    expect(roleContext(mimoMessages), contains(sharedPersona));
+
+    final secureStore = MemorySecureValueStore({
+      MimoKeyStore.storageKey(space): 'mimo-key',
+      FishTtsKeyStore.storageKey(space): 'fish-key',
+    });
+    final mimoAdapter = RecordingAdapter(
+      (_) async => ResponseBody.fromString(
+        jsonEncode({
+          'choices': [
+            {
+              'message': {
+                'audio': {
+                  'data': base64Encode([1, 2, 3]),
+                },
+              },
+            },
+          ],
+        }),
+        200,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      ),
+    );
+    final fishAudio = Uint8List(417)..setRange(0, 4, [0xff, 0xfb, 0x90, 0x64]);
+    final fishAdapter = RecordingAdapter(
+      (_) async => ResponseBody.fromBytes(
+        fishAudio,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['audio/mpeg'],
+        },
+      ),
+    );
+    final gateway = TtsGateway(
+      space: space,
+      mimoTts: mimo_tts.MimoTtsClient(Dio()..httpClientAdapter = mimoAdapter),
+      fishTts: FishTtsClient(Dio()..httpClientAdapter = fishAdapter),
+      mimoKeys: MimoKeyStore(secureStore),
+      fishKeys: FishTtsKeyStore(secureStore),
+    );
+    final audioService = SegmentAudioService(
+      space: space,
+      tts: gateway,
+      assets: assets,
+      files: files,
+      delay: (_) async {},
+    );
+
+    final mimoAudioPath = await audioService.synthesizeAndStore(
+      voice: mimoSession.voiceSnapshot,
+      sessionId: mimoSession.id,
+      messageId: 'mimo-message',
+      seq: 1,
+      text: '[表演:克制]你好。',
+      context: mimoSession.ttsContext,
+    );
+    final fishAudioPath = await audioService.synthesizeAndStore(
+      voice: fishSession.voiceSnapshot,
+      sessionId: fishSession.id,
+      messageId: 'fish-message',
+      seq: 1,
+      text: '[happy]你好。',
+      context: fishSession.ttsContext,
+    );
+
+    expect(await files.resolveRelative(mimoAudioPath), isNotNull);
+    expect(await files.resolveRelative(fishAudioPath), isNotNull);
+    expect(mimoAdapter.requests, hasLength(1));
+    expect(fishAdapter.requests, hasLength(1));
+
+    final mimoBody = mimoAdapter.lastJsonBody;
+    final mimoDirectionMessages = (mimoBody['messages'] as List)
+        .cast<Map<String, dynamic>>()
+        .where((message) => message['role'] == 'user')
+        .toList();
+    expect(
+      mimoDirectionMessages.single['content'],
+      allOf(contains('克制'), contains(audioDirectionMarker)),
+    );
+    expect(jsonEncode(mimoBody), isNot(contains(sharedPersona)));
+
+    final fishRequest = fishAdapter.lastOptions;
+    final fishBody = fishAdapter.lastJsonBody;
+    expect(fishRequest.headers['model'], FishTtsModel.s3ProFree.wireId);
+    expect(fishBody['reference_id'], 'shared-fish-reference');
+    expect(fishBody['text'], '[happy]你好。');
+    expect(fishBody, isNot(contains('messages')));
+    expect(fishBody, isNot(contains('voice')));
+    expect(fishBody, isNot(contains('audioDirection')));
+    expect(jsonEncode(fishBody), isNot(contains(audioDirectionMarker)));
+    expect(jsonEncode(fishBody), isNot(contains(sharedPersona)));
   });
 
   testWidgets('local AI home is fixed to the guest space', (tester) async {

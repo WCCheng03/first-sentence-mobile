@@ -80,10 +80,10 @@ first-sentence-mobile/
 
 | 路径                                  | 职责                                               |
 | ----------------------------------- | ------------------------------------------------ |
-| `lib/core/`                         | Drift 数据库（schema v20）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
+| `lib/core/`                         | Drift 数据库（schema v23）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
 | `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
 | `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
-| `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo 会话角色、MiMo ASR、MiMo/Fish TTS、Fish 参考音频配置。 |
+| `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo/Fish 共用文本角色、独立 MiMo 声音、MiMo ASR、Fish TTS、Fish 参考音频配置。 |
 | `lib/features/learning_generation/` | 从 PDF/TXT/Markdown 生成 v4 资料、前台服务、分块任务、加密恢复、确认导入。 |
 | `lib/app_router.dart`               | 注册所有页面路由；服务端学习与旧 AI 路由已移除。                       |
 | `android/`                          | 打包、权限、签名、备份规则、网络安全配置、R8。                         |
@@ -184,19 +184,24 @@ first-sentence-mobile/
 ### 本地 AI 会话
 
 - 普通会话和结构化会话共用编号；结构化会话先由 LLM 设计场景，失败则不创建会话。
-- 每个会话在创建时固定 `tts_provider`。MiMo 会话保存显式选择的角色快照；Fish 会话保存 `fish_reference_id` 和 `fish_model`，不接受角色。
+- 新建会话对 MiMo 和 Fish 都要求显式选择角色，并在创建时冻结相同的、与提供商无关的角色快照。
+- 每个会话在创建时固定 `tts_provider`。MiMo 会话另行冻结独立声音快照；Fish 会话保存 `fish_reference_id` 和 `fish_model`。
 - 聊天输入为互斥的「文字 / 按住说话」模式；按住时展示全屏录音浮层，松手区域分为「发送语音气泡」「取消」「转成纯文字」。
 - 语音气泡保留原始录音并始终显示转写文本；用户录音不会送给 TTS。
 - 消息支持按需生成中文翻译，翻译写入 `chat_messages.translation` 持久保存，之后不再重复请求，可展开 / 收起。
-- 助手回复按「LLM → 文本清理 → 会话所选 TTS」顺序生成，本地严格有序自动播放。MiMo 使用角色音色；Fish 使用会话快照中的模型和 `reference_id`。
+- 助手回复按「LLM → 文本清理 → 会话所选 TTS」顺序生成，本地严格有序自动播放。MiMo 使用独立声音快照；Fish 只使用会话快照中的朗读文本、模型和 `reference_id`。
 - 本地历史支持批量删除；删除会话会一并清理其本地音频缓存。
-- 会话角色仅用于 MiMo，包含导演字段、组合后的导演提示词，以及预设复制 / 设计 / 克隆三种音色来源。管理入口位于 `新建对话 → MiMo → 管理角色`。
+- 对话角色只包含文本人格和结构化风格，同时进入 MiMo 与 Fish 的 LLM 提示词，不包含音色来源、克隆样本、播放速度或音频表演字段。管理入口位于 `AI 服务设置 > 对话角色`。
+- MiMo 声音是独立声音库，包含预设复制、文字设计、声音克隆和音频风格；管理入口位于 `AI 服务设置 > 语音服务 > MiMo > 管理声音`，新建 MiMo 会话时的声音选择只影响本次会话，不修改空间默认声音。
+- 本次不迁移旧 MiMo 或 Fish 会话的音频表演，也不承诺旧会话兼容新的 TTS 调用语义。旧会话兼容性不能成为重新读取角色 `directorPrompt` 或绕过提供商边界的理由。
 
 ### MiMo 与 Fish Audio 语音
 
 - 语音输入与单词发音只走 MiMo ASR / MiMo TTS，并使用独立 MiMo Key；Fish Audio 不替代这两条路径。
+- MiMo TTS 的角色台词流程只接收朗读文本和独立声音快照。`audioDirection` 由 `VoiceStyle.instruction` 编译，可包含情绪、语速、口音、声音角色和补充表演说明，但不得包含角色身份、关系、性格、追问或纠错设定。
 - Fish Audio 设置包含 API Key、`reference_id` 和六个模型：`s3-pro`、`s3-pro-free`、`s2.1-pro`、`s2.1-pro-free`、`s2-pro`、`drama-3`。`s2.1-*`、`s2-pro`、`drama-3` 在界面中标记为旧版。
 - Fish 配置修改只影响后续新建会话。已有 Fish 会话保留创建时快照；已有会话会因当前 Fish Key 被清除而立即失去 Fish TTS 访问。
+- Fish TTS 只接收清理后的朗读文本、会话快照中的模型和 `reference_id`；不读取角色提示词、MiMo 声音快照、`audioDirection` 或克隆样本。
 - MiMo 系统提示词使用 `[表演:...]` 协议。Fish Audio 直接使用固定的 18 项英文方括号提示词协议：8 个情绪、5 个表达、3 个声音、2 个停顿；不得输出 MiMo 标记、Markdown、XML-like scoped tags 或 `<|speaker:...|>`。
 - Fish 输出只保留精确 allowlist 提示词；其他方括号指令在显示前移除，语音请求会去除不支持的 cue。Fish 返回不可用音频时只做一次去掉 cue 的重试，不会回退到 MiMo。
 
@@ -210,8 +215,10 @@ first-sentence-mobile/
 - API Key 明文只存平台安全存储，不写 Drift 正式表、日志、诊断或聊天记录。
 - 文本模型 Key、MiMo 语音 Key 和 Fish Audio Key 使用独立的安全存储键。
 - 认证头模板和认证类额外 header 只保存 `{{apiKey}}` 占位符；仓库安全脚本会阻止签名材料和常见密钥模式进入 Git。
-- DB 快照导出的文本模型、MiMo 语音和 Fish Audio API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
-- DB 快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；全量导入在替换数据库文件前删除该表，旧快照缺表时按无密钥处理。
+- 配置快照覆盖学习资料、语言目录、AI 服务、对话角色和音色参数五类，不包含聊天会话、消息或音频记录。完整配置导入按五类原子合并，本机聊天记录和语音音频保持不变。
+- 配置快照导出的文本模型、MiMo 语音和 Fish Audio API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
+- 配置快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；导入时会重建该元数据表，旧快照缺少该表时按无密钥处理。
+- 克隆声音配置和 `voice_assets` 不进入配置备份，克隆音频文件也不会被读取或打包。导入时保留本机已有克隆声音及其文件；若备份中的默认声音指向被排除的克隆声音，默认指针回退到 `mimo_default`。
 - SQLite 数据库为平台文档目录下的 `langrage.sqlite`。
 - 本地 AI 文件位于应用支持目录的 `local_ai/spaces/guest/`：`voices/`、`imports/`、`sessions/`。
 - 生成任务恢复文件位于 `learning_generation/`，加密、不含 API Key、排除 Android 云备份和设备转移。
@@ -223,16 +230,19 @@ first-sentence-mobile/
 
 ## 数据库与数据迁移
 
-- Drift / SQLite，schema 当前为 **v20**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。
+- Drift / SQLite，schema 当前为 **v23**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。
 - 修改表定义的固定流程：
   1. `dart run build_runner build` 重新生成 `app_database.g.dart`；
   2. `schemaVersion` +1；
   3. 在 `onUpgrade` 中为旧库补齐新结构（加列 / 建表），迁移必须**幂等、可重放**——先查表 / 列是否存在再操作；
   4. 同步更新 `test/` 里的 schemaVersion 断言和迁移用例。
 - 学习数据历史上经历过 v7 / v10 的不兼容重建（旧表整表重建为空规范 schema），本地 AI、语音、聊天表始终保留行。
-- 配置迁移只接受 SQLite 数据库快照；旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件。
-- DB 快照密钥信封在最终确认前解密验证，数据库恢复后才写回安全存储；错误口令或密文损坏会取消整次恢复，密钥写入失败只报告部分成功。
-- DB 快照导入在最终确认前解密验证，数据库恢复后再写回密钥；密钥写入失败时报告部分成功，不回滚已恢复的数据库。
+- 配置迁移只接受带类别清单的 schema v23 SQLite 配置快照；旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
+- 学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件，但它们不属于配置备份路径。
+- 完整配置恢复在单个事务中覆盖五项非聊天配置；部分配置恢复只替换清单声明的便携配置，并在本机克隆声音与音频文件之上修复默认指针。
+- 导入前会校验角色 JSON、结构化枚举、声音来源、克隆资产引用和配置清单；当前 schema 的损坏数据会让整段导入失败，现有配置保持不变。
+- 配置快照密钥信封在最终确认前解密验证，配置恢复后才写回安全存储；错误口令或密文损坏会取消整次恢复，密钥写入失败只报告部分成功。
+- 旧 MiMo 或 Fish 会话不执行音频表演迁移；本次不保证旧会话在升级后继续兼容新的 TTS 语义，也不为旧会话增加读取角色提示词的音频回退路径。
 
 ## 测试与 CI
 
@@ -253,7 +263,9 @@ CI 在 push 到 `main` 和所有 PR 上运行：
 - Android debug APK 构建；
 - R8 release 构建守卫：临时生成一次性签名密钥，验证 `flutter build apk --release` 和 `apksigner verify`。
 
-测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、模型切换与 Key 隔离、MiMo/Fish 会话快照与 provider 指示、发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、结算、统计、导入、导出等路径的业务服务器请求数为 0。
+测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、模型切换与 Key 隔离、同一角色在 MiMo/Fish 会话中的快照与提示词语义、MiMo `audioDirection`、Fish 提供商边界、克隆声音备份排除与发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、结算、统计、导入、导出等路径的业务服务器请求数为 0。
+
+MiMo 和 Fish Audio 不需要真实账号才能完成自动化验收。测试通过 fake HTTP adapter、fake gateway 和参数断言验证请求体、模型、`reference_id`、角色上下文与音频方向边界；真实提供商手工会话不属于必需验收项。
 
 ## 打包与签名
 
@@ -273,7 +285,7 @@ flutter build apk --debug
 - [ ] 离线备份自己的 upload keystore；不要使用 CI 一次性密钥发布。
 - [ ] 修改 `applicationId` / `namespace`、应用名、图标、默认版本号、`MainActivity.kt` 包路径。
 - [ ] 检查默认模型地址、MiMo 后端地址、权限、备份规则和 `network_security_config.xml`；公开发行建议 HTTPS。
-- [ ] 真机安装 release 包冒烟：学习、AI、语音、发音、导入导出、升级覆盖安装。
+- [ ] 真机安装 release 包冒烟：学习、角色与声音界面、AI 会话页、发音、导入导出、升级覆盖安装。MiMo/Fish 请求边界由 fake gateway 集成测试覆盖，不要求真实账号。
 - [ ] 跑完格式 / analyze / test / CI。
 - [ ] 运行 `dart run scripts/check_repository_safety.dart`，确认当前文件和历史均无签名材料或密钥。
 
