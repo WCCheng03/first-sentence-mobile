@@ -61,7 +61,7 @@ class DirectorFields {
     this.tone = '',
     this.responseLength = RoleResponseLength.balanced,
     this.initiative = RoleInitiative.balanced,
-    this.followUp = RoleFollowUp.rare,
+    this.followUp = RoleFollowUp.balanced,
     this.humor = RoleHumor.none,
     this.correction = RoleCorrection.balanced,
     this.correctionNote = '',
@@ -167,7 +167,7 @@ RoleFollowUp _roleFollowUpFromJson(Object? value) {
       return item;
     }
   }
-  return RoleFollowUp.rare;
+  return RoleFollowUp.balanced;
 }
 
 RoleHumor _roleHumorFromJson(Object? value) {

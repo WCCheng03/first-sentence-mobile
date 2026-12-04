@@ -152,7 +152,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/local-ai/conversation-roles',
-        builder: (_, __) => const ConversationRoleLibraryScreen(),
+        builder: (_, state) => ConversationRoleLibraryScreen(
+          returnSelection:
+              state.uri.queryParameters['returnSelection'] == 'true',
+        ),
       ),
       GoRoute(
         path: conversationRoleEditorRoute,
@@ -167,6 +170,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             customStyle: _queryValue(state, 'customStyle'),
             styleFieldsJson: _queryValue(state, 'styleFields'),
             startInAudition: _queryValue(state, 'tab') == 'audition',
+            returnRoleId: _queryValue(state, 'returnRoleId') == 'true',
           );
         },
       ),

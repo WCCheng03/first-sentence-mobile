@@ -271,6 +271,7 @@ Future<ProviderContainer> _pumpScreen(
   LlmTextReadiness readiness = LlmTextReadiness.ready,
   ValueChanged<String>? onSessionOpened,
   ValueChanged<Uri>? onSettingsOpened,
+  Future<String?> Function()? createRoleFromManager,
 }) async {
   tester.view.physicalSize = const Size(1000, 2200);
   tester.view.devicePixelRatio = 1;
@@ -306,7 +307,22 @@ Future<ProviderContainer> _pumpScreen(
       ),
       GoRoute(
         path: '/local-ai/conversation-roles',
-        builder: (_, __) => const Scaffold(body: Center(child: Text('角色管理页'))),
+        builder: (context, __) => Scaffold(
+          body: Center(
+            child: createRoleFromManager == null
+                ? const Text('角色管理页')
+                : TextButton(
+                    key: const Key('stub-create-role-and-return'),
+                    onPressed: () async {
+                      final roleId = await createRoleFromManager();
+                      if (context.mounted) {
+                        context.pop(roleId);
+                      }
+                    },
+                    child: const Text('创建角色并返回'),
+                  ),
+          ),
+        ),
       ),
     ],
   );
@@ -494,6 +510,37 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('角色管理页'), findsOneWidget);
+  });
+
+  testWidgets('new role from management is refreshed and auto-selected', (
+    tester,
+  ) async {
+    await fixture.roles.ensureAtLeastOneRole(SpaceId.guest());
+    late ConversationRole created;
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      createRoleFromManager: () async {
+        created = await fixture.roles.createRole(
+          SpaceId.guest(),
+          _roleDraft('新角色', '刚创建的角色'),
+        );
+        return created.id;
+      },
+    );
+
+    await tester.tap(find.byKey(const Key('new-conversation-role-manage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('stub-create-role-and-return')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新角色 · 刚创建的角色'), findsOneWidget);
+    expect(
+      tester
+          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
+          .groupValue,
+      created.id,
+    );
   });
 
   testWidgets('selecting a role only changes the current picker selection', (

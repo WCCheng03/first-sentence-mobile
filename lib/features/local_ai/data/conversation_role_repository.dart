@@ -108,8 +108,8 @@ class ConversationRoleRepository {
   Future<ConversationRole> createRole(
     SpaceId space,
     ConversationRoleDraft draft,
-  ) {
-    return _database.transaction(() async {
+  ) async {
+    final role = await _database.transaction(() async {
       final canonical = _validateDraft(draft);
       final now = _clock();
       final role = await _insertRole(space, canonical, now);
@@ -120,14 +120,16 @@ class ConversationRoleRepository {
       }
       return role;
     });
+    _bus.notify();
+    return role;
   }
 
   Future<ConversationRole> updateRole(
     SpaceId space,
     String roleId,
     ConversationRoleDraft draft,
-  ) {
-    return _database.transaction(() async {
+  ) async {
+    final role = await _database.transaction(() async {
       final existing = await _findRoleRow(space, roleId);
       if (existing == null) {
         throw ArgumentError.value(
@@ -171,6 +173,8 @@ class ConversationRoleRepository {
         updatedAt: now,
       );
     });
+    _bus.notify();
+    return role;
   }
 
   Future<void> setDefaultRole(SpaceId space, String roleId) async {
@@ -338,6 +342,13 @@ class ConversationRoleRepository {
         draft.templateId,
         'templateId',
         'template id must not be empty',
+      );
+    }
+    if (draft.directorFields.identity.trim().isEmpty) {
+      throw ArgumentError.value(
+        draft.directorFields.identity,
+        'identity',
+        '角色身份不能为空',
       );
     }
 

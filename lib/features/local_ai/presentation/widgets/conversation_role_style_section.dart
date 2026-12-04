@@ -121,7 +121,18 @@ class _ConversationRoleStyleSectionState
       return;
     }
     if (styleId == customStyleTemplateId) {
-      widget.onChanged(_with(stylePresetId: customStyleTemplateId));
+      final fields = widget.fields;
+      widget.onChanged(
+        DirectorFields(
+          identity: fields.identity,
+          stylePresetId: customStyleTemplateId,
+          speechHabits: fields.speechHabits,
+          performance: fields.performance,
+          languagePractice: fields.languagePractice,
+          conversationStyle: fields.conversationStyle,
+          userBrief: fields.userBrief,
+        ),
+      );
       return;
     }
     final template = conversationStyleTemplateById(styleId);
@@ -131,6 +142,28 @@ class _ConversationRoleStyleSectionState
     widget.onChanged(
       applyConversationStylePreset(fields: widget.fields, style: template),
     );
+  }
+
+  bool _isPresetCustomized(String selectedPreset) {
+    if (selectedPreset == customStyleTemplateId) {
+      return false;
+    }
+    final template = conversationStyleTemplateById(selectedPreset);
+    if (template == null) {
+      return false;
+    }
+    final fields = widget.fields;
+    return fields.expressionStyle != template.prompt ||
+        fields.relationship.trim().isNotEmpty ||
+        fields.personality.trim().isNotEmpty ||
+        fields.tone.trim().isNotEmpty ||
+        fields.responseLength != template.responseLength ||
+        fields.initiative != template.initiative ||
+        fields.followUp != template.followUp ||
+        fields.humor != template.humor ||
+        fields.correction != template.correction ||
+        fields.correctionNote.trim().isNotEmpty ||
+        fields.boundaries.trim().isNotEmpty;
   }
 
   @override
@@ -170,6 +203,14 @@ class _ConversationRoleStyleSectionState
               ],
               onChanged: _selectPreset,
             ),
+            if (_isPresetCustomized(selectedPreset)) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '已自定义',
+                key: const Key('role-style-customized'),
+                style: AppType.caption.copyWith(color: tokens.primary),
+              ),
+            ],
           ],
           const SizedBox(height: AppSpacing.lg),
           _GroupTitle('表达方式'),

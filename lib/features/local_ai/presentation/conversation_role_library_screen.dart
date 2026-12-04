@@ -18,9 +18,14 @@ import 'widgets/conversation_role_template_sheet.dart';
 /// “对话角色” library: every text role lives in one recency-ordered list with a
 /// template-first creation sheet.
 class ConversationRoleLibraryScreen extends ConsumerStatefulWidget {
-  const ConversationRoleLibraryScreen({super.key, this.space});
+  const ConversationRoleLibraryScreen({
+    super.key,
+    this.space,
+    this.returnSelection = false,
+  });
 
   final SpaceId? space;
+  final bool returnSelection;
 
   @override
   ConsumerState<ConversationRoleLibraryScreen> createState() =>
@@ -60,7 +65,7 @@ class _ConversationRoleLibraryScreenState
     }
     // The sheet only gathers the input; the screen owns the editor push so the
     // library can await editor completion and refresh the list afterward.
-    await context.push(
+    final createdRoleId = await context.push<String>(
       Uri(
         path: conversationRoleEditorRoute,
         queryParameters: {
@@ -72,12 +77,18 @@ class _ConversationRoleLibraryScreenState
           'customStyle': request.customStyle,
           'styleFields': jsonEncode(request.styleFields.toJson()),
           'tab': 'audition',
+          if (widget.returnSelection) 'returnRoleId': 'true',
         },
       ).toString(),
     );
-    if (mounted) {
-      await _controller.load();
+    if (!mounted) {
+      return;
     }
+    if (createdRoleId != null && widget.returnSelection) {
+      context.pop(createdRoleId);
+      return;
+    }
+    await _controller.load();
   }
 
   Future<void> _openEditor({
@@ -100,7 +111,7 @@ class _ConversationRoleLibraryScreenState
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除角色？'),
-        content: Text('将删除“${role.name}”及其未被使用的克隆样本。'),
+        content: Text('将删除角色“${role.name}”。声音库中的声音和克隆样本不会被删除。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),

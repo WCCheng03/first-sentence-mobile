@@ -13,7 +13,6 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_pro
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart'
     as role_repo;
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
@@ -30,14 +29,12 @@ void main() {
   late app_db.AppDatabase db;
   late LocalAiFileStore files;
   late role_repo.ConversationRoleRepository roles;
-  late VoiceAssetRepository assets;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('role-editor-screen-');
     db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
     files = LocalAiFileStore(root);
     roles = role_repo.ConversationRoleRepository(db);
-    assets = VoiceAssetRepository(db, files);
   });
 
   tearDown(() async {
@@ -612,17 +609,12 @@ void main() {
     tester,
   ) async {
     useTallSurface(tester);
-    final tts = FakeGatewayTtsSynthesizer(const []);
-    final audio = RecordingAudioOutput();
     final controller = ConversationRoleEditorController(
       space: SpaceId.guest(),
       repository: roles,
-      assets: assets,
       auditionService: ConversationRoleAuditionService(
         llm: RecordingLlmClient('你好呀！最近怎么样？'),
       ),
-      tts: tts,
-      audioOutput: audio,
     );
     final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
 
@@ -642,8 +634,6 @@ void main() {
     await tester.enterText(find.byKey(const Key('audition-input')), '你好');
     await tester.pump();
     await tester.tap(find.text('开始试演'));
-    // Real temp-file IO only progresses inside tester.runAsync windows;
-    // alternate real IO windows with fake-async pumps until the run settles.
     for (var i = 0; i < 50; i++) {
       await tester.runAsync(() async {
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -654,8 +644,6 @@ void main() {
       }
     }
 
-    expect(tts.calls, 0);
-    expect(audio.paths, isEmpty);
     expect(find.byKey(const Key('audition-text')), findsOneWidget);
     expect(find.text('你好呀！最近怎么样？'), findsOneWidget);
     expect(find.text('共 1 段'), findsNothing);
@@ -707,6 +695,77 @@ void main() {
     expect(find.text('导演字段已修改，可重新生成完整提示词'), findsNothing);
   });
 
+  testWidgets('editing a preset style shows the customized state', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', styleId: relaxedCasualStyleId),
+    );
+    await tester.pumpAndSettle();
+    await generateDraft(tester);
+
+    expect(find.byKey(const Key('role-style-customized')), findsNothing);
+
+    await tester.enterText(
+      find.byKey(const Key('role-expression-style')),
+      '更短、更直接，偶尔追问细节。',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('role-style-customized')), findsOneWidget);
+    expect(find.text('已自定义'), findsOneWidget);
+  });
+
+  testWidgets('switching to custom style restores balanced controls', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', styleId: 'pressure_strict'),
+    );
+    await tester.pumpAndSettle();
+    await generateDraft(tester);
+
+    await tester.tap(find.byKey(const Key('role-style-preset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义风格').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<DropdownButtonFormField<RoleResponseLength>>(
+            find.byKey(const Key('role-response-length')),
+          )
+          .initialValue,
+      RoleResponseLength.balanced,
+    );
+    expect(
+      tester
+          .widget<DropdownButtonFormField<RoleInitiative>>(
+            find.byKey(const Key('role-initiative')),
+          )
+          .initialValue,
+      RoleInitiative.balanced,
+    );
+    expect(
+      tester
+          .widget<DropdownButtonFormField<RoleFollowUp>>(
+            find.byKey(const Key('role-follow-up')),
+          )
+          .initialValue,
+      RoleFollowUp.balanced,
+    );
+    expect(
+      tester
+          .widget<DropdownButtonFormField<RoleCorrection>>(
+            find.byKey(const Key('role-correction')),
+          )
+          .initialValue,
+      RoleCorrection.balanced,
+    );
+  });
+
   testWidgets('unsaved back shows a confirmation dialog', (tester) async {
     useTallSurface(tester);
 
@@ -744,17 +803,13 @@ void main() {
     tester,
   ) async {
     useTallSurface(tester);
-    final tts = FakeGatewayTtsSynthesizer(const []);
     final failingRoles = _FailingSaveRolesRepository(db);
     final controller = ConversationRoleEditorController(
       space: SpaceId.guest(),
       repository: failingRoles,
-      assets: assets,
       auditionService: ConversationRoleAuditionService(
         llm: RecordingLlmClient(''),
       ),
-      tts: tts,
-      audioOutput: RecordingAudioOutput(),
     );
 
     await tester.pumpWidget(
@@ -783,18 +838,14 @@ void main() {
     tester,
   ) async {
     useTallSurface(tester);
-    final tts = FakeGatewayTtsSynthesizer(const []);
     final controller = ConversationRoleEditorController(
       space: SpaceId.guest(),
       repository: roles,
-      assets: assets,
       auditionService: ConversationRoleAuditionService(
         llm: ThrowingLlmClient(
           const LlmException(LlmFailureKind.configuration),
         ),
       ),
-      tts: tts,
-      audioOutput: RecordingAudioOutput(),
     );
     final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
 

@@ -76,7 +76,7 @@ void main() {
     expect(fields.tone, isEmpty);
     expect(fields.responseLength, RoleResponseLength.balanced);
     expect(fields.initiative, RoleInitiative.balanced);
-    expect(fields.followUp, RoleFollowUp.rare);
+    expect(fields.followUp, RoleFollowUp.balanced);
     expect(fields.humor, RoleHumor.none);
     expect(fields.correction, RoleCorrection.balanced);
     expect(fields.correctionNote, isEmpty);
@@ -116,7 +116,7 @@ void main() {
 
     expect(fields.responseLength, RoleResponseLength.balanced);
     expect(fields.initiative, RoleInitiative.balanced);
-    expect(fields.followUp, RoleFollowUp.rare);
+    expect(fields.followUp, RoleFollowUp.balanced);
     expect(fields.humor, RoleHumor.none);
     expect(fields.correction, RoleCorrection.balanced);
   });
@@ -132,7 +132,7 @@ void main() {
     expect(decoded.userBrief, isEmpty);
     expect(decoded.responseLength, RoleResponseLength.balanced);
     expect(decoded.initiative, RoleInitiative.balanced);
-    expect(decoded.followUp, RoleFollowUp.rare);
+    expect(decoded.followUp, RoleFollowUp.balanced);
     expect(decoded.humor, RoleHumor.none);
     expect(decoded.correction, RoleCorrection.balanced);
   });

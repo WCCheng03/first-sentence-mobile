@@ -35,6 +35,7 @@ class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
     this.customStyle,
     this.styleFieldsJson,
     this.startInAudition = false,
+    this.returnRoleId = false,
   });
 
   final SpaceId? space;
@@ -47,6 +48,7 @@ class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
   final String? customStyle;
   final String? styleFieldsJson;
   final bool startInAudition;
+  final bool returnRoleId;
 
   @override
   ConsumerState<ConversationRoleEditorScreen> createState() =>
@@ -248,6 +250,12 @@ class _ConversationRoleEditorScreenState
   }
 
   Future<void> _save() async {
+    final wasNew =
+        ref
+            .read(conversationRoleEditorControllerProvider(_space))
+            .draft
+            .roleId ==
+        null;
     final role = await _controller.save();
     if (!mounted) {
       return;
@@ -256,6 +264,10 @@ class _ConversationRoleEditorScreenState
       return; // saveError is rendered inline below the form.
     }
     setState(() => _dirty = false);
+    if (widget.returnRoleId && wasNew) {
+      Navigator.of(context).pop(role.id);
+      return;
+    }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('已保存')));

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
+import 'package:first_sentence_mobile/core/state/app_data_change.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
@@ -437,8 +438,40 @@ void main() {
           repo.createRole(space, _draft(name: '   ')),
           throwsArgumentError,
         );
+        await expectLater(
+          repo.createRole(
+            space,
+            _draft(
+              name: 'Empty identity',
+              directorFields: const DirectorFields(identity: '   '),
+            ),
+          ),
+          throwsArgumentError,
+        );
       },
     );
+  });
+
+  group('change notifications', () {
+    test('create and update notify cached data', () async {
+      final bus = AppDataChangeBus();
+      addTearDown(bus.dispose);
+      final notifyingRepo = ConversationRoleRepository(
+        fixture.db,
+        clock: fixture.clock,
+        bus: bus,
+      );
+
+      final role = await notifyingRepo.createRole(space, _draft());
+      expect(bus.value, 1);
+
+      await notifyingRepo.updateRole(
+        space,
+        role.id,
+        _draft(name: 'Mia updated'),
+      );
+      expect(bus.value, 2);
+    });
   });
 
   group('deletion', () {

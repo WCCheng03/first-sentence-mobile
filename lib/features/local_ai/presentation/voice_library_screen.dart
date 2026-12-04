@@ -104,6 +104,9 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen> {
       return;
     }
     final previewState = ref.read(voiceProfileEditorControllerProvider(_space));
+    if (!succeeded && previewState.previewError == null) {
+      return;
+    }
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
     if (previewState.previewError != null) {
@@ -119,9 +122,6 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen> {
               : null,
         ),
       );
-      return;
-    }
-    if (!succeeded) {
       return;
     }
     messenger.showSnackBar(const SnackBar(content: Text('试听已生成')));

@@ -176,6 +176,28 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     }
   }
 
+  Future<void> _openRoleManagement() async {
+    final roleId = await context.push<String>(
+      '/local-ai/conversation-roles?returnSelection=true',
+    );
+    if (!mounted) {
+      return;
+    }
+    await ref
+        .read(conversationRoleLibraryControllerProvider(_space).notifier)
+        .load();
+    if (!mounted || roleId == null) {
+      return;
+    }
+    final exists = ref
+        .read(conversationRoleLibraryControllerProvider(_space))
+        .roles
+        .any((role) => role.id == roleId);
+    if (exists) {
+      setState(() => _selectedRoleId = roleId);
+    }
+  }
+
   Future<void> _createStructured(StructuredChatDraft draft) async {
     final ttsContext = _executionContext;
     if (ttsContext == null) {
@@ -569,8 +591,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   alignment: Alignment.centerRight,
                   child: TextButton.icon(
                     key: const Key('new-conversation-role-manage'),
-                    onPressed: () =>
-                        context.push('/local-ai/conversation-roles'),
+                    onPressed: _openRoleManagement,
                     icon: const Icon(Icons.manage_accounts_outlined),
                     label: const Text('管理角色'),
                   ),

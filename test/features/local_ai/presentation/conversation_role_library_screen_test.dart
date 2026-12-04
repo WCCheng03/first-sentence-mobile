@@ -265,7 +265,7 @@ void main() {
     expect(await roles.getRole(SpaceId.guest(), thirdRole.id), isNull);
   });
 
-  testWidgets('delete confirmation does not describe a replacement default', (
+  testWidgets('delete confirmation keeps voice and clone data accurate', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -280,7 +280,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('成为新的默认角色'), findsNothing);
-    expect(find.text('将删除“学习搭子”及其未被使用的克隆样本。'), findsOneWidget);
+    expect(find.text('将删除角色“学习搭子”。声音库中的声音和克隆样本不会被删除。'), findsOneWidget);
   });
 
   testWidgets('last role delete is disabled with an explanation', (
@@ -374,6 +374,85 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('selection flow returns a newly created role id', (tester) async {
+    useTallSurface(tester);
+    ConversationRole? returnedRole;
+    String? returnedId;
+    final router = GoRouter(
+      initialLocation: '/selection-host',
+      routes: [
+        GoRoute(
+          path: '/selection-host',
+          builder: (context, __) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const Key('open-role-selection'),
+                onPressed: () async {
+                  returnedId = await context.push<String>(
+                    '/local-ai/conversation-roles?returnSelection=true',
+                  );
+                },
+                child: const Text('打开角色选择'),
+              ),
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/local-ai/conversation-roles',
+          builder: (_, state) => ConversationRoleLibraryScreen(
+            space: SpaceId.guest(),
+            returnSelection:
+                state.uri.queryParameters['returnSelection'] == 'true',
+          ),
+        ),
+        GoRoute(
+          path: '/local-ai/conversation-role-editor',
+          builder: (context, __) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const Key('complete-new-role'),
+                onPressed: () async {
+                  returnedRole = await roles.createRole(
+                    SpaceId.guest(),
+                    draft('返回角色'),
+                  );
+                  if (context.mounted) {
+                    context.pop(returnedRole!.id);
+                  }
+                },
+                child: const Text('完成新建角色'),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(app(router: router));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-role-selection')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建对话角色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同龄室友'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('role-template-next')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('轻松平常'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-template-name')), 'Mia');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('complete-new-role')));
+    await tester.pumpAndSettle();
+
+    expect(returnedRole, isNotNull);
+    expect(returnedId, returnedRole!.id);
+    expect(find.byKey(const Key('open-role-selection')), findsOneWidget);
   });
 
   testWidgets(

@@ -397,12 +397,9 @@ final conversationRoleEditorControllerProvider = StateNotifierProvider
       return ConversationRoleEditorController(
         space: space,
         repository: ref.watch(conversationRoleRepositoryProvider),
-        assets: ref.watch(voiceAssetRepositoryProvider),
         auditionService: ref.watch(
           conversationRoleAuditionServiceProvider(space),
         ),
-        tts: ref.watch(ttsGatewayProvider(space)),
-        audioOutput: ref.watch(audioOutputProvider),
       );
     });
 
