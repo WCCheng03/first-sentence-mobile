@@ -21,9 +21,9 @@ enum _ChatModeChoice { general, structured }
 
 enum _NewConversationStep { provider, role, mode }
 
-/// Provider-first creation flow: pick MiMo or Fish, then a role only for MiMo,
-/// then a mode. General chat starts immediately; structured chat expands its
-/// form inline.
+/// Provider-first creation flow: pick MiMo or Fish, then an explicit role, then
+/// a mode. General chat starts immediately; structured chat expands its form
+/// inline.
 class NewConversationScreen extends ConsumerStatefulWidget {
   const NewConversationScreen({super.key, this.space});
 
@@ -123,14 +123,18 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       }
       return;
     }
+    final roleId = _selectedId;
+    if (roleId == null) {
+      if (mounted) {
+        setState(() => _providerError = '请选择一个对话角色');
+      }
+      return;
+    }
     setState(() => _creatingGeneral = true);
     try {
       final id = await ref
           .read(localAiHomeControllerProvider(_space).notifier)
-          .createGeneralChat(
-            ttsContext: executionContext,
-            roleId: _selectedId ?? '',
-          );
+          .createGeneralChat(ttsContext: executionContext, roleId: roleId);
       if (!mounted) {
         return;
       }
@@ -160,6 +164,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       }
       return;
     }
+    final roleId = _selectedId;
+    if (roleId == null) {
+      if (mounted) {
+        setState(() => _providerError = '请选择一个对话角色');
+      }
+      return;
+    }
     // The controller only raises designingScene after an awaited role
     // resolution, so a fast double tap needs a synchronous guard here.
     if (_startingStructured) {
@@ -169,11 +180,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     try {
       final id = await ref
           .read(localAiHomeControllerProvider(_space).notifier)
-          .createStructuredChat(
-            draft,
-            ttsContext: ttsContext,
-            roleId: _selectedId ?? '',
-          );
+          .createStructuredChat(draft, ttsContext: ttsContext, roleId: roleId);
       if (!mounted) {
         return;
       }
@@ -220,9 +227,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     }
     setState(() {
       _providerError = null;
-      _step = provider == TtsProviderKind.mimo
-          ? _NewConversationStep.role
-          : _NewConversationStep.mode;
+      _step = _NewConversationStep.role;
     });
   }
 
@@ -566,9 +571,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           onBack: busy
               ? null
               : () => setState(() {
-                  _step = _selectedProvider == TtsProviderKind.mimo
-                      ? _NewConversationStep.role
-                      : _NewConversationStep.provider;
+                  _step = _NewConversationStep.role;
                   _mode = null;
                 }),
           nextKey: const Key('new-conversation-start-chat'),

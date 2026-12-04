@@ -21,6 +21,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
@@ -206,6 +207,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
     sessions: sessions,
     sceneDesigner: stub,
     roles: roles,
+    voices: LocalVoiceRepository(db),
     assets: assets,
     learning: LearningLibraryRepository(db),
   );
@@ -235,10 +237,18 @@ ConversationRoleDraft _roleDraft(String name, String tagline) {
       performance: '语速自然，情绪真实',
       languagePractice: '用目标语言聊天',
     ),
-    sourceKind: VoiceSourceKind.design,
-    designPrompt: '清晰自然的测试音色',
-    style: const VoiceStyle(),
   );
+}
+
+Future<void> _configureFish(_Fixture fixture) async {
+  await fixture.fishSettings.save(
+    SpaceId.guest(),
+    const FishTtsSettings(
+      referenceId: 'fish-reference-1',
+      model: FishTtsModel.s3ProFree,
+    ),
+  );
+  await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
 }
 
 Future<ProviderContainer> _pumpScreen(
@@ -427,8 +437,6 @@ void main() {
 
     expect(find.text('这次和谁聊？'), findsOneWidget);
     expect(find.text('Mia · 留学生室友'), findsOneWidget);
-    expect(find.text('文字设计'), findsOneWidget);
-    expect(find.text('预置'), findsOneWidget);
     expect(
       tester
           .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
@@ -506,7 +514,31 @@ void main() {
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
   });
 
-  testWidgets('Fish skips roles and missing configuration blocks start', (
+  testWidgets('configured Fish requires an explicit role before chat mode', (
+    tester,
+  ) async {
+    await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('这次和谁聊？'), findsOneWidget);
+    expect(find.text('Mia · 留学生室友'), findsOneWidget);
+    expect(find.text('选择聊天方式'), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
+    expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
+  });
+
+  testWidgets('Fish missing configuration blocks start after role selection', (
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
@@ -516,15 +548,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Mia · 留学生室友'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
 
     expect(find.text('选择聊天方式'), findsOneWidget);
-    expect(find.text('这次和谁聊？'), findsNothing);
     expect(
       find.byKey(const Key('new-conversation-fish-not-configured')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const Key('new-conversation-fish-settings')),
       findsOneWidget,
     );
 
@@ -548,8 +579,6 @@ void main() {
     await _pumpScreen(tester, fixture: fixture, onSettingsOpened: opened.add);
 
     await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-fish-settings')));
     await tester.pumpAndSettle();
@@ -598,18 +627,16 @@ void main() {
   testWidgets('configured Fish general chat persists the Fish snapshot', (
     tester,
   ) async {
-    await fixture.fishSettings.save(
-      SpaceId.guest(),
-      const FishTtsSettings(
-        referenceId: 'fish-reference-1',
-        model: FishTtsModel.s3ProFree,
-      ),
-    );
-    await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+    await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     final opened = <String>[];
     await _pumpScreen(tester, fixture: fixture, onSessionOpened: opened.add);
 
     await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mia · 留学生室友'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
@@ -625,7 +652,7 @@ void main() {
     expect(session.ttsContext.provider, TtsProviderKind.fish);
     expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
     expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
-    expect(session.roleSnapshot, isNull);
+    expect(session.roleSnapshot!.name, 'Mia');
     expect(session.voiceSnapshot.profileName, 'Fish Audio');
   });
 
@@ -667,17 +694,15 @@ void main() {
   testWidgets('configured Fish structured chat persists the Fish snapshot', (
     tester,
   ) async {
-    await fixture.fishSettings.save(
-      SpaceId.guest(),
-      const FishTtsSettings(
-        referenceId: 'fish-reference-1',
-        model: FishTtsModel.s3ProFree,
-      ),
-    );
-    await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+    await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
 
     await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mia · 留学生室友'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
@@ -692,7 +717,7 @@ void main() {
     expect(session.ttsContext.provider, TtsProviderKind.fish);
     expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
     expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
-    expect(session.roleSnapshot, isNull);
+    expect(session.roleSnapshot!.name, 'Mia');
   });
 
   testWidgets(

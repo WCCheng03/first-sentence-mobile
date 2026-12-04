@@ -292,9 +292,10 @@ class VoiceProfileEditorController
     );
   }
 
-  Future<void> preview() async {
+  /// Returns true only when this call produced the current draft's preview.
+  Future<bool> preview() async {
     if (_disposed || state.saving || state.previewing) {
-      return;
+      return false;
     }
     state = state.copyWith(
       previewing: true,
@@ -313,7 +314,7 @@ class VoiceProfileEditorController
         cloneSampleBase64: cloneSampleBase64,
       );
       if (_disposed || generation != _generation) {
-        return;
+        return false;
       }
       await _playPreview(
         bytes,
@@ -321,9 +322,10 @@ class VoiceProfileEditorController
         generation: generation,
       );
       if (_disposed || generation != _generation) {
-        return;
+        return false;
       }
       state = state.copyWith(previewing: false, previewSucceeded: true);
+      return true;
     } on TtsException catch (error) {
       if (!_disposed && generation == _generation) {
         state = state.copyWith(
@@ -332,10 +334,12 @@ class VoiceProfileEditorController
           previewFailureKind: _mimoFailureKindForTts(error.kind),
         );
       }
+      return false;
     } catch (_) {
       if (!_disposed && generation == _generation) {
         state = state.copyWith(previewing: false, previewError: '试听失败，请稍后重试');
       }
+      return false;
     }
   }
 

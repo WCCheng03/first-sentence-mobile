@@ -121,7 +121,7 @@ void main() {
 
     controller.startCreate();
     controller.setStyle(const VoiceStyle(emotion: '克制', pace: VoicePace.slow));
-    await controller.preview();
+    expect(await controller.preview(), isTrue);
 
     expect(fixture.tts.voices.single.style.instruction, contains('克制'));
     expect(fixture.tts.texts.single, '你好，这是我的声音。');
@@ -383,6 +383,51 @@ void main() {
       expect(controller.state.previewing, isFalse);
       expect(controller.state.previewSucceeded, isFalse);
       expect(fixture.audioOutput.paths, isEmpty);
+    },
+  );
+
+  test(
+    'stale preview returns false while the current preview returns true',
+    () async {
+      final firstResponse = Completer<Uint8List>();
+      final secondResponse = Completer<Uint8List>();
+      final fixture = await _Fixture.create(
+        ttsResponses: [firstResponse.future, secondResponse.future],
+      );
+      addTearDown(fixture.close);
+      final first = await fixture.repository.createProfile(
+        space: SpaceId.guest(),
+        name: '旧声音',
+        sourceKind: VoiceSourceKind.design,
+        designPrompt: '旧描述',
+        style: const VoiceStyle(),
+      );
+      final second = await fixture.repository.createProfile(
+        space: SpaceId.guest(),
+        name: '新声音',
+        sourceKind: VoiceSourceKind.design,
+        designPrompt: '新描述',
+        style: const VoiceStyle(),
+      );
+      final controller = fixture.controller();
+      addTearDown(controller.dispose);
+
+      controller.startEdit(first);
+      final stalePreview = controller.preview();
+      while (fixture.tts.calls < 1) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      controller.startEdit(second);
+      final currentPreview = controller.preview();
+      while (fixture.tts.calls < 2) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+
+      firstResponse.complete(Uint8List.fromList(const [1, 2, 3]));
+      expect(await stalePreview, isFalse);
+      secondResponse.complete(Uint8List.fromList(const [4, 5, 6]));
+      expect(await currentPreview, isTrue);
+      expect(controller.state.previewSucceeded, isTrue);
     },
   );
 

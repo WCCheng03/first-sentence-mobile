@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -104,6 +105,22 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  Future<void> pumpUntil(
+    WidgetTester tester,
+    bool Function() condition, {
+    int attempts = 80,
+  }) async {
+    for (var i = 0; i < attempts; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+      if (condition()) {
+        return;
+      }
+    }
   }
 
   Future<void> pumpVoiceEditor(
@@ -226,6 +243,40 @@ void main() {
     expect(previewState.previewing, isFalse);
     expect(previewState.previewError, isNull);
     expect(previewState.previewSucceeded, isTrue);
+    expect(find.text('试听已生成'), findsOneWidget);
+  });
+
+  testWidgets('voice library ignores a stale preview success', (tester) async {
+    final first = await seedDesignVoice(name: '旧声音');
+    final second = await seedDesignVoice(name: '新声音');
+    final firstResponse = Completer<Uint8List>();
+    final secondResponse = Completer<Uint8List>();
+    await pumpVoiceLibrary(
+      tester,
+      ttsResponses: [firstResponse.future, secondResponse.future],
+    );
+
+    await tester.tap(find.byKey(Key('voice-profile-preview-${first.id}')));
+    await tester.pump();
+    await pumpUntil(tester, () => tts.calls == 1);
+
+    await tester.tap(find.byKey(Key('voice-profile-preview-${second.id}')));
+    await tester.pump();
+    await pumpUntil(tester, () => tts.calls == 2);
+
+    firstResponse.complete(Uint8List.fromList(const [1, 2, 3]));
+    await pumpUntil(tester, () => false, attempts: 10);
+    expect(find.text('试听已生成'), findsNothing);
+
+    secondResponse.complete(Uint8List.fromList(const [4, 5, 6]));
+    await pumpUntil(
+      tester,
+      () => container!
+          .read(voiceProfileEditorControllerProvider(SpaceId.guest()))
+          .previewSucceeded,
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
     expect(find.text('试听已生成'), findsOneWidget);
   });
 

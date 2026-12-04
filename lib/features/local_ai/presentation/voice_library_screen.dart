@@ -99,7 +99,7 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen> {
       voiceProfileEditorControllerProvider(_space).notifier,
     );
     editor.startEdit(profile);
-    await editor.preview();
+    final succeeded = await editor.preview();
     if (!mounted) {
       return;
     }
@@ -119,6 +119,9 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen> {
               : null,
         ),
       );
+      return;
+    }
+    if (!succeeded) {
       return;
     }
     messenger.showSnackBar(const SnackBar(content: Text('试听已生成')));
