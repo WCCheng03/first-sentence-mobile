@@ -101,6 +101,7 @@ final class _ChatScreenFixture {
       mode: LocalChatMode.general,
       ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
+      voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
       autoPlay: true,
     );
     return _ChatScreenFixture(
@@ -158,6 +159,7 @@ Future<LocalSession> _createSceneSession(StructuredChatScene scene) async {
     mode: LocalChatMode.structured,
     ttsContext: const TtsExecutionContext.mimo(),
     role: await _fixture.defaultRoleResolution(space),
+    voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
     languageName: '英语',
     level: 'B1',
     topic: '点咖啡',
@@ -166,7 +168,7 @@ Future<LocalSession> _createSceneSession(StructuredChatScene scene) async {
   );
 }
 
-Future<LocalSession> _createFishGeneralSession() {
+Future<LocalSession> _createFishGeneralSession() async {
   return _fixture.sessions.createSession(
     space: SpaceId.guest(),
     mode: LocalChatMode.general,
@@ -174,6 +176,7 @@ Future<LocalSession> _createFishGeneralSession() {
       model: FishTtsModel.s3Pro,
       referenceId: 'fish-reference',
     ),
+    role: await _fixture.defaultRoleResolution(SpaceId.guest()),
     autoPlay: true,
   );
 }
@@ -1518,6 +1521,7 @@ void main() {
           mode: LocalChatMode.structured,
           ttsContext: const TtsExecutionContext.mimo(),
           role: await _fixture.defaultRoleResolution(space),
+          voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
           languageName: '英语',
           level: 'B1',
           topic: '点咖啡',
@@ -1577,7 +1581,7 @@ void main() {
     });
 
     testWidgets(
-      'Fish chat shows its provider and reference audio without feature prose',
+      'Fish chat shows its provider and role snapshot without feature prose',
       (tester) async {
         await _pumpScreen(tester, await _createFishGeneralSession());
 
@@ -1590,7 +1594,8 @@ void main() {
         );
         expect(find.byKey(const Key('chat-fish-boundary')), findsNothing);
         expect(find.textContaining('Fish Audio 使用已保存的参考音频'), findsNothing);
-        expect(find.text('参考音频'), findsOneWidget);
+        expect(find.textContaining('默认语伴 · 学习搭子 · 轻松平常'), findsOneWidget);
+        expect(find.text('参考音频'), findsNothing);
         expect(find.text('旧版音色'), findsNothing);
       },
     );

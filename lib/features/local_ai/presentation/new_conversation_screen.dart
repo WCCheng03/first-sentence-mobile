@@ -10,20 +10,22 @@ import '../application/conversation_role_library_controller.dart';
 import '../application/fish_tts_settings_controller.dart';
 import '../application/local_ai_home_controller.dart';
 import '../application/local_ai_providers.dart';
+import '../application/voice_library_controller.dart';
+import '../data/local_voice_repository.dart';
 import '../domain/conversation_role.dart';
+import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
+import '../domain/voice_preset_catalog.dart';
 import 'llm_provider_settings_screen.dart';
 import 'widgets/structured_chat_form.dart';
 
 /// How the user wants to talk after picking a role.
 enum _ChatModeChoice { general, structured }
 
-enum _NewConversationStep { provider, role, mode }
+enum _NewConversationStep { role, provider, voice, mode }
 
-/// Provider-first creation flow: pick MiMo or Fish, then an explicit role, then
-/// a mode. General chat starts immediately; structured chat expands its form
-/// inline.
+/// Four-stage creation flow: role, provider, provider-specific voice, then mode.
 class NewConversationScreen extends ConsumerStatefulWidget {
   const NewConversationScreen({super.key, this.space});
 
@@ -40,9 +42,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   late final SpaceId _space;
   late final StructuredChatFormController _structuredFormController;
-  _NewConversationStep _step = _NewConversationStep.provider;
+  _NewConversationStep _step = _NewConversationStep.role;
   TtsProviderKind? _selectedProvider;
   String? _selectedRoleId;
+  VoiceSelection? _selectedVoice;
   _ChatModeChoice? _mode;
   bool _creatingGeneral = false;
   bool _startingStructured = false;
@@ -59,6 +62,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         ref
             .read(conversationRoleLibraryControllerProvider(_space).notifier)
             .load();
+        ref.read(voiceLibraryControllerProvider(_space).notifier).load();
         ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
       }
     });
@@ -66,6 +70,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   ConversationRoleLibraryState get _roleState =>
       ref.watch(conversationRoleLibraryControllerProvider(_space));
+
+  VoiceLibraryState get _voiceState =>
+      ref.watch(voiceLibraryControllerProvider(_space));
 
   FishTtsSettingsState get _fishState =>
       ref.watch(fishTtsSettingsControllerProvider(_space));
@@ -123,10 +130,19 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       }
       return;
     }
-    final roleId = _selectedId;
+    final roleId = _selectedRoleId;
     if (roleId == null) {
       if (mounted) {
         setState(() => _providerError = '请选择一个对话角色');
+      }
+      return;
+    }
+    final voiceSelection = _selectedProvider == TtsProviderKind.mimo
+        ? _selectedVoice
+        : null;
+    if (_selectedProvider == TtsProviderKind.mimo && voiceSelection == null) {
+      if (mounted) {
+        setState(() => _providerError = '请选择一个声音');
       }
       return;
     }
@@ -134,7 +150,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     try {
       final id = await ref
           .read(localAiHomeControllerProvider(_space).notifier)
-          .createGeneralChat(ttsContext: executionContext, roleId: roleId);
+          .createGeneralChat(
+            ttsContext: executionContext,
+            roleId: roleId,
+            voiceSelection: voiceSelection,
+          );
       if (!mounted) {
         return;
       }
@@ -164,10 +184,19 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       }
       return;
     }
-    final roleId = _selectedId;
+    final roleId = _selectedRoleId;
     if (roleId == null) {
       if (mounted) {
         setState(() => _providerError = '请选择一个对话角色');
+      }
+      return;
+    }
+    final voiceSelection = _selectedProvider == TtsProviderKind.mimo
+        ? _selectedVoice
+        : null;
+    if (_selectedProvider == TtsProviderKind.mimo && voiceSelection == null) {
+      if (mounted) {
+        setState(() => _providerError = '请选择一个声音');
       }
       return;
     }
@@ -180,7 +209,12 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     try {
       final id = await ref
           .read(localAiHomeControllerProvider(_space).notifier)
-          .createStructuredChat(draft, ttsContext: ttsContext, roleId: roleId);
+          .createStructuredChat(
+            draft,
+            ttsContext: ttsContext,
+            roleId: roleId,
+            voiceSelection: voiceSelection,
+          );
       if (!mounted) {
         return;
       }
@@ -214,9 +248,19 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     }
     setState(() {
       _selectedProvider = provider;
-      _selectedRoleId = null;
+      _selectedVoice = null;
       _mode = null;
       _providerError = null;
+    });
+  }
+
+  void _advanceFromRole() {
+    if (_selectedId == null) {
+      return;
+    }
+    setState(() {
+      _providerError = null;
+      _step = _NewConversationStep.provider;
     });
   }
 
@@ -227,8 +271,48 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     }
     setState(() {
       _providerError = null;
-      _step = _NewConversationStep.role;
+      _selectedVoice = provider == TtsProviderKind.mimo
+          ? _selectedVoice ?? _voiceState.selection
+          : null;
+      _step = _NewConversationStep.voice;
     });
+  }
+
+  void _advanceFromVoice() {
+    final provider = _selectedProvider;
+    if (provider == null) {
+      return;
+    }
+    final ready = provider == TtsProviderKind.fish
+        ? _fishConfigured
+        : _selectedVoice != null;
+    if (!ready) {
+      return;
+    }
+    setState(() {
+      _providerError = null;
+      _step = _NewConversationStep.mode;
+    });
+  }
+
+  Future<void> _openVoiceLibrary() async {
+    await context.push('/local-ai/voices');
+    if (!mounted) {
+      return;
+    }
+    await ref.read(voiceLibraryControllerProvider(_space).notifier).load();
+    if (mounted && _selectedVoice == null) {
+      setState(() => _selectedVoice = _voiceState.selection);
+    }
+  }
+
+  Future<void> _retryVoiceLibrary() async {
+    ref.invalidate(voiceLibraryControllerProvider(_space));
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) {
+      return;
+    }
+    await ref.read(voiceLibraryControllerProvider(_space).notifier).load();
   }
 
   Future<void> _openFishSettings() async {
@@ -247,9 +331,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     final tokens = context.tokens;
     final state = _roleState;
     final readiness = ref.watch(llmTextReadinessProvider(_space));
-    // Keep the auto-dispose Fish settings controller alive while the flow is
-    // open, including the initial provider step before Fish is selected.
+    // Keep auto-dispose flow controllers alive when moving between steps.
+    ref.watch(localAiHomeControllerProvider(_space));
     ref.watch(fishTtsSettingsControllerProvider(_space));
+    ref.watch(voiceLibraryControllerProvider(_space));
     ref.listen<int>(appDataRevisionProvider, (previous, next) {
       if (previous == null || previous == next) {
         return;
@@ -261,6 +346,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         ref
             .read(conversationRoleLibraryControllerProvider(_space).notifier)
             .load();
+        ref.read(voiceLibraryControllerProvider(_space).notifier).load();
+        ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
       });
     });
 
@@ -283,7 +370,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       return _ModelRequiredView(onOpenSettings: _openSettings);
     }
     return switch (_step) {
-      _NewConversationStep.provider => _buildProviderStep(tokens),
       _NewConversationStep.role when state.loading => const LoadingView(
         message: '正在加载数据…',
       ),
@@ -296,6 +382,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
               .load(),
         ),
       _NewConversationStep.role => _buildRoleStep(tokens),
+      _NewConversationStep.provider => _buildProviderStep(tokens),
+      _NewConversationStep.voice => _buildVoiceStep(tokens),
       _NewConversationStep.mode => _buildModeStep(tokens),
     };
   }
@@ -309,6 +397,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Widget _buildProviderStep(AppTokens tokens) {
+    final voiceState = _voiceState;
+    final voiceReady =
+        _selectedProvider != TtsProviderKind.mimo ||
+        (!voiceState.loading && voiceState.errorMessage == null);
     return Column(
       children: [
         Expanded(
@@ -331,7 +423,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   key: const Key('new-conversation-provider-mimo'),
                   provider: TtsProviderKind.mimo,
                   title: 'MiMo',
-                  subtitle: '对话角色 · MiMo 语音',
+                  subtitle: 'MiMo 语音',
                   selected: _selectedProvider == TtsProviderKind.mimo,
                   onSelect: () => _selectProvider(TtsProviderKind.mimo),
                 ),
@@ -340,13 +432,33 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   key: const Key('new-conversation-provider-fish'),
                   provider: TtsProviderKind.fish,
                   title: 'Fish Audio',
-                  subtitle: '参考音频 · Fish 语音',
+                  subtitle: 'Fish 参考音频',
                   selected: _selectedProvider == TtsProviderKind.fish,
                   onSelect: () => _selectProvider(TtsProviderKind.fish),
                 ),
-                if (_selectedProvider == TtsProviderKind.fish) ...[
+                if (_selectedProvider == TtsProviderKind.mimo &&
+                    voiceState.loading) ...[
                   const SizedBox(height: AppSpacing.md),
-                  _buildFishConfiguration(tokens),
+                  const LinearProgressIndicator(),
+                  const SizedBox(height: AppSpacing.sm),
+                  Text(
+                    '正在读取默认声音…',
+                    style: AppType.body.copyWith(color: tokens.inkSoft),
+                  ),
+                ],
+                if (_selectedProvider == TtsProviderKind.mimo &&
+                    voiceState.errorMessage != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    voiceState.errorMessage!,
+                    style: AppType.body.copyWith(color: tokens.redText),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  OutlinedButton(
+                    key: const Key('new-conversation-voice-retry'),
+                    onPressed: _retryVoiceLibrary,
+                    child: const Text('重试'),
+                  ),
                 ],
                 if (_providerError case final error?) ...[
                   const SizedBox(height: AppSpacing.sm),
@@ -361,8 +473,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           ),
         ),
         _StepActions(
-          onBack: null,
-          nextEnabled: _selectedProvider != null,
+          onBack: () => setState(() {
+            _step = _NewConversationStep.role;
+            _mode = null;
+          }),
+          nextEnabled: _selectedProvider != null && voiceReady,
           onNext: _advanceFromProvider,
         ),
       ],
@@ -382,12 +497,12 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     if (_fishConfigured) {
       return AppCard(
         key: const Key('new-conversation-fish-configured'),
-        spineColor: tokens.green,
+        borderColor: tokens.green,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Fish 配置已就绪',
+              '参考音频已配置',
               style: AppType.body.copyWith(
                 color: tokens.ink,
                 fontWeight: FontWeight.w600,
@@ -398,13 +513,20 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
               '${_fishState.model.label} · ${_fishState.referenceId}',
               style: AppType.body.copyWith(color: tokens.inkSoft),
             ),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              key: const Key('new-conversation-fish-settings'),
+              onPressed: _openFishSettings,
+              icon: const Icon(Icons.tune_outlined),
+              label: const Text('修改 Fish 配置'),
+            ),
           ],
         ),
       );
     }
     return AppCard(
       key: const Key('new-conversation-fish-not-configured'),
-      spineColor: tokens.amber,
+      borderColor: tokens.amber,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -472,17 +594,157 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           ),
         ),
         _StepActions(
+          onBack: null,
+          nextEnabled: selectedId != null,
+          onNext: _advanceFromRole,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVoiceStep(AppTokens tokens) {
+    final provider = _selectedProvider;
+    final fish = provider == TtsProviderKind.fish;
+    final voiceState = _voiceState;
+    final nextEnabled = fish
+        ? _fishConfigured
+        : _selectedVoice != null &&
+              !voiceState.loading &&
+              voiceState.errorMessage == null;
+    return Column(
+      children: [
+        Expanded(
+          child: fish
+              ? ListView(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  children: [
+                    Text(
+                      '选择声音',
+                      style: AppType.headline.copyWith(color: tokens.ink),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    _buildFishConfiguration(tokens),
+                  ],
+                )
+              : voiceState.loading
+              ? const LoadingView(message: '正在加载声音…')
+              : voiceState.errorMessage != null
+              ? _LoadErrorView(
+                  message: voiceState.errorMessage!,
+                  onRetry: _retryVoiceLibrary,
+                )
+              : RadioGroup<VoiceSelection>(
+                  groupValue: _selectedVoice,
+                  onChanged: (selection) {
+                    if (selection != null) {
+                      setState(() => _selectedVoice = selection);
+                    }
+                  },
+                  child: ListView(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '选择声音',
+                              style: AppType.headline.copyWith(
+                                color: tokens.ink,
+                              ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            key: const Key('new-conversation-voice-manage'),
+                            onPressed: _openVoiceLibrary,
+                            icon: const Icon(Icons.library_music_outlined),
+                            label: const Text('管理声音'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        '系统预设',
+                        style: AppType.body.copyWith(
+                          color: tokens.inkSoft,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      for (final preset in systemVoicePresets) ...[
+                        _VoiceOptionCard(
+                          key: Key(
+                            'new-conversation-voice-preset-'
+                            '${preset.providerVoiceId}',
+                          ),
+                          title: preset.name,
+                          subtitle: '${preset.gender} · ${preset.language}',
+                          value: VoiceSelection.preset(preset.providerVoiceId),
+                          groupValue: _selectedVoice,
+                          onSelect: () => setState(
+                            () => _selectedVoice = VoiceSelection.preset(
+                              preset.providerVoiceId,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                      ],
+                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        '我的声音',
+                        style: AppType.body.copyWith(
+                          color: tokens.inkSoft,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      if (voiceState.profiles.isEmpty)
+                        AppCard(
+                          muted: true,
+                          child: Text(
+                            '还没有自定义声音。',
+                            style: AppType.body.copyWith(color: tokens.inkSoft),
+                          ),
+                        )
+                      else
+                        for (final profile in voiceState.profiles) ...[
+                          _VoiceOptionCard(
+                            key: Key(
+                              'new-conversation-voice-profile-${profile.id}',
+                            ),
+                            title: profile.name,
+                            subtitle: _voiceSourceLabel(profile),
+                            value: VoiceSelection.custom(profile.id),
+                            groupValue: _selectedVoice,
+                            onSelect: () => setState(
+                              () => _selectedVoice = VoiceSelection.custom(
+                                profile.id,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                        ],
+                    ],
+                  ),
+                ),
+        ),
+        _StepActions(
           onBack: () => setState(() {
             _step = _NewConversationStep.provider;
             _mode = null;
           }),
-          nextEnabled: selectedId != null,
-          onNext: () => setState(() {
-            _step = _NewConversationStep.mode;
-          }),
+          nextEnabled: nextEnabled,
+          onNext: _advanceFromVoice,
         ),
       ],
     );
+  }
+
+  String _voiceSourceLabel(VoiceProfile profile) {
+    return switch (profile.sourceKind) {
+      VoiceSourceKind.presetCopy => '预设音色',
+      VoiceSourceKind.design => '文字设计',
+      VoiceSourceKind.clone => '声音克隆',
+    };
   }
 
   Widget _buildModeStep(AppTokens tokens) {
@@ -523,7 +785,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   key: const Key('new-conversation-mode-general'),
                   title: '普通聊天',
                   subtitle: _selectedProvider == TtsProviderKind.fish
-                      ? '参考音频 · Fish 语音'
+                      ? 'Fish 语音 · 自由交流'
                       : '角色 · 自由交流',
                   selected: _mode == _ChatModeChoice.general,
                   onSelect: () =>
@@ -571,7 +833,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           onBack: busy
               ? null
               : () => setState(() {
-                  _step = _NewConversationStep.role;
+                  _step = _NewConversationStep.voice;
                   _mode = null;
                 }),
           nextKey: const Key('new-conversation-start-chat'),
@@ -679,6 +941,49 @@ class _RoleOptionCard extends StatelessWidget {
       return '角';
     }
     return String.fromCharCode(trimmed.runes.first);
+  }
+}
+
+class _VoiceOptionCard extends StatelessWidget {
+  const _VoiceOptionCard({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.groupValue,
+    required this.onSelect,
+  });
+
+  final String title;
+  final String subtitle;
+  final VoiceSelection value;
+  final VoiceSelection? groupValue;
+  final VoidCallback onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    final selected = value == groupValue;
+    return AppCard(
+      backgroundColor: selected ? tokens.primary.withValues(alpha: 0.08) : null,
+      borderColor: selected ? tokens.primary : null,
+      padding: EdgeInsets.zero,
+      child: ListTile(
+        onTap: onSelect,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.lg),
+        ),
+        leading: Icon(
+          value.kind == VoiceSelectionKind.preset
+              ? Icons.record_voice_over_outlined
+              : Icons.mic_none_outlined,
+          color: selected ? tokens.primary : tokens.inkSoft,
+        ),
+        title: Text(title),
+        subtitle: Text(subtitle),
+        trailing: Radio<VoiceSelection>(value: value),
+      ),
+    );
   }
 }
 

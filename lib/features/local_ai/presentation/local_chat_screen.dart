@@ -836,8 +836,7 @@ class _VoiceStatusBar extends StatelessWidget {
   }
 }
 
-/// Chat header with the persisted provider and mode. MiMo shows its frozen
-/// role snapshot; Fish shows the reference-audio boundary instead.
+/// Chat header with the persisted provider, mode and frozen role snapshot.
 class _ChatHeaderTitle extends StatelessWidget {
   const _ChatHeaderTitle({required this.session});
 
@@ -848,9 +847,7 @@ class _ChatHeaderTitle extends StatelessWidget {
     final tokens = context.tokens;
     final provider = session?.ttsContext.provider;
     final snapshot = session?.roleSnapshot;
-    final roleLine = provider == TtsProviderKind.fish
-        ? '参考音频'
-        : snapshot == null
+    final roleLine = snapshot == null
         ? '旧版音色'
         : '${snapshot.name} · ${snapshot.tagline}';
     return Column(

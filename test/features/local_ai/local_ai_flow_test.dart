@@ -58,13 +58,15 @@ Future<void> _waitUntil(bool Function() predicate, {int attempts = 400}) async {
 }
 
 Future<void> _chooseMimoStarterRole(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('下一步'));
-  await tester.pumpAndSettle();
   await tester.tap(find.textContaining('学习搭子').last);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('下一步'));
+  await tester.tap(find.byKey(const Key('new-conversation-next')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('new-conversation-next')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('new-conversation-next')));
   await tester.pumpAndSettle();
 }
 
@@ -285,6 +287,7 @@ void main() {
       mode: LocalChatMode.structured,
       ttsContext: const TtsExecutionContext.mimo(),
       role: await defaultRoleResolution(SpaceId.guest()),
+      voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
       languageCode: 'en',
       languageName: 'English',
       level: 'A1',
@@ -296,6 +299,7 @@ void main() {
       mode: LocalChatMode.structured,
       ttsContext: const TtsExecutionContext.mimo(),
       role: await defaultRoleResolution(SpaceId.forUser(7)),
+      voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
       languageCode: 'en',
       languageName: 'English',
       level: 'A1',
@@ -345,6 +349,7 @@ void main() {
         mode: LocalChatMode.general,
         ttsContext: const TtsExecutionContext.mimo(),
         role: role,
+        voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
         autoPlay: true,
       );
       final fish = await sessions.createSession(
@@ -354,6 +359,7 @@ void main() {
           model: FishTtsModel.s3ProFree,
           referenceId: 'fish-reference',
         ),
+        role: role,
         autoPlay: true,
       );
       final router = GoRouter(
@@ -435,6 +441,7 @@ void main() {
       );
       expect(find.byKey(const Key('chat-fish-boundary')), findsNothing);
       expect(find.textContaining('Fish Audio 使用已保存的参考音频'), findsNothing);
+      expect(find.textContaining('默认语伴 · 学习搭子 · 轻松平常'), findsOneWidget);
     },
   );
 
@@ -443,6 +450,7 @@ void main() {
       space: SpaceId.guest(),
       sessions: sessions,
       roles: roles,
+      voices: voices,
       assets: assets,
     );
     addTearDown(home.dispose);
@@ -503,6 +511,7 @@ void main() {
       space: SpaceId.guest(),
       sessions: sessions,
       roles: roles,
+      voices: voices,
       assets: assets,
     );
     addTearDown(reopened.dispose);
@@ -522,6 +531,7 @@ void main() {
       space: SpaceId.guest(),
       sessions: sessions,
       roles: roles,
+      voices: voices,
       assets: assets,
     );
     addTearDown(home.dispose);
@@ -569,6 +579,7 @@ void main() {
       space: SpaceId.guest(),
       sessions: sessions,
       roles: roles,
+      voices: voices,
       assets: assets,
     );
     addTearDown(home.dispose);
@@ -640,6 +651,7 @@ void main() {
         mode: LocalChatMode.structured,
         ttsContext: const TtsExecutionContext.mimo(),
         role: await defaultRoleResolution(SpaceId.guest()),
+        voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
         languageName: '英语',
         level: 'B1',
         topic: '点咖啡',
@@ -693,6 +705,7 @@ void main() {
         mode: LocalChatMode.general,
         ttsContext: const TtsExecutionContext.mimo(),
         role: await defaultRoleResolution(SpaceId.guest()),
+        voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
         autoPlay: true,
       );
       final assistant = await sessions.startAssistantMessage(
@@ -775,6 +788,7 @@ void main() {
         space: SpaceId.guest(),
         sessions: sessions,
         roles: roles,
+        voices: voices,
         assets: assets,
       );
       addTearDown(home.dispose);
@@ -824,6 +838,7 @@ void main() {
       mode: LocalChatMode.general,
       ttsContext: const TtsExecutionContext.mimo(),
       role: await defaultRoleResolution(SpaceId.guest()),
+      voice: VoiceSnapshot.forTest(profileName: 'MiMo 默认'),
       autoPlay: true,
     );
     final llm = ControllableLlmClient();
@@ -1046,7 +1061,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('ai-home-start-new')));
       await tester.pumpAndSettle();
-      expect(find.text('选择语音服务'), findsOneWidget);
+      expect(find.text('这次和谁聊？'), findsOneWidget);
       await _chooseMimoStarterRole(tester);
       await tester.tap(find.text('结构化聊天'));
       await tester.pumpAndSettle();
@@ -1247,7 +1262,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('ai-home-start-new')));
       await tester.pumpAndSettle();
-      expect(find.text('选择语音服务'), findsOneWidget);
+      expect(find.text('这次和谁聊？'), findsOneWidget);
       await _chooseMimoStarterRole(tester);
       await tester.tap(find.text('普通聊天'));
       await tester.pumpAndSettle();

@@ -408,12 +408,10 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
   Widget _historyTile(LocalSession session) {
     final fish = session.ttsContext.provider == TtsProviderKind.fish;
     final roleSnapshot = session.roleSnapshot;
-    final roleLabel = fish ? '参考音频' : roleSnapshot?.name ?? '旧版音色';
+    final roleLabel = roleSnapshot?.name ?? '旧版音色';
     return ListTile(
       isThreeLine: true,
-      leading: CircleAvatar(
-        child: Text(fish ? '声' : _roleInitial(roleSnapshot)),
-      ),
+      leading: CircleAvatar(child: Text(_roleInitial(roleSnapshot))),
       title: Text(session.title),
       subtitle: Wrap(
         spacing: AppSpacing.sm,
@@ -484,6 +482,7 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                 ? context.tokens.green
                 : null,
           ),
+          Text(session.roleSnapshot?.name ?? '旧版音色'),
           Text(_timeLabel(session.updatedAt)),
         ],
       ),

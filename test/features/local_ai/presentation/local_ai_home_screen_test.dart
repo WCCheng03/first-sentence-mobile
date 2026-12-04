@@ -19,6 +19,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/structured_c
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
@@ -306,9 +307,6 @@ ConversationRoleDraft _roleDraft(String name, String tagline) {
       performance: '语速自然，情绪真实',
       languagePractice: '用目标语言聊天',
     ),
-    sourceKind: VoiceSourceKind.design,
-    designPrompt: '清晰自然的测试音色',
-    style: const VoiceStyle(),
   );
 }
 
@@ -456,6 +454,7 @@ void main() {
   late ConversationRoleRepository roles;
   late VoiceAssetRepository assets;
   late LocalSessionRepository sessions;
+  late LocalVoiceRepository voices;
   late _StubDesigner designer;
   late LocalAiHomeController controller;
   late ConversationRole defaultRole;
@@ -467,6 +466,7 @@ void main() {
     roles = ConversationRoleRepository(db);
     assets = VoiceAssetRepository(db, files);
     sessions = LocalSessionRepository(db, files, assets);
+    voices = LocalVoiceRepository(db);
     await _seedLibrary(db);
     defaultRole = await roles.ensureDefaultRole(SpaceId.guest());
     designer = _StubDesigner();
@@ -474,6 +474,7 @@ void main() {
       space: SpaceId.guest(),
       sessions: sessions,
       roles: roles,
+      voices: voices,
       assets: assets,
       learning: LearningLibraryRepository(db),
       sceneDesigner: designer,
@@ -576,7 +577,7 @@ void main() {
     expect(find.text('本地历史'), findsOneWidget);
   });
 
-  testWidgets('新建对话 opens provider selection before role and mode', (
+  testWidgets('新建对话 opens role before provider, voice and mode', (
     tester,
   ) async {
     await roles.ensureDefaultRole(SpaceId.guest());
@@ -585,6 +586,13 @@ void main() {
 
     await tester.tap(find.byKey(const Key('ai-home-start-new')));
     await tester.pumpAndSettle();
+    expect(find.text('这次和谁聊？'), findsOneWidget);
+    expect(find.text('选择语音服务'), findsNothing);
+    await tester.tap(find.text('Mia · 留学生室友'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-next')));
+    await tester.pumpAndSettle();
+
     expect(find.text('选择语音服务'), findsOneWidget);
     expect(
       find.byKey(const Key('new-conversation-provider-mimo')),
@@ -599,10 +607,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
-    expect(find.text('这次和谁聊？'), findsOneWidget);
-    expect(find.text('Mia · 留学生室友'), findsOneWidget);
-
-    await tester.tap(find.text('Mia · 留学生室友'));
+    expect(find.text('选择声音'), findsOneWidget);
+    expect(
+      find.byKey(const Key('new-conversation-voice-preset-mimo_default')),
+      findsOneWidget,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('下一步'));
     await tester.pumpAndSettle();
@@ -620,17 +629,26 @@ void main() {
     expect(find.byType(StructuredChatForm), findsOneWidget);
   });
 
-  testWidgets('Fish general chat subtitle stays concise', (tester) async {
+  testWidgets('Fish enters its voice step before chat mode', (tester) async {
     await _pumpHomeWithRouter(tester, db: db, files: files);
 
     await tester.tap(find.byKey(const Key('ai-home-start-new')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('默认语伴').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pumpAndSettle();
 
-    expect(find.text('参考音频 · Fish 语音'), findsOneWidget);
+    expect(find.text('选择声音'), findsOneWidget);
+    expect(
+      find.byKey(const Key('new-conversation-fish-settings')),
+      findsOneWidget,
+    );
+    expect(find.text('参考音频 · Fish 语音'), findsNothing);
     expect(find.text('使用已保存的参考音频聊天。'), findsNothing);
     expect(find.text('和选定的角色自由聊。'), findsNothing);
   });
@@ -814,7 +832,7 @@ void main() {
     expect(find.text('对话 2'), findsOneWidget);
   });
 
-  testWidgets('history labels Fish sessions by reference audio, not role', (
+  testWidgets('history labels Fish sessions with provider and role snapshot', (
     tester,
   ) async {
     final mimoId = await controller.createGeneralChat(
@@ -826,6 +844,7 @@ void main() {
         model: FishTtsModel.s3ProFree,
         referenceId: 'fish-reference',
       ),
+      roleId: defaultRole.id,
     );
     await _pumpHome(tester, db: db, files: files);
 
@@ -843,8 +862,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('默认语伴'), findsOneWidget);
-    expect(find.text('参考音频'), findsOneWidget);
+    expect(find.text('默认语伴'), findsNWidgets(2));
+    expect(find.text('参考音频'), findsNothing);
     expect(find.text('旧版音色'), findsNothing);
   });
 

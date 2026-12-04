@@ -165,6 +165,7 @@ final class _Fixture {
     required this.db,
     required this.files,
     required this.roles,
+    required this.voices,
     required this.sessions,
     required this.secure,
     required this.fishSettings,
@@ -177,6 +178,7 @@ final class _Fixture {
   final app_db.AppDatabase db;
   final LocalAiFileStore files;
   final ConversationRoleRepository roles;
+  final LocalVoiceRepository voices;
   final LocalSessionRepository sessions;
   final MemorySecureValueStore secure;
   final FishTtsSettingsRepository fishSettings;
@@ -190,6 +192,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
   final db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
   final files = LocalAiFileStore(root);
   final roles = ConversationRoleRepository(db);
+  final voices = LocalVoiceRepository(db);
   final secure = MemorySecureValueStore();
   final assets = VoiceAssetRepository(db, files);
   final sessions = LocalSessionRepository(db, files, assets);
@@ -207,7 +210,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
     sessions: sessions,
     sceneDesigner: stub,
     roles: roles,
-    voices: LocalVoiceRepository(db),
+    voices: voices,
     assets: assets,
     learning: LearningLibraryRepository(db),
   );
@@ -216,6 +219,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
     db: db,
     files: files,
     roles: roles,
+    voices: voices,
     sessions: sessions,
     secure: secure,
     fishSettings: FishTtsSettingsRepository(db),
@@ -249,6 +253,16 @@ Future<void> _configureFish(_Fixture fixture) async {
     ),
   );
   await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+}
+
+Future<VoiceProfile> _createVoice(_Fixture fixture, {String name = '低沉旁白'}) {
+  return fixture.voices.createProfile(
+    space: SpaceId.guest(),
+    name: name,
+    sourceKind: VoiceSourceKind.design,
+    designPrompt: '低沉、克制的旁白声音',
+    style: const VoiceStyle(emotion: '克制'),
+  );
 }
 
 Future<ProviderContainer> _pumpScreen(
@@ -325,22 +339,48 @@ Future<ProviderContainer> _pumpScreen(
   return container;
 }
 
-Future<void> _selectMiMoProvider(WidgetTester tester) async {
-  await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+Future<void> _selectRoleAndContinue(
+  WidgetTester tester, {
+  String roleName = 'Mia',
+}) async {
+  await tester.tap(find.textContaining(roleName).last);
   await tester.pumpAndSettle();
-  await tester.tap(find.text('下一步'));
+  await tester.tap(find.byKey(const Key('new-conversation-next')));
   await tester.pumpAndSettle();
+}
+
+Future<void> _selectProviderAndContinue(
+  WidgetTester tester, {
+  required TtsProviderKind provider,
+}) async {
+  await tester.tap(
+    find.byKey(Key('new-conversation-provider-${provider.name}')),
+  );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('new-conversation-next')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _continueFromVoice(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('new-conversation-next')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _openModeStep(
+  WidgetTester tester, {
+  String roleName = 'Mia',
+  TtsProviderKind provider = TtsProviderKind.mimo,
+}) async {
+  await _selectRoleAndContinue(tester, roleName: roleName);
+  await _selectProviderAndContinue(tester, provider: provider);
+  await _continueFromVoice(tester);
 }
 
 Future<void> _openStructuredStep(
   WidgetTester tester, {
   required String roleName,
 }) async {
-  await _selectMiMoProvider(tester);
-  await tester.tap(find.textContaining(roleName));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('下一步'));
-  await tester.pumpAndSettle();
+  await _openModeStep(tester, roleName: roleName);
   await tester.tap(find.text('结构化聊天'));
   await tester.pumpAndSettle();
 }
@@ -389,32 +429,20 @@ void main() {
     expect(find.text('这次和谁聊？'), findsNothing);
   });
 
-  testWidgets('ready model starts with no provider selected', (tester) async {
+  testWidgets('ready model starts with role before provider', (tester) async {
     await fixture.roles.ensureDefaultRole(SpaceId.guest());
     await _pumpScreen(tester, fixture: fixture);
 
-    expect(find.text('选择语音服务'), findsOneWidget);
-    expect(find.text('这次和谁聊？'), findsNothing);
+    expect(find.text('这次和谁聊？'), findsOneWidget);
+    expect(find.text('选择语音服务'), findsNothing);
     expect(find.text('每个新对话会固定使用这里选择的服务。'), findsNothing);
-    expect(find.text('对话角色 · MiMo 语音'), findsOneWidget);
-    expect(find.text('参考音频 · Fish 语音'), findsOneWidget);
     expect(
       find.byKey(const Key('new-conversation-model-required')),
       findsNothing,
     );
     expect(
-      find.byKey(const Key('new-conversation-provider-mimo')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const Key('new-conversation-provider-fish')),
-      findsOneWidget,
-    );
-    expect(
       tester
-          .widget<RadioGroup<TtsProviderKind>>(
-            find.byType(RadioGroup<TtsProviderKind>),
-          )
+          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
           .groupValue,
       isNull,
     );
@@ -426,32 +454,35 @@ void main() {
     );
   });
 
-  testWidgets('MiMo requires an explicit role and exposes role management', (
-    tester,
-  ) async {
-    await fixture.roles.ensureAtLeastOneRole(SpaceId.guest());
-    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
-    await _pumpScreen(tester, fixture: fixture);
+  testWidgets(
+    'role-first step requires an explicit role and exposes role management',
+    (tester) async {
+      await fixture.roles.ensureAtLeastOneRole(SpaceId.guest());
+      await fixture.roles.createRole(
+        SpaceId.guest(),
+        _roleDraft('Mia', '留学生室友'),
+      );
+      await _pumpScreen(tester, fixture: fixture);
 
-    await _selectMiMoProvider(tester);
-
-    expect(find.text('这次和谁聊？'), findsOneWidget);
-    expect(find.text('Mia · 留学生室友'), findsOneWidget);
-    expect(
-      tester
-          .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
-          .groupValue,
-      isNull,
-    );
-    expect(
-      find.byKey(const Key('new-conversation-role-manage')),
-      findsOneWidget,
-    );
-    final nextButton = tester.widget<FilledButton>(
-      find.byKey(const Key('new-conversation-next')),
-    );
-    expect(nextButton.onPressed, isNull);
-  });
+      expect(find.text('这次和谁聊？'), findsOneWidget);
+      expect(find.text('Mia · 留学生室友'), findsOneWidget);
+      expect(find.text('选择语音服务'), findsNothing);
+      expect(
+        tester
+            .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
+            .groupValue,
+        isNull,
+      );
+      expect(
+        find.byKey(const Key('new-conversation-role-manage')),
+        findsOneWidget,
+      );
+      final nextButton = tester.widget<FilledButton>(
+        find.byKey(const Key('new-conversation-next')),
+      );
+      expect(nextButton.onPressed, isNull);
+    },
+  );
 
   testWidgets('role management shortcut opens the role library', (
     tester,
@@ -459,7 +490,6 @@ void main() {
     await fixture.roles.ensureDefaultRole(SpaceId.guest());
     await _pumpScreen(tester, fixture: fixture);
 
-    await _selectMiMoProvider(tester);
     await tester.tap(find.byKey(const Key('new-conversation-role-manage')));
     await tester.pumpAndSettle();
 
@@ -476,7 +506,6 @@ void main() {
     );
     await _pumpScreen(tester, fixture: fixture);
 
-    await _selectMiMoProvider(tester);
     await tester.tap(find.text('Mia · 留学生室友'));
     await tester.pumpAndSettle();
     expect(
@@ -494,11 +523,7 @@ void main() {
     final opened = <String>[];
     await _pumpScreen(tester, fixture: fixture, onSessionOpened: opened.add);
 
-    await _selectMiMoProvider(tester);
-    await tester.tap(find.text('Mia · 留学生室友'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
+    await _openModeStep(tester);
     await tester.tap(find.text('普通聊天'));
     await tester.pumpAndSettle();
     expect(find.text('开始聊天'), findsOneWidget);
@@ -514,27 +539,121 @@ void main() {
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
   });
 
-  testWidgets('configured Fish requires an explicit role before chat mode', (
+  testWidgets('MiMo session uses a temporary voice without changing default', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    final profile = await _createVoice(fixture);
+    final before = await fixture.voices.getSelection(SpaceId.guest());
+    await _pumpScreen(tester, fixture: fixture);
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.mimo);
+    await tester.tap(
+      find.byKey(Key('new-conversation-voice-profile-${profile.id}')),
+    );
+    await tester.pumpAndSettle();
+    await _continueFromVoice(tester);
+    await tester.tap(find.text('普通聊天'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-start-chat')));
+    await tester.pumpAndSettle();
+
+    final session = (await fixture.sessions.listSessions(SpaceId.guest()))
+        .single;
+    expect(session.voiceSnapshot.profileName, '低沉旁白');
+    expect(await fixture.voices.getSelection(SpaceId.guest()), before);
+  });
+
+  testWidgets(
+    'a deleted role returns the shared reselection error and keeps the flow',
+    (tester) async {
+      await fixture.roles.ensureDefaultRole(SpaceId.guest());
+      final role = await fixture.roles.createRole(
+        SpaceId.guest(),
+        _roleDraft('Mia', '留学生室友'),
+      );
+      await _pumpScreen(tester, fixture: fixture);
+      await _openModeStep(tester);
+      await tester.tap(find.text('普通聊天'));
+      await tester.pumpAndSettle();
+
+      await fixture.roles.deleteRole(SpaceId.guest(), role.id);
+      await tester.tap(find.byKey(const Key('new-conversation-start-chat')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('所选角色或声音已更新，请重新选择'), findsOneWidget);
+      expect(find.text('选择聊天方式'), findsOneWidget);
+      expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a deleted voice returns the shared reselection error and keeps the flow',
+    (tester) async {
+      await fixture.roles.createRole(
+        SpaceId.guest(),
+        _roleDraft('Mia', '留学生室友'),
+      );
+      final profile = await _createVoice(fixture);
+      await _pumpScreen(tester, fixture: fixture);
+
+      await _selectRoleAndContinue(tester);
+      await _selectProviderAndContinue(tester, provider: TtsProviderKind.mimo);
+      await tester.tap(
+        find.byKey(Key('new-conversation-voice-profile-${profile.id}')),
+      );
+      await tester.pumpAndSettle();
+      await _continueFromVoice(tester);
+      await tester.tap(find.text('普通聊天'));
+      await tester.pumpAndSettle();
+
+      await fixture.voices.deleteProfile(SpaceId.guest(), profile.id);
+      await tester.tap(find.byKey(const Key('new-conversation-start-chat')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('所选角色或声音已更新，请重新选择'), findsOneWidget);
+      expect(find.text('选择聊天方式'), findsOneWidget);
+      expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
+
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('上一步'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('new-conversation-voice-preset-mimo_default')),
+      );
+      await tester.pumpAndSettle();
+      await _continueFromVoice(tester);
+      await tester.tap(find.text('普通聊天'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('new-conversation-start-chat')));
+      await tester.pumpAndSettle();
+
+      final recovered = (await fixture.sessions.listSessions(SpaceId.guest()))
+          .single;
+      expect(recovered.voiceSnapshot.profileName, 'MiMo 默认');
+    },
+  );
+
+  testWidgets('Fish requires a role before provider and voice selection', (
     tester,
   ) async {
     await _configureFish(fixture);
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
 
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
-
     expect(find.text('这次和谁聊？'), findsOneWidget);
     expect(find.text('Mia · 留学生室友'), findsOneWidget);
+    expect(find.text('选择语音服务'), findsNothing);
+
+    await _selectRoleAndContinue(tester);
+    expect(find.text('选择语音服务'), findsOneWidget);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+
+    expect(find.text('参考音频已配置'), findsOneWidget);
+    expect(find.textContaining('fish-reference-1'), findsOneWidget);
     expect(find.text('选择聊天方式'), findsNothing);
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
-          .onPressed,
-      isNull,
-    );
     expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
   });
 
@@ -544,28 +663,16 @@ void main() {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
 
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Mia · 留学生室友'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
 
-    expect(find.text('选择聊天方式'), findsOneWidget);
     expect(
       find.byKey(const Key('new-conversation-fish-not-configured')),
       findsOneWidget,
     );
-
-    await tester.tap(find.text('普通聊天'));
-    await tester.pumpAndSettle();
     expect(
       tester
-          .widget<FilledButton>(
-            find.byKey(const Key('new-conversation-start-chat')),
-          )
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
           .onPressed,
       isNull,
     );
@@ -576,10 +683,11 @@ void main() {
     tester,
   ) async {
     final opened = <Uri>[];
+    await fixture.roles.ensureDefaultRole(SpaceId.guest());
     await _pumpScreen(tester, fixture: fixture, onSettingsOpened: opened.add);
 
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
+    await _selectRoleAndContinue(tester, roleName: '默认语伴');
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
     await tester.tap(find.byKey(const Key('new-conversation-fish-settings')));
     await tester.pumpAndSettle();
 
@@ -589,24 +697,21 @@ void main() {
     expect(opened.single.queryParameters['tab'], 'voice');
   });
 
-  testWidgets('switching providers clears Fish warnings and role selection', (
+  testWidgets('switching providers clears Fish warnings and keeps the role', (
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
 
-    await _selectMiMoProvider(tester);
-    await tester.tap(find.text('Mia · 留学生室友'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('上一步'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
 
     expect(
       find.byKey(const Key('new-conversation-fish-not-configured')),
       findsOneWidget,
     );
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
     await tester.pumpAndSettle();
 
@@ -614,13 +719,19 @@ void main() {
       find.byKey(const Key('new-conversation-fish-not-configured')),
       findsNothing,
     );
-    await tester.tap(find.text('下一步'));
+    await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pumpAndSettle();
+    expect(find.text('选择声音'), findsOneWidget);
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    expect(find.text('Mia · 留学生室友'), findsOneWidget);
     expect(
       tester
           .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
           .groupValue,
-      isNull,
+      isNotNull,
     );
   });
 
@@ -632,14 +743,7 @@ void main() {
     final opened = <String>[];
     await _pumpScreen(tester, fixture: fixture, onSessionOpened: opened.add);
 
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Mia · 留学生室友'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
+    await _openModeStep(tester, provider: TtsProviderKind.fish);
     await tester.tap(find.text('普通聊天'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-start-chat')));
@@ -663,11 +767,7 @@ void main() {
     final opened = <String>[];
     await _pumpScreen(tester, fixture: fixture, onSessionOpened: opened.add);
 
-    await _selectMiMoProvider(tester);
-    await tester.tap(find.text('Mia · 留学生室友'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
+    await _openModeStep(tester);
     await tester.tap(find.text('结构化聊天'));
     await tester.pumpAndSettle();
     expect(find.text('下一步'), findsNothing);
@@ -698,14 +798,7 @@ void main() {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
 
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Mia · 留学生室友'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
+    await _openModeStep(tester, provider: TtsProviderKind.fish);
     await tester.tap(find.text('结构化聊天'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-start-chat')));
