@@ -104,34 +104,13 @@ class DatabaseSnapshotService {
   /// (live->backup, incoming->live) to inject swap failures.
   Future<void> Function(String fromPath, String toPath)? renameOverride;
 
-  /// Writes a consistent snapshot of the live database with `VACUUM INTO`
-  /// and shares it.
+  /// Writes a consistent configuration snapshot by projecting the selected
+  /// section rows into a fresh schema and sharing it.
   Future<void> exportSnapshot({String? encryptedApiKeyEnvelopeJson}) async {
-    final liveFile = await resolveDatabaseFile();
-    final tempPath = _tempPath(liveFile.path, 'snapshot-tmp');
-    final tempFile = File(tempPath);
-    if (await tempFile.exists()) {
-      await tempFile.delete();
-    }
-    try {
-      await _database.customStatement('VACUUM INTO ?', [tempPath]);
-      _finalizeConfigurationSnapshot(
-        tempFile.path,
-        configurationSnapshotSections.toSet(),
-      );
-      if (encryptedApiKeyEnvelopeJson != null) {
-        _writeApiKeyEnvelope(tempFile, encryptedApiKeyEnvelopeJson);
-      }
-      final bytes = await tempFile.readAsBytes();
-      await _gateway.shareSqliteFile(
-        fileName: _fileName(_clock()),
-        bytes: bytes,
-      );
-    } finally {
-      if (await tempFile.exists()) {
-        await tempFile.delete();
-      }
-    }
+    await _exportConfigurationSnapshot(
+      configurationSnapshotSections.toSet(),
+      encryptedApiKeyEnvelopeJson,
+    );
   }
 
   /// Exports only [sections] into a fresh database file.
@@ -149,9 +128,19 @@ class DatabaseSnapshotService {
     if (configurationSections.isEmpty) {
       throw ArgumentError.value(sections, 'sections', 'Must not be empty.');
     }
+    await _exportConfigurationSnapshot(
+      configurationSections,
+      encryptedApiKeyEnvelopeJson,
+    );
+  }
+
+  Future<void> _exportConfigurationSnapshot(
+    Set<SnapshotSection> sections,
+    String? encryptedApiKeyEnvelopeJson,
+  ) async {
     final liveFile = await resolveDatabaseFile();
-    final sourcePath = _tempPath(liveFile.path, 'partial-src-tmp');
-    final targetPath = _tempPath(liveFile.path, 'partial-out-tmp');
+    final sourcePath = _tempPath(liveFile.path, 'config-src-tmp');
+    final targetPath = _tempPath(liveFile.path, 'config-out-tmp');
     final sourceFile = File(sourcePath);
     final targetFile = File(targetPath);
     await _deleteIfExists(sourceFile);
@@ -179,7 +168,7 @@ class DatabaseSnapshotService {
             target.select('PRAGMA src.user_version').first.values.first! as int;
         target.execute('PRAGMA user_version = $userVersion');
         for (final section in configurationSnapshotSections) {
-          if (!configurationSections.contains(section)) {
+          if (!sections.contains(section)) {
             continue;
           }
           for (final table in _tablesFor(section)) {
@@ -202,10 +191,10 @@ class DatabaseSnapshotService {
             );
           }
         }
-        if (configurationSections.contains(SnapshotSection.voicePreferences)) {
+        if (sections.contains(SnapshotSection.voicePreferences)) {
           _sanitizeCloneVoiceRows(target);
         }
-        _writeSnapshotManifest(target, configurationSections);
+        _writeSnapshotManifest(target, sections);
       } finally {
         target.close();
       }
@@ -370,6 +359,24 @@ class DatabaseSnapshotService {
     return row.read(count) ?? 0;
   }
 
+  /// Atomically merges all five non-chat configuration sections.
+  Future<void> importConfigurationSnapshot(Uint8List bytes) async {
+    final preview = await inspectSnapshot(
+      bytes,
+      currentSchemaVersion: _database.schemaVersion,
+    );
+    if (!isCompleteConfigurationScope(preview.availableSections)) {
+      throw const SnapshotFormatException(
+        SnapshotFormatException.notAppSnapshotCode,
+        '该快照仅包含部分配置，请使用部分类别恢复。',
+      );
+    }
+    await importPartialSnapshot(
+      bytes,
+      Set<SnapshotSection>.of(preview.availableSections),
+    );
+  }
+
   /// Adds this device's clone profile and sample-asset metadata to a full
   /// snapshot without ever adding or copying the audio files themselves.
   Future<Uint8List> prepareFullSnapshotForImport(Uint8List bytes) async {
@@ -430,7 +437,16 @@ class DatabaseSnapshotService {
   /// file is kept until the new one is in place and restored on failure, so
   /// the app never loses its data to a partial swap.
   Future<void> replaceDatabaseFile(Uint8List bytes) async {
-    _checkHeader(bytes);
+    final preview = await inspectSnapshot(
+      bytes,
+      currentSchemaVersion: _database.schemaVersion,
+    );
+    if (!isCompleteConfigurationScope(preview.availableSections)) {
+      throw const SnapshotFormatException(
+        SnapshotFormatException.notAppSnapshotCode,
+        '部分配置快照不能用于整库文件替换。',
+      );
+    }
     final liveFile = await resolveDatabaseFile();
     final livePath = liveFile.path;
     final incomingPath = _tempPath(livePath, 'import-tmp');
@@ -878,43 +894,6 @@ class DatabaseSnapshotService {
   }
 
   String _quoteIdentifier(String name) => '"${name.replaceAll('"', '""')}"';
-
-  void _finalizeConfigurationSnapshot(
-    String path,
-    Set<SnapshotSection> sections,
-  ) {
-    final snapshot = sqlite3.open(path);
-    try {
-      snapshot.execute('BEGIN IMMEDIATE');
-      try {
-        _deleteChatRecords(snapshot);
-        _sanitizeCloneVoiceRows(snapshot);
-        _writeSnapshotManifest(snapshot, sections);
-        snapshot.execute('COMMIT');
-      } on Object {
-        snapshot.execute('ROLLBACK');
-        rethrow;
-      }
-    } finally {
-      snapshot.close();
-    }
-  }
-
-  void _deleteChatRecords(Database snapshot) {
-    for (final table in [
-      'context_summaries',
-      'audio_segments',
-      'chat_messages',
-      'chat_sessions',
-      'local_ai_activity_days',
-    ]) {
-      snapshot.execute('DELETE FROM "$table"');
-    }
-    snapshot.execute(
-      "DELETE FROM sync_state "
-      "WHERE key LIKE 'local_ai.conversation_sequence.%'",
-    );
-  }
 
   void _writeSnapshotManifest(
     Database snapshot,

@@ -156,6 +156,15 @@ Future<void> _seedChatHistory(AppDatabase db) async {
           firstUserMessageAt: _now,
         ),
       );
+  await db
+      .into(db.syncState)
+      .insert(
+        SyncStateCompanion.insert(
+          key: 'local_ai.chat_cache.secret',
+          value: const Value(_chatSentinel),
+          updatedAt: Value(_now),
+        ),
+      );
 }
 
 Future<T> _inSnapshot<T>(
@@ -269,7 +278,8 @@ void main() {
   test('exportSnapshot cleans up its temporary file', () async {
     final liveFile = await resolveDatabaseFile();
     await service.exportSnapshot();
-    expect(File('${liveFile.path}.snapshot-tmp').existsSync(), isFalse);
+    expect(File('${liveFile.path}.config-src-tmp').existsSync(), isFalse);
+    expect(File('${liveFile.path}.config-out-tmp').existsSync(), isFalse);
   });
 
   test('exportSnapshot embeds an encrypted key envelope', () async {
@@ -341,7 +351,19 @@ void main() {
             reason: '$table must not be present in configuration exports',
           );
         }
+        expect(
+          snapshot.select(
+            "SELECT value FROM sync_state "
+            "WHERE key = 'local_ai.chat_cache.secret'",
+          ),
+          isEmpty,
+        );
       });
+      expect(
+        String.fromCharCodes(gateway.sharedBytes!),
+        isNot(contains(_chatSentinel)),
+        reason: 'Full configuration export must never copy chat bytes.',
+      );
     },
   );
 
@@ -428,6 +450,12 @@ void main() {
           reason: '$table must not be present in configuration exports',
         );
       }
+      expect(
+        snapshot.select('PRAGMA freelist_count').first.values.first,
+        0,
+        reason:
+            'Configuration export must be built without copying chat pages.',
+      );
     });
     expect(
       String.fromCharCodes(gateway.sharedBytes!),

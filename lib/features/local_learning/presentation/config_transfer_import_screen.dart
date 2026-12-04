@@ -330,8 +330,8 @@ class _ConfigTransferImportScreenState
       title: _importPartial ? '确认恢复所选类别' : '确认恢复完整配置',
       message: _importPartial
           ? '将完全替换 ${sections.map((section) => section.label).join('、')}，操作无法撤销。'
-          : '本机配置将被快照覆盖，操作无法撤销。聊天记录和语音音频不在快照中。',
-      confirmLabel: _importPartial ? '确认恢复类别' : '确认覆盖本机数据',
+          : '将覆盖五项非聊天配置；本机聊天记录和语音音频会保留。操作无法撤销。',
+      confirmLabel: _importPartial ? '确认恢复类别' : '确认覆盖配置',
       key: 'import-snapshot-confirm',
     );
     if (!confirmed || !mounted) return;

@@ -32,6 +32,7 @@ final class _FakeSnapshotService extends DatabaseSnapshotService {
   Set<SnapshotSection>? exportedSections;
   int cloneVoiceCount = 0;
   int partialRestoreCalls = 0;
+  int configurationRestoreCalls = 0;
   Set<SnapshotSection> restoredSections = const <SnapshotSection>{};
 
   @override
@@ -70,6 +71,12 @@ final class _FakeSnapshotService extends DatabaseSnapshotService {
   ) async {
     partialRestoreCalls++;
     restoredSections = Set<SnapshotSection>.unmodifiable(sections);
+  }
+
+  @override
+  Future<void> importConfigurationSnapshot(Uint8List bytes) async {
+    configurationRestoreCalls++;
+    callOrder.add('merge-config');
   }
 
   @override
@@ -241,16 +248,24 @@ void main() {
     expect(state.successMessage, '部分快照已恢复。');
   });
 
-  test(
-    'full restore strips transfer metadata before replacing the file',
-    () async {
-      final controller = container.read(
-        databaseSnapshotControllerProvider.notifier,
-      );
-      await controller.previewSnapshot(pickedFile());
+  test('full restore atomically merges configuration sections', () async {
+    service.preview = const SnapshotPreview(
+      schemaVersion: 7,
+      availableSections: {
+        SnapshotSection.learningMaterials,
+        SnapshotSection.languageCatalog,
+        SnapshotSection.aiServices,
+        SnapshotSection.conversationRoles,
+        SnapshotSection.voicePreferences,
+      },
+    );
+    final controller = container.read(
+      databaseSnapshotControllerProvider.notifier,
+    );
+    await controller.previewSnapshot(pickedFile());
 
-      expect(await controller.restorePreviewedFullSnapshot(), isTrue);
-      expect(service.callOrder, ['prepare', 'strip', 'replace']);
-    },
-  );
+    expect(await controller.restorePreviewedFullSnapshot(), isTrue);
+    expect(service.configurationRestoreCalls, 1);
+    expect(service.callOrder, ['merge-config']);
+  });
 }

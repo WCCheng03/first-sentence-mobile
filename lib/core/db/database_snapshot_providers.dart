@@ -180,7 +180,7 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
   }
 
   Future<bool> importFullSnapshot(PickedDeviceFile file) async {
-    return _restoreFullSnapshot(file, alreadyInspected: false);
+    return _restoreFullSnapshot(file);
   }
 
   Future<bool> restorePreviewedFullSnapshot() async {
@@ -189,13 +189,10 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
       state = state.copyWith(errorMessage: '请先选择并预览快照文件。', clearSuccess: true);
       return false;
     }
-    return _restoreFullSnapshot(file, alreadyInspected: true);
+    return _restoreFullSnapshot(file);
   }
 
-  Future<bool> _restoreFullSnapshot(
-    PickedDeviceFile file, {
-    required bool alreadyInspected,
-  }) async {
+  Future<bool> _restoreFullSnapshot(PickedDeviceFile file) async {
     if (state.busy) {
       return false;
     }
@@ -206,22 +203,7 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
     try {
       final service = _ref.read(databaseSnapshotServiceProvider);
       final preservedCloneVoices = await service.countCloneVoicesForExport();
-      if (!alreadyInspected) {
-        await service.inspectSnapshot(
-          file.bytes,
-          currentSchemaVersion: _ref.read(appDatabaseProvider).schemaVersion,
-        );
-      }
-      final preparedBytes = await service.prepareFullSnapshotForImport(
-        file.bytes,
-      );
-      file = PickedDeviceFile(fileName: file.fileName, bytes: preparedBytes);
-      // Close before the file swap; drift close is idempotent, so the
-      // provider dispose below is safe.
-      await _ref.read(appDatabaseProvider).close();
-      final sanitizedBytes = await service.withoutTransferApiKeys(file.bytes);
-      await service.replaceDatabaseFile(sanitizedBytes);
-      _ref.invalidate(appDatabaseProvider);
+      await service.importConfigurationSnapshot(file.bytes);
       state = state.copyWith(
         busy: false,
         successMessage: _importSuccessMessage(
@@ -234,9 +216,6 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
       trace?.finish();
       return true;
     } on Object catch (error) {
-      // Reopen whatever file is on disk now (the swap restores the previous
-      // database on failure).
-      _ref.invalidate(appDatabaseProvider);
       trace?.cancel();
       state = state.copyWith(
         busy: false,
@@ -331,7 +310,7 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
     int preservedCloneVoices, {
     required bool partial,
   }) {
-    final restored = partial ? '部分快照已恢复' : '数据库快照已恢复';
+    final restored = partial ? '部分快照已恢复' : '完整配置已恢复';
     if (preservedCloneVoices == 0) {
       return '$restored。';
     }

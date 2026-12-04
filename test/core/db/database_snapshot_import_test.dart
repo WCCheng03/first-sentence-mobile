@@ -86,6 +86,39 @@ Future<void> _seedVoiceProfile(
       );
 }
 
+Future<void> _seedLocalChat(AppDatabase db) async {
+  await db
+      .into(db.chatSessions)
+      .insert(
+        ChatSessionsCompanion.insert(
+          id: 'local-session',
+          spaceId: 'guest',
+          title: 'Local chat',
+          mode: 'general',
+          voiceSnapshotJson: '{}',
+          autoPlay: true,
+          status: 'active',
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+  await db
+      .into(db.chatMessages)
+      .insert(
+        ChatMessagesCompanion.insert(
+          id: 'local-message',
+          sessionId: 'local-session',
+          spaceId: 'guest',
+          seq: 1,
+          role: 'user',
+          textValue: 'Keep this local chat',
+          status: 'complete',
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+}
+
 Future<Uint8List> _writeSnapshotManifest(
   Uint8List bytes,
   Set<SnapshotSection> sections,
@@ -575,6 +608,92 @@ void main() {
       throwsA(isA<SnapshotFormatException>()),
     );
   });
+
+  test(
+    'partial configuration cannot replace the whole database file',
+    () async {
+      await ConversationRoleRepository(db).createRole(
+        SpaceId.guest(),
+        ConversationRoleDraft(
+          name: 'Only role',
+          tagline: 'Role',
+          templateId: 'patient_tutor',
+          directorPrompt: 'Be patient.',
+          directorFields: const DirectorFields(identity: 'Tutor'),
+        ),
+      );
+      await service.exportPartialSnapshot({SnapshotSection.conversationRoles});
+
+      final liveFile = await resolveDatabaseFile();
+      final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+      await seedLanguage(live, 'fr', 'French');
+      await live.close();
+
+      await expectLater(
+        service.replaceDatabaseFile(gateway.sharedBytes!),
+        throwsA(isA<SnapshotFormatException>()),
+      );
+
+      final reopened = AppDatabase.forTesting(NativeDatabase(liveFile));
+      addTearDown(reopened.close);
+      expect(
+        (await reopened.select(reopened.learningLanguages).get()).map(
+          (row) => row.code,
+        ),
+        ['fr'],
+      );
+    },
+  );
+
+  test(
+    'full configuration merge preserves local chats and repairs defaults',
+    () async {
+      final space = SpaceId.guest();
+      await ConversationRoleRepository(db).createRole(
+        space,
+        ConversationRoleDraft(
+          name: 'Imported role',
+          tagline: 'Imported',
+          templateId: 'patient_tutor',
+          directorPrompt: 'Use the imported role.',
+          directorFields: const DirectorFields(identity: 'Tutor'),
+        ),
+      );
+      await service.exportSnapshot();
+
+      final live = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(live.close);
+      await _seedLocalChat(live);
+      final liveRoles = ConversationRoleRepository(live);
+      final liveVoices = LocalVoiceRepository(live);
+      final liveService = DatabaseSnapshotService(
+        database: live,
+        gateway: _NoopSnapshotFileGateway(),
+      );
+
+      await liveService.importConfigurationSnapshot(gateway.sharedBytes!);
+      await LocalAiSnapshotRepairer(
+        voices: liveVoices,
+        roles: liveRoles,
+      ).repairAfterImport(_configurationSections);
+
+      expect(
+        (await live.select(live.chatSessions).get()).map((row) => row.id),
+        ['local-session'],
+      );
+      expect(
+        (await live.select(live.chatMessages).get()).map((row) => row.id),
+        ['local-message'],
+      );
+      expect((await liveRoles.listRoles(space)).map((role) => role.name), [
+        'Imported role',
+      ]);
+      expect((await liveRoles.getDefaultRole(space))!.name, 'Imported role');
+      final voice = await liveVoices.getSelection(space);
+      expect(voice.kind, VoiceSelectionKind.preset);
+      expect(voice.presetVoiceId, defaultSystemVoiceId);
+    },
+  );
 
   test('invalid current-schema role JSON aborts the whole import', () async {
     final space = SpaceId.guest();

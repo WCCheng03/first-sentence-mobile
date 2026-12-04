@@ -389,6 +389,21 @@ void main() {
     });
   });
 
+  testWidgets('full confirmation says local chats and audio are preserved', (
+    tester,
+  ) async {
+    await _pumpScreen(
+      tester,
+      pickedFile: _sqliteFile(),
+      preview: _snapshotPreview(),
+    );
+
+    await _pickFile(tester);
+    await _tapVisible(tester, _key('import-snapshot-submit'));
+
+    expect(find.text('将覆盖五项非聊天配置；本机聊天记录和语音音频会保留。操作无法撤销。'), findsOneWidget);
+  });
+
   testWidgets('snapshot password is validated before confirmation', (
     tester,
   ) async {
