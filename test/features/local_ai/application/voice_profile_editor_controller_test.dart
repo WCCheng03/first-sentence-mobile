@@ -54,13 +54,15 @@ class _Fixture {
 
   VoiceProfileEditorController controller({
     FakeGatewayTtsSynthesizer? effectiveTts,
+    LocalVoiceRepository? effectiveRepository,
+    RecordingAudioOutput? effectiveAudioOutput,
   }) {
     return VoiceProfileEditorController(
       space: SpaceId.guest(),
-      repository: repository,
+      repository: effectiveRepository ?? repository,
       assets: assets,
       tts: effectiveTts ?? tts,
-      audioOutput: audioOutput,
+      audioOutput: effectiveAudioOutput ?? audioOutput,
       bus: bus,
       tempDirectory: root,
     );
@@ -71,6 +73,38 @@ class _Fixture {
     if (await root.exists()) {
       await root.delete(recursive: true);
     }
+  }
+}
+
+final class _GatedVoiceRepository extends LocalVoiceRepository {
+  _GatedVoiceRepository(super.database);
+
+  final createStarted = Completer<void>();
+  final releaseCreate = Completer<void>();
+
+  @override
+  Future<VoiceProfile> createProfile({
+    required SpaceId space,
+    required String name,
+    required VoiceSourceKind sourceKind,
+    String? presetVoiceId,
+    String? designPrompt,
+    String? sampleAssetId,
+    required VoiceStyle style,
+  }) async {
+    if (!createStarted.isCompleted) {
+      createStarted.complete();
+    }
+    await releaseCreate.future;
+    return super.createProfile(
+      space: space,
+      name: name,
+      sourceKind: sourceKind,
+      presetVoiceId: presetVoiceId,
+      designPrompt: designPrompt,
+      sampleAssetId: sampleAssetId,
+      style: style,
+    );
   }
 }
 
@@ -209,6 +243,90 @@ void main() {
     },
   );
 
+  test(
+    'replacing a saved clone sample cleans up the previous asset after save',
+    () async {
+      final fixture = await _Fixture.create();
+      addTearDown(fixture.close);
+      final oldAsset = await fixture.assets.createCloneAsset(
+        space: SpaceId.guest(),
+        bytes: Uint8List.fromList(const [1, 1, 1]),
+        mimeType: 'audio/wav',
+        fileName: 'old.wav',
+      );
+      final profile = await fixture.repository.createProfile(
+        space: SpaceId.guest(),
+        name: '旧克隆',
+        sourceKind: VoiceSourceKind.clone,
+        sampleAssetId: oldAsset.id,
+        style: const VoiceStyle(),
+      );
+      final controller = fixture.controller();
+      addTearDown(controller.dispose);
+      controller.startEdit(profile);
+      controller.setCloneSample(
+        bytes: Uint8List.fromList(const [2, 2, 2]),
+        mimeType: 'audio/wav',
+        fileName: 'new.wav',
+      );
+
+      final saved = await controller.save();
+
+      expect(saved, isNotNull);
+      expect(saved!.sampleAssetId, isNot(oldAsset.id));
+      expect(
+        await fixture.assets.readCloneSample(SpaceId.guest(), oldAsset.id),
+        isNull,
+      );
+      expect(
+        await fixture.assets.readCloneSample(
+          SpaceId.guest(),
+          saved.sampleAssetId!,
+        ),
+        orderedEquals(const [2, 2, 2]),
+      );
+    },
+  );
+
+  test(
+    'clearing a saved clone sample before source switch cleans up its asset',
+    () async {
+      final fixture = await _Fixture.create();
+      addTearDown(fixture.close);
+      final oldAsset = await fixture.assets.createCloneAsset(
+        space: SpaceId.guest(),
+        bytes: Uint8List.fromList(const [3, 3, 3]),
+        mimeType: 'audio/wav',
+        fileName: 'old.wav',
+      );
+      final profile = await fixture.repository.createProfile(
+        space: SpaceId.guest(),
+        name: '旧克隆',
+        sourceKind: VoiceSourceKind.clone,
+        sampleAssetId: oldAsset.id,
+        style: const VoiceStyle(),
+      );
+      final controller = fixture.controller();
+      addTearDown(controller.dispose);
+      controller.startEdit(profile);
+      controller.clearCloneSample();
+      controller.setField(
+        sourceKind: VoiceSourceKind.design,
+        designPrompt: '新的文字音色',
+      );
+
+      final saved = await controller.save();
+
+      expect(saved, isNotNull);
+      expect(saved!.sourceKind, VoiceSourceKind.design);
+      expect(saved.sampleAssetId, isNull);
+      expect(
+        await fixture.assets.readCloneSample(SpaceId.guest(), oldAsset.id),
+        isNull,
+      );
+    },
+  );
+
   test('preview reports a missing clone sample without calling TTS', () async {
     final fixture = await _Fixture.create();
     addTearDown(fixture.close);
@@ -244,25 +362,77 @@ void main() {
     expect(controller.state.previewNeedsSettings, isTrue);
   });
 
-  test('editing the draft discards an in-flight preview', () async {
-    final response = Completer<Uint8List>();
-    final fixture = await _Fixture.create(ttsResponses: [response.future]);
+  test(
+    'editing before delayed synthesis completes prevents playback',
+    () async {
+      final response = Completer<Uint8List>();
+      final fixture = await _Fixture.create(ttsResponses: [response.future]);
+      addTearDown(fixture.close);
+      final controller = fixture.controller();
+      addTearDown(controller.dispose);
+      controller.startCreate();
+
+      final preview = controller.preview();
+      while (fixture.tts.calls == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      controller.setStyle(const VoiceStyle(emotion: '新的描述'));
+      response.complete(Uint8List.fromList(const [1, 2, 3]));
+      await preview;
+
+      expect(controller.state.previewing, isFalse);
+      expect(controller.state.previewSucceeded, isFalse);
+      expect(fixture.audioOutput.paths, isEmpty);
+    },
+  );
+
+  test('editing during active playback stops obsolete audio', () async {
+    final audioOutput = RecordingAudioOutput(gateFirst: true);
+    final fixture = await _Fixture.create(
+      ttsResponses: [
+        Uint8List.fromList(const [1, 2, 3]),
+      ],
+    );
     addTearDown(fixture.close);
-    final controller = fixture.controller();
+    final controller = fixture.controller(effectiveAudioOutput: audioOutput);
     addTearDown(controller.dispose);
     controller.startCreate();
 
-    final preview = controller.preview();
-    while (fixture.tts.calls == 0) {
-      await Future<void>.delayed(const Duration(milliseconds: 2));
-    }
+    await controller.preview();
+    await audioOutput.firstStarted.future;
+    audioOutput.stopCount = 0;
     controller.setStyle(const VoiceStyle(emotion: '新的描述'));
-    response.complete(Uint8List.fromList(const [1, 2, 3]));
-    await preview;
 
-    expect(controller.state.previewing, isFalse);
-    expect(controller.state.previewSucceeded, isFalse);
-    expect(fixture.audioOutput.paths, isEmpty);
+    expect(audioOutput.stopCount, 1);
+    audioOutput.releaseFirst();
+  });
+
+  test('draft mutators are ignored while save is in flight', () async {
+    final fixture = await _Fixture.create();
+    addTearDown(fixture.close);
+    final repository = _GatedVoiceRepository(fixture.database);
+    final controller = fixture.controller(effectiveRepository: repository);
+    addTearDown(controller.dispose);
+    controller.startCreate();
+    controller.setField(name: '保存前');
+
+    final saving = controller.save();
+    await repository.createStarted.future;
+    controller.setField(name: '保存中');
+    controller.setCloneSample(
+      bytes: Uint8List.fromList(const [4, 4, 4]),
+      mimeType: 'audio/wav',
+      fileName: 'during-save.wav',
+    );
+
+    expect(controller.state.draft.name, '保存前');
+    expect(controller.state.draft.sourceKind, VoiceSourceKind.presetCopy);
+    repository.releaseCreate.complete();
+    final saved = await saving;
+
+    expect(saved, isNotNull);
+    expect(saved!.name, '保存前');
+    expect(controller.state.draft.name, '保存前');
   });
 
   test('disposing the editor stops preview playback', () async {

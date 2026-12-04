@@ -147,13 +147,18 @@ class VoiceProfileEditorController
   File? _previewFile;
   bool _disposed = false;
   int _generation = 0;
+  String? _persistedSampleAssetId;
 
   void startCreate({
     VoiceSourceKind sourceKind = VoiceSourceKind.presetCopy,
     String? presetVoiceId,
     String name = '',
   }) {
+    if (_disposed || state.saving) {
+      return;
+    }
     _resetTransientState();
+    _persistedSampleAssetId = null;
     state = VoiceProfileEditorState(
       draft: VoiceProfileDraft(
         name: name,
@@ -164,6 +169,9 @@ class VoiceProfileEditorController
   }
 
   void startEdit(VoiceProfile profile) {
+    if (_disposed || state.saving) {
+      return;
+    }
     if (profile.spaceId != space) {
       throw ArgumentError.value(
         profile.id,
@@ -172,6 +180,7 @@ class VoiceProfileEditorController
       );
     }
     _resetTransientState();
+    _persistedSampleAssetId = profile.sampleAssetId;
     state = VoiceProfileEditorState(
       draft: VoiceProfileDraft(
         profileId: profile.id,
@@ -192,7 +201,10 @@ class VoiceProfileEditorController
     String? designPrompt,
     VoiceStyle? style,
   }) {
-    _generation++;
+    if (_disposed || state.saving) {
+      return;
+    }
+    _invalidatePreview();
     var draft = state.draft;
     if (name != null) {
       draft = draft.copyWith(name: name);
@@ -245,7 +257,10 @@ class VoiceProfileEditorController
     required String mimeType,
     required String fileName,
   }) {
-    _generation++;
+    if (_disposed || state.saving) {
+      return;
+    }
+    _invalidatePreview();
     state = state.copyWith(
       draft: state.draft.copyWith(
         sourceKind: VoiceSourceKind.clone,
@@ -263,7 +278,10 @@ class VoiceProfileEditorController
   }
 
   void clearCloneSample() {
-    _generation++;
+    if (_disposed || state.saving) {
+      return;
+    }
+    _invalidatePreview();
     state = state.copyWith(
       draft: state.draft.copyWith(clearClone: true, clearSampleAsset: true),
       previewing: false,
@@ -275,7 +293,7 @@ class VoiceProfileEditorController
   }
 
   Future<void> preview() async {
-    if (_disposed || state.previewing) {
+    if (_disposed || state.saving || state.previewing) {
       return;
     }
     state = state.copyWith(
@@ -297,7 +315,11 @@ class VoiceProfileEditorController
       if (_disposed || generation != _generation) {
         return;
       }
-      await _playPreview(bytes, voice.style.playbackRate);
+      await _playPreview(
+        bytes,
+        voice.style.playbackRate,
+        generation: generation,
+      );
       if (_disposed || generation != _generation) {
         return;
       }
@@ -327,10 +349,10 @@ class VoiceProfileEditorController
       return null;
     }
 
-    _generation++;
-    state = state.copyWith(saving: true, previewing: false, saveError: null);
     final draft = state.draft;
-    final previousSampleAssetId = draft.sampleAssetId;
+    final previousSampleAssetId = _persistedSampleAssetId;
+    _invalidatePreview();
+    state = state.copyWith(saving: true, previewing: false, saveError: null);
     VoiceAsset? pendingAsset;
     try {
       var sampleAssetId = draft.sampleAssetId;
@@ -351,6 +373,7 @@ class VoiceProfileEditorController
       if (_disposed) {
         return null;
       }
+      _persistedSampleAssetId = profile.sampleAssetId;
       state = VoiceProfileEditorState(draft: _draftFromProfile(profile));
       _bus.notify();
 
@@ -539,7 +562,11 @@ class VoiceProfileEditorController
         : presetVoiceId!;
   }
 
-  Future<void> _playPreview(Uint8List bytes, double speed) async {
+  Future<void> _playPreview(
+    Uint8List bytes,
+    double speed, {
+    required int generation,
+  }) async {
     final previous = _previewFile;
     if (previous != null && await previous.exists()) {
       await previous.delete();
@@ -551,6 +578,10 @@ class VoiceProfileEditorController
       ),
     );
     await file.writeAsBytes(bytes, flush: true);
+    if (_disposed || generation != _generation) {
+      await file.delete().catchError((_) => file);
+      return;
+    }
     _previewFile = file;
     unawaited(
       _audioOutput.playFile(file.path, speed: speed).catchError((_) {}),
@@ -558,6 +589,10 @@ class VoiceProfileEditorController
   }
 
   void _resetTransientState() {
+    _invalidatePreview();
+  }
+
+  void _invalidatePreview() {
     _generation++;
     _stopPlayback();
     final preview = _previewFile;
