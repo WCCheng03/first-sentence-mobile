@@ -319,6 +319,54 @@ void main() {
     );
   });
 
+  testWidgets('stale preview failure does not replace the current snackbar', (
+    tester,
+  ) async {
+    final first = await seedDesignVoice(name: '旧声音');
+    final second = await seedDesignVoice(name: '新声音');
+    final firstResponse = Completer<Uint8List>();
+    final secondResponse = Completer<Uint8List>();
+    await pumpVoiceLibrary(
+      tester,
+      ttsResponses: [firstResponse.future, secondResponse.future],
+    );
+
+    await tester.tap(find.byKey(Key('voice-profile-preview-${first.id}')));
+    await tester.pump();
+    await pumpUntil(tester, () => tts.calls == 1);
+    await tester.tap(find.byKey(Key('voice-profile-preview-${second.id}')));
+    await tester.pump();
+    await pumpUntil(tester, () => tts.calls == 2);
+
+    secondResponse.completeError(
+      const TtsException(TtsFailureKind.network, message: '新声音试听失败'),
+    );
+    await pumpUntil(
+      tester,
+      () =>
+          !container!
+              .read(voiceProfileEditorControllerProvider(SpaceId.guest()))
+              .previewing &&
+          find.text('新声音试听失败').evaluate().isNotEmpty,
+    );
+
+    final scaffoldContext = tester.element(find.byType(Scaffold));
+    final messenger = ScaffoldMessenger.of(scaffoldContext);
+    messenger.hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+    messenger.showSnackBar(const SnackBar(content: Text('当前提示')));
+    await tester.pump();
+
+    firstResponse.completeError(
+      const TtsException(TtsFailureKind.network, message: '旧声音试听失败'),
+    );
+    await pumpUntil(tester, () => false, attempts: 10);
+
+    expect(find.text('当前提示'), findsOneWidget);
+    expect(find.text('新声音试听失败'), findsNothing);
+    expect(find.text('旧声音试听失败'), findsNothing);
+  });
+
   testWidgets('voice library opens the editor with create and edit routes', (
     tester,
   ) async {

@@ -170,63 +170,65 @@ class DatabaseSnapshotService {
     try {
       final target = sqlite3.open(targetPath);
       try {
-        target.execute('BEGIN IMMEDIATE');
-        target.execute('PRAGMA foreign_keys = OFF');
-        final tableRows = await _database
-            .customSelect(
-              'SELECT sql FROM sqlite_master '
-              "WHERE type = 'table' AND sql IS NOT NULL "
-              "AND name NOT LIKE 'sqlite_%'",
-            )
-            .get();
-        for (final row in tableRows) {
-          target.execute(row.read<String>('sql'));
-        }
-        final indexRows = await _database
-            .customSelect(
-              'SELECT sql FROM sqlite_master '
-              "WHERE type = 'index' AND sql IS NOT NULL "
-              "AND name NOT LIKE 'sqlite_%'",
-            )
-            .get();
-        for (final row in indexRows) {
-          target.execute(row.read<String>('sql'));
-        }
-        target.execute('PRAGMA user_version = ${_database.schemaVersion}');
-        for (final section in configurationSnapshotSections) {
-          if (!sections.contains(section)) {
-            continue;
+        await _inLiveReadTransaction(() async {
+          target.execute('BEGIN IMMEDIATE');
+          target.execute('PRAGMA foreign_keys = OFF');
+          final tableRows = await _database
+              .customSelect(
+                'SELECT sql FROM sqlite_master '
+                "WHERE type = 'table' AND sql IS NOT NULL "
+                "AND name NOT LIKE 'sqlite_%'",
+              )
+              .get();
+          for (final row in tableRows) {
+            target.execute(row.read<String>('sql'));
           }
-          for (final table in _tablesFor(section)) {
-            final name = table.actualTableName;
-            if (name == _voiceAssetsTableName) {
-              // Clone sample metadata is local-only.
+          final indexRows = await _database
+              .customSelect(
+                'SELECT sql FROM sqlite_master '
+                "WHERE type = 'index' AND sql IS NOT NULL "
+                "AND name NOT LIKE 'sqlite_%'",
+              )
+              .get();
+          for (final row in indexRows) {
+            target.execute(row.read<String>('sql'));
+          }
+          target.execute('PRAGMA user_version = ${_database.schemaVersion}');
+          for (final section in configurationSnapshotSections) {
+            if (!sections.contains(section)) {
               continue;
             }
-            await _copyLiveTableToSnapshot(
-              target,
-              name,
-              columns: name == _conversationRolesTableName
-                  ? _conversationRoleSnapshotColumns
-                  : null,
-              where: name == _voiceProfilesTableName
-                  ? "source_kind <> 'clone'"
-                  : null,
-            );
+            for (final table in _tablesFor(section)) {
+              final name = table.actualTableName;
+              if (name == _voiceAssetsTableName) {
+                // Clone sample metadata is local-only.
+                continue;
+              }
+              await _copyLiveTableToSnapshot(
+                target,
+                name,
+                columns: name == _conversationRolesTableName
+                    ? _conversationRoleSnapshotColumns
+                    : null,
+                where: name == _voiceProfilesTableName
+                    ? "source_kind <> 'clone'"
+                    : null,
+              );
+            }
+            if (section == SnapshotSection.learningMaterials) {
+              await _copyLiveTableToSnapshot(
+                target,
+                _database.syncState.actualTableName,
+                where: "key LIKE 'local_learning.daily_queue_generated.%'",
+              );
+            }
           }
-          if (section == SnapshotSection.learningMaterials) {
-            await _copyLiveTableToSnapshot(
-              target,
-              _database.syncState.actualTableName,
-              where: "key LIKE 'local_learning.daily_queue_generated.%'",
-            );
+          if (sections.contains(SnapshotSection.voicePreferences)) {
+            _sanitizeCloneVoiceRows(target);
           }
-        }
-        if (sections.contains(SnapshotSection.voicePreferences)) {
-          _sanitizeCloneVoiceRows(target);
-        }
-        _writeSnapshotManifest(target, sections);
-        target.execute('COMMIT');
+          _writeSnapshotManifest(target, sections);
+          target.execute('COMMIT');
+        });
       } catch (_) {
         try {
           target.execute('ROLLBACK');
@@ -248,6 +250,26 @@ class DatabaseSnapshotService {
     } finally {
       await _deleteIfExists(targetFile);
     }
+  }
+
+  Future<void> _inLiveReadTransaction(Future<void> Function() action) {
+    // Drift's transaction helper uses BEGIN IMMEDIATE. A configuration export
+    // only reads the live database, so a deferred transaction avoids blocking
+    // writers while still pinning every schema and row read to one snapshot.
+    return _database.exclusively(() async {
+      await _database.customStatement('BEGIN');
+      try {
+        await action();
+        await _database.customStatement('COMMIT');
+      } catch (_) {
+        try {
+          await _database.customStatement('ROLLBACK');
+        } on Object {
+          // Preserve the original export failure.
+        }
+        rethrow;
+      }
+    });
   }
 
   Future<void> _copyLiveTableToSnapshot(

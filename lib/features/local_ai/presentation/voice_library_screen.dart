@@ -9,6 +9,7 @@ import '../../../core/ui/destructive_action.dart';
 import '../../../core/ui/state_views.dart';
 import '../application/local_ai_providers.dart';
 import '../application/voice_library_controller.dart';
+import '../application/voice_profile_editor_controller.dart';
 import '../data/local_voice_repository.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
@@ -99,32 +100,41 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen> {
       voiceProfileEditorControllerProvider(_space).notifier,
     );
     editor.startEdit(profile);
-    final succeeded = await editor.preview();
-    if (!mounted) {
+    final result = await editor.preview();
+    if (!mounted || result == VoicePreviewResult.stale) {
       return;
     }
     final previewState = ref.read(voiceProfileEditorControllerProvider(_space));
-    if (!succeeded && previewState.previewError == null) {
-      return;
-    }
     final messenger = ScaffoldMessenger.of(context);
-    messenger.hideCurrentSnackBar();
-    if (previewState.previewError != null) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(previewState.previewError!),
-          action: previewState.previewNeedsSettings
-              ? SnackBarAction(
-                  label: '前往设置',
-                  onPressed: () =>
-                      context.push(LlmProviderSettingsScreen.voiceRoute),
-                )
-              : null,
-        ),
-      );
-      return;
+    switch (result) {
+      case VoicePreviewResult.success:
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(const SnackBar(content: Text('试听已生成')));
+        return;
+      case VoicePreviewResult.failure:
+        final error = previewState.previewError;
+        if (error == null) {
+          return;
+        }
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text(error),
+              action: previewState.previewNeedsSettings
+                  ? SnackBarAction(
+                      label: '前往设置',
+                      onPressed: () =>
+                          context.push(LlmProviderSettingsScreen.voiceRoute),
+                    )
+                  : null,
+            ),
+          );
+        return;
+      case VoicePreviewResult.stale:
+        return;
     }
-    messenger.showSnackBar(const SnackBar(content: Text('试听已生成')));
   }
 
   @override

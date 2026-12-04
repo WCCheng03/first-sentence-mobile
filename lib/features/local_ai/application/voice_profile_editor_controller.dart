@@ -74,6 +74,8 @@ class VoiceProfileDraft {
   }
 }
 
+enum VoicePreviewResult { success, failure, stale }
+
 class VoiceProfileEditorState {
   const VoiceProfileEditorState({
     this.draft = const VoiceProfileDraft(),
@@ -292,10 +294,10 @@ class VoiceProfileEditorController
     );
   }
 
-  /// Returns true only when this call produced the current draft's preview.
-  Future<bool> preview() async {
+  /// Returns whether this call produced the current success or failure.
+  Future<VoicePreviewResult> preview() async {
     if (_disposed || state.saving || state.previewing) {
-      return false;
+      return VoicePreviewResult.stale;
     }
     state = state.copyWith(
       previewing: true,
@@ -314,7 +316,7 @@ class VoiceProfileEditorController
         cloneSampleBase64: cloneSampleBase64,
       );
       if (_disposed || generation != _generation) {
-        return false;
+        return VoicePreviewResult.stale;
       }
       await _playPreview(
         bytes,
@@ -322,10 +324,10 @@ class VoiceProfileEditorController
         generation: generation,
       );
       if (_disposed || generation != _generation) {
-        return false;
+        return VoicePreviewResult.stale;
       }
       state = state.copyWith(previewing: false, previewSucceeded: true);
-      return true;
+      return VoicePreviewResult.success;
     } on TtsException catch (error) {
       if (!_disposed && generation == _generation) {
         state = state.copyWith(
@@ -333,13 +335,15 @@ class VoiceProfileEditorController
           previewError: error.message,
           previewFailureKind: _mimoFailureKindForTts(error.kind),
         );
+        return VoicePreviewResult.failure;
       }
-      return false;
+      return VoicePreviewResult.stale;
     } catch (_) {
       if (!_disposed && generation == _generation) {
         state = state.copyWith(previewing: false, previewError: '试听失败，请稍后重试');
+        return VoicePreviewResult.failure;
       }
-      return false;
+      return VoicePreviewResult.stale;
     }
   }
 

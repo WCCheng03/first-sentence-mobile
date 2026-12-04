@@ -1,7 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
@@ -39,6 +40,29 @@ final class _FakeSnapshotFileGateway implements SnapshotFileGateway {
     shareCalls++;
     sharedName = fileName;
     sharedBytes = bytes;
+  }
+}
+
+final class _AfterSelectInterceptor extends QueryInterceptor {
+  _AfterSelectInterceptor({required this.matches, required this.onMatch});
+
+  final bool Function(String statement) matches;
+  final Future<void> Function() onMatch;
+  bool enabled = false;
+  bool didRun = false;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await super.runSelect(executor, statement, args);
+    if (enabled && !didRun && matches(statement)) {
+      didRun = true;
+      await onMatch();
+    }
+    return rows;
   }
 }
 
@@ -579,6 +603,90 @@ void main() {
     expect(snapshot.select('SELECT id FROM voice_assets'), isEmpty);
     expect(await service.countCloneVoicesForExport(), 1);
   });
+
+  test(
+    'configuration export reads voice profiles and settings in one snapshot',
+    () async {
+      final tempDirectory = await Directory.systemTemp.createTemp(
+        'snapshot-live-transaction-',
+      );
+      final databaseFile = File('${tempDirectory.path}/live.sqlite');
+      late final Future<void> Function() writeAfterProfileRead;
+      final interceptor = _AfterSelectInterceptor(
+        matches: (statement) => statement.contains('FROM "voice_profiles"'),
+        onMatch: () => writeAfterProfileRead(),
+      );
+      final initializer = sqlite3.open(databaseFile.path);
+      initializer.execute('PRAGMA journal_mode = WAL');
+      initializer.close();
+      final liveDatabase = AppDatabase.forTesting(
+        NativeDatabase(databaseFile).interceptWith(interceptor),
+      );
+      final writer = sqlite3.open(databaseFile.path);
+      addTearDown(() async {
+        writer.close();
+        await liveDatabase.close();
+        await tempDirectory.delete(recursive: true);
+      });
+
+      await _seedVoiceProfile(
+        liveDatabase,
+        id: 'profile-a',
+        sourceKind: 'design',
+      );
+      await liveDatabase
+          .into(liveDatabase.voiceSettings)
+          .insert(
+            VoiceSettingsCompanion.insert(
+              spaceId: 'guest',
+              enabledKind: 'custom',
+              enabledProfileId: const Value('profile-a'),
+              updatedAt: _now,
+            ),
+          );
+
+      writeAfterProfileRead = () async {
+        writer.execute('PRAGMA busy_timeout = 5000');
+        writer.execute('BEGIN IMMEDIATE');
+        try {
+          writer.execute(
+            'UPDATE voice_profiles SET id = ?, name = ? WHERE id = ?',
+            ['profile-b', 'profile-b', 'profile-a'],
+          );
+          writer.execute(
+            'UPDATE voice_settings SET enabled_profile_id = ? '
+            'WHERE space_id = ?',
+            ['profile-b', 'guest'],
+          );
+          writer.execute('COMMIT');
+        } on Object {
+          writer.execute('ROLLBACK');
+          rethrow;
+        }
+      };
+      final journalMode = await liveDatabase
+          .customSelect('PRAGMA journal_mode')
+          .getSingle();
+      expect(journalMode.data.values.single, 'wal');
+      interceptor.enabled = true;
+      final liveService = DatabaseSnapshotService(
+        database: liveDatabase,
+        gateway: gateway,
+        clock: () => _now,
+      );
+
+      await liveService.exportPartialSnapshot({
+        SnapshotSection.voicePreferences,
+      });
+
+      expect(interceptor.didRun, isTrue);
+      final preview = await liveService.inspectSnapshot(
+        gateway.sharedBytes!,
+        currentSchemaVersion: liveDatabase.schemaVersion,
+      );
+      expect(preview.availableSections, {SnapshotSection.voicePreferences});
+    },
+  );
 
   test('snapshot preview reports excluded clone voice count', () async {
     await db

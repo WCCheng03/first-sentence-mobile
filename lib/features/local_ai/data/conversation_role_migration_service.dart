@@ -78,11 +78,20 @@ class ConversationRoleMigrationService {
 
       final needsTagline = role.tagline.trim().isEmpty;
       final needsPrompt = role.directorPrompt.trim().isEmpty;
-      if (!needsTagline && !needsPrompt) {
+      final needsIdentity = role.directorFields.identity.trim().isEmpty;
+      if (!needsTagline && !needsPrompt && !needsIdentity) {
         continue;
       }
 
       final composed = _composeLegacyRole(role);
+      final directorFields = needsPrompt
+          ? composed.directorFields
+          : needsIdentity
+          ? DirectorFields.fromJson({
+              ...role.directorFields.toJson(),
+              'identity': composed.directorFields.identity,
+            })
+          : role.directorFields;
       await _roles.updateRole(
         space,
         role.id,
@@ -93,9 +102,7 @@ class ConversationRoleMigrationService {
           directorPrompt: needsPrompt
               ? composed.directorPrompt
               : role.directorPrompt,
-          directorFields: needsPrompt
-              ? composed.directorFields
-              : role.directorFields,
+          directorFields: directorFields,
         ),
       );
     }

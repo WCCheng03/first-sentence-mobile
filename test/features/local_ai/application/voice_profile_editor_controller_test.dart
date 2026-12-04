@@ -121,7 +121,7 @@ void main() {
 
     controller.startCreate();
     controller.setStyle(const VoiceStyle(emotion: '克制', pace: VoicePace.slow));
-    expect(await controller.preview(), isTrue);
+    expect(await controller.preview(), VoicePreviewResult.success);
 
     expect(fixture.tts.voices.single.style.instruction, contains('克制'));
     expect(fixture.tts.texts.single, '你好，这是我的声音。');
@@ -335,7 +335,7 @@ void main() {
     controller.startCreate();
     controller.setField(sourceKind: VoiceSourceKind.clone);
 
-    await controller.preview();
+    expect(await controller.preview(), VoicePreviewResult.failure);
 
     expect(fixture.tts.calls, 0);
     expect(controller.state.previewError, '请先选择克隆样本');
@@ -355,7 +355,7 @@ void main() {
     addTearDown(controller.dispose);
     controller.startCreate();
 
-    await controller.preview();
+    expect(await controller.preview(), VoicePreviewResult.failure);
 
     expect(controller.state.previewError, contains('MiMo API Key'));
     expect(controller.state.previewFailureKind, MimoFailureKind.unauthorized);
@@ -378,7 +378,7 @@ void main() {
       }
       controller.setStyle(const VoiceStyle(emotion: '新的描述'));
       response.complete(Uint8List.fromList(const [1, 2, 3]));
-      await preview;
+      expect(await preview, VoicePreviewResult.stale);
 
       expect(controller.state.previewing, isFalse);
       expect(controller.state.previewSucceeded, isFalse);
@@ -387,7 +387,7 @@ void main() {
   );
 
   test(
-    'stale preview returns false while the current preview returns true',
+    'stale preview reports stale while the current preview succeeds',
     () async {
       final firstResponse = Completer<Uint8List>();
       final secondResponse = Completer<Uint8List>();
@@ -424,9 +424,9 @@ void main() {
       }
 
       firstResponse.complete(Uint8List.fromList(const [1, 2, 3]));
-      expect(await stalePreview, isFalse);
+      expect(await stalePreview, VoicePreviewResult.stale);
       secondResponse.complete(Uint8List.fromList(const [4, 5, 6]));
-      expect(await currentPreview, isTrue);
+      expect(await currentPreview, VoicePreviewResult.success);
       expect(controller.state.previewSucceeded, isTrue);
     },
   );

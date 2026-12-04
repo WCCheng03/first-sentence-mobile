@@ -1,9 +1,13 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
+import 'package:first_sentence_mobile/core/db/database_snapshot_service.dart';
+import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
+import 'package:first_sentence_mobile/core/io/snapshot_file_gateway.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/legacy_local_space_migration.dart';
@@ -38,11 +42,29 @@ final class _MigrationFixture {
   Future<void> close() => db.close();
 }
 
+final class _CapturingSnapshotGateway implements SnapshotFileGateway {
+  Uint8List? bytes;
+
+  @override
+  Future<PickedDeviceFile?> pickSqliteFile() async => null;
+
+  @override
+  Future<void> shareSqliteFile({
+    required String fileName,
+    required Uint8List bytes,
+  }) async {
+    this.bytes = bytes;
+  }
+}
+
 Future<void> _seedLegacyRole(
   _MigrationFixture fixture, {
   required SpaceId space,
   String id = 'legacy-role-1',
   String name = '老师',
+  String tagline = '',
+  String directorPrompt = '',
+  String directorFieldsJson = '{}',
 }) async {
   final now = fixture.clock();
   await fixture.db
@@ -52,10 +74,10 @@ Future<void> _seedLegacyRole(
           id: id,
           spaceId: space.value,
           name: name,
-          tagline: const Value(''),
+          tagline: Value(tagline),
           templateId: 'legacy_voice',
-          directorPrompt: '',
-          directorFieldsJson: const Value('{}'),
+          directorPrompt: directorPrompt,
+          directorFieldsJson: Value(directorFieldsJson),
           revision: const Value(1),
           sourceKind: VoiceSourceKind.design.name,
           designPrompt: const Value('温暖、清晰的声音'),
@@ -80,6 +102,7 @@ Future<app_db.SyncStateData?> _migrationMarker(_MigrationFixture fixture) {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late _MigrationFixture fixture;
   late SpaceId space;
 
@@ -119,6 +142,60 @@ void main() {
         (await fixture.roles.getRole(space, 'legacy-role-1'))!.revision,
         revision,
       );
+    },
+  );
+
+  test(
+    'backfills empty identity while preserving a manual director prompt',
+    () async {
+      const manualPrompt = '请像熟悉的朋友一样自然追问，并保留这段手动提示词。';
+      await _seedLegacyRole(
+        fixture,
+        space: space,
+        directorPrompt: manualPrompt,
+        directorFieldsJson: '{"identity":""}',
+      );
+
+      await fixture.service.run(space);
+
+      final role = await fixture.roles.getRole(space, 'legacy-role-1');
+      expect(role, isNotNull);
+      final template = conversationRoleTemplateById('patient_tutor')!;
+      expect(role!.directorPrompt, manualPrompt);
+      expect(role.directorFields.identity, template.identity);
+      expect(role.tagline, '学习搭子 · 轻松平常');
+
+      final gateway = _CapturingSnapshotGateway();
+      final sourceService = DatabaseSnapshotService(
+        database: fixture.db,
+        gateway: gateway,
+      );
+      await sourceService.exportPartialSnapshot({
+        SnapshotSection.conversationRoles,
+      });
+      final bytes = gateway.bytes;
+      expect(bytes, isNotNull);
+      final preview = await sourceService.inspectSnapshot(
+        bytes!,
+        currentSchemaVersion: fixture.db.schemaVersion,
+      );
+      expect(preview.availableSections, {SnapshotSection.conversationRoles});
+
+      final importedDatabase = app_db.AppDatabase.forTesting(
+        NativeDatabase.memory(),
+      );
+      addTearDown(importedDatabase.close);
+      await DatabaseSnapshotService(
+        database: importedDatabase,
+        gateway: gateway,
+      ).importPartialSnapshot(bytes, {SnapshotSection.conversationRoles});
+
+      final importedRole = await ConversationRoleRepository(importedDatabase)
+          .getRole(space, role.id);
+      expect(importedRole, isNotNull);
+      expect(importedRole!.directorPrompt, manualPrompt);
+      expect(importedRole.directorFields.identity, template.identity);
+      expect(importedRole.tagline, '学习搭子 · 轻松平常');
     },
   );
 
