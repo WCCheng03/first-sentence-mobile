@@ -4,6 +4,7 @@ import '../../local_learning/data/learning_library_repository.dart';
 import '../../local_learning/domain/learning_models.dart';
 import '../data/conversation_role_repository.dart';
 import '../data/local_session_repository.dart';
+import '../data/local_voice_repository.dart';
 import '../data/voice_asset_repository.dart';
 import '../domain/conversation_role.dart';
 import '../domain/llm_provider_models.dart';
@@ -74,13 +75,15 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     required this.space,
     required this._sessions,
     required this._roles,
+    required this._voices,
     required this._assets,
     this._learning,
     this._sceneDesigner,
   }) : super(const LocalAiHomeState());
 
   static const _levels = {'A1', 'A2', 'B1', 'B2', 'C1'};
-  static const _optionMismatch = '选项已更新，请重新选择';
+  static const _optionMismatch = '所选角色或声音已更新，请重新选择';
+  static const _missingRole = '请选择一个对话角色';
   static const _missingTextModel = '请先在 AI 服务设置中选择并配置文本模型';
   static const _designFailed = '场景生成失败，请重试';
   static const _createFailed = '创建对话失败，请重试';
@@ -88,6 +91,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   final SpaceId space;
   final LocalSessionRepository _sessions;
   final ConversationRoleRepository _roles;
+  final LocalVoiceRepository _voices;
   final VoiceAssetRepository _assets;
   final LearningLibraryRepository? _learning;
   final StructuredChatSceneDesigner? _sceneDesigner;
@@ -116,10 +120,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       if (!mounted) {
         return;
       }
-      state = state.copyWith(
-        sessions: sessions,
-        errorMessage: null,
-      );
+      state = state.copyWith(sessions: sessions, errorMessage: null);
     } catch (_) {
       // Keep the last good state; pull-to-refresh can retry a failed read.
     }
@@ -127,14 +128,17 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
 
   Future<String> createGeneralChat({
     required TtsExecutionContext ttsContext,
-    String? roleId,
+    required String roleId,
+    VoiceSelection? voiceSelection,
   }) async {
-    final role = await _resolveRoleForContext(ttsContext, roleId);
+    final role = await _resolveRole(roleId);
+    final voice = await _resolveVoice(ttsContext, voiceSelection);
     final session = await _sessions.createSession(
       space: space,
       mode: LocalChatMode.general,
       ttsContext: ttsContext,
       role: role,
+      voice: voice,
       autoPlay: true,
     );
     await load();
@@ -147,7 +151,8 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   Future<String> createStructuredChat(
     StructuredChatDraft draft, {
     required TtsExecutionContext ttsContext,
-    String? roleId,
+    required String roleId,
+    VoiceSelection? voiceSelection,
   }) async {
     final learning = _learning;
     if (learning == null) {
@@ -173,32 +178,23 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       // flow never reach structured creation.
       throw const StructuredChatStartException(_designFailed);
     }
-    final role = await _resolveRoleForContext(ttsContext, roleId);
+    final role = await _resolveRole(roleId);
+    final voice = await _resolveVoice(ttsContext, voiceSelection);
     final topic = draft.topic.trim();
     state = state.copyWith(designingScene: true);
     try {
       StructuredChatScene scene;
       try {
-        if (role != null) {
-          scene = await designer.design(
-            space: space,
-            role: role.snapshot,
-            languageCode: language.code,
-            // Prefer the freshly queried canonical display name over a stale
-            // draft value.
-            languageName: language.name,
-            level: draft.level,
-            topic: topic.isEmpty ? null : topic,
-          );
-        } else {
-          scene = await designer.designBase(
-            space: space,
-            languageCode: language.code,
-            languageName: language.name,
-            level: draft.level,
-            topic: topic.isEmpty ? null : topic,
-          );
-        }
+        scene = await designer.design(
+          space: space,
+          role: role.snapshot,
+          languageCode: language.code,
+          // Prefer the freshly queried canonical display name over a stale
+          // draft value.
+          languageName: language.name,
+          level: draft.level,
+          topic: topic.isEmpty ? null : topic,
+        );
       } on LlmException catch (error) {
         // A missing configuration is the only case that names the settings
         // destination. Every other provider failure keeps its own safe,
@@ -218,6 +214,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
         mode: LocalChatMode.structured,
         ttsContext: ttsContext,
         role: role,
+        voice: voice,
         scene: scene,
         languageCode: language.code,
         languageName: language.name,
@@ -237,37 +234,31 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     }
   }
 
-  Future<ConversationRoleResolution?> _resolveRoleForContext(
-    TtsExecutionContext ttsContext,
-    String? roleId,
-  ) async {
-    if (ttsContext.provider == TtsProviderKind.fish) {
-      if (roleId != null) {
-        throw ArgumentError.value(
-          roleId,
-          'roleId',
-          'Fish conversations do not accept a conversation role',
-        );
-      }
-      return null;
+  Future<ConversationRoleResolution> _resolveRole(String roleId) async {
+    final id = roleId.trim();
+    if (id.isEmpty) {
+      throw ArgumentError.value(roleId, 'roleId', _missingRole);
     }
-    if (roleId == null) {
-      throw ArgumentError.value(
-        roleId,
-        'roleId',
-        'MiMo conversations require an explicit role',
-      );
-    }
-    final id = roleId;
     final resolution = await _roles.resolveRole(space, id);
     if (resolution == null) {
-      throw ArgumentError.value(
-        id,
-        'roleId',
-        'conversation role does not belong to this space',
-      );
+      throw ArgumentError.value(id, 'roleId', _optionMismatch);
     }
     return resolution;
+  }
+
+  Future<VoiceSnapshot?> _resolveVoice(
+    TtsExecutionContext ttsContext,
+    VoiceSelection? voiceSelection,
+  ) async {
+    if (ttsContext.provider == TtsProviderKind.fish) {
+      return null;
+    }
+    final selection = voiceSelection ?? await _voices.getSelection(space);
+    try {
+      return await _voices.resolveSelection(space, selection);
+    } on ArgumentError {
+      throw ArgumentError.value(selection, 'voiceSelection', _optionMismatch);
+    }
   }
 
   Future<void> renameSession(String sessionId, String title) async {

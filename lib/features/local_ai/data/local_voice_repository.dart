@@ -135,6 +135,45 @@ class LocalVoiceRepository {
     });
   }
 
+  Future<VoiceSnapshot> resolveSelection(
+    SpaceId space,
+    VoiceSelection selection,
+  ) async {
+    switch (selection.kind) {
+      case VoiceSelectionKind.preset:
+        final preset = _findPreset(selection.presetVoiceId);
+        if (preset == null) {
+          throw ArgumentError.value(
+            selection.presetVoiceId,
+            'selection',
+            'unknown system voice preset',
+          );
+        }
+        return _snapshotFromPreset(
+          preset,
+          await _readPresetStyle(space, preset.providerVoiceId),
+        );
+      case VoiceSelectionKind.custom:
+        final profileId = selection.profileId;
+        if (profileId == null) {
+          throw ArgumentError.value(
+            selection,
+            'selection',
+            'custom voice selection requires a profile id',
+          );
+        }
+        final profile = await _findProfileRow(space, profileId);
+        if (profile == null) {
+          throw ArgumentError.value(
+            profileId,
+            'selection',
+            'voice profile does not belong to this space',
+          );
+        }
+        return _snapshotFromProfile(space, profile);
+    }
+  }
+
   Future<VoiceProfile> createProfile({
     required SpaceId space,
     required String name,

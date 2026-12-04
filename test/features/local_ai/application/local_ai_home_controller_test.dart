@@ -12,6 +12,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_r
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
@@ -165,7 +166,6 @@ const DirectorFields _roleFields = DirectorFields(
 ConversationRoleDraft _roleDraft({
   String name = 'Mia',
   String? directorPrompt,
-  VoiceStyle style = const VoiceStyle(),
 }) {
   return ConversationRoleDraft(
     name: name,
@@ -178,9 +178,6 @@ ConversationRoleDraft _roleDraft({
             '【表演】\n语速自然，停顿放松。\n\n'
             '【语言练习】\n用目标语言交流。',
     directorFields: _roleFields,
-    sourceKind: VoiceSourceKind.design,
-    designPrompt: '清晰自然的测试音色',
-    style: style,
   );
 }
 
@@ -190,6 +187,7 @@ void main() {
   late LocalAiFileStore files;
   late LocalSessionRepository sessions;
   late ConversationRoleRepository roles;
+  late LocalVoiceRepository voices;
   late _StubDesigner designer;
   late LocalAiHomeController controller;
 
@@ -198,6 +196,7 @@ void main() {
       space: SpaceId.guest(),
       sessions: sessions,
       roles: roles,
+      voices: voices,
       assets: VoiceAssetRepository(db, files),
       learning: LearningLibraryRepository(db),
       sceneDesigner: stubDesigner,
@@ -210,6 +209,7 @@ void main() {
     files = LocalAiFileStore(root);
     final assets = VoiceAssetRepository(db, files);
     roles = ConversationRoleRepository(db);
+    voices = LocalVoiceRepository(db);
     sessions = LocalSessionRepository(db, files, assets);
     final learning = LearningLibraryRepository(db);
     await learning.applyContentImport(
@@ -272,11 +272,12 @@ void main() {
     }
   });
 
-  test('general chat freezes an explicitly selected MiMo role', () async {
+  test('general chat freezes separate role and MiMo voice snapshots', () async {
     final role = await roles.ensureDefaultRole(SpaceId.guest());
     final id = await controller.createGeneralChat(
       ttsContext: _mimo,
       roleId: role.id,
+      voiceSelection: const VoiceSelection.preset('Mia'),
     );
     final session = controller.state.sessions.single;
 
@@ -284,18 +285,29 @@ void main() {
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
     expect(session.roleSnapshot!.roleId, role.id);
     expect(session.roleSnapshot!.directorPrompt, role.directorPrompt);
-    expect(session.voiceSnapshot.profileName, role.name);
+    expect(session.voiceSnapshot.profileName, 'Mia');
+    expect(session.voiceSnapshot.presetVoiceId, 'Mia');
   });
 
   test(
     'MiMo creation rejects a missing role without creating a session',
     () async {
       await expectLater(
-        controller.createGeneralChat(ttsContext: _mimo),
-        throwsArgumentError,
+        controller.createGeneralChat(ttsContext: _mimo, roleId: '   '),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            contains('角色'),
+          ),
+        ),
       );
       await expectLater(
-        controller.createStructuredChat(_draft(), ttsContext: _mimo),
+        controller.createStructuredChat(
+          _draft(),
+          ttsContext: _mimo,
+          roleId: '   ',
+        ),
         throwsArgumentError,
       );
 
@@ -305,22 +317,55 @@ void main() {
     },
   );
 
-  test('Fish creation persists the context without a role', () async {
-    const context = TtsExecutionContext.fish(
-      model: FishTtsModel.s3ProFree,
-      referenceId: 'fish-reference-1',
-    );
+  test(
+    'MiMo creation rejects an invalid voice without creating a session',
+    () async {
+      final role = await roles.ensureDefaultRole(SpaceId.guest());
 
-    final id = await controller.createGeneralChat(ttsContext: context);
-    final session = controller.state.sessions.single;
+      await expectLater(
+        controller.createGeneralChat(
+          ttsContext: _mimo,
+          roleId: role.id,
+          voiceSelection: const VoiceSelection.custom('missing-mimo-profile'),
+        ),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            contains('角色或声音'),
+          ),
+        ),
+      );
 
-    expect(session.id, id);
-    expect(session.ttsContext.provider, TtsProviderKind.fish);
-    expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
-    expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
-    expect(session.roleSnapshot, isNull);
-    expect(session.voiceSnapshot.profileName, 'Fish Audio');
-  });
+      expect(controller.state.sessions, isEmpty);
+      expect(await sessions.listSessions(SpaceId.guest()), isEmpty);
+    },
+  );
+
+  test(
+    'Fish creation persists a role and ignores MiMo voice selection',
+    () async {
+      final role = await roles.ensureDefaultRole(SpaceId.guest());
+      const context = TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'fish-reference-1',
+      );
+
+      final id = await controller.createGeneralChat(
+        ttsContext: context,
+        roleId: role.id,
+        voiceSelection: const VoiceSelection.custom('missing-mimo-profile'),
+      );
+      final session = controller.state.sessions.single;
+
+      expect(session.id, id);
+      expect(session.ttsContext.provider, TtsProviderKind.fish);
+      expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
+      expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
+      expect(session.roleSnapshot!.roleId, role.id);
+      expect(session.voiceSnapshot.profileName, 'Fish Audio');
+    },
+  );
 
   test('load reads sessions without creating a role library', () async {
     await controller.load();
@@ -347,7 +392,7 @@ void main() {
     expect(session.id, id);
     expect(session.roleSnapshot!.roleId, selected.id);
     expect(session.roleSnapshot!.name, '面试官');
-    expect(session.voiceSnapshot.profileName, '面试官');
+    expect(session.voiceSnapshot.profileName, 'MiMo 默认');
   });
 
   test(
@@ -395,14 +440,15 @@ void main() {
     expect(session.id, id);
     expect(session.roleSnapshot!.roleId, selected.id);
     expect(session.roleSnapshot!.directorPrompt, selected.directorPrompt);
-    expect(session.voiceSnapshot.profileName, selected.name);
+    expect(session.voiceSnapshot.profileName, 'MiMo 默认');
     expect(designer.lastRole!.roleId, selected.id);
     expect(designer.lastRole!.directorPrompt, selected.directorPrompt);
   });
 
   test(
-    'Fish structured chat designs without a role and persists context',
+    'Fish structured chat designs with a role and persists context',
     () async {
+      final role = await roles.ensureDefaultRole(SpaceId.guest());
       const context = TtsExecutionContext.fish(
         model: FishTtsModel.s3ProFree,
         referenceId: 'fish-reference-1',
@@ -411,47 +457,54 @@ void main() {
       final id = await controller.createStructuredChat(
         _draft(),
         ttsContext: context,
+        roleId: role.id,
       );
       final session = controller.state.sessions.single;
 
       expect(session.id, id);
-      expect(designer.baseDesignCalled, isTrue);
-      expect(designer.lastRole, isNull);
+      expect(designer.baseDesignCalled, isFalse);
+      expect(designer.lastRole!.roleId, role.id);
       expect(session.ttsContext.provider, TtsProviderKind.fish);
       expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
       expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
-      expect(session.roleSnapshot, isNull);
+      expect(session.roleSnapshot!.roleId, role.id);
       expect(session.voiceSnapshot.profileName, 'Fish Audio');
     },
   );
 
-  test('Fish structured scene prompt contains no role context', () async {
+  test('Fish structured scene prompt receives role context', () async {
     final llm = _SceneLlmClient();
     controller.dispose();
     controller = LocalAiHomeController(
       space: SpaceId.guest(),
       sessions: sessions,
       roles: roles,
+      voices: voices,
       assets: VoiceAssetRepository(db, files),
       learning: LearningLibraryRepository(db),
       sceneDesigner: StructuredChatSceneDesigner(llm: llm),
     );
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
     const context = TtsExecutionContext.fish(
       model: FishTtsModel.s3ProFree,
       referenceId: 'fish-reference-1',
     );
 
-    await controller.createStructuredChat(_draft(), ttsContext: context);
+    await controller.createStructuredChat(
+      _draft(),
+      ttsContext: context,
+      roleId: role.id,
+    );
 
     expect(llm.lastMessages, hasLength(2));
     final system = llm.lastMessages.first.content;
     final user = llm.lastMessages.last.content;
-    expect(system, isNot(contains('assistantRole 必须以所选角色名开头')));
-    expect(system, isNot(contains('不得把角色改写成另一个身份')));
-    expect(user, isNot(contains('<selected_role>')));
-    expect(user, isNot(contains('导演提示词')));
+    expect(system, contains('assistantRole 必须以所选角色名开头'));
+    expect(system, contains('不得把角色改写成另一个身份'));
+    expect(user, contains('<selected_role>'));
+    expect(user, contains('导演提示词'));
     expect(user, contains('目标语言：英语 (en)'));
-    expect(controller.state.sessions.single.roleSnapshot, isNull);
+    expect(controller.state.sessions.single.roleSnapshot!.roleId, role.id);
   });
 
   test(
@@ -555,6 +608,7 @@ void main() {
       controller.createStructuredChat(
         _draft(languageCode: 'xx'),
         ttsContext: _mimo,
+        roleId: 'unused',
       ),
       throwsA(isA<ArgumentError>()),
     );

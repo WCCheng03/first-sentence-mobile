@@ -343,7 +343,6 @@ final conversationRoleLibraryControllerProvider = StateNotifierProvider
       return ConversationRoleLibraryController(
         space: space,
         roles: ref.watch(conversationRoleRepositoryProvider),
-        assets: ref.watch(voiceAssetRepositoryProvider),
       );
     });
 
@@ -375,6 +374,7 @@ final localAiHomeControllerProvider = StateNotifierProvider.autoDispose
         space: space,
         sessions: ref.watch(localSessionRepositoryProvider),
         roles: ref.watch(conversationRoleRepositoryProvider),
+        voices: ref.watch(localVoiceRepositoryProvider),
         assets: ref.watch(voiceAssetRepositoryProvider),
         learning: ref.watch(libraryRepositoryProvider),
         sceneDesigner: StructuredChatSceneDesigner(

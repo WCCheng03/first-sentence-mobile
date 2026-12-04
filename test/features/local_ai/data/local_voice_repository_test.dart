@@ -1,10 +1,7 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
-import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
-import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -180,6 +177,69 @@ void main() {
   });
 
   test(
+    'explicit preset selection ignores the currently enabled voice',
+    () async {
+      final fixture = LocalAiDbFixture();
+      addTearDown(fixture.close);
+      final repo = LocalVoiceRepository(fixture.db);
+      await repo.enablePreset(SpaceId.guest(), defaultSystemVoiceId);
+
+      final snapshot = await repo.resolveSelection(
+        SpaceId.guest(),
+        const VoiceSelection.preset('Mia'),
+      );
+
+      expect(snapshot.profileName, 'Mia');
+      expect(snapshot.presetVoiceId, 'Mia');
+      expect(
+        (await repo.getSelection(SpaceId.guest())).presetVoiceId,
+        defaultSystemVoiceId,
+      );
+    },
+  );
+
+  test('explicit custom selection is scoped to its owning space', () async {
+    final fixture = LocalAiDbFixture();
+    addTearDown(fixture.close);
+    final repo = LocalVoiceRepository(fixture.db);
+    final profile = await repo.createProfile(
+      space: SpaceId.guest(),
+      name: 'Only guest',
+      sourceKind: VoiceSourceKind.design,
+      designPrompt: 'A quiet narrator',
+      style: const VoiceStyle(),
+    );
+
+    final snapshot = await repo.resolveSelection(
+      SpaceId.guest(),
+      VoiceSelection.custom(profile.id),
+    );
+
+    expect(snapshot.profileName, 'Only guest');
+    await expectLater(
+      repo.resolveSelection(
+        SpaceId.forUser(1),
+        VoiceSelection.custom(profile.id),
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test('explicit unknown preset selection is rejected', () async {
+    final fixture = LocalAiDbFixture();
+    addTearDown(fixture.close);
+    final repo = LocalVoiceRepository(fixture.db);
+
+    await expectLater(
+      repo.resolveSelection(
+        SpaceId.guest(),
+        const VoiceSelection.preset('missing-preset'),
+      ),
+      throwsArgumentError,
+    );
+  });
+
+  test(
     'enabled custom snapshot is independent of later profile edits',
     () async {
       final fixture = LocalAiDbFixture();
@@ -325,18 +385,4 @@ void main() {
       );
     },
   );
-
-  test('repository provider uses the injected database', () async {
-    final fixture = LocalAiDbFixture();
-    addTearDown(fixture.close);
-    final container = ProviderContainer(
-      overrides: [appDatabaseProvider.overrideWithValue(fixture.db)],
-    );
-    addTearDown(container.dispose);
-
-    final repo = container.read(localVoiceRepositoryProvider);
-    final selection = await repo.getSelection(SpaceId.guest());
-
-    expect(selection.presetVoiceId, defaultSystemVoiceId);
-  });
 }

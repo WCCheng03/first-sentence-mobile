@@ -27,7 +27,8 @@ class LocalChatSessionStore {
     required SpaceId space,
     required LocalChatMode mode,
     required TtsExecutionContext ttsContext,
-    ConversationRoleResolution? role,
+    required ConversationRoleResolution role,
+    VoiceSnapshot? voice,
     StructuredChatScene? scene,
     String? languageCode,
     String? languageName,
@@ -35,7 +36,11 @@ class LocalChatSessionStore {
     String? topic,
     required bool autoPlay,
   }) async {
-    final snapshot = _resolveSnapshot(ttsContext: ttsContext, role: role);
+    final snapshot = _resolveSnapshot(
+      ttsContext: ttsContext,
+      role: role,
+      voice: voice,
+    );
     return _database.transaction(() async {
       final now = _support.clock();
       // Structured topics are optional; blank topics are stored as null.
@@ -102,30 +107,24 @@ class LocalChatSessionStore {
 
   _SessionTtsSnapshot _resolveSnapshot({
     required TtsExecutionContext ttsContext,
-    required ConversationRoleResolution? role,
+    required ConversationRoleResolution role,
+    required VoiceSnapshot? voice,
   }) {
     switch (ttsContext.provider) {
       case TtsProviderKind.mimo:
-        if (role == null) {
+        if (voice == null) {
           throw ArgumentError.value(
-            role,
-            'role',
-            'MiMo sessions require a conversation role',
+            voice,
+            'voice',
+            'MiMo sessions require a voice snapshot',
           );
         }
         return _SessionTtsSnapshot(
           ttsContext: const TtsExecutionContext.mimo(),
           roleSnapshot: role.snapshot,
-          voiceSnapshot: role.voice,
+          voiceSnapshot: voice,
         );
       case TtsProviderKind.fish:
-        if (role != null) {
-          throw ArgumentError.value(
-            role,
-            'role',
-            'Fish sessions must not have a conversation role',
-          );
-        }
         final model = ttsContext.fishModel;
         final referenceId = ttsContext.fishReferenceId?.trim();
         if (model == null) {
@@ -147,7 +146,7 @@ class LocalChatSessionStore {
             model: model,
             referenceId: referenceId,
           ),
-          roleSnapshot: null,
+          roleSnapshot: role.snapshot,
           voiceSnapshot: VoiceSnapshot.fishAudioCompatibility(referenceId),
           fishModel: model,
           fishReferenceId: referenceId,
