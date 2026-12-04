@@ -33,8 +33,10 @@ class LocalAiBootstrap {
       _onError?.call(error, stackTrace, 'conversation-role-migration');
     }
 
+    var voiceMigrationComplete = false;
     try {
       await _voiceMigration.run(SpaceId.guest());
+      voiceMigrationComplete = true;
     } catch (error, stackTrace) {
       _onError?.call(
         error,
@@ -45,33 +47,39 @@ class LocalAiBootstrap {
 
     final recovery = await _sessions.recoverInterruptedState();
 
-    final voiceProfiles = await _database.select(_database.voiceProfiles).get();
-    final sessions = await _database.select(_database.chatSessions).get();
-    final referencedAssetIds = <String>{
-      // Legacy profiles are retained read-only for compatibility. A migrated
-      // role may share its sample with the original profile, so startup cleanup
-      // must not delete the asset out from under that profile.
-      for (final profile in voiceProfiles)
-        if (profile.sampleAssetId != null) profile.sampleAssetId!,
-      for (final session in sessions)
-        if (session.snapshotVoiceAssetId != null) session.snapshotVoiceAssetId!,
-    };
-    final assets = await _database.select(_database.voiceAssets).get();
-    final orphanAssetIds = assets
-        .where((asset) => !referencedAssetIds.contains(asset.id))
-        .map((asset) => asset.id)
-        .toList(growable: false);
+    var removedOrphanFiles = 0;
+    if (voiceMigrationComplete) {
+      final voiceProfiles = await _database
+          .select(_database.voiceProfiles)
+          .get();
+      final sessions = await _database.select(_database.chatSessions).get();
+      final referencedAssetIds = <String>{
+        // Legacy profiles are retained read-only for compatibility. A migrated
+        // role may share its sample with the original profile, so startup
+        // cleanup must not delete the asset out from under that profile.
+        for (final profile in voiceProfiles)
+          if (profile.sampleAssetId != null) profile.sampleAssetId!,
+        for (final session in sessions)
+          if (session.snapshotVoiceAssetId != null)
+            session.snapshotVoiceAssetId!,
+      };
+      final assets = await _database.select(_database.voiceAssets).get();
+      final orphanAssetIds = assets
+          .where((asset) => !referencedAssetIds.contains(asset.id))
+          .map((asset) => asset.id)
+          .toList(growable: false);
 
-    if (orphanAssetIds.isNotEmpty) {
-      await _database.transaction(() async {
-        await (_database.delete(
-          _database.voiceAssets,
-        )..where((table) => table.id.isIn(orphanAssetIds))).go();
-      });
+      if (orphanAssetIds.isNotEmpty) {
+        await _database.transaction(() async {
+          await (_database.delete(
+            _database.voiceAssets,
+          )..where((table) => table.id.isIn(orphanAssetIds))).go();
+        });
+      }
+
+      final referencedPaths = await _sessions.listReferencedRelativePaths();
+      removedOrphanFiles = await _files.cleanupOrphans(referencedPaths);
     }
-
-    final referencedPaths = await _sessions.listReferencedRelativePaths();
-    final removedOrphanFiles = await _files.cleanupOrphans(referencedPaths);
 
     return LocalRecoveryReport(
       interruptedMessages: recovery.interruptedMessages,

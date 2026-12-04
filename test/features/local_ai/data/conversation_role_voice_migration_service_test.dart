@@ -193,6 +193,36 @@ void main() {
     );
   });
 
+  test(
+    'rejects non-guest spaces before writes and global marker early-return',
+    () async {
+      final userSpace = SpaceId.forUser(7);
+      await _seedRole(fixture, space: userSpace, id: 'user-role');
+
+      await expectLater(fixture.service.run(userSpace), throwsArgumentError);
+
+      expect(await fixture.db.select(fixture.db.voiceProfiles).get(), isEmpty);
+      expect(await fixture.db.select(fixture.db.voiceSettings).get(), isEmpty);
+      expect(await _migrationMarker(fixture), isNull);
+
+      final now = fixture.clock();
+      await fixture.db
+          .into(fixture.db.syncState)
+          .insert(
+            app_db.SyncStateCompanion.insert(
+              key: ConversationRoleVoiceMigrationService.migrationKey,
+              value: const Value('true'),
+              updatedAt: Value(now),
+            ),
+          );
+
+      await expectLater(fixture.service.run(userSpace), throwsArgumentError);
+
+      expect(await fixture.db.select(fixture.db.voiceProfiles).get(), isEmpty);
+      expect(await fixture.db.select(fixture.db.voiceSettings).get(), isEmpty);
+    },
+  );
+
   test('new unassigned roles do not create fake voices', () async {
     await _seedRole(
       fixture,

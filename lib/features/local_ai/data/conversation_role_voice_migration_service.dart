@@ -24,6 +24,13 @@ class ConversationRoleVoiceMigrationService {
   _onError;
 
   Future<void> run(SpaceId space) async {
+    if (space != SpaceId.guest()) {
+      throw ArgumentError.value(
+        space,
+        'space',
+        'voice migration only supports the guest space',
+      );
+    }
     if (await _isComplete()) {
       return;
     }

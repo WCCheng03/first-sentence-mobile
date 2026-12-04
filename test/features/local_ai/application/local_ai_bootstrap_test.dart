@@ -399,6 +399,84 @@ Keep
       expect(capturedSource, 'conversation-role-voice-migration');
     },
   );
+
+  test(
+    'failed voice migration preserves clone assets for the next retry',
+    () async {
+      final space = SpaceId.guest();
+      final asset = await fixture.assets.createCloneAsset(
+        space: space,
+        bytes: Uint8List.fromList([31, 32, 33]),
+        mimeType: 'audio/mpeg',
+        fileName: 'retry-clone.mp3',
+      );
+      final now = DateTime.utc(2026, 11, 2, 11);
+      await fixture.db
+          .into(fixture.db.conversationRoles)
+          .insert(
+            app_db.ConversationRolesCompanion.insert(
+              id: 'legacy-clone-role',
+              spaceId: space.value,
+              name: '旧克隆角色',
+              tagline: const drift.Value('旧角色'),
+              templateId: 'legacy_voice',
+              directorPrompt: '【角色】\n旧克隆角色\n\n【表演】\n句尾放轻。',
+              directorFieldsJson: const drift.Value('{}'),
+              sourceKind: VoiceSourceKind.clone.name,
+              sampleAssetId: drift.Value(asset.id),
+              playbackRate: const drift.Value(1),
+              emotion: const drift.Value(''),
+              accent: const drift.Value(''),
+              customInstruction: const drift.Value(''),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+      final firstRun = LocalAiBootstrap(
+        database: fixture.db,
+        sessions: fixture.sessions,
+        files: fixture.files,
+        migration: fixture.migration,
+        voiceMigration: _FailingConversationRoleVoiceMigration(
+          database: fixture.db,
+        ),
+      );
+
+      await firstRun.run();
+
+      expect(
+        await fixture.db.select(fixture.db.voiceAssets).get(),
+        hasLength(1),
+      );
+      expect(await fixture.assets.readCloneSample(space, asset.id), [
+        31,
+        32,
+        33,
+      ]);
+      expect(
+        await (fixture.db.select(fixture.db.voiceProfiles)..where(
+              (table) => table.id.equals('legacy-role-voice:legacy-clone-role'),
+            ))
+            .getSingleOrNull(),
+        isNull,
+      );
+
+      await fixture.bootstrap.run();
+
+      final profile =
+          await (fixture.db.select(fixture.db.voiceProfiles)..where(
+                (table) =>
+                    table.id.equals('legacy-role-voice:legacy-clone-role'),
+              ))
+              .getSingle();
+      expect(profile.sampleAssetId, asset.id);
+      expect(await fixture.assets.readCloneSample(space, asset.id), [
+        31,
+        32,
+        33,
+      ]);
+    },
+  );
 }
 
 final class _FailingConversationRoleMigration
