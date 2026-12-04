@@ -189,7 +189,7 @@ first-sentence-mobile/
 - 聊天输入为互斥的「文字 / 按住说话」模式；按住时展示全屏录音浮层，松手区域分为「发送语音气泡」「取消」「转成纯文字」。
 - 语音气泡保留原始录音并始终显示转写文本；用户录音不会送给 TTS。
 - 消息支持按需生成中文翻译，翻译写入 `chat_messages.translation` 持久保存，之后不再重复请求，可展开 / 收起。
-- 助手回复按「LLM → 文本清理 → 会话所选 TTS」顺序生成，本地严格有序自动播放。MiMo 使用独立声音快照；Fish 只使用会话快照中的朗读文本、模型和 `reference_id`。
+- 助手回复按「LLM → 文本清理 → 会话所选 TTS」顺序生成，本地严格有序自动播放。MiMo 使用独立声音快照；Fish 接收生成后清理的朗读文本，并从会话快照读取模型和 `reference_id`。
 - 本地历史支持批量删除；删除会话会一并清理其本地音频缓存。
 - 对话角色只包含文本人格和结构化风格，同时进入 MiMo 与 Fish 的 LLM 提示词，不包含音色来源、克隆样本、播放速度或音频表演字段。管理入口位于 `AI 服务设置 > 对话角色`。
 - MiMo 声音是独立声音库，包含预设复制、文字设计、声音克隆和音频风格；管理入口位于 `AI 服务设置 > 语音服务 > MiMo > 管理声音`，新建 MiMo 会话时的声音选择只影响本次会话，不修改空间默认声音。
@@ -201,7 +201,7 @@ first-sentence-mobile/
 - MiMo TTS 的角色台词流程只接收朗读文本和独立声音快照。`audioDirection` 由 `VoiceStyle.instruction` 编译，可包含情绪、语速、口音、声音角色和补充表演说明，但不得包含角色身份、关系、性格、追问或纠错设定。
 - Fish Audio 设置包含 API Key、`reference_id` 和六个模型：`s3-pro`、`s3-pro-free`、`s2.1-pro`、`s2.1-pro-free`、`s2-pro`、`drama-3`。`s2.1-*`、`s2-pro`、`drama-3` 在界面中标记为旧版。
 - Fish 配置修改只影响后续新建会话。已有 Fish 会话保留创建时快照；已有会话会因当前 Fish Key 被清除而立即失去 Fish TTS 访问。
-- Fish TTS 只接收清理后的朗读文本、会话快照中的模型和 `reference_id`；不读取角色提示词、MiMo 声音快照、`audioDirection` 或克隆样本。
+- Fish TTS 只接收生成后清理的朗读文本，以及会话快照中的模型和 `reference_id`；不读取角色提示词、MiMo 声音快照、`audioDirection` 或克隆样本。
 - MiMo 系统提示词使用 `[表演:...]` 协议。Fish Audio 直接使用固定的 18 项英文方括号提示词协议：8 个情绪、5 个表达、3 个声音、2 个停顿；不得输出 MiMo 标记、Markdown、XML-like scoped tags 或 `<|speaker:...|>`。
 - Fish 输出只保留精确 allowlist 提示词；其他方括号指令在显示前移除，语音请求会去除不支持的 cue。Fish 返回不可用音频时只做一次去掉 cue 的重试，不会回退到 MiMo。
 
@@ -217,7 +217,7 @@ first-sentence-mobile/
 - 认证头模板和认证类额外 header 只保存 `{{apiKey}}` 占位符；仓库安全脚本会阻止签名材料和常见密钥模式进入 Git。
 - 配置快照覆盖学习资料、语言目录、AI 服务、对话角色和音色参数五类，不包含聊天会话、消息或音频记录。完整配置导入按五类原子合并，本机聊天记录和语音音频保持不变。
 - 配置快照导出的文本模型、MiMo 语音和 Fish Audio API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
-- 配置快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；导入时会重建该元数据表，旧快照缺少该表时按无密钥处理。
+- 配置快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；导入时只从快照读取并解密该信封以恢复平台安全存储，不会在正式数据库中创建或重建该表，旧快照缺少该表时按无密钥处理。
 - 克隆声音配置和 `voice_assets` 不进入配置备份，克隆音频文件也不会被读取或打包。导入时保留本机已有克隆声音及其文件；若备份中的默认声音指向被排除的克隆声音，默认指针回退到 `mimo_default`。
 - SQLite 数据库为平台文档目录下的 `langrage.sqlite`。
 - 本地 AI 文件位于应用支持目录的 `local_ai/spaces/guest/`：`voices/`、`imports/`、`sessions/`。
