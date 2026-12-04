@@ -109,6 +109,22 @@ class LocalVoiceRepository {
     });
   }
 
+  Future<void> ensureDefaultSelection(SpaceId space) {
+    return _database.transaction(() async {
+      final row = await _ensureSelectionRow(space);
+      final valid = switch (row.enabledKind) {
+        'preset' => _findPreset(row.enabledPresetVoiceId) != null,
+        'custom' =>
+          row.enabledProfileId != null &&
+              await _findProfileRow(space, row.enabledProfileId!) != null,
+        _ => false,
+      };
+      if (!valid) {
+        await _writePresetSelection(space, defaultSystemVoiceId);
+      }
+    });
+  }
+
   Future<VoiceSnapshot> resolveEnabledSnapshot(SpaceId space) {
     return _database.transaction(() async {
       final setting = await _ensureSelectionRow(space);

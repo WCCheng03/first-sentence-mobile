@@ -36,6 +36,8 @@ import 'local_ai_home_controller.dart';
 import 'structured_chat_scene_designer.dart';
 import 'llm_model_catalog_service.dart';
 import 'local_chat_controller.dart';
+import 'voice_library_controller.dart';
+import 'voice_profile_editor_controller.dart';
 import 'voice_input_controller.dart';
 import 'local_ai_bootstrap.dart';
 import '../data/anthropic_messages_adapter.dart';
@@ -143,6 +145,29 @@ final voiceRecorderProvider = Provider.autoDispose<VoiceRecorder>((ref) {
 final localVoiceRepositoryProvider = Provider<LocalVoiceRepository>(
   (ref) => LocalVoiceRepository(ref.watch(appDatabaseProvider)),
 );
+final voiceLibraryControllerProvider = StateNotifierProvider.autoDispose
+    .family<VoiceLibraryController, VoiceLibraryState, SpaceId>((ref, space) {
+      return VoiceLibraryController(
+        space: space,
+        repository: ref.watch(localVoiceRepositoryProvider),
+        assets: ref.watch(voiceAssetRepositoryProvider),
+        bus: ref.watch(appDataChangeBusProvider),
+      );
+    });
+final voiceProfileEditorControllerProvider = StateNotifierProvider.autoDispose
+    .family<VoiceProfileEditorController, VoiceProfileEditorState, SpaceId>((
+      ref,
+      space,
+    ) {
+      return VoiceProfileEditorController(
+        space: space,
+        repository: ref.watch(localVoiceRepositoryProvider),
+        assets: ref.watch(voiceAssetRepositoryProvider),
+        tts: ref.watch(ttsGatewayProvider(space)),
+        audioOutput: ref.watch(audioOutputProvider),
+        bus: ref.watch(appDataChangeBusProvider),
+      );
+    });
 final conversationRoleRepositoryProvider = Provider<ConversationRoleRepository>(
   (ref) => ConversationRoleRepository(
     ref.watch(appDatabaseProvider),

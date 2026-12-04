@@ -162,6 +162,52 @@ void main() {
     expect(selection.presetVoiceId, defaultSystemVoiceId);
   });
 
+  test('ensureDefaultSelection repairs a missing enabled profile', () async {
+    final fixture = LocalAiDbFixture();
+    addTearDown(fixture.close);
+    final repo = LocalVoiceRepository(fixture.db);
+    await fixture.db
+        .into(fixture.db.voiceSettings)
+        .insertOnConflictUpdate(
+          app_db.VoiceSettingsCompanion.insert(
+            spaceId: SpaceId.guest().value,
+            enabledKind: VoiceSelectionKind.custom.name,
+            enabledPresetVoiceId: const Value(null),
+            enabledProfileId: const Value('missing-profile'),
+            updatedAt: DateTime.utc(2026, 10, 20, 12),
+          ),
+        );
+
+    await repo.ensureDefaultSelection(SpaceId.guest());
+
+    final selection = await repo.getSelection(SpaceId.guest());
+    expect(selection.kind, VoiceSelectionKind.preset);
+    expect(selection.presetVoiceId, defaultSystemVoiceId);
+  });
+
+  test('ensureDefaultSelection repairs a corrupt selection kind', () async {
+    final fixture = LocalAiDbFixture();
+    addTearDown(fixture.close);
+    final repo = LocalVoiceRepository(fixture.db);
+    await fixture.db
+        .into(fixture.db.voiceSettings)
+        .insertOnConflictUpdate(
+          app_db.VoiceSettingsCompanion.insert(
+            spaceId: SpaceId.guest().value,
+            enabledKind: 'corrupt',
+            enabledPresetVoiceId: const Value('Mia'),
+            enabledProfileId: const Value(null),
+            updatedAt: DateTime.utc(2026, 10, 20, 12),
+          ),
+        );
+
+    await repo.ensureDefaultSelection(SpaceId.guest());
+
+    final selection = await repo.getSelection(SpaceId.guest());
+    expect(selection.kind, VoiceSelectionKind.preset);
+    expect(selection.presetVoiceId, defaultSystemVoiceId);
+  });
+
   test('enabled preset resolves to a complete catalog snapshot', () async {
     final fixture = LocalAiDbFixture();
     addTearDown(fixture.close);
