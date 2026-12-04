@@ -2,31 +2,25 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
-import '../../application/conversation_role_editor_controller.dart';
 
-/// The 试演 tab: one sample line in, per-segment speech out, replayable.
-/// Audition audio lives only in temporary files managed by the controller.
+/// The text-only 试演 tab: one sample line in, one character reply out.
 class ConversationRoleAuditionView extends StatefulWidget {
   const ConversationRoleAuditionView({
     super.key,
     required this.draftReady,
     required this.running,
-    required this.segments,
-    required this.playingSegmentIndex,
+    required this.text,
     required this.error,
     required this.onRun,
-    required this.onPlaySegment,
     this.showSettingsAction = false,
     this.onOpenSettings,
   });
 
   final bool draftReady;
   final bool running;
-  final List<RoleAuditionSegmentPlayback> segments;
-  final int? playingSegmentIndex;
+  final String? text;
   final String? error;
   final ValueChanged<String> onRun;
-  final ValueChanged<int> onPlaySegment;
   final bool showSettingsAction;
   final VoidCallback? onOpenSettings;
 
@@ -61,6 +55,8 @@ class _ConversationRoleAuditionViewState
         ],
       );
     }
+
+    final hasResult = widget.text != null || widget.error != null;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -72,7 +68,7 @@ class _ConversationRoleAuditionViewState
               Text('试演台词', style: AppType.headline.copyWith(color: tokens.ink)),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                '说一句话，角色会用它的声音和表演回一段给你。',
+                '说一句话，角色会用文字回你一段。',
                 style: AppType.caption.copyWith(color: tokens.inkSoft),
               ),
               const SizedBox(height: AppSpacing.md),
@@ -101,8 +97,16 @@ class _ConversationRoleAuditionViewState
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(Icons.play_arrow),
-                label: Text(widget.running ? '生成中…' : '开始试演'),
+                    : Icon(
+                        hasResult ? Icons.refresh : Icons.chat_bubble_outline,
+                      ),
+                label: Text(
+                  widget.running
+                      ? '生成中…'
+                      : hasResult
+                      ? '重新试演'
+                      : '开始试演',
+                ),
               ),
               if (widget.error != null) ...[
                 const SizedBox(height: AppSpacing.sm),
@@ -133,60 +137,28 @@ class _ConversationRoleAuditionViewState
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
         ],
-        if (widget.segments.isNotEmpty) ...[
+        if (widget.text != null) ...[
           const SizedBox(height: AppSpacing.md),
-          Text(
-            '共 ${widget.segments.length} 段',
-            style: AppType.eyebrow.copyWith(color: tokens.inkSoft),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          for (var index = 0; index < widget.segments.length; index++) ...[
-            _AuditionSegmentCard(
-              segment: widget.segments[index],
-              playing: widget.playingSegmentIndex == index,
-              onPlay: () => widget.onPlaySegment(index),
+          AppCard(
+            muted: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '角色回复',
+                  style: AppType.eyebrow.copyWith(color: tokens.inkSoft),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  widget.text!,
+                  key: const Key('audition-text'),
+                  style: AppType.body.copyWith(color: tokens.ink),
+                ),
+              ],
             ),
-            const SizedBox(height: AppSpacing.sm),
-          ],
+          ),
         ],
       ],
-    );
-  }
-}
-
-class _AuditionSegmentCard extends StatelessWidget {
-  const _AuditionSegmentCard({
-    required this.segment,
-    required this.playing,
-    required this.onPlay,
-  });
-
-  final RoleAuditionSegmentPlayback segment;
-  final bool playing;
-  final VoidCallback onPlay;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return AppCard(
-      muted: true,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Text(
-              segment.displayText,
-              style: AppType.body.copyWith(color: tokens.ink),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          TextButton.icon(
-            onPressed: onPlay,
-            icon: Icon(playing ? Icons.graphic_eq : Icons.play_arrow, size: 18),
-            label: Text(playing ? '正在播放' : '播放'),
-          ),
-        ],
-      ),
     );
   }
 }

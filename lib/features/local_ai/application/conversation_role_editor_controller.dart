@@ -22,17 +22,6 @@ import 'audio_pipeline.dart';
 import 'conversation_role_audition_service.dart';
 import 'tts_gateway.dart';
 
-/// One audition segment that has been persisted to a temporary playback file.
-class RoleAuditionSegmentPlayback {
-  const RoleAuditionSegmentPlayback({
-    required this.displayText,
-    required this.path,
-  });
-
-  final String displayText;
-  final String path;
-}
-
 /// One editable conversation-role draft covering the guided director sections,
 /// the compiled director prompt, and the voice configuration.
 class ConversationRoleDraft {
@@ -139,14 +128,12 @@ class ConversationRoleEditorState {
     this.previewing = false,
     this.previewSucceeded = false,
     this.auditionRunning = false,
-    this.auditionSegments = const [],
-    this.playingSegmentIndex,
+    this.auditionText,
     this.saveError,
     this.previewError,
     this.previewFailureKind,
     this.auditionError,
     this.auditionFailureKind,
-    this.auditionVoiceFailureKind,
   });
 
   final ConversationRoleDraft draft;
@@ -154,24 +141,21 @@ class ConversationRoleEditorState {
   final bool previewing;
   final bool previewSucceeded;
 
-  /// True while an audition is still being generated or written to temp files.
+  /// True while the text-only audition is still being generated.
   final bool auditionRunning;
-  final List<RoleAuditionSegmentPlayback> auditionSegments;
-  final int? playingSegmentIndex;
+  final String? auditionText;
   final String? saveError;
   final String? previewError;
   final MimoFailureKind? previewFailureKind;
   final String? auditionError;
   final LlmFailureKind? auditionFailureKind;
-  final MimoFailureKind? auditionVoiceFailureKind;
 
   bool get previewNeedsSettings =>
       previewFailureKind == MimoFailureKind.unauthorized;
 
   bool get auditionNeedsSettings =>
       auditionFailureKind == LlmFailureKind.configuration ||
-      auditionFailureKind == LlmFailureKind.unauthorized ||
-      auditionVoiceFailureKind == MimoFailureKind.unauthorized;
+      auditionFailureKind == LlmFailureKind.unauthorized;
 
   ConversationRoleEditorState copyWith({
     ConversationRoleDraft? draft,
@@ -179,15 +163,13 @@ class ConversationRoleEditorState {
     bool? previewing,
     bool? previewSucceeded,
     bool? auditionRunning,
-    List<RoleAuditionSegmentPlayback>? auditionSegments,
-    int? playingSegmentIndex,
-    bool clearPlayingSegmentIndex = false,
+    String? auditionText,
+    bool clearAuditionText = false,
     String? saveError,
     String? previewError,
     MimoFailureKind? previewFailureKind,
     String? auditionError,
     LlmFailureKind? auditionFailureKind,
-    MimoFailureKind? auditionVoiceFailureKind,
   }) {
     return ConversationRoleEditorState(
       draft: draft ?? this.draft,
@@ -195,25 +177,20 @@ class ConversationRoleEditorState {
       previewing: previewing ?? this.previewing,
       previewSucceeded: previewSucceeded ?? this.previewSucceeded,
       auditionRunning: auditionRunning ?? this.auditionRunning,
-      auditionSegments: auditionSegments ?? this.auditionSegments,
-      playingSegmentIndex: clearPlayingSegmentIndex
+      auditionText: clearAuditionText
           ? null
-          : (playingSegmentIndex ?? this.playingSegmentIndex),
+          : (auditionText ?? this.auditionText),
       saveError: saveError,
       previewError: previewError,
       previewFailureKind: previewFailureKind,
       auditionError: auditionError,
       auditionFailureKind: auditionFailureKind,
-      auditionVoiceFailureKind: auditionVoiceFailureKind,
     );
   }
 }
 
 /// Edits one conversation role draft: template quick-create, guided/manual
-/// director prompts, voice preview, audition playback, and save/update.
-///
-/// Audition audio is written to temporary files only; sessions and persisted
-/// message audio are never touched by this controller.
+/// director prompts, transient voice preview, text audition, and save/update.
 class ConversationRoleEditorController
     extends StateNotifier<ConversationRoleEditorState> {
   ConversationRoleEditorController({
@@ -244,7 +221,6 @@ class ConversationRoleEditorController
   final Directory _tempDirectory;
   final DateTime Function() _clock;
 
-  final List<File> _auditionFiles = <File>[];
   File? _previewFile;
   bool _disposed = false;
 
@@ -277,7 +253,9 @@ class ConversationRoleEditorController
         templateId: templateId,
         name: name?.trim() ?? '',
         tagline: composed.tagline,
-        voiceDesignPrompt: composed.voiceDesignPrompt,
+        voiceDesignPrompt:
+            conversationRoleTemplateById(templateId)?.voiceSeed ??
+            neutralCustomVoiceSeed,
         directorPrompt: composed.directorPrompt,
         directorFields: composed.directorFields,
         sourceKind: VoiceSourceKind.design,
@@ -317,13 +295,11 @@ class ConversationRoleEditorController
         templateId: role.templateId,
         name: role.name,
         tagline: role.tagline,
-        voiceDesignPrompt: role.designPrompt ?? '',
+        voiceDesignPrompt: neutralCustomVoiceSeed,
         directorPrompt: role.directorPrompt,
         directorFields: role.directorFields,
-        sourceKind: role.sourceKind,
-        presetVoiceId: role.presetVoiceId,
-        style: role.style,
-        sampleAssetId: role.sampleAssetId,
+        sourceKind: VoiceSourceKind.design,
+        style: const VoiceStyle(),
       ),
     );
   }
@@ -508,18 +484,12 @@ class ConversationRoleEditorController
     return base64Encode(sample);
   }
 
-  /// Runs the full in-memory audition for the draft snapshot and writes each
-  /// successful segment to a temporary playback file.
+  /// Runs a text-only audition for the current draft snapshot.
   Future<void> runAudition(String userText) async {
     if (_disposed || state.auditionRunning) {
       return;
     }
     final draft = state.draft;
-    final voice = _voiceSnapshotForPreview();
-    if (voice == null) {
-      state = state.copyWith(auditionError: '请先选择克隆样本');
-      return;
-    }
     final snapshot = ConversationRoleSnapshot(
       roleId: draft.roleId ?? 'draft',
       name: draft.name.trim().isEmpty ? '试演角色' : draft.name.trim(),
@@ -531,102 +501,50 @@ class ConversationRoleEditorController
     final generation = _generation;
     state = state.copyWith(
       auditionRunning: true,
+      clearAuditionText: true,
       auditionError: null,
       auditionFailureKind: null,
-      auditionVoiceFailureKind: null,
     );
     try {
-      final pendingCloneBytes = draft.cloneBytes;
-      final pendingCloneBase64 =
-          pendingCloneBytes != null && pendingCloneBytes.isNotEmpty
-          ? base64Encode(pendingCloneBytes)
-          : null;
-      final result = await _audition.run(
+      final text = await _audition.run(
         space: space,
         role: snapshot,
-        voice: voice,
         userText: userText,
-        cloneSampleBase64: pendingCloneBase64,
       );
       if (_disposed || generation != _generation) {
         return;
       }
-      if (result.segments.isEmpty) {
+      if (text.isEmpty) {
         state = state.copyWith(
           auditionRunning: false,
+          clearAuditionText: true,
           auditionError: '试演没有返回内容',
         );
         return;
       }
-      final playbacks = await _writeAuditionFiles(result.segments);
-      if (_disposed || generation != _generation) {
-        return;
-      }
       state = state.copyWith(
         auditionRunning: false,
-        auditionSegments: playbacks,
-        clearPlayingSegmentIndex: true,
+        auditionText: text,
+        auditionError: null,
+        auditionFailureKind: null,
       );
     } on LlmException catch (error) {
       if (!_disposed && generation == _generation) {
-        await _clearAuditionFiles();
         state = state.copyWith(
           auditionRunning: false,
-          auditionSegments: const [],
-          clearPlayingSegmentIndex: true,
+          clearAuditionText: true,
           auditionError: error.safeMessage,
           auditionFailureKind: error.kind,
-          auditionVoiceFailureKind: null,
-        );
-      }
-    } on TtsException catch (error) {
-      if (!_disposed && generation == _generation) {
-        // Only the current operation may clear tracked files; a stale
-        // audition must never delete files written by a newer run.
-        await _clearAuditionFiles();
-        state = state.copyWith(
-          auditionRunning: false,
-          auditionSegments: const [],
-          clearPlayingSegmentIndex: true,
-          auditionError: error.message,
-          auditionFailureKind: null,
-          auditionVoiceFailureKind: _mimoFailureKindForTts(error.kind),
         );
       }
     } catch (_) {
       if (!_disposed && generation == _generation) {
-        await _clearAuditionFiles();
         state = state.copyWith(
           auditionRunning: false,
-          auditionSegments: const [],
-          clearPlayingSegmentIndex: true,
+          clearAuditionText: true,
           auditionError: '试演失败，请稍后重试',
           auditionFailureKind: null,
-          auditionVoiceFailureKind: null,
         );
-      }
-    }
-  }
-
-  /// Replays one audition temp file through the audio output.
-  Future<void> playAuditionSegment(int index) async {
-    final segments = state.auditionSegments;
-    if (index < 0 || index >= segments.length) {
-      return;
-    }
-    state = state.copyWith(playingSegmentIndex: index);
-    try {
-      await _audioOutput.playFile(
-        segments[index].path,
-        speed: state.draft.style.playbackRate,
-      );
-    } catch (_) {
-      state = state.copyWith(auditionError: '播放失败，请稍后重试');
-    } finally {
-      // Normal completion and playback failure both stop the 正在播放 marker;
-      // a newer replay that already moved the marker must be left alone.
-      if (state.playingSegmentIndex == index) {
-        state = state.copyWith(clearPlayingSegmentIndex: true);
       }
     }
   }
@@ -644,39 +562,14 @@ class ConversationRoleEditorController
       return null;
     }
     state = state.copyWith(saving: true, saveError: null);
-    final previousSampleAssetId = draft.sampleAssetId;
-    String? newCloneAssetId;
     try {
-      String? sampleAssetId = draft.sampleAssetId;
-      if (draft.sourceKind == VoiceSourceKind.clone &&
-          draft.cloneBytes != null &&
-          draft.cloneBytes!.isNotEmpty) {
-        newCloneAssetId = await _saveCloneAsset(draft);
-        sampleAssetId = newCloneAssetId;
-      }
-      final role = await _persistDraft(draft, sampleAssetId);
+      final role = await _persistDraft(draft);
       state = state.copyWith(
         saving: false,
-        draft: state.draft.copyWith(
-          roleId: role.id,
-          sampleAssetId: sampleAssetId,
-          clearClone: true,
-        ),
+        draft: state.draft.copyWith(roleId: role.id),
       );
-      // A replaced or detached clone sample is only garbage when no session or
-      // other role still references it.
-      final finalSampleAssetId = draft.sourceKind == VoiceSourceKind.clone
-          ? sampleAssetId
-          : null;
-      if (previousSampleAssetId != null &&
-          previousSampleAssetId != finalSampleAssetId) {
-        await _deleteIfUnreferenced(previousSampleAssetId);
-      }
       return role;
     } on Object catch (error) {
-      // A draft rejected by the repository must not leave an orphaned clone
-      // asset behind.
-      await _deleteIfUnreferenced(newCloneAssetId);
       state = state.copyWith(
         saving: false,
         saveError: switch (error) {
@@ -695,8 +588,6 @@ class ConversationRoleEditorController
     _disposed = true;
     _generation++;
     unawaited(_safeStop());
-    unawaited(_deleteTempFiles(List<File>.of(_auditionFiles)));
-    _auditionFiles.clear();
     final preview = _previewFile;
     _previewFile = null;
     if (preview != null) {
@@ -712,80 +603,21 @@ class ConversationRoleEditorController
     final validationError = _composer.validateRoleDraft(
       name: draft.name.trim(),
       tagline: draft.tagline.trim(),
-      voiceDesignPrompt: draft.sourceKind == VoiceSourceKind.design
-          ? draft.voiceDesignPrompt.trim()
-          : 'preset',
       directorPrompt: draft.directorPrompt.trim(),
     );
     if (validationError != null) {
       return validationError;
     }
-    switch (draft.sourceKind) {
-      case VoiceSourceKind.presetCopy:
-        final presetVoiceId = draft.presetVoiceId?.trim() ?? '';
-        if (!systemVoicePresets.any(
-          (preset) => preset.providerVoiceId == presetVoiceId,
-        )) {
-          return '请选择系统预设';
-        }
-      case VoiceSourceKind.design:
-        break;
-      case VoiceSourceKind.clone:
-        final hasSavedSample = draft.sampleAssetId?.trim().isNotEmpty ?? false;
-        final hasPendingSample =
-            draft.cloneBytes != null &&
-            draft.cloneBytes!.isNotEmpty &&
-            draft.cloneMimeType != null &&
-            draft.cloneFileName != null;
-        if (!hasSavedSample && !hasPendingSample) {
-          return '请选择 mp3 或 wav 克隆音频';
-        }
-    }
     return null;
   }
 
-  Future<String> _saveCloneAsset(ConversationRoleDraft draft) async {
-    final asset = await _assets.createCloneAsset(
-      space: space,
-      bytes: draft.cloneBytes!,
-      mimeType: draft.cloneMimeType!,
-      fileName: draft.cloneFileName!,
-    );
-    return asset.id;
-  }
-
-  Future<void> _deleteIfUnreferenced(String? assetId) async {
-    if (assetId == null) {
-      return;
-    }
-    try {
-      await _assets.deleteIfUnreferenced(space, assetId);
-    } catch (_) {
-      // Cleanup is best-effort; the save error itself is reported first.
-    }
-  }
-
-  Future<ConversationRole> _persistDraft(
-    ConversationRoleDraft draft,
-    String? sampleAssetId,
-  ) {
+  Future<ConversationRole> _persistDraft(ConversationRoleDraft draft) {
     final repositoryDraft = role_repo.ConversationRoleDraft(
       name: draft.name.trim(),
       tagline: draft.tagline.trim(),
       templateId: draft.templateId.trim(),
       directorPrompt: draft.directorPrompt.trim(),
       directorFields: draft.directorFields,
-      sourceKind: draft.sourceKind,
-      presetVoiceId: draft.sourceKind == VoiceSourceKind.presetCopy
-          ? draft.presetVoiceId
-          : null,
-      designPrompt: draft.sourceKind == VoiceSourceKind.design
-          ? draft.voiceDesignPrompt.trim()
-          : null,
-      sampleAssetId: draft.sourceKind == VoiceSourceKind.clone
-          ? sampleAssetId
-          : null,
-      style: draft.style,
     );
     final roleId = draft.roleId;
     if (roleId == null) {
@@ -855,49 +687,9 @@ class ConversationRoleEditorController
     );
   }
 
-  Future<List<RoleAuditionSegmentPlayback>> _writeAuditionFiles(
-    List<RoleAuditionSegment> segments,
-  ) async {
-    final previous = List<File>.of(_auditionFiles);
-    _auditionFiles.clear();
-    final stamp = _clock().microsecondsSinceEpoch;
-    final playbacks = <RoleAuditionSegmentPlayback>[];
-    final created = <File>[];
-    try {
-      for (var i = 0; i < segments.length; i++) {
-        final file = File(
-          p.join(_tempDirectory.path, 'role-audition-$stamp-$i.mp3'),
-        );
-        await file.writeAsBytes(segments[i].audioBytes, flush: true);
-        created.add(file);
-        _auditionFiles.add(file);
-        playbacks.add(
-          RoleAuditionSegmentPlayback(
-            displayText: segments[i].displayText,
-            path: file.path,
-          ),
-        );
-      }
-    } catch (_) {
-      // A partial new batch must not leak files; the previous batch is cleared
-      // as well because the playback list that referenced it is gone.
-      _auditionFiles.clear();
-      await _deleteTempFiles(created);
-      await _deleteTempFiles(previous);
-      rethrow;
-    }
-    // The previous player may still hold a file briefly; deletion is
-    // best-effort so a rerun is never blocked by old temp files.
-    await _deleteTempFiles(previous);
-    return List<RoleAuditionSegmentPlayback>.unmodifiable(playbacks);
-  }
-
   void _resetPlaybackState() {
     _generation++;
     unawaited(_safeStop());
-    final files = List<File>.of(_auditionFiles);
-    _auditionFiles.clear();
-    unawaited(_deleteTempFiles(files));
     final preview = _previewFile;
     _previewFile = null;
     if (preview != null) {
@@ -911,13 +703,6 @@ class ConversationRoleEditorController
     } catch (_) {
       // Stopping before replacing audio is best-effort.
     }
-  }
-
-  /// Deletes every currently tracked audition temp file.
-  Future<void> _clearAuditionFiles() async {
-    final files = List<File>.of(_auditionFiles);
-    _auditionFiles.clear();
-    await _deleteTempFiles(files);
   }
 
   Future<void> _deleteTempFiles(List<File> files) async {

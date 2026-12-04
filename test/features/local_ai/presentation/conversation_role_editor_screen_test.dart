@@ -21,7 +21,6 @@ import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_reposit
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
-import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
@@ -343,7 +342,7 @@ void main() {
       conversationRoleEditorControllerProvider(SpaceId.guest()),
     );
     expect(state.draft.directorFields.identity, customIdentity);
-    expect(state.draft.directorFields.conversationStyle, customStyle);
+    expect(state.draft.directorFields.expressionStyle, customStyle);
     expect(
       tester
           .widget<TextFormField>(find.byKey(const Key('director-identity')))
@@ -404,14 +403,11 @@ void main() {
     expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
   });
 
-  testWidgets('audition accepts a sample line and plays segments back', (
+  testWidgets('audition accepts a sample line and shows the text reply', (
     tester,
   ) async {
     useTallSurface(tester);
-    final tts = FakeGatewayTtsSynthesizer([
-      Uint8List.fromList([1]),
-      Uint8List.fromList([2]),
-    ]);
+    final tts = FakeGatewayTtsSynthesizer(const []);
     final audio = RecordingAudioOutput();
     final controller = ConversationRoleEditorController(
       space: SpaceId.guest(),
@@ -419,8 +415,6 @@ void main() {
       assets: assets,
       auditionService: ConversationRoleAuditionService(
         llm: RecordingLlmClient('你好呀！最近怎么样？'),
-        tts: tts,
-        assets: assets,
       ),
       tts: tts,
       audioOutput: audio,
@@ -455,14 +449,13 @@ void main() {
       }
     }
 
-    expect(tts.calls, 1);
-    expect(find.text('你好呀！ 最近怎么样？'), findsOneWidget);
-    expect(find.text('共 1 段'), findsOneWidget);
-
-    await tester.tap(find.text('播放').first);
-    await tester.pumpAndSettle();
-    expect(audio.paths, hasLength(1));
-    // Normal completion clears the playing marker.
+    expect(tts.calls, 0);
+    expect(audio.paths, isEmpty);
+    expect(find.byKey(const Key('audition-text')), findsOneWidget);
+    expect(find.text('你好呀！最近怎么样？'), findsOneWidget);
+    expect(find.text('共 1 段'), findsNothing);
+    expect(find.text('播放'), findsNothing);
+    expect(find.text('重新试演'), findsOneWidget);
     expect(find.text('正在播放'), findsNothing);
   });
 
@@ -504,7 +497,7 @@ void main() {
       find.byKey(const Key('director-prompt')),
     );
     expect(afterRegenerate.controller!.text, contains('专属配音导演'));
-    expect(afterRegenerate.controller!.text, contains('【对话风格】'));
+    expect(afterRegenerate.controller!.text, contains('【回复长度】'));
     expect(afterRegenerate.controller!.text, contains('像朋友一样直接，偶尔冷幽默。'));
     expect(find.text('导演字段已修改，可重新生成完整提示词'), findsNothing);
   });
@@ -557,21 +550,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('imported playback rates outside the preset list render safely', (
+  testWidgets('existing text role opens with transient voice defaults', (
     tester,
   ) async {
     useTallSurface(tester);
-    final role = await roles.createRole(
-      SpaceId.guest(),
-      _savedDraft('Mia', style: const VoiceStyle(playbackRate: 0.95)),
-    );
+    final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
 
     await tester.pumpWidget(editorApp(roleId: role.id));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('0.95 x'), findsOneWidget);
-    expect(find.byKey(const ValueKey('voice-rate-0.95')), findsOneWidget);
+    expect(find.text('音色描述'), findsOneWidget);
   });
 
   testWidgets('unsaved back shows a confirmation dialog', (tester) async {
@@ -619,8 +608,6 @@ void main() {
       assets: assets,
       auditionService: ConversationRoleAuditionService(
         llm: RecordingLlmClient(''),
-        tts: tts,
-        assets: assets,
       ),
       tts: tts,
       audioOutput: RecordingAudioOutput(),
@@ -661,8 +648,6 @@ void main() {
       assets: assets,
       auditionService: ConversationRoleAuditionService(
         llm: RecordingLlmClient(''),
-        tts: tts,
-        assets: assets,
       ),
       tts: tts,
       audioOutput: RecordingAudioOutput(),
@@ -699,8 +684,6 @@ void main() {
         llm: ThrowingLlmClient(
           const LlmException(LlmFailureKind.configuration),
         ),
-        tts: tts,
-        assets: assets,
       ),
       tts: tts,
       audioOutput: RecordingAudioOutput(),
@@ -759,17 +742,9 @@ void main() {
           body: ConversationRoleAuditionView(
             draftReady: true,
             running: false,
-            segments: [
-              for (var i = 0; i < 8; i++)
-                RoleAuditionSegmentPlayback(
-                  displayText: '第 ${i + 1} 段',
-                  path: 'segment-$i.mp3',
-                ),
-            ],
-            playingSegmentIndex: null,
+            text: [for (var i = 0; i < 8; i++) '第 ${i + 1} 段角色回复'].join('\n'),
             error: null,
             onRun: (_) {},
-            onPlaySegment: (_) {},
           ),
         ),
       ),
@@ -780,7 +755,7 @@ void main() {
     await tester.drag(find.byType(ListView), const Offset(0, -900));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.text('第 8 段'), findsOneWidget);
+    expect(find.textContaining('第 8 段角色回复'), findsOneWidget);
   });
 }
 
@@ -797,10 +772,7 @@ final class _FailingSaveRolesRepository
   }
 }
 
-role_repo.ConversationRoleDraft _savedDraft(
-  String name, {
-  VoiceStyle style = const VoiceStyle(),
-}) {
+role_repo.ConversationRoleDraft _savedDraft(String name) {
   return role_repo.ConversationRoleDraft(
     name: name,
     tagline: '温柔、慢一点',
@@ -812,9 +784,6 @@ role_repo.ConversationRoleDraft _savedDraft(
       performance: '语速中等',
       languagePractice: '用目标语言聊天',
     ),
-    sourceKind: VoiceSourceKind.design,
-    designPrompt: '清晰自然的测试音色',
-    style: style,
   );
 }
 

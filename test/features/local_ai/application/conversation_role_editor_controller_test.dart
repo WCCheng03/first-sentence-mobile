@@ -24,7 +24,6 @@ import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.da
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
-import 'package:path/path.dart' as p;
 
 import '../../../support/local_ai_fakes.dart';
 
@@ -83,11 +82,7 @@ class _Fixture {
       space: SpaceId.guest(),
       repository: effectiveRepository,
       assets: assets,
-      auditionService: ConversationRoleAuditionService(
-        llm: llm,
-        tts: tts,
-        assets: assets,
-      ),
+      auditionService: ConversationRoleAuditionService(llm: llm),
       tts: tts,
       audioOutput: audioOutput,
       tempDirectory: tempDirectory,
@@ -193,7 +188,7 @@ void main() {
       expect(controller.state.draft.voiceDesignPrompt, contains('二十岁出头'));
       expect(controller.state.draft.directorFields.userBrief, '在伦敦读设计');
       expect(
-        controller.state.draft.directorFields.conversationStyle,
+        controller.state.draft.directorFields.expressionStyle,
         conversationStyleTemplateById(relaxedCasualStyleId)!.prompt,
       );
 
@@ -210,7 +205,7 @@ void main() {
       expect(saved.spaceId, SpaceId.guest());
 
       final stored = await fixture.roles.getRole(SpaceId.guest(), saved.id);
-      expect(stored!.designPrompt, contains('二十岁出头'));
+      expect(stored!.directorFields.userBrief, '在伦敦读设计');
     },
   );
 
@@ -229,10 +224,10 @@ void main() {
 
     expect(controller.state.draft.templateId, 'peer_roommate');
     expect(
-      controller.state.draft.directorFields.conversationStyle,
+      controller.state.draft.directorFields.expressionStyle,
       conversationStyleTemplateById('pressure_strict')!.prompt,
     );
-    expect(controller.state.draft.directorPrompt, contains('【对话风格】'));
+    expect(controller.state.draft.directorPrompt, contains('【表达方式】'));
   });
 
   test('custom identity and style persist after save and reload', () async {
@@ -253,7 +248,7 @@ void main() {
     expect(controller.state.draft.templateId, customIdentityTemplateId);
     expect(controller.state.draft.directorFields.identity, contains('书店老板'));
     expect(
-      controller.state.draft.directorFields.conversationStyle,
+      controller.state.draft.directorFields.expressionStyle,
       contains('冷幽默'),
     );
 
@@ -263,7 +258,7 @@ void main() {
     await controller.loadRole(saved!.id);
     expect(controller.state.draft.directorFields.identity, contains('书店老板'));
     expect(
-      controller.state.draft.directorFields.conversationStyle,
+      controller.state.draft.directorFields.expressionStyle,
       contains('冷幽默'),
     );
   });
@@ -344,71 +339,23 @@ void main() {
     },
   );
 
-  test(
-    'runAudition uses the audition service and temp files are replayable',
-    () async {
-      final tts = FakeGatewayTtsSynthesizer([
-        Uint8List.fromList(const [1, 2, 3]),
-        Uint8List.fromList(const [4, 5, 6]),
-      ]);
-      final audio = RecordingAudioOutput();
-      final llm = RecordingLlmClient('[表演:轻笑]Oof. [表演:低声]Tell me more.');
-      final controller = fixture.controller(tts, audio, llm);
+  test('runAudition stores text without using TTS or playback', () async {
+    final tts = FakeGatewayTtsSynthesizer(const []);
+    final audio = RecordingAudioOutput();
+    final llm = RecordingLlmClient('你好呀！最近怎么样？');
+    final controller = fixture.controller(tts, audio, llm);
 
-      await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-      final draftPrompt = controller.state.draft.directorPrompt;
-      await controller.runAudition('试着和我聊聊伦敦。');
-
-      expect(llm.calls, 1);
-      expect(llm.lastMessages[1].content, contains(draftPrompt));
-      expect(tts.calls, 1);
-      expect(tts.contexts.single.provider, TtsProviderKind.mimo);
-      expect(controller.state.auditionSegments, hasLength(1));
-      for (final segment in controller.state.auditionSegments) {
-        expect(File(segment.path).existsSync(), isTrue);
-      }
-      expect(
-        controller.state.auditionSegments.single.displayText,
-        'Oof. Tell me more.',
-      );
-
-      await controller.playAuditionSegment(0);
-      expect(audio.paths.single, controller.state.auditionSegments.single.path);
-      expect(audio.speeds.single, 1.0);
-      // Normal completion clears the playing marker.
-      expect(controller.state.playingSegmentIndex, isNull);
-    },
-  );
-
-  test('rerunning the audition deletes previous temp files', () async {
-    final tts = FakeGatewayTtsSynthesizer([
-      Uint8List.fromList(const [1, 2, 3]),
-      Uint8List.fromList(const [4, 5, 6]),
-    ]);
-    final controller = fixture.controller(
-      tts,
-      RecordingAudioOutput(),
-      RecordingLlmClient('Oof.'),
-    );
     await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-    await controller.runAudition('first');
-    final firstPaths = controller.state.auditionSegments
-        .map((segment) => segment.path)
-        .toList();
-    expect(firstPaths, isNotEmpty);
+    final draftPrompt = controller.state.draft.directorPrompt;
+    await controller.runAudition('试着和我聊聊伦敦。');
 
-    tts.responses.addAll([
-      Uint8List.fromList(const [7, 8, 9]),
-      Uint8List.fromList(const [10, 11, 12]),
-    ]);
-    await controller.runAudition('second');
-
-    for (final path in firstPaths) {
-      expect(File(path).existsSync(), isFalse);
-    }
-    for (final segment in controller.state.auditionSegments) {
-      expect(File(segment.path).existsSync(), isTrue);
-    }
+    expect(llm.calls, 1);
+    expect(llm.lastMessages[1].content, contains(draftPrompt));
+    expect(tts.calls, 0);
+    expect(audio.paths, isEmpty);
+    expect(controller.state.auditionText, '你好呀！最近怎么样？');
+    expect(controller.state.auditionError, isNull);
+    expect(controller.state.auditionRunning, isFalse);
   });
 
   test('invalid name and overlong director prompt block save', () async {
@@ -457,6 +404,11 @@ void main() {
         space: SpaceId.guest(),
         mode: LocalChatMode.general,
         ttsContext: const TtsExecutionContext.mimo(),
+        voice: const VoiceSnapshot(
+          profileName: 'Mia 的声音',
+          sourceKind: VoiceSourceKind.design,
+          designPrompt: '清晰自然的声音',
+        ),
         role: resolution!,
         autoPlay: false,
       );
@@ -494,9 +446,6 @@ void main() {
           performance: '平稳',
           languagePractice: '用目标语言',
         ),
-        sourceKind: VoiceSourceKind.design,
-        designPrompt: '清晰自然的测试音色',
-        style: const VoiceStyle(),
       ),
     );
     final second = await fixture.roles.createRole(
@@ -512,9 +461,6 @@ void main() {
           performance: '平稳',
           languagePractice: '用目标语言',
         ),
-        sourceKind: VoiceSourceKind.design,
-        designPrompt: '清晰自然的测试音色',
-        style: const VoiceStyle(),
       ),
     );
     final gated = _GatedRoleRepository(fixture.db);
@@ -541,37 +487,6 @@ void main() {
     expect(controller.state.draft.name, 'Second');
   });
 
-  test(
-    'saving a new clone sample persists the asset and sample reference',
-    () async {
-      final controller = fixture.controller(
-        FakeGatewayTtsSynthesizer(const []),
-        RecordingAudioOutput(),
-        RecordingLlmClient(''),
-      );
-      await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-      controller.setVoiceSource(VoiceSourceKind.clone);
-      controller.setCloneSample(
-        bytes: Uint8List.fromList(const [1, 2, 3, 4]),
-        mimeType: 'audio/wav',
-        fileName: 'sample.wav',
-      );
-
-      final saved = await controller.save();
-      expect(saved, isNotNull);
-      expect(saved!.sourceKind, VoiceSourceKind.clone);
-      expect(saved.sampleAssetId, isNotNull);
-
-      final sample = await fixture.assets.readCloneSample(
-        SpaceId.guest(),
-        saved.sampleAssetId!,
-      );
-      expect(sample, <int>[1, 2, 3, 4]);
-      expect(controller.state.draft.cloneBytes, isNull);
-      expect(controller.state.draft.sampleAssetId, saved.sampleAssetId);
-    },
-  );
-
   test('previewVoice passes clone sample bytes to TTS', () async {
     final tts = FakeGatewayTtsSynthesizer([
       Uint8List.fromList(const [1, 2, 3]),
@@ -586,16 +501,13 @@ void main() {
       mimeType: 'audio/wav',
       fileName: 'sample.wav',
     );
-    final saved = await controller.save();
-    expect(saved, isNotNull);
 
-    await controller.loadRole(saved!.id);
     await controller.previewVoice();
     expect(tts.calls, 1);
     expect(tts.cloneSamples[0], base64Encode(<int>[9, 9, 9]));
     expect(audio.paths, hasLength(1));
 
-    // Pending bytes win over the saved asset without another save.
+    // Replacing pending bytes updates the next transient preview.
     controller.setCloneSample(
       bytes: Uint8List.fromList(const [7, 7]),
       mimeType: 'audio/wav',
@@ -633,34 +545,23 @@ void main() {
     },
   );
 
-  test(
-    'runAudition sends unsaved clone bytes without persisting a role',
-    () async {
-      final tts = FakeGatewayTtsSynthesizer([
-        Uint8List.fromList(const [5, 6, 7]),
-      ]);
-      final controller = fixture.controller(
-        tts,
-        RecordingAudioOutput(),
-        RecordingLlmClient('Hello there.'),
-      );
-      await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-      controller.setVoiceSource(VoiceSourceKind.clone);
-      controller.setCloneSample(
-        bytes: Uint8List.fromList(const [8, 8, 8]),
-        mimeType: 'audio/wav',
-        fileName: 'unsaved.wav',
-      );
+  test('runAudition does not require a playable voice sample', () async {
+    final tts = FakeGatewayTtsSynthesizer(const []);
+    final controller = fixture.controller(
+      tts,
+      RecordingAudioOutput(),
+      RecordingLlmClient('Hello there.'),
+    );
+    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+    controller.setVoiceSource(VoiceSourceKind.clone);
 
-      await controller.runAudition('hello');
+    await controller.runAudition('hello');
 
-      expect(tts.calls, 1);
-      expect(tts.cloneSamples.single, base64Encode(<int>[8, 8, 8]));
-      expect(controller.state.auditionSegments, hasLength(1));
-      expect(controller.state.auditionError, isNull);
-      expect(await fixture.roles.listRoles(SpaceId.guest()), isEmpty);
-    },
-  );
+    expect(tts.calls, 0);
+    expect(controller.state.auditionText, 'Hello there.');
+    expect(controller.state.auditionError, isNull);
+    expect(await fixture.roles.listRoles(SpaceId.guest()), isEmpty);
+  });
 
   test(
     'previewVoice fails with typed copy when no clone sample exists',
@@ -728,197 +629,39 @@ void main() {
     }
   });
 
-  test('audition keeps a missing MiMo key typed and actionable', () async {
-    final tts = FakeGatewayTtsSynthesizer(const [
-      TtsException(TtsFailureKind.notConfigured, message: '请先配置 MiMo API Key'),
-    ]);
-    final controller = fixture.controller(
-      tts,
-      RecordingAudioOutput(),
-      RecordingLlmClient('Oof.'),
-    );
-    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-
-    await controller.runAudition('hello');
-
-    expect(
-      controller.state.auditionVoiceFailureKind,
-      MimoFailureKind.unauthorized,
-    );
-    expect(controller.state.auditionError, contains('MiMo API Key'));
-    expect(controller.state.auditionNeedsSettings, isTrue);
-    expect(tts.contexts.single.provider, TtsProviderKind.mimo);
-  });
-
-  test('replacing a clone sample deletes the old unreferenced asset', () async {
-    final controller = fixture.controller(
-      FakeGatewayTtsSynthesizer(const []),
-      RecordingAudioOutput(),
-      RecordingLlmClient(''),
-    );
-    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-    controller.setVoiceSource(VoiceSourceKind.clone);
-    controller.setCloneSample(
-      bytes: Uint8List.fromList(const [1, 2, 3, 4]),
-      mimeType: 'audio/wav',
-      fileName: 'sample.wav',
-    );
-    final created = await controller.save();
-    final oldAssetId = created!.sampleAssetId!;
-
-    await controller.loadRole(created.id);
-    controller.setCloneSample(
-      bytes: Uint8List.fromList(const [5, 6, 7, 8]),
-      mimeType: 'audio/wav',
-      fileName: 'sample2.wav',
-    );
-    final updated = await controller.save();
-
-    expect(updated!.sampleAssetId, isNot(oldAssetId));
-    expect(
-      await fixture.assets.readCloneSample(SpaceId.guest(), oldAssetId),
-      isNull,
-    );
-    expect(
-      await fixture.assets.readCloneSample(
-        SpaceId.guest(),
-        updated.sampleAssetId!,
-      ),
-      <int>[5, 6, 7, 8],
-    );
-  });
-
-  test('replaced clone sample is kept when a session references it', () async {
-    final controller = fixture.controller(
-      FakeGatewayTtsSynthesizer(const []),
-      RecordingAudioOutput(),
-      RecordingLlmClient(''),
-    );
-    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-    controller.setVoiceSource(VoiceSourceKind.clone);
-    controller.setCloneSample(
-      bytes: Uint8List.fromList(const [1, 2, 3, 4]),
-      mimeType: 'audio/wav',
-      fileName: 'sample.wav',
-    );
-    final created = await controller.save();
-    final oldAssetId = created!.sampleAssetId!;
-
-    final resolution = await fixture.roles.resolveRole(
-      SpaceId.guest(),
-      created.id,
-    );
-    await fixture.sessions.createSession(
-      space: SpaceId.guest(),
-      mode: LocalChatMode.general,
-      ttsContext: const TtsExecutionContext.mimo(),
-      role: resolution!,
-      autoPlay: false,
-    );
-
-    await controller.loadRole(created.id);
-    controller.setCloneSample(
-      bytes: Uint8List.fromList(const [5, 6, 7, 8]),
-      mimeType: 'audio/wav',
-      fileName: 'sample2.wav',
-    );
-    final updated = await controller.save();
-
-    expect(updated!.sampleAssetId, isNot(oldAssetId));
-    expect(
-      await fixture.assets.readCloneSample(SpaceId.guest(), oldAssetId),
-      <int>[1, 2, 3, 4],
-    );
-    expect(
-      await fixture.assets.readCloneSample(
-        SpaceId.guest(),
-        updated.sampleAssetId!,
-      ),
-      <int>[5, 6, 7, 8],
-    );
-  });
-
   test('in-flight audition result is dropped after the draft resets', () async {
-    final gate = Completer<Uint8List>();
-    final tts = FakeGatewayTtsSynthesizer([gate.future]);
+    final llm = ControllableLlmClient();
     final controller = fixture.controller(
-      tts,
+      FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
-      RecordingLlmClient('Oof.'),
+      llm,
     );
     await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
 
     final running = controller.runAudition('hello');
-    while (tts.calls < 1) {
+    while (!llm.hasPendingReply) {
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
 
     await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-    gate.complete(Uint8List.fromList(const [1, 2, 3]));
+    llm.complete('stale reply');
     await running;
 
-    expect(controller.state.auditionSegments, isEmpty);
+    expect(controller.state.auditionText, isNull);
     expect(controller.state.auditionRunning, isFalse);
     expect(controller.state.auditionError, isNull);
   });
 
-  test('a partial audition write leaves no temp files behind', () async {
-    final auditionDir = Directory(p.join(fixture.root.path, 'audition'));
-    await auditionDir.create(recursive: true);
-    DateTime fixedClock() => DateTime.utc(2026, 1, 1);
-    final stamp = fixedClock().microsecondsSinceEpoch;
-
-    final tts = FakeGatewayTtsSynthesizer([
-      Uint8List.fromList(const [1, 2, 3]),
-      Uint8List.fromList(const [4, 5, 6]),
-      Uint8List.fromList(const [7, 8, 9]),
-      Uint8List.fromList(const [10, 11, 12]),
-    ]);
-    final controller = fixture.controller(
-      tts,
-      RecordingAudioOutput(),
-      RecordingLlmClient('Oof. Tell me more.'),
-      tempDirectory: auditionDir,
-      clock: fixedClock,
-    );
-    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-    controller.setVoiceSource(VoiceSourceKind.presetCopy);
-    await controller.runAudition('first');
-    final firstFile = File(
-      p.join(auditionDir.path, 'role-audition-$stamp-0.mp3'),
-    );
-    final secondFile = File(
-      p.join(auditionDir.path, 'role-audition-$stamp-1.mp3'),
-    );
-    expect(firstFile.existsSync(), isTrue);
-    expect(secondFile.existsSync(), isTrue);
-
-    // Force the second segment write to fail on the rerun.
-    await secondFile.delete();
-    await Directory(secondFile.path).create();
-
-    await controller.runAudition('second');
-
-    expect(controller.state.auditionError, isNotNull);
-    expect(controller.state.auditionSegments, isEmpty);
-    expect(firstFile.existsSync(), isFalse);
-    final remaining = await auditionDir.list().toList();
-    expect(remaining, hasLength(1));
-    expect(remaining.single.path, Directory(secondFile.path).path);
-  });
-
-  test('a stale failing audition keeps the newer audition files', () async {
+  test('a stale failing audition keeps the newer text result', () async {
     final gate = Completer<void>();
     final llm = _GatedFailureLlm(gate, 'Oof. Tell me more.');
-    final tts = FakeGatewayTtsSynthesizer([
-      Uint8List.fromList(const [1, 2, 3]),
-      Uint8List.fromList(const [4, 5, 6]),
-    ]);
-    final audio = RecordingAudioOutput();
-    final controller = fixture.controller(tts, audio, llm);
+    final controller = fixture.controller(
+      FakeGatewayTtsSynthesizer(const []),
+      RecordingAudioOutput(),
+      llm,
+    );
 
     await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-    controller.setVoiceSource(VoiceSourceKind.presetCopy);
     final staleRun = controller.runAudition('stale');
     while (llm.calls < 1) {
       await Future<void>.delayed(const Duration(milliseconds: 2));
@@ -927,22 +670,13 @@ void main() {
     // Resetting the draft bumps the generation and starts a fresh audition
     // that fully succeeds before the stale one fails.
     await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
-    controller.setVoiceSource(VoiceSourceKind.presetCopy);
     await controller.runAudition('fresh');
-    final freshPaths = controller.state.auditionSegments
-        .map((segment) => segment.path)
-        .toList();
-    expect(freshPaths, hasLength(2));
+    expect(controller.state.auditionText, 'Oof. Tell me more.');
 
     gate.complete();
     await staleRun;
 
-    expect(controller.state.auditionSegments, hasLength(2));
+    expect(controller.state.auditionText, 'Oof. Tell me more.');
     expect(controller.state.auditionError, isNull);
-    for (final path in freshPaths) {
-      expect(File(path).existsSync(), isTrue);
-    }
-    await controller.playAuditionSegment(0);
-    expect(audio.paths.single, freshPaths[0]);
   });
 }

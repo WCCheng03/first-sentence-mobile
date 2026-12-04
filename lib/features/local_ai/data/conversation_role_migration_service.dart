@@ -101,11 +101,6 @@ class ConversationRoleMigrationService {
           directorFields: needsPrompt
               ? composed.directorFields
               : role.directorFields,
-          sourceKind: role.sourceKind,
-          presetVoiceId: role.presetVoiceId,
-          designPrompt: role.designPrompt,
-          sampleAssetId: role.sampleAssetId,
-          style: role.style,
         ),
       );
     }
@@ -138,11 +133,7 @@ class ConversationRoleMigrationService {
     final roles = await _roles.listRoles(space);
     for (final role in roles) {
       if (role.name != _defaultRoleName ||
-          role.templateId != _defaultTemplateId ||
-          role.sourceKind != snapshot.sourceKind ||
-          role.presetVoiceId != snapshot.presetVoiceId ||
-          role.designPrompt != snapshot.designPrompt ||
-          role.sampleAssetId != snapshot.sampleAssetId) {
+          role.templateId != _defaultTemplateId) {
         continue;
       }
       return role;
@@ -157,22 +148,10 @@ class ConversationRoleMigrationService {
       name: role.name,
       brief: '',
     );
-    final style = role.style;
-    final legacyParts = <String>[
-      if (style.emotion.trim().isNotEmpty) '情绪：${style.emotion.trim()}',
-      if (style.role.trim().isNotEmpty) '角色：${style.role.trim()}',
-      if (style.accent.trim().isNotEmpty) '口音：${style.accent.trim()}',
-      if (style.pace != VoicePace.natural) '语速：${style.pace.label}',
-      if (style.customInstruction.trim().isNotEmpty)
-        '补充要求：${style.customInstruction.trim()}',
-    ];
-    final performance = legacyParts.isEmpty
-        ? base.directorFields.performance
-        : '${base.directorFields.performance}\n旧版声音设定：${legacyParts.join('；')}。';
     final fields = DirectorFields(
       identity: base.directorFields.identity,
       speechHabits: base.directorFields.speechHabits,
-      performance: performance,
+      performance: base.directorFields.performance,
       languagePractice: base.directorFields.languagePractice,
       conversationStyle: base.directorFields.conversationStyle,
       userBrief: base.directorFields.userBrief,
@@ -201,11 +180,6 @@ class ConversationRoleMigrationService {
       templateId: _defaultTemplateId,
       directorPrompt: composed.directorPrompt,
       directorFields: composed.directorFields,
-      sourceKind: snapshot.sourceKind,
-      presetVoiceId: snapshot.presetVoiceId,
-      designPrompt: snapshot.designPrompt,
-      sampleAssetId: snapshot.sampleAssetId,
-      style: snapshot.style,
     );
   }
 }

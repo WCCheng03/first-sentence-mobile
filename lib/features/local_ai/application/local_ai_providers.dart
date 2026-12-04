@@ -326,11 +326,7 @@ final localAiStartupRecoveryProvider = FutureProvider<LocalRecoveryReport>((
 
 final conversationRoleAuditionServiceProvider =
     Provider.family<ConversationRoleAuditionService, SpaceId>((ref, space) {
-      return ConversationRoleAuditionService(
-        llm: ref.watch(llmClientProvider),
-        tts: ref.watch(ttsGatewayProvider(space)),
-        assets: ref.watch(voiceAssetRepositoryProvider),
-      );
+      return ConversationRoleAuditionService(llm: ref.watch(llmClientProvider));
     });
 
 final conversationRoleLibraryControllerProvider = StateNotifierProvider

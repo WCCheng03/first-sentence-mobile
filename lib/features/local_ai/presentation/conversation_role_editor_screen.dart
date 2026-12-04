@@ -377,11 +377,9 @@ class _ConversationRoleEditorScreenState
                           ConversationRoleAuditionView(
                             draftReady: showDraft,
                             running: state.auditionRunning,
-                            segments: state.auditionSegments,
-                            playingSegmentIndex: state.playingSegmentIndex,
+                            text: state.auditionText,
                             error: state.auditionError,
                             onRun: _controller.runAudition,
-                            onPlaySegment: _controller.playAuditionSegment,
                             showSettingsAction: state.auditionNeedsSettings,
                             onOpenSettings: _openSettings,
                           ),
