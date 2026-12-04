@@ -112,7 +112,6 @@ class VoiceAssetRepository {
       if (asset == null) {
         return;
       }
-      final hasRoleReference = await _hasRoleReference(space, assetId);
       // Legacy voice profiles can share the migrated role's sample asset;
       // removing the row would break old voice library playback.
       final hasProfileReference = await _hasVoiceProfileReference(
@@ -120,7 +119,7 @@ class VoiceAssetRepository {
         assetId,
       );
       final hasSessionReference = await _hasSessionReference(space, assetId);
-      if (hasRoleReference || hasProfileReference || hasSessionReference) {
+      if (hasProfileReference || hasSessionReference) {
         return;
       }
 
@@ -151,19 +150,6 @@ class VoiceAssetRepository {
               table.kind.equals('cloneSample'),
         ))
         .getSingleOrNull();
-  }
-
-  Future<bool> _hasRoleReference(SpaceId space, String assetId) async {
-    final count = _database.conversationRoles.id.count();
-    final row =
-        await (_database.selectOnly(_database.conversationRoles)
-              ..addColumns([count])
-              ..where(
-                _database.conversationRoles.spaceId.equals(space.value) &
-                    _database.conversationRoles.sampleAssetId.equals(assetId),
-              ))
-            .getSingle();
-    return (row.read(count) ?? 0) > 0;
   }
 
   Future<bool> _hasVoiceProfileReference(SpaceId space, String assetId) async {

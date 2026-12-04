@@ -4,22 +4,18 @@ import '../../../core/db/app_database.dart' as app_db;
 import '../domain/conversation_role.dart';
 import '../domain/conversation_role_prompt_composer.dart';
 import '../domain/conversation_style.dart';
-import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import 'conversation_role_repository.dart';
-import 'local_voice_repository.dart';
 
-/// One-time migration from the legacy voice tables into conversation roles.
+/// One-time repair of legacy conversation-role text.
 ///
 /// The v10-to-v11 schema migration already copied legacy profiles with their
-/// IDs. This service fills in the role prompts and repairs/creates the default
-/// role from the legacy voice selection. This migration does not delete legacy
-/// voice tables or rows.
+/// IDs. This service fills in missing role text and repairs/creates the default
+/// role without reading or writing the legacy voice columns.
 class ConversationRoleMigrationService {
   ConversationRoleMigrationService({
     required this._database,
     required this._roles,
-    required this._voices,
     this._composer = const RolePromptComposer(),
     DateTime Function()? clock,
   }) : _clock = clock ?? (() => DateTime.now().toUtc());
@@ -32,7 +28,6 @@ class ConversationRoleMigrationService {
 
   final app_db.AppDatabase _database;
   final ConversationRoleRepository _roles;
-  final LocalVoiceRepository _voices;
   final RolePromptComposer _composer;
   final DateTime Function() _clock;
 
@@ -107,38 +102,16 @@ class ConversationRoleMigrationService {
   }
 
   Future<ConversationRole> _resolveDefaultRole(SpaceId space) async {
-    final selection = await _voices.getSelection(space);
-    if (selection.kind == VoiceSelectionKind.custom) {
-      final profileId = selection.profileId;
-      if (profileId != null) {
-        final migrated = await _roles.getRole(space, profileId);
-        if (migrated != null) {
-          return migrated;
-        }
-      }
+    final existingDefault = await _roles.getDefaultRole(space);
+    if (existingDefault != null) {
+      return existingDefault;
     }
 
-    final snapshot = await _voices.resolveEnabledSnapshot(space);
-    final existing = await _findMatchingDefaultRole(space, snapshot);
-    if (existing != null) {
-      return existing;
-    }
-    return _roles.createRole(space, _defaultDraftFromSnapshot(snapshot));
-  }
-
-  Future<ConversationRole?> _findMatchingDefaultRole(
-    SpaceId space,
-    VoiceSnapshot snapshot,
-  ) async {
     final roles = await _roles.listRoles(space);
-    for (final role in roles) {
-      if (role.name != _defaultRoleName ||
-          role.templateId != _defaultTemplateId) {
-        continue;
-      }
-      return role;
+    if (roles.isNotEmpty) {
+      return roles.first;
     }
-    return null;
+    return _roles.createRole(space, _defaultDraft());
   }
 
   _ComposedLegacyRole _composeLegacyRole(ConversationRole role) {
@@ -167,7 +140,7 @@ class ConversationRoleMigrationService {
     );
   }
 
-  ConversationRoleDraft _defaultDraftFromSnapshot(VoiceSnapshot snapshot) {
+  ConversationRoleDraft _defaultDraft() {
     final composed = _composer.compose(
       templateId: _defaultTemplateId,
       styleId: relaxedCasualStyleId,

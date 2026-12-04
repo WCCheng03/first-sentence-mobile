@@ -13,6 +13,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_pro
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_voice_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/legacy_local_space_migration.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
@@ -412,8 +413,8 @@ void main() {
         migration: ConversationRoleMigrationService(
           database: db,
           roles: ConversationRoleRepository(db),
-          voices: voices,
         ),
+        voiceMigration: ConversationRoleVoiceMigrationService(database: db),
       ).run();
 
       // The guest copies are referenced, so cleanup kept them and they replay

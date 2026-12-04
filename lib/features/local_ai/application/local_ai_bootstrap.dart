@@ -1,5 +1,6 @@
 import '../../../core/db/app_database.dart' as app_db;
 import '../data/conversation_role_migration_service.dart';
+import '../data/conversation_role_voice_migration_service.dart';
 import '../data/local_ai_file_store.dart';
 import '../data/local_session_repository.dart';
 import '../domain/local_ai_models.dart';
@@ -11,6 +12,7 @@ class LocalAiBootstrap {
     required this._sessions,
     required this._files,
     required this._migration,
+    required this._voiceMigration,
     this._onError,
   });
 
@@ -18,6 +20,7 @@ class LocalAiBootstrap {
   final LocalSessionRepository _sessions;
   final LocalAiFileStore _files;
   final ConversationRoleMigrationService _migration;
+  final ConversationRoleVoiceMigrationService _voiceMigration;
   final void Function(Object error, StackTrace stackTrace, String source)?
   _onError;
 
@@ -30,14 +33,21 @@ class LocalAiBootstrap {
       _onError?.call(error, stackTrace, 'conversation-role-migration');
     }
 
+    try {
+      await _voiceMigration.run(SpaceId.guest());
+    } catch (error, stackTrace) {
+      _onError?.call(
+        error,
+        stackTrace,
+        ConversationRoleVoiceMigrationService.diagnosticSource,
+      );
+    }
+
     final recovery = await _sessions.recoverInterruptedState();
 
-    final roles = await _database.select(_database.conversationRoles).get();
     final voiceProfiles = await _database.select(_database.voiceProfiles).get();
     final sessions = await _database.select(_database.chatSessions).get();
     final referencedAssetIds = <String>{
-      for (final role in roles)
-        if (role.sampleAssetId != null) role.sampleAssetId!,
       // Legacy profiles are retained read-only for compatibility. A migrated
       // role may share its sample with the original profile, so startup cleanup
       // must not delete the asset out from under that profile.

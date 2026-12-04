@@ -1,12 +1,14 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_bootstrap.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_voice_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
@@ -26,6 +28,7 @@ final class _BootstrapFixture {
     required this.sessions,
     required this.roles,
     required this.migration,
+    required this.voiceMigration,
     required this.bootstrap,
   });
 
@@ -40,8 +43,8 @@ final class _BootstrapFixture {
     final migration = ConversationRoleMigrationService(
       database: db,
       roles: roles,
-      voices: voices,
     );
+    final voiceMigration = ConversationRoleVoiceMigrationService(database: db);
     return _BootstrapFixture(
       root: root,
       db: db,
@@ -51,11 +54,13 @@ final class _BootstrapFixture {
       sessions: sessions,
       roles: roles,
       migration: migration,
+      voiceMigration: voiceMigration,
       bootstrap: LocalAiBootstrap(
         database: db,
         sessions: sessions,
         files: files,
         migration: migration,
+        voiceMigration: voiceMigration,
       ),
     );
   }
@@ -68,6 +73,7 @@ final class _BootstrapFixture {
   final LocalSessionRepository sessions;
   final ConversationRoleRepository roles;
   final ConversationRoleMigrationService migration;
+  final ConversationRoleVoiceMigrationService voiceMigration;
   final LocalAiBootstrap bootstrap;
 
   Future<ConversationRoleResolution> defaultRoleResolution(
@@ -103,6 +109,7 @@ void main() {
       mode: LocalChatMode.general,
       ttsContext: const TtsExecutionContext.mimo(),
       role: await fixture.defaultRoleResolution(space),
+      voice: VoiceSnapshot.forTest(),
       autoPlay: true,
     );
     final assistant = await fixture.sessions.startAssistantMessage(
@@ -149,6 +156,13 @@ void main() {
       mimeType: 'audio/mpeg',
       fileName: 'keep.mp3',
     );
+    await fixture.voices.createProfile(
+      space: space,
+      name: '保留样本的声音',
+      sourceKind: VoiceSourceKind.clone,
+      sampleAssetId: referencedAsset.id,
+      style: const VoiceStyle(),
+    );
     const fields = DirectorFields(
       identity: '你是语言伙伴。',
       speechHabits: '自然回应。',
@@ -174,9 +188,6 @@ Keep
 【语言练习】
 使用目标语言。''',
         directorFields: fields,
-        sourceKind: VoiceSourceKind.clone,
-        sampleAssetId: referencedAsset.id,
-        style: const VoiceStyle(),
       ),
     );
     final orphanAsset = await fixture.assets.createCloneAsset(
@@ -202,6 +213,14 @@ Keep
             ))
             .getSingleOrNull();
     expect(marker?.value, 'true');
+    final voiceMarker =
+        await (fixture.db.select(fixture.db.syncState)..where(
+              (table) => table.key.equals(
+                ConversationRoleVoiceMigrationService.migrationKey,
+              ),
+            ))
+            .getSingleOrNull();
+    expect(voiceMarker?.value, 'true');
     expect(report.interruptedMessages, 1);
     expect(report.missingAudioSegments, 1);
     expect(report.removedOrphanFiles, 2);
@@ -258,9 +277,6 @@ Keep
             performance: '平稳。',
             languagePractice: '使用目标语言。',
           ),
-          sourceKind: VoiceSourceKind.clone,
-          sampleAssetId: asset.id,
-          style: const VoiceStyle(),
         ),
       );
       await fixture.roles.deleteRole(space, cloneRole.id);
@@ -293,8 +309,8 @@ Keep
         migration: _FailingConversationRoleMigration(
           database: fixture.db,
           roles: fixture.roles,
-          voices: fixture.voices,
         ),
+        voiceMigration: fixture.voiceMigration,
         onError: (error, stackTrace, source) {
           capturedError = error;
           capturedSource = source;
@@ -308,6 +324,81 @@ Keep
       expect(capturedSource, 'conversation-role-migration');
     },
   );
+
+  test('voice migration observes the repaired text role', () async {
+    String? promptSeenByVoiceMigration;
+    final now = DateTime.utc(2026, 11, 2, 10);
+    await fixture.db
+        .into(fixture.db.conversationRoles)
+        .insert(
+          app_db.ConversationRolesCompanion.insert(
+            id: 'legacy-order-role',
+            spaceId: SpaceId.guest().value,
+            name: '旧角色',
+            tagline: const drift.Value(''),
+            templateId: 'legacy_voice',
+            directorPrompt: '',
+            directorFieldsJson: const drift.Value('{}'),
+            sourceKind: VoiceSourceKind.design.name,
+            designPrompt: const drift.Value('温暖的声音'),
+            playbackRate: const drift.Value(1),
+            emotion: const drift.Value(''),
+            accent: const drift.Value(''),
+            customInstruction: const drift.Value(''),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+    final voiceMigration = _ObservingConversationRoleVoiceMigration(
+      database: fixture.db,
+      onPrompt: (prompt) => promptSeenByVoiceMigration = prompt,
+    );
+    final bootstrap = LocalAiBootstrap(
+      database: fixture.db,
+      sessions: fixture.sessions,
+      files: fixture.files,
+      migration: fixture.migration,
+      voiceMigration: voiceMigration,
+    );
+
+    await bootstrap.run();
+
+    expect(promptSeenByVoiceMigration, isNotEmpty);
+    expect(
+      await (fixture.db.select(fixture.db.voiceProfiles)..where(
+            (table) => table.id.equals('legacy-role-voice:legacy-order-role'),
+          ))
+          .getSingleOrNull(),
+      isNotNull,
+    );
+  });
+
+  test(
+    'records a failed best-effort voice migration without aborting startup',
+    () async {
+      Object? capturedError;
+      String? capturedSource;
+      final bootstrap = LocalAiBootstrap(
+        database: fixture.db,
+        sessions: fixture.sessions,
+        files: fixture.files,
+        migration: fixture.migration,
+        voiceMigration: _FailingConversationRoleVoiceMigration(
+          database: fixture.db,
+        ),
+        onError: (error, stackTrace, source) {
+          capturedError = error;
+          capturedSource = source;
+        },
+      );
+
+      final report = await bootstrap.run();
+
+      expect(report.interruptedMessages, 0);
+      expect(capturedError, isA<StateError>());
+      expect(capturedSource, 'conversation-role-voice-migration');
+    },
+  );
 }
 
 final class _FailingConversationRoleMigration
@@ -315,11 +406,44 @@ final class _FailingConversationRoleMigration
   _FailingConversationRoleMigration({
     required super.database,
     required super.roles,
-    required super.voices,
   });
 
   @override
   Future<void> run(SpaceId space) async {
     throw StateError('conversation-role-migration-failed');
+  }
+}
+
+final class _FailingConversationRoleVoiceMigration
+    extends ConversationRoleVoiceMigrationService {
+  _FailingConversationRoleVoiceMigration({required super.database});
+
+  @override
+  Future<void> run(SpaceId space) async {
+    throw StateError('conversation-role-voice-migration-failed');
+  }
+}
+
+final class _ObservingConversationRoleVoiceMigration
+    extends ConversationRoleVoiceMigrationService {
+  _ObservingConversationRoleVoiceMigration({
+    required this.database,
+    required this.onPrompt,
+  }) : super(database: database);
+
+  final app_db.AppDatabase database;
+  final void Function(String prompt) onPrompt;
+
+  @override
+  Future<void> run(SpaceId space) async {
+    final role =
+        await (database.select(database.conversationRoles)..where(
+              (table) =>
+                  table.id.equals('legacy-order-role') &
+                  table.spaceId.equals(space.value),
+            ))
+            .getSingle();
+    onPrompt(role.directorPrompt);
+    await super.run(space);
   }
 }

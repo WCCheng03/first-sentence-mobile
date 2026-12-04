@@ -22,6 +22,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_voice_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_migration.dart';
@@ -718,8 +719,8 @@ void main() {
         migration: ConversationRoleMigrationService(
           database: db,
           roles: ConversationRoleRepository(db),
-          voices: voices,
         ),
+        voiceMigration: ConversationRoleVoiceMigrationService(database: db),
       );
 
       final report = await bootstrap.run();

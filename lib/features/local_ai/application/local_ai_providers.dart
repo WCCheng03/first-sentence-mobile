@@ -8,6 +8,7 @@ import '../../../core/diagnostics/diagnostics_providers.dart';
 import '../../../core/state/app_data_change.dart';
 import '../data/context_summary_repository.dart';
 import '../data/conversation_role_migration_service.dart';
+import '../data/conversation_role_voice_migration_service.dart';
 import 'conversation_role_audition_service.dart';
 import 'conversation_role_editor_controller.dart';
 import 'conversation_role_library_controller.dart';
@@ -154,7 +155,15 @@ final conversationRoleMigrationServiceProvider =
       return ConversationRoleMigrationService(
         database: database,
         roles: ref.watch(conversationRoleRepositoryProvider),
-        voices: ref.watch(localVoiceRepositoryProvider),
+      );
+    });
+final conversationRoleVoiceMigrationServiceProvider =
+    Provider<ConversationRoleVoiceMigrationService>((ref) {
+      return ConversationRoleVoiceMigrationService(
+        database: ref.watch(appDatabaseProvider),
+        onError: (error, stackTrace, source) => ref
+            .read(appDiagnosticsProvider)
+            .record(error, stackTrace, source: source),
       );
     });
 final localAiFileStoreProvider = Provider<LocalAiFileStore>(
@@ -292,6 +301,7 @@ final localAiBootstrapProvider = FutureProvider<LocalRecoveryReport>((
     sessions: ref.watch(localSessionRepositoryProvider),
     files: files,
     migration: ref.watch(conversationRoleMigrationServiceProvider),
+    voiceMigration: ref.watch(conversationRoleVoiceMigrationServiceProvider),
     onError: (error, stackTrace, source) => ref
         .read(appDiagnosticsProvider)
         .record(error, stackTrace, source: source),
