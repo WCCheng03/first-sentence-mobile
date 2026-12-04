@@ -3,9 +3,9 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
 import '../../domain/conversation_role.dart';
-import 'voice_summary_card.dart' show voiceSourceLabel;
+import '../../domain/conversation_style.dart';
 
-/// One role in the conversation-role library: identity line, voice source,
+/// One role in the conversation-role library: identity line, text style,
 /// edit/audition actions, and a destructive overflow action.
 enum _RoleMenuAction { delete }
 
@@ -33,10 +33,7 @@ class ConversationRoleCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            role.name,
-            style: AppType.headline.copyWith(color: tokens.ink),
-          ),
+          Text(role.name, style: AppType.headline.copyWith(color: tokens.ink)),
           const SizedBox(height: AppSpacing.xs),
           Text(
             role.tagline,
@@ -44,7 +41,7 @@ class ConversationRoleCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            voiceSourceLabel(role.sourceKind),
+            _styleLabel(role),
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -60,7 +57,7 @@ class ConversationRoleCard extends StatelessWidget {
               ),
               TextButton.icon(
                 onPressed: onAudition,
-                icon: const Icon(Icons.volume_up_outlined, size: 18),
+                icon: const Icon(Icons.chat_bubble_outline, size: 18),
                 label: const Text('试演'),
               ),
               PopupMenuButton<_RoleMenuAction>(
@@ -98,5 +95,13 @@ class ConversationRoleCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _styleLabel(ConversationRole role) {
+    final styleId = role.directorFields.stylePresetId.trim();
+    final title = styleId == customStyleTemplateId
+        ? '自定义风格'
+        : conversationStyleTemplateById(styleId)?.title ?? '自定义风格';
+    return '文本角色 · $title';
   }
 }

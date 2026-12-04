@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -13,9 +15,8 @@ import '../domain/space_id.dart';
 import 'widgets/conversation_role_card.dart';
 import 'widgets/conversation_role_template_sheet.dart';
 
-/// “对话角色” library: every MiMo role lives in one recency-ordered list with a
-/// template-first creation sheet. The legacy voice library is no longer the
-/// primary route — /local-ai/voice redirects here.
+/// “对话角色” library: every text role lives in one recency-ordered list with a
+/// template-first creation sheet.
 class ConversationRoleLibraryScreen extends ConsumerStatefulWidget {
   const ConversationRoleLibraryScreen({super.key, this.space});
 
@@ -69,6 +70,7 @@ class _ConversationRoleLibraryScreenState
           'brief': request.brief,
           'customIdentity': request.customIdentity,
           'customStyle': request.customStyle,
+          'styleFields': jsonEncode(request.styleFields.toJson()),
           'tab': 'audition',
         },
       ).toString(),

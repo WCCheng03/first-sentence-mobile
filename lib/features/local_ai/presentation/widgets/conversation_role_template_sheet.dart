@@ -5,6 +5,7 @@ import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
 import '../../domain/conversation_role.dart';
 import '../../domain/conversation_style.dart';
+import 'conversation_role_style_section.dart';
 
 /// Global role-name constraint, shared with the editor and repositories.
 const int conversationRoleNameMaxLength = 40;
@@ -25,6 +26,7 @@ class ConversationRoleQuickCreateRequest {
     required this.brief,
     required this.customIdentity,
     required this.customStyle,
+    required this.styleFields,
   });
 
   final String templateId;
@@ -33,6 +35,7 @@ class ConversationRoleQuickCreateRequest {
   final String brief;
   final String customIdentity;
   final String customStyle;
+  final DirectorFields styleFields;
 }
 
 /// Two-stage creation flow: choose an identity, then choose how the role talks.
@@ -50,18 +53,17 @@ class _ConversationRoleTemplateSheetState
   String? _identityId;
   String? _styleId;
   bool _showStyleStep = false;
+  DirectorFields _styleFields = const DirectorFields(identity: '');
 
   final TextEditingController _name = TextEditingController();
   final TextEditingController _brief = TextEditingController();
   final TextEditingController _customIdentity = TextEditingController();
-  final TextEditingController _customStyle = TextEditingController();
 
   @override
   void dispose() {
     _name.dispose();
     _brief.dispose();
     _customIdentity.dispose();
-    _customStyle.dispose();
     super.dispose();
   }
 
@@ -94,19 +96,11 @@ class _ConversationRoleTemplateSheetState
   bool get _briefIsValid =>
       _brief.text.runes.length <= conversationRoleCreationTextMaxLength;
 
-  bool get _customStyleIsValid {
-    if (!_isCustomStyle) {
-      return true;
-    }
-    return _hasTextWithinLimit(_customStyle);
-  }
-
   bool get _canContinue =>
       _identityIsValid &&
       _styleId != null &&
       _nameIsValid &&
-      (_isCustomIdentity || _briefIsValid) &&
-      _customStyleIsValid;
+      (_isCustomIdentity || _briefIsValid);
 
   void _selectIdentity(String identityId) {
     final identity = conversationRoleTemplateById(identityId);
@@ -117,7 +111,15 @@ class _ConversationRoleTemplateSheetState
   }
 
   void _selectStyle(String styleId) {
-    setState(() => _styleId = styleId);
+    final style = conversationStyleTemplateById(styleId);
+    setState(() {
+      _styleId = styleId;
+      _styleFields = DirectorFields(
+        identity: '',
+        stylePresetId: styleId,
+        expressionStyle: style?.prompt ?? '',
+      );
+    });
   }
 
   void _next() {
@@ -144,7 +146,8 @@ class _ConversationRoleTemplateSheetState
         name: _name.text.trim(),
         brief: _isCustomIdentity ? '' : _brief.text.trim(),
         customIdentity: _isCustomIdentity ? _customIdentity.text.trim() : '',
-        customStyle: _isCustomStyle ? _customStyle.text.trim() : '',
+        customStyle: _isCustomStyle ? _styleFields.expressionStyle.trim() : '',
+        styleFields: _styleFields,
       ),
     );
   }
@@ -242,10 +245,6 @@ class _ConversationRoleTemplateSheetState
         _name.text.trim().runes.length > conversationRoleNameMaxLength;
     final briefTooLong =
         _brief.text.runes.length > conversationRoleCreationTextMaxLength;
-    final customIdentityLength = _customIdentity.text.runes.length;
-    final customStyleLength = _customStyle.text.runes.length;
-    final customStyleTooLong =
-        customStyleLength > conversationRoleCreationTextMaxLength;
 
     return [
       Row(
@@ -333,42 +332,12 @@ class _ConversationRoleTemplateSheetState
           ),
         ),
       ],
-      if (_isCustomIdentity) ...[
+      if (_styleId != null) ...[
         const SizedBox(height: AppSpacing.md),
-        TextField(
-          key: const Key('role-template-custom-identity'),
-          controller: _customIdentity,
-          minLines: 2,
-          maxLines: 4,
-          maxLength: conversationRoleCreationTextMaxLength,
-          maxLengthEnforcement: MaxLengthEnforcement.none,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            labelText: '自定义身份',
-            alignLabelWithHint: true,
-            errorText:
-                customIdentityLength > conversationRoleCreationTextMaxLength
-                ? '自定义身份不能超过 300 个字'
-                : null,
-          ),
-        ),
-      ],
-      if (_isCustomStyle) ...[
-        const SizedBox(height: AppSpacing.md),
-        TextField(
-          key: const Key('role-template-custom-style'),
-          controller: _customStyle,
-          minLines: 2,
-          maxLines: 4,
-          maxLength: conversationRoleCreationTextMaxLength,
-          maxLengthEnforcement: MaxLengthEnforcement.none,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(
-            labelText: '自定义风格',
-            hintText: '例如：偶尔冷幽默，但先认真接住我的话',
-            alignLabelWithHint: true,
-            errorText: customStyleTooLong ? '自定义风格不能超过 300 个字' : null,
-          ),
+        ConversationRoleStyleSection(
+          fields: _styleFields,
+          showPresetSelector: false,
+          onChanged: (fields) => setState(() => _styleFields = fields),
         ),
       ],
       const SizedBox(height: AppSpacing.md),

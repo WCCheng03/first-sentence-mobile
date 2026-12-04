@@ -154,18 +154,26 @@ void main() {
       }
     });
 
-    test('rejects empty, whitespace-only, or overlong custom style', () {
-      for (final customStyle in ['', '   ', List.filled(301, '风').join()]) {
+    test('allows blank custom style but rejects an overlong one', () {
+      for (final customStyle in ['', '   ']) {
         expect(
           composer.validateCreationInput(
             templateId: 'peer_roommate',
             styleId: customStyleTemplateId,
             customStyle: customStyle,
           ),
-          isNotNull,
-          reason: 'custom style should be invalid: ${customStyle.runes.length}',
+          isNull,
+          reason: 'advanced custom fields may all use defaults',
         );
       }
+      expect(
+        composer.validateCreationInput(
+          templateId: 'peer_roommate',
+          styleId: customStyleTemplateId,
+          customStyle: List.filled(301, '风').join(),
+        ),
+        isNotNull,
+      );
     });
 
     test('rejects an identity brief longer than 300 runes', () {
@@ -196,7 +204,7 @@ void main() {
       );
     });
 
-    test('compose rejects unknown ids and invalid custom input', () {
+    test('compose rejects unknown ids and accepts empty custom style', () {
       expect(
         () => composer.compose(
           templateId: 'missing_identity',
@@ -213,15 +221,14 @@ void main() {
         ),
         throwsArgumentError,
       );
-      expect(
-        () => composer.compose(
-          templateId: 'peer_roommate',
-          styleId: customStyleTemplateId,
-          name: 'Mia',
-          customStyle: '   ',
-        ),
-        throwsArgumentError,
+      final result = composer.compose(
+        templateId: 'peer_roommate',
+        styleId: customStyleTemplateId,
+        name: 'Mia',
+        customStyle: '   ',
       );
+      expect(result.directorFields.expressionStyle, isEmpty);
+      expect(result.directorFields.responseLength, RoleResponseLength.balanced);
     });
   });
 

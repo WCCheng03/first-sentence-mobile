@@ -163,6 +163,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             brief: _queryValue(state, 'brief'),
             customIdentity: _queryValue(state, 'customIdentity'),
             customStyle: _queryValue(state, 'customStyle'),
+            styleFieldsJson: _queryValue(state, 'styleFields'),
             startInAudition: _queryValue(state, 'tab') == 'audition',
           );
         },

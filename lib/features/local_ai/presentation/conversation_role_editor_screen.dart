@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,11 +15,11 @@ import '../domain/space_id.dart';
 import 'llm_provider_settings_screen.dart';
 import 'widgets/conversation_role_audition_view.dart';
 import 'widgets/conversation_role_director_section.dart';
-import 'widgets/conversation_role_voice_section.dart';
+import 'widgets/conversation_role_style_section.dart';
 import 'widgets/conversation_role_template_sheet.dart';
 
 /// Editor for one conversation role. Two tabs: 编辑 (quick setup when creating,
-/// then basic info / voice / director / compiled prompt) and 试演. The route may
+/// then basic info / text-role style / compiled prompt) and 试演. The route may
 /// pass roleId (edit existing), or templateId+name+brief (quick-create draft);
 /// tab=audition lands on the audition tab.
 class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
@@ -31,6 +33,7 @@ class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
     this.brief,
     this.customIdentity,
     this.customStyle,
+    this.styleFieldsJson,
     this.startInAudition = false,
   });
 
@@ -42,6 +45,7 @@ class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
   final String? brief;
   final String? customIdentity;
   final String? customStyle;
+  final String? styleFieldsJson;
   final bool startInAudition;
 
   @override
@@ -58,6 +62,7 @@ class _ConversationRoleEditorScreenState
   late final TextEditingController _quickBrief = TextEditingController();
   late final TextEditingController _promptController = TextEditingController();
   final FocusNode _promptFocus = FocusNode();
+  DirectorFields? _initialStyleFields;
 
   bool _draftCreated = false;
   bool _dirty = false;
@@ -68,6 +73,7 @@ class _ConversationRoleEditorScreenState
     super.initState();
     _space = widget.space ?? ref.read(spaceIdProvider);
     final quickCreate = _canStartQuickCreate;
+    _initialStyleFields = _decodeStyleFields(widget.styleFieldsJson);
     _tabController = TabController(
       length: 2,
       vsync: this,
@@ -93,6 +99,21 @@ class _ConversationRoleEditorScreenState
         _startCreate();
       }
     });
+  }
+
+  DirectorFields? _decodeStyleFields(String? value) {
+    if (value == null || value.trim().isEmpty) {
+      return null;
+    }
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is Map<String, dynamic>) {
+        return DirectorFields.fromJson(decoded);
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
   }
 
   ConversationRoleTemplate? get _template =>
@@ -127,9 +148,6 @@ class _ConversationRoleEditorScreenState
     final styleId = _effectiveStyleId;
     if (styleId == customStyleTemplateId) {
       final customStyle = widget.customStyle?.trim() ?? '';
-      if (customStyle.isEmpty) {
-        return '自定义风格不能为空';
-      }
       if (customStyle.runes.length > conversationRoleCreationTextMaxLength) {
         return '自定义风格不能超过 300 个字符';
       }
@@ -208,6 +226,7 @@ class _ConversationRoleEditorScreenState
         customStyle: _effectiveStyleId == customStyleTemplateId
             ? widget.customStyle?.trim() ?? ''
             : '',
+        styleFields: _initialStyleFields,
       );
       if (!mounted) {
         return;
@@ -465,48 +484,6 @@ class _ConversationRoleEditorScreenState
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        ConversationRoleVoiceSection(
-          key: ValueKey(
-            'voice-${draft.roleId ?? 'draft'}-${draft.sourceKind.name}',
-          ),
-          draft: draft,
-          previewing: state.previewing,
-          previewSucceeded: state.previewSucceeded,
-          previewError: state.previewError,
-          onSourceChanged: (kind) {
-            _controller.setVoiceSource(kind);
-            setState(() => _dirty = true);
-          },
-          onDesignPromptChanged: (value) {
-            _controller.setDesignPrompt(value);
-            setState(() => _dirty = true);
-          },
-          onPresetVoiceIdChanged: (value) {
-            _controller.setPresetVoiceId(value);
-            setState(() => _dirty = true);
-          },
-          onStyleChanged: (style) {
-            _controller.setStyle(style);
-            setState(() => _dirty = true);
-          },
-          onCloneSample:
-              ({required bytes, required mimeType, required fileName}) {
-                _controller.setCloneSample(
-                  bytes: bytes,
-                  mimeType: mimeType,
-                  fileName: fileName,
-                );
-                setState(() => _dirty = true);
-              },
-          onClearClone: () {
-            _controller.clearCloneSample();
-            setState(() => _dirty = true);
-          },
-          onPreview: _controller.previewVoice,
-          showSettingsAction: state.previewNeedsSettings,
-          onOpenSettings: _openSettings,
-        ),
-        const SizedBox(height: AppSpacing.md),
         ConversationRoleDirectorSection(
           fields: draft.directorFields,
           isPromptStale: draft.isDirectorPromptStale,
@@ -516,6 +493,14 @@ class _ConversationRoleEditorScreenState
           },
           onRegenerate: () {
             _controller.regenerateDirectorPrompt();
+            setState(() => _dirty = true);
+          },
+        ),
+        const SizedBox(height: AppSpacing.md),
+        ConversationRoleStyleSection(
+          fields: draft.directorFields,
+          onChanged: (fields) {
+            _controller.setDirectorFields(fields);
             setState(() => _dirty = true);
           },
         ),

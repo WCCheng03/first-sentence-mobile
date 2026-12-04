@@ -12,9 +12,8 @@ import 'package:first_sentence_mobile/features/local_ai/application/conversation
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
-import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_library_screen.dart';
 
@@ -36,7 +35,7 @@ void main() {
   late ConversationRoleRepository roles;
   late ConversationRole starterRole;
   late ConversationRole presetRole;
-  late ConversationRole cloneRole;
+  late ConversationRole thirdRole;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('role-library-screen-');
@@ -103,6 +102,7 @@ void main() {
                   ';brief=${query['brief'] ?? ''}'
                   ';customIdentity=${query['customIdentity'] ?? ''}'
                   ';customStyle=${query['customStyle'] ?? ''}'
+                  ';styleFields=${query['styleFields'] ?? ''}'
                   ';roleId=${query['roleId'] ?? ''}',
                 ),
               ),
@@ -115,26 +115,21 @@ void main() {
 
   ConversationRoleDraft draft(
     String name, {
-    VoiceSourceKind sourceKind = VoiceSourceKind.design,
-    String? presetVoiceId,
-    String? sampleAssetId,
+    String stylePresetId = relaxedCasualStyleId,
   }) {
     return ConversationRoleDraft(
       name: name,
       tagline: '温柔、慢一点，先接住你的意思',
       templateId: 'patient_tutor',
       directorPrompt: '【角色】\n$name\n你是一位耐心的语言练习伙伴。',
-      directorFields: const DirectorFields(
+      directorFields: DirectorFields(
         identity: '耐心的语言练习伙伴',
+        stylePresetId: stylePresetId,
+        expressionStyle: '先接住对方，再给一个短提示',
         speechHabits: '先回应，再给一个短提示',
         performance: '语速自然，停顿放松',
         languagePractice: '用目标语言交流',
       ),
-      sourceKind: sourceKind,
-      presetVoiceId: presetVoiceId,
-      designPrompt: sourceKind == VoiceSourceKind.design ? '清晰自然的测试音色' : null,
-      sampleAssetId: sampleAssetId,
-      style: const VoiceStyle(),
     );
   }
 
@@ -142,36 +137,11 @@ void main() {
     starterRole = await roles.ensureAtLeastOneRole(SpaceId.guest());
     presetRole = await roles.createRole(
       SpaceId.guest(),
-      draft(
-        '面试陪练',
-        sourceKind: VoiceSourceKind.presetCopy,
-        presetVoiceId: 'Mia',
-      ),
+      draft('面试陪练', stylePresetId: 'pressure_strict'),
     );
-    // Insert the clone asset row directly: the screen test never reads the
-    // sample, and real file IO does not complete inside a widget test's
-    // FakeAsync zone.
-    await (db
-        .into(db.voiceAssets)
-        .insert(
-          app_db.VoiceAssetsCompanion.insert(
-            id: 'asset.clone.test',
-            spaceId: SpaceId.guest().value,
-            kind: 'clone',
-            relativePath: 'spaces/guest/voices/asset.clone.test.wav',
-            mimeType: 'audio/wav',
-            sha256: 'test-sha256',
-            byteSize: 16,
-            createdAt: DateTime.utc(2026, 10, 26, 12),
-          ),
-        ));
-    cloneRole = await roles.createRole(
+    thirdRole = await roles.createRole(
       SpaceId.guest(),
-      draft(
-        '口语搭子',
-        sourceKind: VoiceSourceKind.clone,
-        sampleAssetId: 'asset.clone.test',
-      ),
+      draft('口语搭子', stylePresetId: 'humorous_banter'),
     );
   }
 
@@ -227,21 +197,26 @@ void main() {
     await tester.pumpAndSettle();
 
     final starterCard = tester.getRect(cardOf(starterRole));
-    final cloneCard = tester.getRect(cardOf(cloneRole));
+    final thirdCard = tester.getRect(cardOf(thirdRole));
     final presetCard = tester.getRect(cardOf(presetRole));
-    expect(cloneCard.top, lessThan(presetCard.top));
+    expect(thirdCard.top, lessThan(presetCard.top));
     expect(presetCard.top, lessThan(starterCard.top));
 
-    // The starter role and the seeded preset-copy role both use 预置.
-    expect(find.text('预置'), findsNWidgets(2));
-    expect(find.text('克隆'), findsOneWidget);
+    expect(find.text('文本角色 · 轻松平常'), findsOneWidget);
+    expect(find.text('文本角色 · 压力严厉'), findsOneWidget);
+    expect(find.text('文本角色 · 幽默打趣'), findsOneWidget);
+    expect(find.text('预置'), findsNothing);
+    expect(find.text('克隆'), findsNothing);
+    expect(find.text('文字设计'), findsNothing);
     expect(find.text('编辑'), findsNWidgets(3));
     expect(find.text('试演'), findsNWidgets(3));
+    expect(find.byIcon(Icons.volume_up_outlined), findsNothing);
+    expect(find.byIcon(Icons.chat_bubble_outline), findsNWidgets(3));
     expect(find.text('删除'), findsNothing);
     expect(find.text('默认角色'), findsNothing);
     expect(find.text('设为默认'), findsNothing);
     expect(find.byKey(Key('role-more-${starterRole.id}')), findsOneWidget);
-    expect(find.byKey(Key('role-more-${cloneRole.id}')), findsOneWidget);
+    expect(find.byKey(Key('role-more-${thirdRole.id}')), findsOneWidget);
     expect(find.byKey(Key('role-more-${presetRole.id}')), findsOneWidget);
   });
 
@@ -269,9 +244,9 @@ void main() {
     await tester.pumpWidget(app());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(Key('role-more-${cloneRole.id}')));
+    await tester.tap(find.byKey(Key('role-more-${thirdRole.id}')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(Key('role-delete-${cloneRole.id}')));
+    await tester.tap(find.byKey(Key('role-delete-${thirdRole.id}')));
     await tester.pumpAndSettle();
 
     expect(find.text('删除角色？'), findsOneWidget);
@@ -286,8 +261,8 @@ void main() {
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
 
-    expect(cardOf(cloneRole), findsNothing);
-    expect(await roles.getRole(SpaceId.guest(), cloneRole.id), isNull);
+    expect(cardOf(thirdRole), findsNothing);
+    expect(await roles.getRole(SpaceId.guest(), thirdRole.id), isNull);
   });
 
   testWidgets('delete confirmation does not describe a replacement default', (
@@ -385,7 +360,17 @@ void main() {
     expect(
       find.text(
         'tab=audition;templateId=peer_roommate;styleId=humorous_banter;'
-        'name=Mia;brief=在伦敦读设计;customIdentity=;customStyle=;roleId=',
+        'name=Mia;brief=在伦敦读设计;customIdentity=;customStyle=;'
+        'styleFields={"identity":"","stylePresetId":"humorous_banter",'
+        '"expressionStyle":"用轻松玩笑和轻微打趣接住用户的话；'
+        '每次回复最多一个笑点。可以调侃观点、情境或表达方式，'
+        '但不嘲笑错误、口音、身份、外貌和隐私。纠错时先用一句玩笑复述，'
+        '再给出自然说法。","relationship":"","personality":"","tone":"",'
+        '"responseLength":"balanced","initiative":"balanced",'
+        '"followUp":"rare","humor":"none","correction":"balanced",'
+        '"correctionNote":"","boundaries":"","speechHabits":"",'
+        '"performance":"","languagePractice":"","conversationStyle":"",'
+        '"userBrief":""};roleId=',
       ),
       findsOneWidget,
     );
@@ -430,6 +415,36 @@ void main() {
     },
   );
 
+  testWidgets('custom identity is entered once on the identity step', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(app(router: routerWithScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建对话角色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('role-template-custom-identity')),
+      findsOneWidget,
+    );
+    await tester.enterText(
+      find.byKey(const Key('role-template-custom-identity')),
+      '独立书店老板',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('role-template-next')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('role-template-custom-identity')),
+      findsNothing,
+    );
+  });
+
   testWidgets('custom identity and style reach the editor route decoded', (
     tester,
   ) async {
@@ -456,7 +471,7 @@ void main() {
     await tester.tap(find.byKey(const Key('role-style-custom_style')));
     await tester.pumpAndSettle();
     await tester.enterText(
-      find.byKey(const Key('role-template-custom-style')),
+      find.byKey(const Key('role-expression-style')),
       customStyle,
     );
     await tester.enterText(find.byKey(const Key('role-template-name')), 'Mia');
@@ -471,9 +486,11 @@ void main() {
     expect(destination, contains('name=Mia;'));
     expect(destination, contains('customIdentity=$customIdentity;'));
     expect(destination, contains('customStyle=$customStyle;'));
+    expect(destination, contains('styleFields='));
+    expect(destination, contains('"expressionStyle":"$customStyle"'));
   });
 
-  testWidgets('custom identity and style reject blank and overlong values', (
+  testWidgets('custom identity rejects blank and overlong values', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -503,38 +520,61 @@ void main() {
           .onPressed,
       isNull,
     );
-
-    await tester.enterText(
-      find.byKey(const Key('role-template-custom-identity')),
-      '书店老板',
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-template-next')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-style-custom_style')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('role-template-name')), 'Mia');
-    await tester.pumpAndSettle();
-
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '继续'))
-          .onPressed,
-      isNull,
-    );
-
-    await tester.enterText(
-      find.byKey(const Key('role-template-custom-style')),
-      '风' * 301,
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '继续'))
-          .onPressed,
-      isNull,
-    );
   });
+
+  testWidgets(
+    'custom style starts from advanced defaults without free-form text',
+    (tester) async {
+      useTallSurface(tester);
+
+      await tester.pumpWidget(app(router: routerWithScreen()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新建对话角色'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('role-template-custom-identity')),
+        '独立书店老板',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-template-next')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-style-custom_style')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('role-template-name')),
+        'Mia',
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('role-template-custom-style')), findsNothing);
+      expect(find.byKey(const Key('role-expression-style')), findsOneWidget);
+      expect(find.byKey(const Key('role-response-length')), findsOneWidget);
+      expect(find.byKey(const Key('role-boundaries')), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, '继续'))
+            .onPressed,
+        isNotNull,
+      );
+
+      await tester.enterText(
+        find.byKey(const Key('role-relationship')),
+        '认识多年的朋友',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '继续'));
+      await tester.pumpAndSettle();
+
+      final destination = editorDestinationText(tester);
+      expect(destination, contains('tab=audition;'));
+      expect(destination, contains('templateId=custom_identity;'));
+      expect(destination, contains('styleId=custom_style;'));
+      expect(destination, contains('styleFields='));
+      expect(destination, contains('认识多年的朋友'));
+    },
+  );
 
   testWidgets('overlong built-in identity brief disables continue', (
     tester,
@@ -684,7 +724,6 @@ void main() {
                 (ref) => ConversationRoleLibraryController(
                   space: SpaceId.guest(),
                   roles: failingRoles,
-                  assets: VoiceAssetRepository(db, files),
                 ),
               ),
         ],

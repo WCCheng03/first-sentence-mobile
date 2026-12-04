@@ -4,8 +4,10 @@ import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
 import '../../domain/conversation_role.dart';
 
-/// The 导演设定 card: five guided fields plus a manual rebuild button. Editing
-/// the fields never overwrites the compiled prompt until the user asks for it.
+/// Identity plus the controlled prompt rebuild action.
+///
+/// Structured style fields live in [ConversationRoleStyleSection]. Editing
+/// either section leaves the full prompt untouched until the user regenerates.
 class ConversationRoleDirectorSection extends StatelessWidget {
   const ConversationRoleDirectorSection({
     super.key,
@@ -20,14 +22,6 @@ class ConversationRoleDirectorSection extends StatelessWidget {
   final ValueChanged<DirectorFields> onFieldsChanged;
   final VoidCallback onRegenerate;
 
-  static const List<(String, String, String)> _fieldSpecs = [
-    ('director-identity', '身份设定', 'identity'),
-    ('director-conversation-style', '对话风格', 'conversationStyle'),
-    ('director-speech-habits', '说话习惯', 'speechHabits'),
-    ('director-performance', '表演方式', 'performance'),
-    ('director-language-practice', '语言练习', 'languagePractice'),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
@@ -35,19 +29,47 @@ class ConversationRoleDirectorSection extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('导演设定', style: AppType.headline.copyWith(color: tokens.ink)),
+          Text('身份与提示词', style: AppType.headline.copyWith(color: tokens.ink)),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            '按提示改写每一段，角色会照此表演。',
+            '身份决定 TA 是谁；表达方式、互动节奏和边界在下方设置。',
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.md),
-          for (var index = 0; index < _fieldSpecs.length; index++)
-            _GuidedField(
-              spec: _fieldSpecs[index],
-              fields: fields,
-              onFieldsChanged: onFieldsChanged,
+          TextFormField(
+            key: const Key('role-identity'),
+            initialValue: fields.identity,
+            minLines: 2,
+            maxLines: 4,
+            maxLength: 300,
+            decoration: const InputDecoration(
+              labelText: '角色身份',
+              alignLabelWithHint: true,
+              hintText: '例如：和用户合租的同龄朋友',
             ),
+            onChanged: (text) => onFieldsChanged(
+              DirectorFields(
+                identity: text,
+                stylePresetId: fields.stylePresetId,
+                expressionStyle: fields.expressionStyle,
+                relationship: fields.relationship,
+                personality: fields.personality,
+                tone: fields.tone,
+                responseLength: fields.responseLength,
+                initiative: fields.initiative,
+                followUp: fields.followUp,
+                humor: fields.humor,
+                correction: fields.correction,
+                correctionNote: fields.correctionNote,
+                boundaries: fields.boundaries,
+                speechHabits: fields.speechHabits,
+                performance: fields.performance,
+                languagePractice: fields.languagePractice,
+                conversationStyle: fields.conversationStyle,
+                userBrief: fields.userBrief,
+              ),
+            ),
+          ),
           if (isPromptStale)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
@@ -64,59 +86,6 @@ class ConversationRoleDirectorSection extends StatelessWidget {
             label: const Text('根据上方重新生成'),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// One guided director field; [DirectorFields] has no copyWith, so the parent
-/// rebuilds the whole struct from the spec key.
-class _GuidedField extends StatelessWidget {
-  const _GuidedField({
-    required this.spec,
-    required this.fields,
-    required this.onFieldsChanged,
-  });
-
-  final (String, String, String) spec;
-  final DirectorFields fields;
-  final ValueChanged<DirectorFields> onFieldsChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final (key, label, property) = spec;
-    final value = switch (property) {
-      'identity' => fields.identity,
-      'conversationStyle' => fields.conversationStyle,
-      'speechHabits' => fields.speechHabits,
-      'performance' => fields.performance,
-      _ => fields.languagePractice,
-    };
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: TextFormField(
-        key: Key(key),
-        initialValue: value,
-        maxLength: 300,
-        minLines: 2,
-        maxLines: 4,
-        decoration: InputDecoration(labelText: label),
-        onChanged: (text) => onFieldsChanged(
-          DirectorFields(
-            identity: property == 'identity' ? text : fields.identity,
-            conversationStyle: property == 'conversationStyle'
-                ? text
-                : fields.conversationStyle,
-            speechHabits: property == 'speechHabits'
-                ? text
-                : fields.speechHabits,
-            performance: property == 'performance' ? text : fields.performance,
-            languagePractice: property == 'languagePractice'
-                ? text
-                : fields.languagePractice,
-            userBrief: fields.userBrief,
-          ),
-        ),
       ),
     );
   }

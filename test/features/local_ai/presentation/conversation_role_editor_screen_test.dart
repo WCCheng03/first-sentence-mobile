@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -8,9 +7,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
-import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
-import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
-import 'package:first_sentence_mobile/core/io/transfer_file_limits.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_audition_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/conversation_role_editor_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
@@ -22,7 +18,6 @@ import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
-import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/conversation_role_audition_view.dart';
 
@@ -64,6 +59,7 @@ void main() {
     String? brief,
     String? customIdentity,
     String? customStyle,
+    String? styleFieldsJson,
     bool audition = false,
     String? roleId,
     List<Override> extraOverrides = const [],
@@ -81,6 +77,7 @@ void main() {
           brief: brief,
           customIdentity: customIdentity,
           customStyle: customStyle,
+          styleFieldsJson: styleFieldsJson,
           startInAudition: audition,
         ),
       ),
@@ -116,6 +113,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> openEditTab(WidgetTester tester) async {
+    await tester.tap(find.text('编辑'));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('template quick setup composes a draft and saves the role', (
     tester,
   ) async {
@@ -130,8 +132,8 @@ void main() {
 
     await generateDraft(tester);
 
-    expect(find.text('声音'), findsOneWidget);
-    expect(find.text('导演设定'), findsOneWidget);
+    expect(find.text('风格设定'), findsOneWidget);
+    expect(find.text('身份与提示词'), findsOneWidget);
     expect(find.text('完整提示词'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
@@ -301,12 +303,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('试演'), findsOneWidget);
-    await tester.tap(find.text('编辑'));
-    await tester.pumpAndSettle();
-    expect(find.text('对话风格'), findsOneWidget);
+    await openEditTab(tester);
+    expect(find.byKey(const Key('role-style-preset')), findsOneWidget);
   });
 
-  testWidgets('custom identity and style populate prompt and director fields', (
+  testWidgets('custom identity and style populate prompt and style fields', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -325,8 +326,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('试演'), findsOneWidget);
-    await tester.tap(find.text('编辑'));
-    await tester.pumpAndSettle();
+    await openEditTab(tester);
 
     final prompt = tester
         .widget<TextField>(find.byKey(const Key('director-prompt')))
@@ -345,10 +345,141 @@ void main() {
     expect(state.draft.directorFields.expressionStyle, customStyle);
     expect(
       tester
-          .widget<TextFormField>(find.byKey(const Key('director-identity')))
+          .widget<TextFormField>(find.byKey(const Key('role-expression-style')))
+          .controller!
+          .text,
+      customStyle,
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('role-identity')))
           .initialValue,
       customIdentity,
     );
+  });
+
+  testWidgets('custom role exposes reusable style controls without voice UI', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: customIdentityTemplateId,
+        styleId: customStyleTemplateId,
+        name: 'Mia',
+        customIdentity: '独立书店老板',
+        customStyle: '先接住对方，再给一个具体表达',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openEditTab(tester);
+
+    for (final key in const [
+      'role-style-preset',
+      'role-expression-style',
+      'role-relationship',
+      'role-personality',
+      'role-tone',
+      'role-response-length',
+      'role-initiative',
+      'role-follow-up',
+      'role-humor',
+      'role-correction',
+      'role-boundaries',
+    ]) {
+      expect(find.byKey(Key(key)), findsOneWidget, reason: key);
+    }
+    expect(find.text('声音克隆'), findsNothing);
+    expect(find.text('音色描述'), findsNothing);
+    expect(find.text('预设音色'), findsNothing);
+  });
+
+  testWidgets('preset style opens the same editable structured controls', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'peer_roommate',
+        styleId: 'humorous_banter',
+        name: 'Mia',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openEditTab(tester);
+
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('role-style-preset')),
+          )
+          .initialValue,
+      'humorous_banter',
+    );
+    await tester.enterText(
+      find.byKey(const Key('role-relationship')),
+      '一起住了三年的朋友',
+    );
+    await tester.enterText(find.byKey(const Key('role-boundaries')), '不拿隐私开玩笑');
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConversationRoleEditorScreen)),
+    );
+    final fields = container
+        .read(conversationRoleEditorControllerProvider(SpaceId.guest()))
+        .draft
+        .directorFields;
+    expect(fields.stylePresetId, 'humorous_banter');
+    expect(fields.relationship, '一起住了三年的朋友');
+    expect(fields.boundaries, '不拿隐私开玩笑');
+  });
+
+  testWidgets('structured custom style seeds the draft and full prompt', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: customIdentityTemplateId,
+        styleId: customStyleTemplateId,
+        name: 'Mia',
+        customIdentity: '独立书店老板',
+        styleFieldsJson:
+            '{"stylePresetId":"custom_style","expressionStyle":"句子短一些",'
+            '"relationship":"认识多年的朋友","personality":"耐心直接",'
+            '"tone":"自然轻松","responseLength":"detailed",'
+            '"initiative":"leading","followUp":"frequent","humor":"light",'
+            '"correction":"gentle","correctionNote":"只提醒一次",'
+            '"boundaries":"不聊隐私"}',
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openEditTab(tester);
+
+    final prompt = tester
+        .widget<TextField>(find.byKey(const Key('director-prompt')))
+        .controller!
+        .text;
+    expect(prompt, contains('认识多年的朋友'));
+    expect(prompt, contains('【回复长度】\n充分'));
+    expect(prompt, contains('不聊隐私'));
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConversationRoleEditorScreen)),
+    );
+    final fields = container
+        .read(conversationRoleEditorControllerProvider(SpaceId.guest()))
+        .draft
+        .directorFields;
+    expect(fields.stylePresetId, customStyleTemplateId);
+    expect(fields.expressionStyle, '句子短一些');
+    expect(fields.relationship, '认识多年的朋友');
+    expect(fields.responseLength, RoleResponseLength.detailed);
+    expect(fields.boundaries, '不聊隐私');
   });
 
   testWidgets('tab=audition opens the audition tab and edit stays reachable', (
@@ -378,7 +509,7 @@ void main() {
 
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    expect(find.text('声音'), findsOneWidget);
+    expect(find.text('风格设定'), findsOneWidget);
     expect(
       tester
           .widget<TextFormField>(find.byKey(const Key('role-name')))
@@ -459,7 +590,7 @@ void main() {
     expect(find.text('正在播放'), findsNothing);
   });
 
-  testWidgets('guided director edits keep manual prompt until regenerate', (
+  testWidgets('structured style edits keep manual prompt until regenerate', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -475,11 +606,11 @@ void main() {
     expect(before, contains('【角色】'));
 
     await tester.enterText(
-      find.byKey(const Key('director-identity')),
-      '你是用户的专属配音导演。',
+      find.byKey(const Key('role-relationship')),
+      '你是用户认识多年的朋友。',
     );
     await tester.enterText(
-      find.byKey(const Key('director-conversation-style')),
+      find.byKey(const Key('role-expression-style')),
       '像朋友一样直接，偶尔冷幽默。',
     );
     await tester.pumpAndSettle();
@@ -496,71 +627,10 @@ void main() {
     final afterRegenerate = tester.widget<TextField>(
       find.byKey(const Key('director-prompt')),
     );
-    expect(afterRegenerate.controller!.text, contains('专属配音导演'));
+    expect(afterRegenerate.controller!.text, contains('认识多年的朋友'));
     expect(afterRegenerate.controller!.text, contains('【回复长度】'));
     expect(afterRegenerate.controller!.text, contains('像朋友一样直接，偶尔冷幽默。'));
     expect(find.text('导演字段已修改，可重新生成完整提示词'), findsNothing);
-  });
-
-  testWidgets('voice section supports preset, design and clone sources', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-
-    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
-    await tester.pumpAndSettle();
-    await generateDraft(tester);
-
-    // Quick-created roles seed a text-designed voice.
-    expect(find.text('文字设计'), findsNWidgets(2));
-    expect(find.text('音色描述'), findsOneWidget);
-
-    await tester.tap(find.text('预设音色'));
-    await tester.pumpAndSettle();
-    expect(find.text('系统预设'), findsOneWidget);
-    expect(find.text('文字设计'), findsOneWidget);
-
-    await tester.tap(find.text('声音克隆'));
-    await tester.pumpAndSettle();
-    expect(find.text('选择文件'), findsOneWidget);
-  });
-
-  testWidgets('oversized clone samples are reported without crashing', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-
-    await tester.pumpWidget(
-      editorApp(
-        templateId: 'peer_roommate',
-        extraOverrides: [
-          deviceFileGatewayProvider.overrideWithValue(_OversizedAudioGateway()),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    await generateDraft(tester);
-    await tester.tap(find.text('声音克隆'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('选择文件'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('克隆音频过大，请换一个更小的样本'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('existing text role opens with transient voice defaults', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-    final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
-
-    await tester.pumpWidget(editorApp(roleId: role.id));
-    await tester.pumpAndSettle();
-
-    expect(tester.takeException(), isNull);
-    expect(find.text('音色描述'), findsOneWidget);
   });
 
   testWidgets('unsaved back shows a confirmation dialog', (tester) async {
@@ -633,42 +703,6 @@ void main() {
 
     expect(find.text('保存失败，请稍后重试'), findsOneWidget);
     expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
-  });
-
-  testWidgets('missing MiMo key preview offers a settings entry', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-    final tts = FakeGatewayTtsSynthesizer(const [
-      TtsException(TtsFailureKind.notConfigured, message: '请先配置 MiMo API Key'),
-    ]);
-    final controller = ConversationRoleEditorController(
-      space: SpaceId.guest(),
-      repository: roles,
-      assets: assets,
-      auditionService: ConversationRoleAuditionService(
-        llm: RecordingLlmClient(''),
-      ),
-      tts: tts,
-      audioOutput: RecordingAudioOutput(),
-    );
-    final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
-
-    await tester.pumpWidget(
-      editorApp(
-        roleId: role.id,
-        extraOverrides: [
-          conversationRoleEditorControllerProvider(SpaceId.guest())
-              .overrideWith((ref) => controller),
-        ],
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('生成试听'));
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('MiMo API Key'), findsOneWidget);
-    expect(find.byKey(const Key('preview-open-settings')), findsOneWidget);
   });
 
   testWidgets('missing text model audition offers a settings entry', (
@@ -785,24 +819,4 @@ role_repo.ConversationRoleDraft _savedDraft(String name) {
       languagePractice: '用目标语言聊天',
     ),
   );
-}
-
-final class _OversizedAudioGateway implements DeviceFileGateway {
-  @override
-  Future<PickedDeviceFile?> pickAudioFile() {
-    throw const TransferFileTooLargeException(
-      fileName: 'large.wav',
-      byteLength: 9 * 1024 * 1024,
-      maxBytes: 8 * 1024 * 1024,
-    );
-  }
-
-  @override
-  Future<PickedDeviceFile?> pickJsonFile() async => null;
-
-  @override
-  Future<void> shareFile({
-    required String fileName,
-    required Uint8List bytes,
-  }) async {}
 }

@@ -164,9 +164,6 @@ class RolePromptComposer {
       return '对话风格模板不存在';
     }
     if (isCustomStyle) {
-      if (customStyle.trim().isEmpty) {
-        return '自定义风格不能为空';
-      }
       if (customStyle.runes.length > _maxCreationTextRunes) {
         return '自定义风格不能超过 300 个字符';
       }

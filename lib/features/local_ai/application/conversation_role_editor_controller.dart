@@ -238,6 +238,7 @@ class ConversationRoleEditorController
     String brief = '',
     String customIdentity = '',
     String customStyle = '',
+    DirectorFields? styleFields,
   }) async {
     final composed = _composer.compose(
       templateId: templateId,
@@ -246,6 +247,11 @@ class ConversationRoleEditorController
       brief: brief,
       customIdentity: customIdentity,
       customStyle: customStyle,
+    );
+    final fields = _mergeInitialStyleFields(
+      composed: composed.directorFields,
+      initial: styleFields,
+      styleId: styleId,
     );
     _resetPlaybackState();
     state = ConversationRoleEditorState(
@@ -256,11 +262,46 @@ class ConversationRoleEditorController
         voiceDesignPrompt:
             conversationRoleTemplateById(templateId)?.voiceSeed ??
             neutralCustomVoiceSeed,
-        directorPrompt: composed.directorPrompt,
-        directorFields: composed.directorFields,
+        directorPrompt: _composer.buildDirectorPrompt(
+          name: name?.trim() ?? '',
+          fields: fields,
+        ),
+        directorFields: fields,
         sourceKind: VoiceSourceKind.design,
         style: const VoiceStyle(),
       ),
+    );
+  }
+
+  DirectorFields _mergeInitialStyleFields({
+    required DirectorFields composed,
+    required DirectorFields? initial,
+    required String styleId,
+  }) {
+    if (initial == null) {
+      return composed;
+    }
+    return DirectorFields(
+      identity: composed.identity,
+      stylePresetId: initial.stylePresetId.trim().isEmpty
+          ? styleId
+          : initial.stylePresetId.trim(),
+      expressionStyle: initial.expressionStyle,
+      relationship: initial.relationship,
+      personality: initial.personality,
+      tone: initial.tone,
+      responseLength: initial.responseLength,
+      initiative: initial.initiative,
+      followUp: initial.followUp,
+      humor: initial.humor,
+      correction: initial.correction,
+      correctionNote: initial.correctionNote,
+      boundaries: initial.boundaries,
+      speechHabits: composed.speechHabits,
+      performance: composed.performance,
+      languagePractice: composed.languagePractice,
+      conversationStyle: composed.conversationStyle,
+      userBrief: composed.userBrief,
     );
   }
 

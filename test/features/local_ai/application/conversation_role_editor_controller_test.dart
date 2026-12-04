@@ -263,23 +263,26 @@ void main() {
     );
   });
 
-  test('custom style rejects whitespace', () async {
+  test('custom style whitespace uses balanced advanced defaults', () async {
     final controller = fixture.controller(
       FakeGatewayTtsSynthesizer(const []),
       RecordingAudioOutput(),
       RecordingLlmClient(''),
     );
 
-    await expectLater(
-      controller.startCreate(
-        templateId: customIdentityTemplateId,
-        styleId: customStyleTemplateId,
-        name: 'Mia',
-        customIdentity: '一位在伦敦生活的独立书店老板。',
-        customStyle: '   ',
-      ),
-      throwsArgumentError,
+    await controller.startCreate(
+      templateId: customIdentityTemplateId,
+      styleId: customStyleTemplateId,
+      name: 'Mia',
+      customIdentity: '一位在伦敦生活的独立书店老板。',
+      customStyle: '   ',
     );
+
+    final fields = controller.state.draft.directorFields;
+    expect(fields.expressionStyle, isEmpty);
+    expect(fields.responseLength, RoleResponseLength.balanced);
+    expect(fields.initiative, RoleInitiative.balanced);
+    expect(controller.state.draft.directorPrompt, contains('【回复长度】'));
   });
 
   test('guided edits keep manual text until regenerate is called', () async {
