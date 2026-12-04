@@ -82,6 +82,10 @@ class _RecordingDatabaseSnapshotService extends DatabaseSnapshotService {
   bool fullExport = false;
   Set<SnapshotSection>? exportedSections;
   String? envelopeJson;
+  int cloneVoiceCount = 0;
+
+  @override
+  Future<int> countCloneVoicesForExport() async => cloneVoiceCount;
 
   Future<void> _record(String? envelope) async {
     envelopeJson = envelope;
@@ -199,6 +203,32 @@ Future<void> _waitForExport(
 }
 
 void main() {
+  testWidgets('configuration export keeps API keys opt-in', (tester) async {
+    await _pumpScreen(tester);
+
+    final fullToggle = tester.widget<SwitchListTile>(
+      find.byKey(const Key('export-include-api-keys')),
+    );
+    expect(fullToggle.value, isFalse);
+
+    await _selectPartial(tester);
+    final partialToggle = tester.widget<SwitchListTile>(
+      find.byKey(const Key('export-include-api-keys')),
+    );
+    expect(partialToggle.value, isFalse);
+  });
+
+  testWidgets('export reports clone voices excluded from the snapshot', (
+    tester,
+  ) async {
+    final harness = await _pumpScreen(tester);
+    harness.snapshotService.cloneVoiceCount = 2;
+
+    await _waitForExport(tester, harness.container);
+
+    expect(find.textContaining('已排除 2 个克隆音色'), findsOneWidget);
+  });
+
   testWidgets('export screen offers only DB and six snapshot sections', (
     tester,
   ) async {
@@ -251,7 +281,7 @@ void main() {
 
   testWidgets('DB API key password is validated and cleared', (tester) async {
     final harness = await _pumpScreen(tester);
-    await _tapVisible(tester, _key('export-config-include-api-keys'));
+    await _tapVisible(tester, _key('export-include-api-keys'));
     await tester.enterText(_key('export-config-api-key-password'), 'short');
     await tester.enterText(
       _key('export-config-api-key-password-confirm'),

@@ -39,6 +39,7 @@ void main() {
       mode: LocalChatMode.general,
       ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
+      voice: VoiceSnapshot.forTest(),
       autoPlay: true,
     );
     for (var index = 0; index < 1200; index++) {

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -44,25 +45,22 @@ class SnapshotPreview {
     required this.schemaVersion,
     required this.availableSections,
     this.encryptedApiKeyEnvelopeJson,
+    this.excludedCloneVoiceCount = 0,
   });
 
   final int schemaVersion;
   final Set<SnapshotSection> availableSections;
   final String? encryptedApiKeyEnvelopeJson;
+  final int excludedCloneVoiceCount;
 
   bool get hasEncryptedApiKeys => encryptedApiKeyEnvelopeJson != null;
 }
 
-/// Tables introduced in the latest schema; older snapshots may omit them.
-const Set<String> _optionalTablesForOlderSnapshots = <String>{
-  'learning_reminder_settings',
-  'local_ai_activity_days',
-  'tts_settings',
-};
-
 const String apiKeyTableName = 'langrage_transfer_api_keys';
 const String apiKeyEnvelopeFormat = 'langrage.api-key-envelope.v1';
 const String _apiKeyRowId = 'api_keys';
+const String _voiceProfilesTableName = 'voice_profiles';
+const String _voiceAssetsTableName = 'voice_assets';
 
 /// Exports and imports database snapshot files.
 ///
@@ -101,6 +99,7 @@ class DatabaseSnapshotService {
     }
     try {
       await _database.customStatement('VACUUM INTO ?', [tempPath]);
+      _removeCloneVoiceRows(tempFile.path);
       if (encryptedApiKeyEnvelopeJson != null) {
         _writeApiKeyEnvelope(tempFile, encryptedApiKeyEnvelopeJson);
       }
@@ -163,8 +162,15 @@ class DatabaseSnapshotService {
           }
           for (final table in _tablesFor(section)) {
             final name = table.actualTableName;
+            if (name == _voiceAssetsTableName) {
+              // Clone sample metadata is local-only.
+              continue;
+            }
+            final where = name == _voiceProfilesTableName
+                ? " WHERE source_kind <> 'clone'"
+                : '';
             target.execute(
-              'INSERT INTO main."$name" SELECT * FROM src."$name"',
+              'INSERT INTO main."$name" SELECT * FROM src."$name"$where',
             );
           }
           if (section == SnapshotSection.learningMaterials) {
@@ -173,6 +179,9 @@ class DatabaseSnapshotService {
               "WHERE key LIKE 'local_learning.daily_queue_generated.%'",
             );
           }
+        }
+        if (sections.contains(SnapshotSection.voicePreferences)) {
+          _sanitizeCloneVoiceRows(target);
         }
       } finally {
         target.close();
@@ -230,6 +239,13 @@ class DatabaseSnapshotService {
             '快照来自更新版本的应用（schema v$version），请先升级应用再导入。',
           );
         }
+        if (version != currentSchemaVersion) {
+          throw SnapshotFormatException(
+            SnapshotFormatException.notAppSnapshotCode,
+            '快照 schema v$version 与当前 schema v$currentSchemaVersion 不兼容，'
+            '请重新导出配置。',
+          );
+        }
         final unsupportedSchemaObjects = db
             .select(
               "SELECT type, name FROM sqlite_master "
@@ -279,9 +295,6 @@ class DatabaseSnapshotService {
           for (final section in SnapshotSection.values)
             for (final table in _tablesFor(section)) table.actualTableName,
         };
-        if (version < currentSchemaVersion) {
-          expectedTables.removeAll(_optionalTablesForOlderSnapshots);
-        }
         final missingTables = expectedTables.difference(tableNames);
         if (missingTables.isNotEmpty) {
           throw const SnapshotFormatException(
@@ -289,9 +302,15 @@ class DatabaseSnapshotService {
             '所选文件不是本应用的数据快照。',
           );
         }
-        if (version == currentSchemaVersion) {
-          _validateCurrentSnapshotColumns(db);
-        }
+        _validateCurrentSnapshotColumns(db);
+        _validateCurrentSnapshotData(db);
+        final cloneVoiceCount =
+            db.select(
+                  'SELECT COUNT(*) AS count FROM '
+                  '$_voiceProfilesTableName WHERE source_kind = ?',
+                  ['clone'],
+                ).first['count']
+                as int;
         final availableSections = <SnapshotSection>{
           for (final section in SnapshotSection.values)
             if (_tablesFor(section)
@@ -310,6 +329,7 @@ class DatabaseSnapshotService {
             availableSections,
           ),
           encryptedApiKeyEnvelopeJson: encryptedApiKeyEnvelopeJson,
+          excludedCloneVoiceCount: cloneVoiceCount,
         );
       } finally {
         db.close();
@@ -326,6 +346,62 @@ class DatabaseSnapshotService {
     Uint8List bytes, {
     required int currentSchemaVersion,
   }) => inspectSnapshot(bytes, currentSchemaVersion: currentSchemaVersion);
+
+  /// Number of local clone profiles omitted from both export scopes.
+  Future<int> countCloneVoicesForExport() async {
+    final count = _database.voiceProfiles.id.count();
+    final row =
+        await (_database.selectOnly(_database.voiceProfiles)
+              ..addColumns([count])
+              ..where(_database.voiceProfiles.sourceKind.equals('clone')))
+            .getSingle();
+    return row.read(count) ?? 0;
+  }
+
+  /// Adds this device's clone profile and sample-asset metadata to a full
+  /// snapshot without ever adding or copying the audio files themselves.
+  Future<Uint8List> prepareFullSnapshotForImport(Uint8List bytes) async {
+    await inspectSnapshot(bytes, currentSchemaVersion: _database.schemaVersion);
+    final cloneRows = await _database
+        .customSelect(
+          'SELECT * FROM $_voiceProfilesTableName WHERE source_kind = ?',
+          variables: const [Variable<String>('clone')],
+        )
+        .get();
+    final assetRows = await _database
+        .customSelect('SELECT * FROM $_voiceAssetsTableName')
+        .get();
+    final preparedFile = await _writeTempCopy(bytes, 'prepared-import-tmp');
+    try {
+      final snapshot = sqlite3.open(preparedFile.path);
+      try {
+        snapshot.execute('BEGIN IMMEDIATE');
+        try {
+          snapshot.execute('DELETE FROM "$_voiceAssetsTableName"');
+          snapshot.execute(
+            'DELETE FROM "$_voiceProfilesTableName" WHERE source_kind = ?',
+            ['clone'],
+          );
+          _insertRows(snapshot, _voiceAssetsTableName, assetRows);
+          _insertRows(snapshot, _voiceProfilesTableName, cloneRows);
+          snapshot.execute('COMMIT');
+        } on Object {
+          snapshot.execute('ROLLBACK');
+          rethrow;
+        }
+      } finally {
+        snapshot.close();
+      }
+      final prepared = await preparedFile.readAsBytes();
+      await inspectSnapshot(
+        prepared,
+        currentSchemaVersion: _database.schemaVersion,
+      );
+      return prepared;
+    } finally {
+      await _deleteIfExists(preparedFile);
+    }
+  }
 
   /// Swaps the database file for [bytes].
   ///
@@ -413,8 +489,14 @@ class DatabaseSnapshotService {
               if (!await _snapshotHasTable(name)) {
                 continue;
               }
+              if (name == _voiceAssetsTableName) {
+                continue;
+              }
+              final where = name == _voiceProfilesTableName
+                  ? " WHERE source_kind <> 'clone'"
+                  : '';
               await _database.customUpdate(
-                'DELETE FROM "$name"',
+                'DELETE FROM "$name"$where',
                 updates: {table},
               );
             }
@@ -436,7 +518,15 @@ class DatabaseSnapshotService {
               if (!await _snapshotHasTable(name)) {
                 continue;
               }
-              await _copySnapshotTable(table);
+              if (name == _voiceAssetsTableName) {
+                continue;
+              }
+              await _copySnapshotTable(
+                table,
+                where: name == _voiceProfilesTableName
+                    ? "source_kind <> 'clone'"
+                    : null,
+              );
             }
             if (section == SnapshotSection.learningMaterials) {
               await _copySnapshotTable(
@@ -548,6 +638,126 @@ class DatabaseSnapshotService {
     }
   }
 
+  void _validateCurrentSnapshotData(Database snapshot) {
+    const roleStringFields = {
+      'identity',
+      'stylePresetId',
+      'expressionStyle',
+      'relationship',
+      'personality',
+      'tone',
+      'correctionNote',
+      'boundaries',
+      'speechHabits',
+      'performance',
+      'languagePractice',
+      'conversationStyle',
+      'userBrief',
+    };
+    for (final row in snapshot.select(
+      'SELECT id, director_fields_json FROM conversation_roles',
+    )) {
+      final json = row['director_fields_json'];
+      if (json is! String) {
+        _throwCorruptRoleData();
+      }
+      try {
+        final decoded = jsonDecode(json);
+        if (decoded is! Map<String, dynamic>) {
+          _throwCorruptRoleData();
+        }
+        for (final field in roleStringFields) {
+          final value = decoded[field];
+          if (value != null && value is! String) {
+            _throwCorruptRoleData();
+          }
+        }
+      } on FormatException {
+        _throwCorruptRoleData();
+      }
+    }
+
+    const validVoiceSources = {'presetCopy', 'design', 'clone'};
+    const validVoicePaces = {'natural', 'slow', 'verySlow', 'fast', 'veryFast'};
+    for (final row in snapshot.select(
+      'SELECT name, source_kind, preset_voice_id, design_prompt, '
+      'sample_asset_id, playback_rate, pace FROM voice_profiles',
+    )) {
+      final name = row['name'];
+      final sourceKind = row['source_kind'];
+      final playbackRate = row['playback_rate'];
+      final pace = row['pace'];
+      if (name is! String ||
+          name.trim().isEmpty ||
+          sourceKind is! String ||
+          !validVoiceSources.contains(sourceKind) ||
+          pace is! String ||
+          !validVoicePaces.contains(pace) ||
+          playbackRate is! num ||
+          !playbackRate.toDouble().isFinite ||
+          playbackRate <= 0) {
+        _throwCorruptVoiceData();
+      }
+      switch (sourceKind) {
+        case 'presetCopy':
+          if (row['preset_voice_id'] is! String ||
+              (row['preset_voice_id'] as String).trim().isEmpty) {
+            _throwCorruptVoiceData();
+          }
+        case 'design':
+          if (row['design_prompt'] is! String ||
+              (row['design_prompt'] as String).trim().isEmpty) {
+            _throwCorruptVoiceData();
+          }
+        case 'clone':
+          if (row['sample_asset_id'] is! String ||
+              (row['sample_asset_id'] as String).trim().isEmpty) {
+            _throwCorruptVoiceData();
+          }
+      }
+    }
+
+    for (final row in snapshot.select(
+      'SELECT kind, relative_path, mime_type, sha256, byte_size '
+      'FROM voice_assets',
+    )) {
+      final byteSize = row['byte_size'];
+      if (row['kind'] != 'cloneSample' ||
+          row['relative_path'] is! String ||
+          (row['relative_path'] as String).trim().isEmpty ||
+          row['mime_type'] is! String ||
+          (row['mime_type'] as String).trim().isEmpty ||
+          row['sha256'] is! String ||
+          (row['sha256'] as String).trim().isEmpty ||
+          byteSize is! int ||
+          byteSize < 0) {
+        _throwCorruptVoiceData();
+      }
+    }
+
+    for (final row in snapshot.select(
+      'SELECT pace FROM voice_preset_settings',
+    )) {
+      if (row['pace'] is! String || !validVoicePaces.contains(row['pace'])) {
+        _throwCorruptVoiceData();
+      }
+    }
+  }
+
+  Never _throwCorruptRoleData() {
+    throw const SnapshotFormatException(
+      SnapshotFormatException.corruptCode,
+      '快照中的对话角色数据已损坏，无法导入。',
+    );
+  }
+
+  Never _throwCorruptVoiceData() {
+    throw const SnapshotFormatException(
+      SnapshotFormatException.corruptCode,
+      '快照中的音色数据已损坏，无法导入。',
+    );
+  }
+
   Iterable<TableInfo<Table, dynamic>> _allSnapshotTables() sync* {
     yield _database.syncState;
     for (final section in SnapshotSection.values) {
@@ -620,6 +830,45 @@ class DatabaseSnapshotService {
   }
 
   String _quoteIdentifier(String name) => '"${name.replaceAll('"', '""')}"';
+
+  void _removeCloneVoiceRows(String path) {
+    final snapshot = sqlite3.open(path);
+    try {
+      _sanitizeCloneVoiceRows(snapshot);
+    } finally {
+      snapshot.close();
+    }
+  }
+
+  void _sanitizeCloneVoiceRows(Database snapshot) {
+    snapshot.execute('DELETE FROM "$_voiceAssetsTableName"');
+    snapshot.execute(
+      'UPDATE voice_settings SET enabled_kind = ?, '
+      'enabled_preset_voice_id = ?, enabled_profile_id = NULL '
+      'WHERE enabled_profile_id IN ('
+      'SELECT id FROM "$_voiceProfilesTableName" WHERE source_kind = ?'
+      ')',
+      ['preset', 'mimo_default', 'clone'],
+    );
+    snapshot.execute(
+      'DELETE FROM "$_voiceProfilesTableName" WHERE source_kind = ?',
+      ['clone'],
+    );
+  }
+
+  void _insertRows(Database target, String table, List<QueryRow> rows) {
+    for (final row in rows) {
+      final values = row.data;
+      final columns = values.keys.toList(growable: false);
+      final quotedColumns = columns.map(_quoteIdentifier).join(', ');
+      final placeholders = List.filled(columns.length, '?').join(', ');
+      target.execute(
+        'INSERT INTO ${_quoteIdentifier(table)} ($quotedColumns) '
+        'VALUES ($placeholders)',
+        [for (final column in columns) values[column]],
+      );
+    }
+  }
 
   Future<File> _writeTempCopy(Uint8List bytes, String suffix) async {
     final liveFile = await resolveDatabaseFile();

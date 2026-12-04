@@ -17,7 +17,6 @@ import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_v
 import 'package:first_sentence_mobile/features/local_ai/data/legacy_local_space_migration.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
@@ -405,7 +404,6 @@ void main() {
         files,
         VoiceAssetRepository(db, files),
       );
-      final voices = LocalVoiceRepository(db);
       await LocalAiBootstrap(
         database: db,
         sessions: sessions,

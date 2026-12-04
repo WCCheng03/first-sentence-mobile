@@ -194,15 +194,13 @@ class _ConfigTransferExportScreenState
             style: AppType.body.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.sm),
-          CheckboxListTile(
-            key: const Key('export-config-include-api-keys'),
+          SwitchListTile(
+            key: const Key('export-include-api-keys'),
             contentPadding: EdgeInsets.zero,
             visualDensity: VisualDensity.compact,
             controlAffinity: ListTileControlAffinity.leading,
             value: _includeApiKeys,
-            onChanged: activeBusy
-                ? null
-                : (value) => _setIncludeApiKeys(value ?? false),
+            onChanged: activeBusy ? null : _setIncludeApiKeys,
             title: const Text('包含 API Key'),
             subtitle: const Text('默认不包含；导出时使用你设置的口令加密。'),
           ),
@@ -271,15 +269,13 @@ class _ConfigTransferExportScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        CheckboxListTile(
-          key: const Key('export-config-include-api-keys'),
+        SwitchListTile(
+          key: const Key('export-include-api-keys'),
           contentPadding: EdgeInsets.zero,
           visualDensity: VisualDensity.compact,
           controlAffinity: ListTileControlAffinity.leading,
           value: _includeApiKeys,
-          onChanged: activeBusy
-              ? null
-              : (value) => _setIncludeApiKeys(value ?? false),
+          onChanged: activeBusy ? null : _setIncludeApiKeys,
           title: const Text('包含 API Key'),
           subtitle: const Text('默认不包含；导出时使用你设置的口令加密。'),
         ),
@@ -336,6 +332,7 @@ class _ConfigTransferExportScreenState
       _expandedDetails.clear();
       if (partial) {
         _snapshotSections = Set<SnapshotSection>.of(SnapshotSection.values);
+        _expandedDetails.add(_ExportDetail.aiServices);
       }
     });
   }

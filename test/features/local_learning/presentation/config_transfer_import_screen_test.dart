@@ -10,6 +10,7 @@ import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart'
 import 'package:first_sentence_mobile/core/io/snapshot_file_gateway.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/local_ai_snapshot_repairer.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/config_transfer_providers.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/config_transfer_service.dart';
@@ -134,16 +135,27 @@ class _FakeConfigTransferService implements ConfigTransferService {
   }
 }
 
+class _FakeSnapshotRepairer implements LocalAiSnapshotRepairer {
+  Set<SnapshotSection>? repairedSections;
+
+  @override
+  Future<void> repairAfterImport(Set<SnapshotSection> sections) async {
+    repairedSections = Set<SnapshotSection>.unmodifiable(sections);
+  }
+}
+
 class _Harness {
   const _Harness({
     required this.container,
     required this.service,
     required this.snapshotController,
+    required this.repairer,
   });
 
   final ProviderContainer container;
   final _FakeConfigTransferService service;
   final _FakeSnapshotController snapshotController;
+  final _FakeSnapshotRepairer repairer;
 }
 
 PickedDeviceFile _jsonFile() {
@@ -177,13 +189,17 @@ PickedDeviceFile _sqliteFile() {
   );
 }
 
-DatabaseSnapshotPreview _snapshotPreview({String? envelope}) {
+DatabaseSnapshotPreview _snapshotPreview({
+  String? envelope,
+  int excludedCloneVoiceCount = 0,
+}) {
   return DatabaseSnapshotPreview(
     fileName: 'backup.sqlite',
     byteLength: 64,
-    schemaVersion: 20,
+    schemaVersion: 23,
     availableSections: SnapshotSection.values.toSet(),
     encryptedApiKeyEnvelopeJson: envelope,
+    excludedCloneVoiceCount: excludedCloneVoiceCount,
   );
 }
 
@@ -203,6 +219,7 @@ Future<_Harness> _pumpScreen(
   });
 
   final actualService = service ?? _FakeConfigTransferService();
+  final repairer = _FakeSnapshotRepairer();
   final picker = _FakeTransferPicker()..pickResult = pickedFile;
   late _FakeSnapshotController snapshotController;
   final container = ProviderContainer(
@@ -222,6 +239,7 @@ Future<_Harness> _pumpScreen(
       configTransferPostImportRefreshProvider.overrideWithValue(
         onRefresh ?? () async {},
       ),
+      localAiSnapshotRepairerProvider.overrideWithValue(repairer),
     ],
   );
   addTearDown(container.dispose);
@@ -239,6 +257,7 @@ Future<_Harness> _pumpScreen(
     container: container,
     service: actualService,
     snapshotController: snapshotController,
+    repairer: repairer,
   );
 }
 
@@ -264,6 +283,21 @@ Future<void> _confirm(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('preview warns that clone voices and audio are not imported', (
+    tester,
+  ) async {
+    await _pumpScreen(
+      tester,
+      pickedFile: _sqliteFile(),
+      preview: _snapshotPreview(excludedCloneVoiceCount: 2),
+    );
+
+    await _pickFile(tester);
+
+    expect(find.textContaining('快照中的 2 个克隆音色不会导入'), findsOneWidget);
+    expect(find.textContaining('本机克隆音色及音频会保留'), findsOneWidget);
+  });
+
   testWidgets('JSON configuration bytes are rejected', (tester) async {
     final harness = await _pumpScreen(
       tester,
@@ -308,6 +342,12 @@ void main() {
 
     expect(harness.snapshotController.partialRestoreCalls, 1);
     expect(harness.snapshotController.restoredSections, {
+      SnapshotSection.learningMaterials,
+      SnapshotSection.aiServices,
+      SnapshotSection.conversationRoles,
+      SnapshotSection.voicePreferences,
+    });
+    expect(harness.repairer.repairedSections, {
       SnapshotSection.learningMaterials,
       SnapshotSection.aiServices,
       SnapshotSection.conversationRoles,

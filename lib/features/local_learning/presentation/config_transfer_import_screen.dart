@@ -122,6 +122,30 @@ class _ConfigTransferImportScreenState
                     .map((section) => section.label)
                     .toList(),
               ),
+              if (preview.excludedCloneVoiceCount > 0) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Row(
+                  key: const Key('import-clone-warning'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.info_outline,
+                      size: 20,
+                      color: context.tokens.inkSoft,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        '快照中的 ${preview.excludedCloneVoiceCount} 个克隆音色'
+                        '不会导入；本机克隆音色及音频会保留。',
+                        style: AppType.body.copyWith(
+                          color: context.tokens.inkSoft,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               TransferScopeSelector(
                 keyValue: 'import-scope-mode',
@@ -297,6 +321,11 @@ class _ConfigTransferImportScreenState
           ? await controller.restorePreviewedPartialSnapshot(sections)
           : await controller.restorePreviewedFullSnapshot();
       if (!restored) return;
+      await ref
+          .read(localAiSnapshotRepairerProvider)
+          .repairAfterImport(
+            _importPartial ? sections : SnapshotSection.values.toSet(),
+          );
       restoredSuccessfully = true;
       ref.invalidate(configTransferServiceProvider);
 

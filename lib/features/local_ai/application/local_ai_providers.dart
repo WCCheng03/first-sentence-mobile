@@ -40,6 +40,7 @@ import 'voice_library_controller.dart';
 import 'voice_profile_editor_controller.dart';
 import 'voice_input_controller.dart';
 import 'local_ai_bootstrap.dart';
+import 'local_ai_snapshot_repairer.dart';
 import '../data/anthropic_messages_adapter.dart';
 import '../data/llm_client.dart';
 import '../data/llm_model_catalog.dart';
@@ -174,6 +175,14 @@ final conversationRoleRepositoryProvider = Provider<ConversationRoleRepository>(
     bus: ref.watch(appDataChangeBusProvider),
   ),
 );
+final localAiSnapshotRepairerProvider = Provider<LocalAiSnapshotRepairer>((
+  ref,
+) {
+  return LocalAiSnapshotRepairer(
+    voices: ref.watch(localVoiceRepositoryProvider),
+    roles: ref.watch(conversationRoleRepositoryProvider),
+  );
+});
 final conversationRoleMigrationServiceProvider =
     Provider<ConversationRoleMigrationService>((ref) {
       final database = ref.watch(appDatabaseProvider);

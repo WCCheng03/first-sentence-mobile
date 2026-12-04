@@ -17,6 +17,7 @@ class DatabaseSnapshotPreview {
     required this.schemaVersion,
     required this.availableSections,
     this.encryptedApiKeyEnvelopeJson,
+    this.excludedCloneVoiceCount = 0,
   });
 
   final String fileName;
@@ -24,6 +25,7 @@ class DatabaseSnapshotPreview {
   final int schemaVersion;
   final Set<SnapshotSection> availableSections;
   final String? encryptedApiKeyEnvelopeJson;
+  final int excludedCloneVoiceCount;
 
   bool get hasEncryptedApiKeys => encryptedApiKeyEnvelopeJson != null;
 }
@@ -119,6 +121,7 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
           schemaVersion: preview.schemaVersion,
           availableSections: preview.availableSections,
           encryptedApiKeyEnvelopeJson: preview.encryptedApiKeyEnvelopeJson,
+          excludedCloneVoiceCount: preview.excludedCloneVoiceCount,
         ),
       );
       return true;
@@ -147,6 +150,7 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
     state = state.copyWith(busy: true, clearError: true, clearSuccess: true);
     try {
       final service = _ref.read(databaseSnapshotServiceProvider);
+      final excludedCloneVoices = await service.countCloneVoicesForExport();
       final envelope =
           encryptedApiKeyEnvelopeJson ?? await prepareEncryptedApiKeys?.call();
       if (sections == null) {
@@ -157,7 +161,10 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
           encryptedApiKeyEnvelopeJson: envelope,
         );
       }
-      state = state.copyWith(busy: false, successMessage: '快照已生成并分享。');
+      state = state.copyWith(
+        busy: false,
+        successMessage: _exportSuccessMessage(excludedCloneVoices),
+      );
       trace?.finish();
       return true;
     } on Object catch (error) {
@@ -196,12 +203,17 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
     state = state.copyWith(busy: true, clearError: true, clearSuccess: true);
     try {
       final service = _ref.read(databaseSnapshotServiceProvider);
+      final preservedCloneVoices = await service.countCloneVoicesForExport();
       if (!alreadyInspected) {
         await service.inspectSnapshot(
           file.bytes,
           currentSchemaVersion: _ref.read(appDatabaseProvider).schemaVersion,
         );
       }
+      final preparedBytes = await service.prepareFullSnapshotForImport(
+        file.bytes,
+      );
+      file = PickedDeviceFile(fileName: file.fileName, bytes: preparedBytes);
       // Close before the file swap; drift close is idempotent, so the
       // provider dispose below is safe.
       await _ref.read(appDatabaseProvider).close();
@@ -210,7 +222,10 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
       _ref.invalidate(appDatabaseProvider);
       state = state.copyWith(
         busy: false,
-        successMessage: '数据库快照已恢复。',
+        successMessage: _importSuccessMessage(
+          preservedCloneVoices,
+          partial: false,
+        ),
         clearPending: true,
         clearPreview: true,
       );
@@ -271,6 +286,7 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
     state = state.copyWith(busy: true, clearError: true, clearSuccess: true);
     try {
       final service = _ref.read(databaseSnapshotServiceProvider);
+      final preservedCloneVoices = await service.countCloneVoicesForExport();
       if (!alreadyInspected) {
         await service.inspectSnapshot(
           file.bytes,
@@ -280,7 +296,10 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
       await service.importPartialSnapshot(file.bytes, sections);
       state = state.copyWith(
         busy: false,
-        successMessage: '部分快照已恢复。',
+        successMessage: _importSuccessMessage(
+          preservedCloneVoices,
+          partial: true,
+        ),
         clearPending: true,
         clearPreview: true,
       );
@@ -296,6 +315,25 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
       );
       return false;
     }
+  }
+
+  String _exportSuccessMessage(int excludedCloneVoices) {
+    if (excludedCloneVoices == 0) {
+      return '快照已生成并分享。';
+    }
+    return '快照已生成并分享。已排除 $excludedCloneVoices 个克隆音色，'
+        '克隆音频不会包含在快照中。';
+  }
+
+  String _importSuccessMessage(
+    int preservedCloneVoices, {
+    required bool partial,
+  }) {
+    final restored = partial ? '部分快照已恢复' : '数据库快照已恢复';
+    if (preservedCloneVoices == 0) {
+      return '$restored。';
+    }
+    return '$restored，已保留 $preservedCloneVoices 个本机克隆音色及音频。';
   }
 
   void reset() {

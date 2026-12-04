@@ -7,6 +7,14 @@ import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/core/db/database_snapshot_service.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/io/snapshot_file_gateway.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/local_ai_snapshot_repairer.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/voice_preset_catalog.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 final DateTime _now = DateTime.utc(2026, 11, 5);
@@ -21,10 +29,61 @@ Future<void> _resetLiveFile() async {
   }
 }
 
+Future<void> _seedVoiceAsset(AppDatabase db, String id) {
+  return db
+      .into(db.voiceAssets)
+      .insert(
+        VoiceAssetsCompanion.insert(
+          id: id,
+          spaceId: 'guest',
+          kind: 'cloneSample',
+          relativePath: 'voices/$id.mp3',
+          mimeType: 'audio/mpeg',
+          sha256: 'sha-$id',
+          byteSize: 42,
+          createdAt: _now,
+        ),
+      );
+}
+
+Future<void> _seedVoiceProfile(
+  AppDatabase db, {
+  required String id,
+  required String sourceKind,
+  String pace = 'natural',
+  String? sampleAssetId,
+}) {
+  return db
+      .into(db.voiceProfiles)
+      .insert(
+        VoiceProfilesCompanion.insert(
+          id: id,
+          spaceId: 'guest',
+          name: id,
+          sourceKind: sourceKind,
+          presetVoiceId: sourceKind == 'presetCopy'
+              ? const Value('mimo_default')
+              : const Value(null),
+          designPrompt: sourceKind == 'design'
+              ? const Value('清晰自然')
+              : const Value(null),
+          sampleAssetId: Value(sampleAssetId),
+          playbackRate: 1,
+          pace: Value(pace),
+          emotion: '',
+          accent: '',
+          customInstruction: '',
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late AppDatabase db;
+  late _CapturingSnapshotFileGateway gateway;
   late DatabaseSnapshotService service;
 
   setUp(() async {
@@ -32,10 +91,8 @@ void main() {
 
     db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
-    service = DatabaseSnapshotService(
-      database: db,
-      gateway: _NoopSnapshotFileGateway(),
-    );
+    gateway = _CapturingSnapshotFileGateway();
+    service = DatabaseSnapshotService(database: db, gateway: gateway);
   });
 
   Future<Uint8List> exportBytesFrom(AppDatabase database) async {
@@ -340,6 +397,236 @@ void main() {
       expect(codes, {'en'});
     },
   );
+
+  test('old schema snapshots are rejected', () async {
+    final bytes = await exportBytesFrom(db);
+    final tempDir = await Directory.systemTemp.createTemp('snapshot-v22-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File('${tempDir.path}/v22.sqlite')..writeAsBytesSync(bytes);
+    final raw = sqlite3.open(file.path);
+    raw.execute('PRAGMA user_version = 22');
+    raw.close();
+
+    await expectLater(
+      service.inspectSnapshot(file.readAsBytesSync(), currentSchemaVersion: 23),
+      throwsA(isA<SnapshotFormatException>()),
+    );
+  });
+
+  test(
+    'voice preferences exclude incoming clones and preserve local clones',
+    () async {
+      await _seedVoiceAsset(db, 'incoming-clone-asset');
+      await _seedVoiceProfile(
+        db,
+        id: 'incoming-portable',
+        sourceKind: 'design',
+      );
+      await _seedVoiceProfile(
+        db,
+        id: 'incoming-clone',
+        sourceKind: 'clone',
+        sampleAssetId: 'incoming-clone-asset',
+      );
+      await service.exportPartialSnapshot({SnapshotSection.voicePreferences});
+
+      final live = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(live.close);
+      await _seedVoiceAsset(live, 'local-clone-asset');
+      await _seedVoiceProfile(
+        live,
+        id: 'local-clone',
+        sourceKind: 'clone',
+        sampleAssetId: 'local-clone-asset',
+      );
+
+      await DatabaseSnapshotService(
+        database: live,
+        gateway: _NoopSnapshotFileGateway(),
+      ).importPartialSnapshot(gateway.sharedBytes!, {
+        SnapshotSection.voicePreferences,
+      });
+
+      final profiles = await live.select(live.voiceProfiles).get();
+      expect(
+        profiles
+            .where((profile) => profile.sourceKind != 'clone')
+            .map((profile) => profile.id),
+        ['incoming-portable'],
+      );
+      expect(
+        profiles
+            .where((profile) => profile.sourceKind == 'clone')
+            .map((profile) => profile.id),
+        ['local-clone'],
+      );
+      expect(
+        (await live.select(live.voiceAssets).get()).map((asset) => asset.id),
+        ['local-clone-asset'],
+      );
+    },
+  );
+
+  test('full import preparation merges local clone voices', () async {
+    await _seedVoiceProfile(db, id: 'incoming-portable', sourceKind: 'design');
+    final incomingBytes = await exportBytesFrom(db);
+
+    final live = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(live.close);
+    await _seedVoiceAsset(live, 'local-clone-asset');
+    await _seedVoiceProfile(
+      live,
+      id: 'local-clone',
+      sourceKind: 'clone',
+      sampleAssetId: 'local-clone-asset',
+    );
+
+    final prepared = await DatabaseSnapshotService(
+      database: live,
+      gateway: _NoopSnapshotFileGateway(),
+    ).prepareFullSnapshotForImport(incomingBytes);
+    final tempDir = await Directory.systemTemp.createTemp('prepared-snapshot-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File('${tempDir.path}/prepared.sqlite')
+      ..writeAsBytesSync(prepared);
+    final snapshot = sqlite3.open(file.path, mode: OpenMode.readOnly);
+    addTearDown(snapshot.close);
+
+    expect(
+      snapshot
+          .select('SELECT id FROM voice_profiles ORDER BY id')
+          .map((row) => row['id']),
+      ['incoming-portable', 'local-clone'],
+    );
+    expect(
+      snapshot
+          .select('SELECT id FROM voice_assets ORDER BY id')
+          .map((row) => row['id']),
+      ['local-clone-asset'],
+    );
+  });
+
+  test('invalid current-schema role JSON aborts the whole import', () async {
+    final space = SpaceId.guest();
+    final sourceRoles = ConversationRoleRepository(db);
+    await sourceRoles.createRole(
+      space,
+      ConversationRoleDraft(
+        name: '导入角色',
+        tagline: '测试',
+        templateId: 'patient_tutor',
+        directorPrompt: '请耐心对话。',
+        directorFields: DirectorFields(
+          identity: '学习伙伴',
+          stylePresetId: relaxedCasualStyleId,
+        ),
+      ),
+    );
+    await service.exportPartialSnapshot({SnapshotSection.conversationRoles});
+
+    final tempDir = await Directory.systemTemp.createTemp('invalid-role-json-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final file = File('${tempDir.path}/invalid-role.sqlite')
+      ..writeAsBytesSync(gateway.sharedBytes!);
+
+    final live = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(live.close);
+    final liveRoles = ConversationRoleRepository(live);
+    await liveRoles.createRole(
+      space,
+      ConversationRoleDraft(
+        name: '原有角色',
+        tagline: '保留',
+        templateId: 'patient_tutor',
+        directorPrompt: '原有提示词。',
+        directorFields: DirectorFields(identity: '原角色'),
+      ),
+    );
+    final originalRoles = await liveRoles.listRoles(space);
+    final liveService = DatabaseSnapshotService(
+      database: live,
+      gateway: _NoopSnapshotFileGateway(),
+    );
+
+    for (final invalidJson in ['{not-json', '{"identity":42}']) {
+      final raw = sqlite3.open(file.path);
+      raw.execute('UPDATE conversation_roles SET director_fields_json = ?', [
+        invalidJson,
+      ]);
+      raw.close();
+
+      await expectLater(
+        liveService.importPartialSnapshot(file.readAsBytesSync(), {
+          SnapshotSection.conversationRoles,
+        }),
+        throwsA(isA<SnapshotFormatException>()),
+      );
+    }
+
+    expect(
+      (await liveRoles.listRoles(space)).map((role) => role.id),
+      originalRoles.map((role) => role.id),
+    );
+  });
+
+  test('invalid current-schema voice data aborts the whole import', () async {
+    await _seedVoiceProfile(
+      db,
+      id: 'invalid-pace',
+      sourceKind: 'design',
+      pace: 'warp-speed',
+    );
+    await service.exportPartialSnapshot({SnapshotSection.voicePreferences});
+
+    final live = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(live.close);
+    await _seedVoiceProfile(live, id: 'original-voice', sourceKind: 'design');
+
+    await expectLater(
+      DatabaseSnapshotService(
+        database: live,
+        gateway: _NoopSnapshotFileGateway(),
+      ).importPartialSnapshot(gateway.sharedBytes!, {
+        SnapshotSection.voicePreferences,
+      }),
+      throwsA(isA<SnapshotFormatException>()),
+    );
+
+    expect((await live.select(live.voiceProfiles).get()).map((row) => row.id), [
+      'original-voice',
+    ]);
+  });
+
+  test('repairer creates 学习搭子 and repairs default pointers', () async {
+    final space = SpaceId.guest();
+    await db
+        .into(db.voiceSettings)
+        .insert(
+          VoiceSettingsCompanion.insert(
+            spaceId: space.value,
+            enabledKind: 'custom',
+            enabledPresetVoiceId: const Value(null),
+            enabledProfileId: const Value('missing-profile'),
+            updatedAt: _now,
+          ),
+        );
+    final voices = LocalVoiceRepository(db);
+    final roles = ConversationRoleRepository(db);
+    final repairer = LocalAiSnapshotRepairer(voices: voices, roles: roles);
+
+    await repairer.repairAfterImport({
+      SnapshotSection.conversationRoles,
+      SnapshotSection.voicePreferences,
+    });
+
+    final importedRoles = await roles.listRoles(space);
+    expect(importedRoles, hasLength(1));
+    expect(importedRoles.single.name, '学习搭子');
+    expect((await roles.getDefaultRole(space))!.id, importedRoles.single.id);
+    final selection = await voices.getSelection(space);
+    expect(selection.kind, VoiceSelectionKind.preset);
+    expect(selection.presetVoiceId, defaultSystemVoiceId);
+  });
 }
 
 final class _NoopSnapshotFileGateway implements SnapshotFileGateway {
@@ -351,4 +638,19 @@ final class _NoopSnapshotFileGateway implements SnapshotFileGateway {
     required String fileName,
     required Uint8List bytes,
   }) async {}
+}
+
+final class _CapturingSnapshotFileGateway implements SnapshotFileGateway {
+  Uint8List? sharedBytes;
+
+  @override
+  Future<PickedDeviceFile?> pickSqliteFile() async => null;
+
+  @override
+  Future<void> shareSqliteFile({
+    required String fileName,
+    required Uint8List bytes,
+  }) async {
+    sharedBytes = bytes;
+  }
 }

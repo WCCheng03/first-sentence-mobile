@@ -51,7 +51,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 22);
+      expect(db.schemaVersion, 23);
       expect(await db.select(db.learningPlanMaterials).get(), isEmpty);
       expect(
         await db
@@ -541,7 +541,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 22);
+      expect(db.schemaVersion, 23);
       final table = await db
           .customSelect(
             "SELECT name FROM sqlite_master "
@@ -596,7 +596,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 22);
+        expect(db.schemaVersion, 23);
         expect(await db.select(db.pronunciationAudio).get(), isEmpty);
         expect(await db.select(db.learningPacks).get(), hasLength(1));
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
@@ -672,7 +672,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 22);
+      expect(retry.schemaVersion, 23);
       expect(
         await retry
             .customSelect(
@@ -724,7 +724,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 22);
+      expect(db.schemaVersion, 23);
       final packs = await db.select(db.learningPacks).get();
       expect(packs, hasLength(1));
       expect(packs.single.id, 'ext.pack');
@@ -770,7 +770,7 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 22);
+      expect(db.schemaVersion, 23);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -790,7 +790,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 22);
+      expect(db.schemaVersion, 23);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -906,7 +906,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 22);
+        expect(db.schemaVersion, 23);
         final row = await db.select(db.dailyItems).getSingle();
         expect(row.learningDictationPassedAt, isNull);
         expect(row.learningCorrectCount, 2);
@@ -924,7 +924,7 @@ void main() {
     final row = await db.select(db.chatSessions).getSingle();
     final session = LocalSessionRowSupport(db).sessionFromRow(row);
 
-    expect(db.schemaVersion, 22);
+    expect(db.schemaVersion, 23);
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
     expect(session.ttsContext.fishReferenceId, isNull);
     expect(session.ttsContext.fishModel, isNull);

@@ -153,7 +153,7 @@ void main() {
   });
 
   test(
-    'v21 partial snapshot without Fish settings preserves local settings',
+    'older partial snapshot is rejected without changing local settings',
     () async {
       await service.exportPartialSnapshot({SnapshotSection.aiServices});
       final tempDir = await Directory.systemTemp.createTemp(
@@ -181,12 +181,15 @@ void main() {
             ),
           );
 
-      await DatabaseSnapshotService(
-        database: live,
-        gateway: gateway,
-      ).importPartialSnapshot(oldFile.readAsBytesSync(), {
-        SnapshotSection.aiServices,
-      });
+      await expectLater(
+        DatabaseSnapshotService(
+          database: live,
+          gateway: gateway,
+        ).importPartialSnapshot(oldFile.readAsBytesSync(), {
+          SnapshotSection.aiServices,
+        }),
+        throwsA(isA<SnapshotFormatException>()),
+      );
 
       final settings = (await live.select(live.ttsSettings).get()).single;
       expect(settings.fishReferenceId, 'local-voice');
@@ -309,7 +312,7 @@ void main() {
   });
 
   test(
-    'v19 partial snapshot without new tables preserves local rows',
+    'older partial snapshot is rejected without changing local rows',
     () async {
       await service.exportPartialSnapshot({
         SnapshotSection.learningMaterials,
@@ -347,13 +350,16 @@ void main() {
             ),
           );
 
-      await DatabaseSnapshotService(
-        database: live,
-        gateway: gateway,
-      ).importPartialSnapshot(oldFile.readAsBytesSync(), {
-        SnapshotSection.learningMaterials,
-        SnapshotSection.chatRecords,
-      });
+      await expectLater(
+        DatabaseSnapshotService(
+          database: live,
+          gateway: gateway,
+        ).importPartialSnapshot(oldFile.readAsBytesSync(), {
+          SnapshotSection.learningMaterials,
+          SnapshotSection.chatRecords,
+        }),
+        throwsA(isA<SnapshotFormatException>()),
+      );
 
       expect(
         (await live.select(live.learningReminderSettings).get()).single.enabled,
@@ -367,7 +373,7 @@ void main() {
   );
 
   test(
-    'partial import accepts older tables missing newly added columns',
+    'older partial snapshot is rejected before column compatibility work',
     () async {
       await seedPackChain(db, 'pack.en');
       await service.exportPartialSnapshot({SnapshotSection.learningMaterials});
@@ -387,16 +393,18 @@ void main() {
       addTearDown(live.close);
       await seedPackChain(live, 'pack.fr');
 
-      await DatabaseSnapshotService(
-        database: live,
-        gateway: gateway,
-      ).importPartialSnapshot(oldFile.readAsBytesSync(), {
-        SnapshotSection.learningMaterials,
-      });
+      await expectLater(
+        DatabaseSnapshotService(
+          database: live,
+          gateway: gateway,
+        ).importPartialSnapshot(oldFile.readAsBytesSync(), {
+          SnapshotSection.learningMaterials,
+        }),
+        throwsA(isA<SnapshotFormatException>()),
+      );
 
       final packs = await live.select(live.learningPacks).get();
-      expect(packs.map((pack) => pack.id), {'pack.en'});
-      expect(packs.single.relativePath == null, isTrue);
+      expect(packs.map((pack) => pack.id), {'pack.fr'});
     },
   );
 

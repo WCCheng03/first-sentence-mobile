@@ -245,6 +245,7 @@ void main() {
       mode: LocalChatMode.general,
       ttsContext: const TtsExecutionContext.mimo(),
       role: resolution!,
+      voice: VoiceSnapshot.forTest(),
       autoPlay: true,
     );
     final llm = ControllableLlmClient();

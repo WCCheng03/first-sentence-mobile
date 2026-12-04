@@ -30,8 +30,12 @@ final class _FakeSnapshotService extends DatabaseSnapshotService {
   int exportCalls = 0;
   String? exportedEnvelopeJson;
   Set<SnapshotSection>? exportedSections;
+  int cloneVoiceCount = 0;
   int partialRestoreCalls = 0;
   Set<SnapshotSection> restoredSections = const <SnapshotSection>{};
+
+  @override
+  Future<int> countCloneVoicesForExport() async => cloneVoiceCount;
 
   @override
   Future<void> exportSnapshot({String? encryptedApiKeyEnvelopeJson}) async {
@@ -66,6 +70,12 @@ final class _FakeSnapshotService extends DatabaseSnapshotService {
   ) async {
     partialRestoreCalls++;
     restoredSections = Set<SnapshotSection>.unmodifiable(sections);
+  }
+
+  @override
+  Future<Uint8List> prepareFullSnapshotForImport(Uint8List bytes) async {
+    callOrder.add('prepare');
+    return bytes;
   }
 
   @override
@@ -240,7 +250,7 @@ void main() {
       await controller.previewSnapshot(pickedFile());
 
       expect(await controller.restorePreviewedFullSnapshot(), isTrue);
-      expect(service.callOrder, ['strip', 'replace']);
+      expect(service.callOrder, ['prepare', 'strip', 'replace']);
     },
   );
 }

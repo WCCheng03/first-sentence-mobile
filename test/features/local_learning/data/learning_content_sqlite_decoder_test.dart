@@ -12,7 +12,7 @@ import '../../../support/learning_content_sqlite_fixtures.dart';
 
 const _validSha256 =
     '9f4475b0a1b2c3d4e5f60718293a4b5c6d7e8f901a2b3c4d5e6f708192a3b4c5';
-const int _currentSchemaVersion = 22;
+const int _currentSchemaVersion = 23;
 
 void main() {
   test('decodes materials while ignoring plan and progress tables', () async {
@@ -88,7 +88,7 @@ void main() {
   test('rejects newer schema versions', () async {
     final bytes = rewriteSqliteUserVersion(
       await buildLearningContentSqlite(packs: [_pack('pack.newer')]),
-      23,
+      _currentSchemaVersion + 1,
     );
 
     await expectLater(
