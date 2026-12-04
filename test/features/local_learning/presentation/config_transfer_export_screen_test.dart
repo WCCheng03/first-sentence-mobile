@@ -136,6 +136,7 @@ class _Harness {
 Future<_Harness> _pumpScreen(
   WidgetTester tester, {
   Size size = const Size(1000, 2400),
+  int cloneVoiceCount = 0,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -152,7 +153,7 @@ Future<_Harness> _pumpScreen(
     database: db,
     gateway: gateway,
     recordingGateway: gateway,
-  );
+  )..cloneVoiceCount = cloneVoiceCount;
   final container = ProviderContainer(
     overrides: [
       spaceIdProvider.overrideWithValue(SpaceId.guest()),
@@ -235,6 +236,14 @@ void main() {
     await _waitForExport(tester, harness.container);
 
     expect(find.textContaining('已排除 2 个克隆音色'), findsOneWidget);
+  });
+
+  testWidgets('clone exclusion count is visible before export', (tester) async {
+    final harness = await _pumpScreen(tester, cloneVoiceCount: 2);
+
+    expect(find.text('将排除 2 个克隆音色'), findsOneWidget);
+    expect(find.textContaining('克隆音频不会包含在快照中'), findsOneWidget);
+    expect(harness.gateway.shareCalls, 0);
   });
 
   testWidgets('export screen offers only five configuration sections', (

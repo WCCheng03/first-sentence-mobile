@@ -28,14 +28,47 @@ class _ConfigTransferExportScreenState
   );
   _ExportScope _scope = _ExportScope.all;
   bool _includeApiKeys = false;
+  int? _cloneVoiceCount;
+  String? _cloneVoiceCountError;
+  bool _loadingCloneVoiceCount = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadCloneVoiceCount();
+    });
     _apiKeyPasswordController = TextEditingController();
     _apiKeyPasswordConfirmationController = TextEditingController();
     _apiKeyPasswordController.addListener(_onPasswordChanged);
     _apiKeyPasswordConfirmationController.addListener(_onPasswordChanged);
+  }
+
+  Future<void> _loadCloneVoiceCount() async {
+    if (mounted) {
+      setState(() {
+        _loadingCloneVoiceCount = true;
+        _cloneVoiceCountError = null;
+      });
+    }
+    try {
+      final count = await ref
+          .read(databaseSnapshotServiceProvider)
+          .countCloneVoicesForExport();
+      if (mounted) {
+        setState(() {
+          _cloneVoiceCount = count;
+          _loadingCloneVoiceCount = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loadingCloneVoiceCount = false;
+          _cloneVoiceCountError = '无法统计本机克隆音色，请重试。';
+        });
+      }
+    }
   }
 
   @override
@@ -66,6 +99,9 @@ class _ConfigTransferExportScreenState
         !passwordRequired || (password.length >= 8 && password == confirmation);
     final canSubmit =
         !state.busy &&
+        !_loadingCloneVoiceCount &&
+        _cloneVoiceCount != null &&
+        _cloneVoiceCountError == null &&
         (!_exportPartial || _snapshotSections.isNotEmpty) &&
         passwordValid;
 
@@ -118,6 +154,8 @@ class _ConfigTransferExportScreenState
               _buildPartialContent(state.busy)
             else
               _buildFullSummary(state.busy),
+            const SizedBox(height: AppSpacing.md),
+            _buildCloneExclusionSummary(),
             if (state.busy)
               const TransferProgressCard(
                 keyValue: 'export-key-progress',
@@ -160,6 +198,67 @@ class _ConfigTransferExportScreenState
                 Text(
                   '数据库配置快照，不含聊天记录和语音音频',
                   style: AppType.caption.copyWith(color: tokens.inkSoft),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCloneExclusionSummary() {
+    if (_loadingCloneVoiceCount) {
+      return const TransferProgressCard(
+        keyValue: 'export-clone-count-loading',
+        message: '正在统计将排除的克隆音色',
+      );
+    }
+    final error = _cloneVoiceCountError;
+    if (error != null) {
+      return AppCard(
+        key: const Key('export-clone-count-error'),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                error,
+                style: AppType.body.copyWith(color: context.tokens.redText),
+              ),
+            ),
+            TextButton(
+              onPressed: _loadCloneVoiceCount,
+              child: const Text('重试'),
+            ),
+          ],
+        ),
+      );
+    }
+    final count = _cloneVoiceCount ?? 0;
+    return AppCard(
+      key: const Key('export-clone-exclusion'),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.content_copy_outlined, color: context.tokens.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '将排除 $count 个克隆音色',
+                  style: AppType.body.copyWith(
+                    color: context.tokens.ink,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  '克隆音频不会包含在快照中，导入时会保留本机克隆声音及音频。',
+                  style: AppType.caption.copyWith(
+                    color: context.tokens.inkSoft,
+                  ),
                 ),
               ],
             ),
