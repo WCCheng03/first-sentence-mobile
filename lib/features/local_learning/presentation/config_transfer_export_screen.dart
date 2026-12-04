@@ -24,7 +24,7 @@ class _ConfigTransferExportScreenState
   late final TextEditingController _apiKeyPasswordConfirmationController;
   final Set<_ExportDetail> _expandedDetails = <_ExportDetail>{};
   Set<SnapshotSection> _snapshotSections = Set<SnapshotSection>.of(
-    SnapshotSection.values,
+    configurationSnapshotSections,
   );
   _ExportScope _scope = _ExportScope.all;
   bool _includeApiKeys = false;
@@ -107,8 +107,8 @@ class _ConfigTransferExportScreenState
                   ),
                 ),
                 Text(
-                  '${_exportPartial ? _snapshotSections.length : SnapshotSection.values.length} / '
-                  '${SnapshotSection.values.length} 类',
+                  '${_exportPartial ? _snapshotSections.length : configurationSnapshotSections.length} / '
+                  '${configurationSnapshotSections.length} 类',
                   style: AppType.caption.copyWith(color: tokens.inkSoft),
                 ),
               ],
@@ -158,7 +158,7 @@ class _ConfigTransferExportScreenState
               children: [
                 Text('DB', style: AppType.headline.copyWith(color: tokens.ink)),
                 Text(
-                  '数据库快照，包含聊天记录',
+                  '数据库配置快照，不含聊天记录和语音音频',
                   style: AppType.caption.copyWith(color: tokens.inkSoft),
                 ),
               ],
@@ -182,7 +182,7 @@ class _ConfigTransferExportScreenState
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
-                  '将导出全部可用内容',
+                  '将导出全部配置内容',
                   style: AppType.headline.copyWith(color: tokens.ink),
                 ),
               ),
@@ -190,7 +190,7 @@ class _ConfigTransferExportScreenState
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            '包含当前数据库的全部类别与聊天记录。',
+            '包含当前数据库的全部配置类别。',
             style: AppType.body.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.sm),
@@ -217,14 +217,14 @@ class _ConfigTransferExportScreenState
         children: [
           for (
             var index = 0;
-            index < SnapshotSection.values.length;
+            index < configurationSnapshotSections.length;
             index++
           ) ...[
             _buildSnapshotCategoryRow(
-              SnapshotSection.values[index],
+              configurationSnapshotSections[index],
               activeBusy,
             ),
-            if (index < SnapshotSection.values.length - 1)
+            if (index < configurationSnapshotSections.length - 1)
               const Divider(height: 1),
           ],
         ],
@@ -331,7 +331,9 @@ class _ConfigTransferExportScreenState
       _scope = partial ? _ExportScope.partial : _ExportScope.all;
       _expandedDetails.clear();
       if (partial) {
-        _snapshotSections = Set<SnapshotSection>.of(SnapshotSection.values);
+        _snapshotSections = Set<SnapshotSection>.of(
+          configurationSnapshotSections,
+        );
         _expandedDetails.add(_ExportDetail.aiServices);
       }
     });

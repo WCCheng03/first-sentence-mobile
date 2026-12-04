@@ -106,12 +106,9 @@ void main() {
 
     expect(preview.hasEncryptedApiKeys, isTrue);
     expect(preview.encryptedApiKeyEnvelopeJson, envelope);
-    expect(
-      preview.availableSections,
-      SnapshotSection.values.toSet(),
-      reason:
-          'Partial snapshots keep the full schema; metadata adds no section.',
-    );
+    expect(preview.availableSections, {
+      SnapshotSection.aiServices,
+    }, reason: 'The manifest is the source of transfer scope.');
   });
 
   test('partial AI-services snapshot carries Fish settings', () async {
@@ -246,78 +243,72 @@ void main() {
     expect(packIds, {'pack.local'});
   });
 
-  test('partial snapshot carries reminder settings and AI activity', () async {
-    await db
-        .into(db.learningReminderSettings)
-        .insert(
-          LearningReminderSettingsCompanion.insert(
-            id: 'current',
-            enabled: const Value(true),
-            minuteOfDay: const Value(435),
-            updatedAt: Value(_now),
-          ),
-        );
-    await db
-        .into(db.localAiActivityDays)
-        .insert(
-          LocalAiActivityDaysCompanion.insert(
-            localDate: '2026-11-05',
-            firstUserMessageAt: _now,
-          ),
-        );
-    await service.exportPartialSnapshot({
-      SnapshotSection.learningMaterials,
-      SnapshotSection.chatRecords,
-    });
-    final bytes = gateway.sharedBytes!;
+  test(
+    'partial snapshot carries reminders but preserves local AI activity',
+    () async {
+      await db
+          .into(db.learningReminderSettings)
+          .insert(
+            LearningReminderSettingsCompanion.insert(
+              id: 'current',
+              enabled: const Value(true),
+              minuteOfDay: const Value(435),
+              updatedAt: Value(_now),
+            ),
+          );
+      await db
+          .into(db.localAiActivityDays)
+          .insert(
+            LocalAiActivityDaysCompanion.insert(
+              localDate: '2026-11-05',
+              firstUserMessageAt: _now,
+            ),
+          );
+      await service.exportPartialSnapshot({SnapshotSection.learningMaterials});
+      final bytes = gateway.sharedBytes!;
 
-    final liveFile = await resolveDatabaseFile();
-    final live = AppDatabase.forTesting(NativeDatabase(liveFile));
-    addTearDown(live.close);
-    await live
-        .into(live.learningReminderSettings)
-        .insert(
-          LearningReminderSettingsCompanion.insert(
-            id: 'current',
-            enabled: const Value(false),
-            minuteOfDay: const Value(1200),
-            updatedAt: Value(_now),
-          ),
-        );
-    await live
-        .into(live.localAiActivityDays)
-        .insert(
-          LocalAiActivityDaysCompanion.insert(
-            localDate: '2026-11-04',
-            firstUserMessageAt: _now,
-          ),
-        );
+      final liveFile = await resolveDatabaseFile();
+      final live = AppDatabase.forTesting(NativeDatabase(liveFile));
+      addTearDown(live.close);
+      await live
+          .into(live.learningReminderSettings)
+          .insert(
+            LearningReminderSettingsCompanion.insert(
+              id: 'current',
+              enabled: const Value(false),
+              minuteOfDay: const Value(1200),
+              updatedAt: Value(_now),
+            ),
+          );
+      await live
+          .into(live.localAiActivityDays)
+          .insert(
+            LocalAiActivityDaysCompanion.insert(
+              localDate: '2026-11-04',
+              firstUserMessageAt: _now,
+            ),
+          );
 
-    await DatabaseSnapshotService(
-      database: live,
-      gateway: gateway,
-    ).importPartialSnapshot(bytes, {
-      SnapshotSection.learningMaterials,
-      SnapshotSection.chatRecords,
-    });
+      await DatabaseSnapshotService(
+        database: live,
+        gateway: gateway,
+      ).importPartialSnapshot(bytes, {SnapshotSection.learningMaterials});
 
-    final reminder =
-        (await live.select(live.learningReminderSettings).get()).single;
-    expect(reminder.enabled, isTrue);
-    expect(reminder.minuteOfDay, 435);
-    expect(
-      (await live.select(live.localAiActivityDays).get()).single.localDate,
-      '2026-11-05',
-    );
-  });
+      final reminder =
+          (await live.select(live.learningReminderSettings).get()).single;
+      expect(reminder.enabled, isTrue);
+      expect(reminder.minuteOfDay, 435);
+      expect(
+        (await live.select(live.localAiActivityDays).get()).single.localDate,
+        '2026-11-04',
+      );
+    },
+  );
 
   test(
     'older partial snapshot is rejected without changing local rows',
     () async {
-      await service.exportPartialSnapshot({
-        SnapshotSection.learningMaterials,
-        SnapshotSection.chatRecords,
-      });
+      await service.exportPartialSnapshot({SnapshotSection.learningMaterials});
       final tempDir = await Directory.systemTemp.createTemp('partial-v19-');
       addTearDown(() => tempDir.delete(recursive: true));
       final oldFile = File('${tempDir.path}/v19.sqlite')
@@ -356,7 +347,6 @@ void main() {
           gateway: gateway,
         ).importPartialSnapshot(oldFile.readAsBytesSync(), {
           SnapshotSection.learningMaterials,
-          SnapshotSection.chatRecords,
         }),
         throwsA(isA<SnapshotFormatException>()),
       );

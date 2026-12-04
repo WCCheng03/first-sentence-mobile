@@ -28,9 +28,7 @@ class _ConfigTransferImportScreenState
   bool _importPartial = false;
   bool _snapshotKeyBusy = false;
   String? _pickError;
-  Set<SnapshotSection> _snapshotSections = Set<SnapshotSection>.of(
-    SnapshotSection.values,
-  );
+  Set<SnapshotSection> _snapshotSections = <SnapshotSection>{};
 
   @override
   void initState() {
@@ -147,19 +145,26 @@ class _ConfigTransferImportScreenState
                 ),
               ],
               const SizedBox(height: AppSpacing.md),
-              TransferScopeSelector(
-                keyValue: 'import-scope-mode',
-                fullLabel: '整库',
-                partialLabel: '部分类别',
-                partial: _importPartial,
-                onChanged: activeBusy ? null : _setPartial,
-              ),
+              if (preview.isCompleteConfiguration)
+                TransferScopeSelector(
+                  keyValue: 'import-scope-mode',
+                  fullLabel: '完整配置',
+                  partialLabel: '部分类别',
+                  partial: _importPartial,
+                  onChanged: activeBusy ? null : _setPartial,
+                )
+              else
+                Text(
+                  '此快照仅包含部分配置，将按清单恢复。',
+                  key: const Key('import-partial-manifest-notice'),
+                  style: AppType.body.copyWith(color: context.tokens.inkSoft),
+                ),
               const SizedBox(height: AppSpacing.sm),
               for (final section in preview.availableSections)
                 TransferSelectionCard(
                   keyValue: 'import-snapshot-section-${section.name}',
                   title: section.label,
-                  description: _importPartial ? '恢复该类别的全部数据' : '整库恢复',
+                  description: _importPartial ? '恢复该类别的全部数据' : '完整配置恢复',
                   enabled: _snapshotSections.contains(section),
                   onChanged: controlsLocked
                       ? null
@@ -197,7 +202,7 @@ class _ConfigTransferImportScreenState
               const SizedBox(height: AppSpacing.lg),
               TransferActionButton(
                 keyValue: 'import-snapshot-submit',
-                label: _importPartial ? '恢复所选类别' : '恢复整库快照',
+                label: _importPartial ? '恢复所选类别' : '恢复完整配置快照',
                 busyLabel: '正在恢复…',
                 icon: Icons.restore_outlined,
                 busy: activeBusy,
@@ -228,12 +233,22 @@ class _ConfigTransferImportScreenState
       }
       if (!mounted) return;
       setState(() {
-        _importPartial = false;
-        _snapshotSections = Set<SnapshotSection>.of(SnapshotSection.values);
+        _snapshotSections = <SnapshotSection>{};
       });
-      await ref
+      final previewed = await ref
           .read(databaseSnapshotControllerProvider.notifier)
           .previewSnapshot(picked);
+      if (!mounted || !previewed) return;
+      final availableSections =
+          ref
+              .read(databaseSnapshotControllerProvider)
+              .preview
+              ?.availableSections ??
+          const <SnapshotSection>{};
+      setState(() {
+        _importPartial = !isCompleteConfigurationScope(availableSections);
+        _snapshotSections = Set<SnapshotSection>.of(availableSections);
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -246,10 +261,19 @@ class _ConfigTransferImportScreenState
 
   void _setPartial(bool partial) {
     setState(() {
-      _importPartial = partial;
-      if (!partial) {
-        _snapshotSections = Set<SnapshotSection>.of(SnapshotSection.values);
+      final preview = ref.read(databaseSnapshotControllerProvider).preview;
+      if (!partial && (preview == null || !preview.isCompleteConfiguration)) {
+        _importPartial = true;
+        return;
       }
+      _importPartial = partial;
+      final availableSections =
+          ref
+              .read(databaseSnapshotControllerProvider)
+              .preview
+              ?.availableSections ??
+          const <SnapshotSection>{};
+      _snapshotSections = Set<SnapshotSection>.of(availableSections);
     });
   }
 
@@ -303,10 +327,10 @@ class _ConfigTransferImportScreenState
     }
 
     final confirmed = await _confirm(
-      title: _importPartial ? '确认恢复所选类别' : '确认恢复整库快照',
+      title: _importPartial ? '确认恢复所选类别' : '确认恢复完整配置',
       message: _importPartial
           ? '将完全替换 ${sections.map((section) => section.label).join('、')}，操作无法撤销。'
-          : '本机所有数据将被快照覆盖，操作无法撤销。语音音频不在快照中。',
+          : '本机配置将被快照覆盖，操作无法撤销。聊天记录和语音音频不在快照中。',
       confirmLabel: _importPartial ? '确认恢复类别' : '确认覆盖本机数据',
       key: 'import-snapshot-confirm',
     );
@@ -324,7 +348,7 @@ class _ConfigTransferImportScreenState
       await ref
           .read(localAiSnapshotRepairerProvider)
           .repairAfterImport(
-            _importPartial ? sections : SnapshotSection.values.toSet(),
+            _importPartial ? sections : preview.availableSections,
           );
       restoredSuccessfully = true;
       ref.invalidate(configTransferServiceProvider);

@@ -18,6 +18,13 @@ import 'package:first_sentence_mobile/features/local_ai/domain/voice_preset_cata
 import 'package:sqlite3/sqlite3.dart';
 
 final DateTime _now = DateTime.utc(2026, 11, 5);
+const Set<SnapshotSection> _configurationSections = {
+  SnapshotSection.learningMaterials,
+  SnapshotSection.languageCatalog,
+  SnapshotSection.aiServices,
+  SnapshotSection.conversationRoles,
+  SnapshotSection.voicePreferences,
+};
 
 Future<void> _resetLiveFile() async {
   final liveFile = await resolveDatabaseFile();
@@ -79,6 +86,41 @@ Future<void> _seedVoiceProfile(
       );
 }
 
+Future<Uint8List> _writeSnapshotManifest(
+  Uint8List bytes,
+  Set<SnapshotSection> sections,
+) async {
+  final tempDir = await Directory.systemTemp.createTemp('snapshot-manifest-');
+  try {
+    final file = File('${tempDir.path}/snapshot.sqlite')
+      ..writeAsBytesSync(bytes);
+    final snapshot = sqlite3.open(file.path);
+    try {
+      snapshot.execute(
+        'CREATE TABLE IF NOT EXISTS langrage_snapshot_manifest ('
+        'section TEXT PRIMARY KEY NOT NULL'
+        ')',
+      );
+      snapshot.execute('DELETE FROM langrage_snapshot_manifest');
+      final insert = snapshot.prepare(
+        'INSERT INTO langrage_snapshot_manifest (section) VALUES (?)',
+      );
+      try {
+        for (final section in sections) {
+          insert.execute([section.name]);
+        }
+      } finally {
+        insert.close();
+      }
+    } finally {
+      snapshot.close();
+    }
+    return file.readAsBytesSync();
+  } finally {
+    await tempDir.delete(recursive: true);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -103,7 +145,10 @@ void main() {
       tempFile.deleteSync();
     }
     await database.customStatement('VACUUM INTO ?', [tempPath]);
-    final bytes = tempFile.readAsBytesSync();
+    final bytes = await _writeSnapshotManifest(
+      tempFile.readAsBytesSync(),
+      _configurationSections,
+    );
     tempFile.deleteSync();
     return bytes;
   }
@@ -143,7 +188,7 @@ void main() {
       );
 
       expect(preview.schemaVersion, db.schemaVersion);
-      expect(preview.availableSections, SnapshotSection.values.toSet());
+      expect(preview.availableSections, _configurationSections);
     },
   );
 
@@ -506,6 +551,31 @@ void main() {
     );
   });
 
+  test('partial configuration cannot be prepared as a full import', () async {
+    await ConversationRoleRepository(db).createRole(
+      SpaceId.guest(),
+      ConversationRoleDraft(
+        name: 'Only role',
+        tagline: 'Role',
+        templateId: 'patient_tutor',
+        directorPrompt: 'Be patient.',
+        directorFields: const DirectorFields(identity: 'Tutor'),
+      ),
+    );
+    await service.exportPartialSnapshot({SnapshotSection.conversationRoles});
+
+    final live = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(live.close);
+
+    await expectLater(
+      DatabaseSnapshotService(
+        database: live,
+        gateway: _NoopSnapshotFileGateway(),
+      ).prepareFullSnapshotForImport(gateway.sharedBytes!),
+      throwsA(isA<SnapshotFormatException>()),
+    );
+  });
+
   test('invalid current-schema role JSON aborts the whole import', () async {
     final space = SpaceId.guest();
     final sourceRoles = ConversationRoleRepository(db);
@@ -548,7 +618,16 @@ void main() {
       gateway: _NoopSnapshotFileGateway(),
     );
 
-    for (final invalidJson in ['{not-json', '{"identity":42}']) {
+    for (final invalidJson in [
+      '{not-json',
+      '{"identity":42}',
+      '{"responseLength":42}',
+      '{"responseLength":"unknown"}',
+      '{"initiative":"shouting"}',
+      '{"followUp":false}',
+      '{"humor":"always"}',
+      '{"correction":[]}',
+    ]) {
       final raw = sqlite3.open(file.path);
       raw.execute('UPDATE conversation_roles SET director_fields_json = ?', [
         invalidJson,
@@ -596,6 +675,38 @@ void main() {
       'original-voice',
     ]);
   });
+
+  test(
+    'dangling clone voice asset aborts before deleting local voices',
+    () async {
+      await _seedVoiceProfile(
+        db,
+        id: 'dangling-clone',
+        sourceKind: 'clone',
+        sampleAssetId: 'missing-asset',
+      );
+      final incoming = await _writeSnapshotManifest(await exportBytesFrom(db), {
+        SnapshotSection.voicePreferences,
+      });
+
+      final live = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(live.close);
+      await _seedVoiceProfile(live, id: 'original-voice', sourceKind: 'design');
+
+      await expectLater(
+        DatabaseSnapshotService(
+          database: live,
+          gateway: _NoopSnapshotFileGateway(),
+        ).importPartialSnapshot(incoming, {SnapshotSection.voicePreferences}),
+        throwsA(isA<SnapshotFormatException>()),
+      );
+
+      expect(
+        (await live.select(live.voiceProfiles).get()).map((row) => row.id),
+        ['original-voice'],
+      );
+    },
+  );
 
   test('repairer creates 学习搭子 and repairs default pointers', () async {
     final space = SpaceId.guest();

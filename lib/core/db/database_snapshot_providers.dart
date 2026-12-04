@@ -28,6 +28,8 @@ class DatabaseSnapshotPreview {
   final int excludedCloneVoiceCount;
 
   bool get hasEncryptedApiKeys => encryptedApiKeyEnvelopeJson != null;
+  bool get isCompleteConfiguration =>
+      isCompleteConfigurationScope(availableSections);
 }
 
 /// Snapshot transfer state for the import/export screens.

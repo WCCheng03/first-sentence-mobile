@@ -17,6 +17,14 @@ import 'package:first_sentence_mobile/features/local_learning/application/config
 import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
 import 'package:first_sentence_mobile/features/local_learning/presentation/config_transfer_import_screen.dart';
 
+const Set<SnapshotSection> _configurationSections = {
+  SnapshotSection.learningMaterials,
+  SnapshotSection.languageCatalog,
+  SnapshotSection.aiServices,
+  SnapshotSection.conversationRoles,
+  SnapshotSection.voicePreferences,
+};
+
 class _FakeTransferPicker implements TransferFilePicker {
   PickedDeviceFile? pickResult;
 
@@ -192,12 +200,13 @@ PickedDeviceFile _sqliteFile() {
 DatabaseSnapshotPreview _snapshotPreview({
   String? envelope,
   int excludedCloneVoiceCount = 0,
+  Set<SnapshotSection>? availableSections,
 }) {
   return DatabaseSnapshotPreview(
     fileName: 'backup.sqlite',
     byteLength: 64,
     schemaVersion: 23,
-    availableSections: SnapshotSection.values.toSet(),
+    availableSections: availableSections ?? _configurationSections,
     encryptedApiKeyEnvelopeJson: envelope,
     excludedCloneVoiceCount: excludedCloneVoiceCount,
   );
@@ -312,7 +321,9 @@ void main() {
     expect(_key('import-snapshot-submit'), findsNothing);
   });
 
-  testWidgets('SQLite snapshot preview lists all six sections', (tester) async {
+  testWidgets('SQLite snapshot preview lists its five manifest sections', (
+    tester,
+  ) async {
     await _pumpScreen(
       tester,
       pickedFile: _sqliteFile(),
@@ -321,9 +332,10 @@ void main() {
 
     await _pickFile(tester);
 
-    for (final section in SnapshotSection.values) {
+    for (final section in _configurationSections) {
       expect(_key('import-snapshot-section-${section.name}'), findsOneWidget);
     }
+    expect(_key('import-snapshot-section-chatRecords'), findsNothing);
     expect(_key('import-config-section-learningMaterials'), findsNothing);
   });
 
@@ -335,7 +347,6 @@ void main() {
     );
     await _pickFile(tester);
     await _selectPartial(tester);
-    await _tapVisible(tester, _key('import-snapshot-section-chatRecords'));
     await _tapVisible(tester, _key('import-snapshot-section-languageCatalog'));
 
     await _confirm(tester);
@@ -352,6 +363,29 @@ void main() {
       SnapshotSection.aiServices,
       SnapshotSection.conversationRoles,
       SnapshotSection.voicePreferences,
+    });
+  });
+
+  testWidgets('partial manifests cannot enter full configuration mode', (
+    tester,
+  ) async {
+    final harness = await _pumpScreen(
+      tester,
+      pickedFile: _sqliteFile(),
+      preview: _snapshotPreview(
+        availableSections: {SnapshotSection.conversationRoles},
+      ),
+    );
+
+    await _pickFile(tester);
+    expect(find.text('此快照仅包含部分配置，将按清单恢复。'), findsOneWidget);
+    expect(_key('import-scope-mode'), findsNothing);
+    await _confirm(tester);
+
+    expect(harness.snapshotController.fullRestoreCalls, 0);
+    expect(harness.snapshotController.partialRestoreCalls, 1);
+    expect(harness.repairer.repairedSections, {
+      SnapshotSection.conversationRoles,
     });
   });
 

@@ -19,6 +19,14 @@ import 'package:first_sentence_mobile/features/local_learning/application/local_
 import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
 import 'package:first_sentence_mobile/features/local_learning/presentation/config_transfer_export_screen.dart';
 
+const Set<SnapshotSection> _configurationSections = {
+  SnapshotSection.learningMaterials,
+  SnapshotSection.languageCatalog,
+  SnapshotSection.aiServices,
+  SnapshotSection.conversationRoles,
+  SnapshotSection.voicePreferences,
+};
+
 class _RecordingConfigTransferService implements ConfigTransferService {
   String? snapshotPassword;
   String snapshotEnvelopeJson = '{"mode":"encrypted"}';
@@ -229,7 +237,7 @@ void main() {
     expect(find.textContaining('已排除 2 个克隆音色'), findsOneWidget);
   });
 
-  testWidgets('export screen offers only DB and six snapshot sections', (
+  testWidgets('export screen offers only five configuration sections', (
     tester,
   ) async {
     await _pumpScreen(tester);
@@ -241,20 +249,22 @@ void main() {
 
     await _selectPartial(tester);
 
-    for (final section in SnapshotSection.values) {
+    for (final section in _configurationSections) {
       expect(_key('snapshot-section-${section.name}'), findsOneWidget);
     }
+    expect(_key('snapshot-section-chatRecords'), findsNothing);
     expect(find.text('角色定义与管理'), findsOneWidget);
     expect(find.textContaining('默认角色'), findsNothing);
     expect(_key('export-config-section-learning-materials'), findsNothing);
   });
 
-  testWidgets('full export shares a database snapshot with chat records', (
+  testWidgets('full export shares a configuration snapshot without chats', (
     tester,
   ) async {
     final harness = await _pumpScreen(tester);
 
-    expect(find.text('包含当前数据库的全部类别与聊天记录。'), findsOneWidget);
+    expect(find.text('包含当前数据库的全部配置类别。'), findsOneWidget);
+    expect(find.textContaining('包含聊天记录'), findsNothing);
     await _waitForExport(tester, harness.container);
 
     expect(harness.gateway.shareCalls, 1);
@@ -265,7 +275,6 @@ void main() {
   testWidgets('partial export passes only selected sections', (tester) async {
     final harness = await _pumpScreen(tester);
     await _selectPartial(tester);
-    await _tapVisible(tester, _key('snapshot-section-chatRecords'));
     await _tapVisible(tester, _key('snapshot-section-languageCatalog'));
 
     await _waitForExport(tester, harness.container);

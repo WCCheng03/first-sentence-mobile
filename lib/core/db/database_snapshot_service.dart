@@ -39,6 +39,22 @@ enum SnapshotSection {
   chatRecords,
 }
 
+/// The only categories allowed in a configuration snapshot.
+const List<SnapshotSection> configurationSnapshotSections = [
+  SnapshotSection.learningMaterials,
+  SnapshotSection.languageCatalog,
+  SnapshotSection.aiServices,
+  SnapshotSection.conversationRoles,
+  SnapshotSection.voicePreferences,
+];
+
+const String snapshotManifestTableName = 'langrage_snapshot_manifest';
+
+bool isCompleteConfigurationScope(Set<SnapshotSection> sections) {
+  return sections.length == configurationSnapshotSections.length &&
+      sections.containsAll(configurationSnapshotSections);
+}
+
 /// Read-only metadata shown before a snapshot is restored.
 class SnapshotPreview {
   const SnapshotPreview({
@@ -64,11 +80,11 @@ const String _voiceAssetsTableName = 'voice_assets';
 
 /// Exports and imports database snapshot files.
 ///
-/// A full snapshot contains every table of the running database (learning
-/// data and progress, AI settings, roles, voices, chats, all spaces). A
-/// partial snapshot copies only the selected categories into a fresh schema.
-/// On-disk voice audio files and API keys from the secure store are never
-/// part of a snapshot.
+/// A full configuration snapshot contains every non-chat category of the
+/// running database (learning data and progress, AI settings, roles and
+/// voices). A partial snapshot copies only the selected configuration
+/// categories into a fresh schema. On-disk voice audio files, chat records and
+/// API keys from the secure store are never part of a snapshot.
 class DatabaseSnapshotService {
   DatabaseSnapshotService({
     required this._database,
@@ -99,7 +115,10 @@ class DatabaseSnapshotService {
     }
     try {
       await _database.customStatement('VACUUM INTO ?', [tempPath]);
-      _removeCloneVoiceRows(tempFile.path);
+      _finalizeConfigurationSnapshot(
+        tempFile.path,
+        configurationSnapshotSections.toSet(),
+      );
       if (encryptedApiKeyEnvelopeJson != null) {
         _writeApiKeyEnvelope(tempFile, encryptedApiKeyEnvelopeJson);
       }
@@ -124,7 +143,10 @@ class DatabaseSnapshotService {
     Set<SnapshotSection> sections, {
     String? encryptedApiKeyEnvelopeJson,
   }) async {
-    if (sections.isEmpty) {
+    final configurationSections = sections.intersection(
+      configurationSnapshotSections.toSet(),
+    );
+    if (configurationSections.isEmpty) {
       throw ArgumentError.value(sections, 'sections', 'Must not be empty.');
     }
     final liveFile = await resolveDatabaseFile();
@@ -156,8 +178,8 @@ class DatabaseSnapshotService {
         final userVersion =
             target.select('PRAGMA src.user_version').first.values.first! as int;
         target.execute('PRAGMA user_version = $userVersion');
-        for (final section in SnapshotSection.values) {
-          if (!sections.contains(section)) {
+        for (final section in configurationSnapshotSections) {
+          if (!configurationSections.contains(section)) {
             continue;
           }
           for (final table in _tablesFor(section)) {
@@ -180,9 +202,10 @@ class DatabaseSnapshotService {
             );
           }
         }
-        if (sections.contains(SnapshotSection.voicePreferences)) {
+        if (configurationSections.contains(SnapshotSection.voicePreferences)) {
           _sanitizeCloneVoiceRows(target);
         }
+        _writeSnapshotManifest(target, configurationSections);
       } finally {
         target.close();
       }
@@ -304,6 +327,7 @@ class DatabaseSnapshotService {
         }
         _validateCurrentSnapshotColumns(db);
         _validateCurrentSnapshotData(db);
+        final availableSections = _readSnapshotManifest(db, tableNames);
         final cloneVoiceCount =
             db.select(
                   'SELECT COUNT(*) AS count FROM '
@@ -311,18 +335,6 @@ class DatabaseSnapshotService {
                   ['clone'],
                 ).first['count']
                 as int;
-        final availableSections = <SnapshotSection>{
-          for (final section in SnapshotSection.values)
-            if (_tablesFor(section)
-                .any((table) => tableNames.contains(table.actualTableName)))
-              section,
-        };
-        if (availableSections.isEmpty) {
-          throw const SnapshotFormatException(
-            SnapshotFormatException.notAppSnapshotCode,
-            '所选文件不是本应用的数据快照。',
-          );
-        }
         return SnapshotPreview(
           schemaVersion: version,
           availableSections: Set<SnapshotSection>.unmodifiable(
@@ -361,7 +373,16 @@ class DatabaseSnapshotService {
   /// Adds this device's clone profile and sample-asset metadata to a full
   /// snapshot without ever adding or copying the audio files themselves.
   Future<Uint8List> prepareFullSnapshotForImport(Uint8List bytes) async {
-    await inspectSnapshot(bytes, currentSchemaVersion: _database.schemaVersion);
+    final preview = await inspectSnapshot(
+      bytes,
+      currentSchemaVersion: _database.schemaVersion,
+    );
+    if (!isCompleteConfigurationScope(preview.availableSections)) {
+      throw const SnapshotFormatException(
+        SnapshotFormatException.notAppSnapshotCode,
+        '该快照仅包含部分配置，请使用部分类别恢复。',
+      );
+    }
     final cloneRows = await _database
         .customSelect(
           'SELECT * FROM $_voiceProfilesTableName WHERE source_kind = ?',
@@ -462,10 +483,18 @@ class DatabaseSnapshotService {
     if (sections.isEmpty) {
       throw ArgumentError.value(sections, 'sections', 'Must not be empty.');
     }
-    await validateSnapshot(
+    final preview = await validateSnapshot(
       bytes,
       currentSchemaVersion: _database.schemaVersion,
     );
+    final unsupportedSections = sections.difference(preview.availableSections);
+    if (unsupportedSections.isNotEmpty) {
+      throw SnapshotFormatException(
+        SnapshotFormatException.notAppSnapshotCode,
+        '快照不包含所选类别：'
+        '${unsupportedSections.map((section) => section.label).join('、')}。',
+      );
+    }
     final liveFile = await resolveDatabaseFile();
     final snapPath = _tempPath(liveFile.path, 'partial-in-tmp');
     final snapFile = File(snapPath);
@@ -654,6 +683,13 @@ class DatabaseSnapshotService {
       'conversationStyle',
       'userBrief',
     };
+    const roleEnumFields = {
+      'responseLength': {'concise', 'balanced', 'detailed'},
+      'initiative': {'listening', 'balanced', 'leading'},
+      'followUp': {'rare', 'balanced', 'frequent'},
+      'humor': {'none', 'light', 'frequent'},
+      'correction': {'gentle', 'balanced', 'direct'},
+    };
     for (final row in snapshot.select(
       'SELECT id, director_fields_json FROM conversation_roles',
     )) {
@@ -672,6 +708,13 @@ class DatabaseSnapshotService {
             _throwCorruptRoleData();
           }
         }
+        for (final entry in roleEnumFields.entries) {
+          final value = decoded[entry.key];
+          if (value != null &&
+              (value is! String || !entry.value.contains(value))) {
+            _throwCorruptRoleData();
+          }
+        }
       } on FormatException {
         _throwCorruptRoleData();
       }
@@ -679,6 +722,11 @@ class DatabaseSnapshotService {
 
     const validVoiceSources = {'presetCopy', 'design', 'clone'};
     const validVoicePaces = {'natural', 'slow', 'verySlow', 'fast', 'veryFast'};
+    final voiceAssetIds = snapshot
+        .select('SELECT id FROM voice_assets')
+        .map((row) => row['id'])
+        .whereType<String>()
+        .toSet();
     for (final row in snapshot.select(
       'SELECT name, source_kind, preset_voice_id, design_prompt, '
       'sample_asset_id, playback_rate, pace FROM voice_profiles',
@@ -711,7 +759,7 @@ class DatabaseSnapshotService {
           }
         case 'clone':
           if (row['sample_asset_id'] is! String ||
-              (row['sample_asset_id'] as String).trim().isEmpty) {
+              !voiceAssetIds.contains(row['sample_asset_id'])) {
             _throwCorruptVoiceData();
           }
       }
@@ -831,13 +879,123 @@ class DatabaseSnapshotService {
 
   String _quoteIdentifier(String name) => '"${name.replaceAll('"', '""')}"';
 
-  void _removeCloneVoiceRows(String path) {
+  void _finalizeConfigurationSnapshot(
+    String path,
+    Set<SnapshotSection> sections,
+  ) {
     final snapshot = sqlite3.open(path);
     try {
-      _sanitizeCloneVoiceRows(snapshot);
+      snapshot.execute('BEGIN IMMEDIATE');
+      try {
+        _deleteChatRecords(snapshot);
+        _sanitizeCloneVoiceRows(snapshot);
+        _writeSnapshotManifest(snapshot, sections);
+        snapshot.execute('COMMIT');
+      } on Object {
+        snapshot.execute('ROLLBACK');
+        rethrow;
+      }
     } finally {
       snapshot.close();
     }
+  }
+
+  void _deleteChatRecords(Database snapshot) {
+    for (final table in [
+      'context_summaries',
+      'audio_segments',
+      'chat_messages',
+      'chat_sessions',
+      'local_ai_activity_days',
+    ]) {
+      snapshot.execute('DELETE FROM "$table"');
+    }
+    snapshot.execute(
+      "DELETE FROM sync_state "
+      "WHERE key LIKE 'local_ai.conversation_sequence.%'",
+    );
+  }
+
+  void _writeSnapshotManifest(
+    Database snapshot,
+    Set<SnapshotSection> sections,
+  ) {
+    snapshot.execute(
+      'CREATE TABLE IF NOT EXISTS "$snapshotManifestTableName" ('
+      'section TEXT PRIMARY KEY NOT NULL'
+      ')',
+    );
+    snapshot.execute('DELETE FROM "$snapshotManifestTableName"');
+    final insert = snapshot.prepare(
+      'INSERT INTO "$snapshotManifestTableName" (section) VALUES (?)',
+    );
+    try {
+      for (final section in configurationSnapshotSections) {
+        if (sections.contains(section)) {
+          insert.execute([section.name]);
+        }
+      }
+    } finally {
+      insert.close();
+    }
+  }
+
+  Set<SnapshotSection> _readSnapshotManifest(
+    Database snapshot,
+    Set<String> tableNames,
+  ) {
+    if (!tableNames.contains(snapshotManifestTableName)) {
+      throw const SnapshotFormatException(
+        SnapshotFormatException.notAppSnapshotCode,
+        '快照缺少配置范围清单，请重新导出配置。',
+      );
+    }
+    final columns = snapshot
+        .select('PRAGMA table_info("$snapshotManifestTableName")')
+        .map((row) => row['name'])
+        .whereType<String>()
+        .toSet();
+    if (!columns.contains('section')) {
+      throw const SnapshotFormatException(
+        SnapshotFormatException.corruptCode,
+        '快照的配置范围清单已损坏。',
+      );
+    }
+    final values = snapshot
+        .select('SELECT section FROM "$snapshotManifestTableName"')
+        .map((row) => row['section'])
+        .toList(growable: false);
+    if (values.isEmpty) {
+      throw const SnapshotFormatException(
+        SnapshotFormatException.corruptCode,
+        '快照的配置范围清单为空。',
+      );
+    }
+
+    final sections = <SnapshotSection>{};
+    for (final value in values) {
+      SnapshotSection? matched;
+      for (final section in configurationSnapshotSections) {
+        if (value == section.name) {
+          matched = section;
+          break;
+        }
+      }
+      if (matched == null) {
+        throw const SnapshotFormatException(
+          SnapshotFormatException.corruptCode,
+          '快照的配置范围清单包含未知类别。',
+        );
+      }
+      sections.add(matched);
+    }
+    if (sections.length != values.length) {
+      throw const SnapshotFormatException(
+        SnapshotFormatException.corruptCode,
+        '快照的配置范围清单包含重复类别。',
+      );
+    }
+    return Set<SnapshotSection>.unmodifiable(sections);
   }
 
   void _sanitizeCloneVoiceRows(Database snapshot) {

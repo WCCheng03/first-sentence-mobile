@@ -8,9 +8,20 @@ import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/core/db/database_snapshot_service.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/io/snapshot_file_gateway.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 final DateTime _now = DateTime.utc(2026, 11, 5, 9);
+const String _chatSentinel = 'CHAT_SECRET_SENTINEL_10';
+const Set<SnapshotSection> _configurationSections = {
+  SnapshotSection.learningMaterials,
+  SnapshotSection.languageCatalog,
+  SnapshotSection.aiServices,
+  SnapshotSection.conversationRoles,
+  SnapshotSection.voicePreferences,
+};
 
 final class _FakeSnapshotFileGateway implements SnapshotFileGateway {
   String? sharedName;
@@ -60,6 +71,145 @@ Future<void> _seedVoiceProfile(
           updatedAt: _now,
         ),
       );
+}
+
+Future<void> _seedChatHistory(AppDatabase db) async {
+  await db
+      .into(db.chatSessions)
+      .insert(
+        ChatSessionsCompanion.insert(
+          id: 'chat-session',
+          spaceId: 'guest',
+          title: _chatSentinel,
+          mode: 'general',
+          voiceSnapshotJson: '{}',
+          autoPlay: true,
+          status: 'active',
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+  await db
+      .into(db.chatMessages)
+      .insert(
+        ChatMessagesCompanion.insert(
+          id: 'chat-message',
+          sessionId: 'chat-session',
+          spaceId: 'guest',
+          seq: 1,
+          role: 'user',
+          textValue: _chatSentinel,
+          status: 'complete',
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+  await db.batch((batch) {
+    batch.insertAll(db.chatMessages, [
+      for (var index = 0; index < 200; index++)
+        ChatMessagesCompanion.insert(
+          id: 'chat-message-$index',
+          sessionId: 'chat-session',
+          spaceId: 'guest',
+          seq: index + 2,
+          role: 'assistant',
+          textValue: '$_chatSentinel-$index-${'x' * 200}',
+          status: 'complete',
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+    ]);
+  });
+  await db
+      .into(db.audioSegments)
+      .insert(
+        AudioSegmentsCompanion.insert(
+          id: 'chat-audio',
+          sessionId: 'chat-session',
+          messageId: 'chat-message',
+          spaceId: 'guest',
+          seq: 1,
+          textValue: _chatSentinel,
+          status: 'ready',
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+  await db
+      .into(db.contextSummaries)
+      .insert(
+        ContextSummariesCompanion.insert(
+          id: 'chat-context',
+          spaceId: 'guest',
+          sessionId: 'chat-session',
+          throughSeq: 1,
+          summary: _chatSentinel,
+          createdAt: _now,
+          updatedAt: _now,
+        ),
+      );
+  await db
+      .into(db.localAiActivityDays)
+      .insert(
+        LocalAiActivityDaysCompanion.insert(
+          localDate: '2026-11-05',
+          firstUserMessageAt: _now,
+        ),
+      );
+}
+
+Future<T> _inSnapshot<T>(
+  Uint8List bytes,
+  T Function(Database snapshot) read,
+) async {
+  final tempDir = await Directory.systemTemp.createTemp('snapshot-rows-');
+  try {
+    final file = File('${tempDir.path}/snapshot.sqlite')
+      ..writeAsBytesSync(bytes);
+    final snapshot = sqlite3.open(file.path, mode: OpenMode.readOnly);
+    try {
+      return read(snapshot);
+    } finally {
+      snapshot.close();
+    }
+  } finally {
+    await tempDir.delete(recursive: true);
+  }
+}
+
+Future<Uint8List> _withSnapshotManifest(
+  Uint8List bytes,
+  Set<SnapshotSection> sections,
+) async {
+  final tempDir = await Directory.systemTemp.createTemp('snapshot-manifest-');
+  try {
+    final file = File('${tempDir.path}/snapshot.sqlite')
+      ..writeAsBytesSync(bytes);
+    final snapshot = sqlite3.open(file.path);
+    try {
+      snapshot.execute(
+        'CREATE TABLE IF NOT EXISTS langrage_snapshot_manifest ('
+        'section TEXT PRIMARY KEY NOT NULL'
+        ')',
+      );
+      snapshot.execute('DELETE FROM langrage_snapshot_manifest');
+      final insert = snapshot.prepare(
+        'INSERT INTO langrage_snapshot_manifest (section) VALUES (?)',
+      );
+      try {
+        for (final section in sections) {
+          insert.execute([section.name]);
+        }
+      } finally {
+        insert.close();
+      }
+    } finally {
+      snapshot.close();
+    }
+    return file.readAsBytesSync();
+  } finally {
+    await tempDir.delete(recursive: true);
+  }
 }
 
 void main() {
@@ -147,6 +297,145 @@ void main() {
     expect(preview.encryptedApiKeyEnvelopeJson, isNull);
   });
 
+  test(
+    'full configuration export excludes chat data and records scope',
+    () async {
+      await _seedChatHistory(db);
+
+      await service.exportSnapshot();
+
+      final preview = await service.inspectSnapshot(
+        gateway.sharedBytes!,
+        currentSchemaVersion: db.schemaVersion,
+      );
+      expect(preview.availableSections, _configurationSections);
+
+      await _inSnapshot(gateway.sharedBytes!, (snapshot) {
+        final tableNames = snapshot
+            .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+            .map((row) => row['name'])
+            .toSet();
+        expect(tableNames, contains('langrage_snapshot_manifest'));
+        expect(
+          snapshot
+              .select(
+                'SELECT section FROM langrage_snapshot_manifest '
+                'ORDER BY section',
+              )
+              .map((row) => row['section'])
+              .toSet(),
+          _configurationSections.map((section) => section.name).toSet(),
+        );
+        for (final table in [
+          'chat_sessions',
+          'chat_messages',
+          'audio_segments',
+          'context_summaries',
+          'local_ai_activity_days',
+        ]) {
+          expect(
+            snapshot
+                .select('SELECT COUNT(*) AS count FROM "$table"')
+                .first['count'],
+            0,
+            reason: '$table must not be present in configuration exports',
+          );
+        }
+      });
+    },
+  );
+
+  test('partial export manifest exposes only the requested section', () async {
+    await db
+        .into(db.learningLanguages)
+        .insert(
+          LearningLanguagesCompanion.insert(
+            code: 'en',
+            name: 'English',
+            nativeName: const Value('English'),
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+        );
+    await ConversationRoleRepository(db).createRole(
+      SpaceId.guest(),
+      ConversationRoleDraft(
+        name: 'Only role',
+        tagline: 'Role',
+        templateId: 'patient_tutor',
+        directorPrompt: 'Be patient.',
+        directorFields: const DirectorFields(identity: 'Tutor'),
+      ),
+    );
+
+    await service.exportPartialSnapshot({SnapshotSection.conversationRoles});
+
+    final preview = await service.inspectSnapshot(
+      gateway.sharedBytes!,
+      currentSchemaVersion: db.schemaVersion,
+    );
+    expect(preview.availableSections, {SnapshotSection.conversationRoles});
+    await _inSnapshot(gateway.sharedBytes!, (snapshot) {
+      expect(
+        snapshot
+            .select(
+              'SELECT section FROM langrage_snapshot_manifest '
+              'ORDER BY section',
+            )
+            .map((row) => row['section']),
+        ['conversationRoles'],
+      );
+    });
+  });
+
+  test('partial export silently excludes chat records', () async {
+    await _seedChatHistory(db);
+    await db
+        .into(db.learningLanguages)
+        .insert(
+          LearningLanguagesCompanion.insert(
+            code: 'en',
+            name: 'English',
+            nativeName: const Value('English'),
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+        );
+
+    await service.exportPartialSnapshot({
+      SnapshotSection.chatRecords,
+      SnapshotSection.languageCatalog,
+    });
+
+    final preview = await service.inspectSnapshot(
+      gateway.sharedBytes!,
+      currentSchemaVersion: db.schemaVersion,
+    );
+    expect(preview.availableSections, {SnapshotSection.languageCatalog});
+    await _inSnapshot(gateway.sharedBytes!, (snapshot) {
+      for (final table in [
+        'chat_sessions',
+        'chat_messages',
+        'audio_segments',
+        'context_summaries',
+        'local_ai_activity_days',
+      ]) {
+        expect(
+          snapshot
+              .select('SELECT COUNT(*) AS count FROM "$table"')
+              .first['count'],
+          0,
+          reason: '$table must not be present in configuration exports',
+        );
+      }
+    });
+    expect(
+      String.fromCharCodes(gateway.sharedBytes!),
+      isNot(contains(_chatSentinel)),
+      reason: 'Deleted chat rows must not remain in SQLite free pages.',
+    );
+  });
+
   test('full export excludes clone profiles and voice assets', () async {
     await db
         .into(db.voiceAssets)
@@ -189,16 +478,33 @@ void main() {
   });
 
   test('snapshot preview reports excluded clone voice count', () async {
+    await db
+        .into(db.voiceAssets)
+        .insert(
+          VoiceAssetsCompanion.insert(
+            id: 'local-clone-asset',
+            spaceId: 'guest',
+            kind: 'cloneSample',
+            relativePath: 'voices/local-clone-asset.mp3',
+            mimeType: 'audio/mpeg',
+            sha256: 'sha-local-clone-asset',
+            byteSize: 42,
+            createdAt: _now,
+          ),
+        );
     await _seedVoiceProfile(
       db,
       id: 'clone-profile',
       sourceKind: 'clone',
-      sampleAssetId: 'missing-local-asset',
+      sampleAssetId: 'local-clone-asset',
     );
     final liveFile = await resolveDatabaseFile();
     final tempPath = '${liveFile.path}.clone-preview-test';
     await db.customStatement('VACUUM INTO ?', [tempPath]);
-    final bytes = await File(tempPath).readAsBytes();
+    final bytes = await _withSnapshotManifest(
+      await File(tempPath).readAsBytes(),
+      _configurationSections,
+    );
     addTearDown(() => File(tempPath).delete());
 
     final preview = await service.inspectSnapshot(
