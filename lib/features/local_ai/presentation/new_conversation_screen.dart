@@ -15,7 +15,6 @@ import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
 import 'llm_provider_settings_screen.dart';
 import 'widgets/structured_chat_form.dart';
-import 'widgets/voice_summary_card.dart' show voiceSourceLabel;
 
 /// How the user wants to talk after picking a role.
 enum _ChatModeChoice { general, structured }
@@ -130,9 +129,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           .read(localAiHomeControllerProvider(_space).notifier)
           .createGeneralChat(
             ttsContext: executionContext,
-            roleId: _selectedProvider == TtsProviderKind.mimo
-                ? _selectedId
-                : null,
+            roleId: _selectedId ?? '',
           );
       if (!mounted) {
         return;
@@ -175,9 +172,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           .createStructuredChat(
             draft,
             ttsContext: ttsContext,
-            roleId: _selectedProvider == TtsProviderKind.mimo
-                ? _selectedId
-                : null,
+            roleId: _selectedId ?? '',
           );
       if (!mounted) {
         return;
@@ -667,15 +662,6 @@ class _RoleOptionCard extends StatelessWidget {
         ),
         leading: CircleAvatar(child: Text(_initial(role.name))),
         title: Text('${role.name} · ${role.tagline}'),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              voiceSourceLabel(role.sourceKind),
-              key: Key('new-conversation-role-source-${role.id}'),
-            ),
-          ],
-        ),
         trailing: Radio<String>(
           key: Key('new-conversation-role-radio-${role.id}'),
           value: role.id,

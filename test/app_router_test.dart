@@ -18,13 +18,14 @@ import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_m
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
-import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_library_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provider_settings_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/voice_profile_editor_screen.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_stats_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
@@ -179,12 +180,14 @@ void main() {
     db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
     files = LocalAiFileStore(root);
     final roles = ConversationRoleRepository(db);
+    final voices = LocalVoiceRepository(db);
     final assets = VoiceAssetRepository(db, files);
     final sessions = LocalSessionRepository(db, files, assets);
     localHome = LocalAiHomeController(
       space: SpaceId.guest(),
       sessions: sessions,
       roles: roles,
+      voices: voices,
       assets: assets,
     );
   });
@@ -428,6 +431,8 @@ void main() {
           '/local-ai',
           '/local-ai/conversation',
           '/local-ai/conversation-roles',
+          '/local-ai/voices',
+          '/local-ai/voice-editor',
           '/local-ai/voice',
           '/local-ai/settings',
         ]),
@@ -553,9 +558,7 @@ void main() {
     expect(find.byType(LearningDataScreen), findsNothing);
   });
 
-  testWidgets('/local-ai/voice opens the conversation role library', (
-    tester,
-  ) async {
+  testWidgets('/local-ai/voice opens the MiMo voice library', (tester) async {
     useTallSurface(tester, size: const Size(1000, 2200));
     await tester.pumpWidget(appWithLocalOverrides());
     await tester.pumpAndSettle();
@@ -566,9 +569,28 @@ void main() {
     container.read(routerProvider).go('/local-ai/voice');
     await tester.pumpAndSettle();
 
-    expect(find.byType(ConversationRoleLibraryScreen), findsOneWidget);
-    expect(find.text('对话角色'), findsOneWidget);
-    expect(find.text('声音偏好'), findsNothing);
+    expect(find.text('声音库'), findsOneWidget);
+    expect(find.text('新建声音'), findsOneWidget);
+    expect(find.text('新建对话角色'), findsNothing);
+  });
+
+  testWidgets('voice editor route forwards the profile id', (tester) async {
+    useTallSurface(tester, size: const Size(1000, 2200));
+    await tester.pumpWidget(appWithLocalOverrides());
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FirstSentenceApp)),
+    );
+    container
+        .read(routerProvider)
+        .go('/local-ai/voice-editor?profileId=voice-1');
+    await tester.pumpAndSettle();
+
+    final screen = tester.widget<VoiceProfileEditorScreen>(
+      find.byType(VoiceProfileEditorScreen),
+    );
+    expect(screen.profileId, 'voice-1');
   });
 
   testWidgets(

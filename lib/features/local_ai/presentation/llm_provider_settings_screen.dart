@@ -550,6 +550,21 @@ class _LlmProviderSettingsScreenState
         AppSpacing.xl,
       ),
       children: [
+        const SectionHeader(title: '通用'),
+        const SizedBox(height: AppSpacing.md),
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: ListTile(
+            key: const Key('settings-conversation-role-management'),
+            leading: const Icon(Icons.manage_accounts_outlined),
+            title: const Text('对话角色'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: busy
+                ? null
+                : () => context.push('/local-ai/conversation-roles'),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
         SectionHeader(
           title: '文本模型',
           trailing: TextButton.icon(
@@ -674,12 +689,12 @@ class _LlmProviderSettingsScreenState
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
-                  key: const Key('voice-conversation-role-management'),
+                  key: const Key('voice-library-management'),
                   onPressed: busy
                       ? null
-                      : () => context.push('/local-ai/conversation-roles'),
-                  icon: const Icon(Icons.manage_accounts_outlined, size: 18),
-                  label: const Text('管理对话角色'),
+                      : () => context.push('/local-ai/voices'),
+                  icon: const Icon(Icons.library_music_outlined, size: 18),
+                  label: const Text('管理声音'),
                 ),
               ),
             ],

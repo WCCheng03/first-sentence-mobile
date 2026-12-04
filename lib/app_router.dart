@@ -16,6 +16,8 @@ import 'features/local_ai/presentation/llm_provider_settings_screen.dart';
 import 'features/local_ai/presentation/local_ai_home_screen.dart';
 import 'features/local_ai/presentation/local_chat_screen.dart';
 import 'features/local_ai/presentation/new_conversation_screen.dart';
+import 'features/local_ai/presentation/voice_library_screen.dart';
+import 'features/local_ai/presentation/voice_profile_editor_screen.dart';
 import 'features/local_learning/presentation/config_transfer_export_screen.dart';
 import 'features/local_learning/presentation/config_transfer_import_screen.dart';
 import 'features/local_learning/presentation/learning_language_management_screen.dart';
@@ -170,7 +172,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/local-ai/voice',
-        redirect: (_, __) => '/local-ai/conversation-roles',
+        redirect: (_, __) => VoiceLibraryScreen.route,
+      ),
+      GoRoute(
+        path: VoiceLibraryScreen.route,
+        builder: (_, __) => const VoiceLibraryScreen(),
+      ),
+      GoRoute(
+        path: VoiceProfileEditorScreen.route,
+        builder: (_, state) => VoiceProfileEditorScreen(
+          profileId: _queryValue(state, 'profileId'),
+        ),
       ),
       GoRoute(
         path: LlmProviderSettingsScreen.route,

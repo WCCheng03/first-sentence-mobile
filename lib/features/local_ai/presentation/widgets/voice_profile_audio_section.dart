@@ -4,23 +4,21 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/theme.dart';
-import '../../../../core/ui/app_card.dart';
 import '../../../../core/io/device_file_gateway.dart';
 import '../../../../core/io/device_file_gateway_provider.dart';
 import '../../../../core/io/transfer_file_limits.dart';
-import '../../application/conversation_role_editor_controller.dart';
+import '../../../../core/theme.dart';
+import '../../../../core/ui/app_card.dart';
+import '../../application/voice_profile_editor_controller.dart';
 import '../../data/mimo_tts_client.dart';
 import '../../domain/local_ai_models.dart';
 import '../../domain/voice_preset_catalog.dart';
 
-/// Playback-rate choices offered by the voice card.
 const List<double> _playbackRateChoices = [0.5, 0.75, 1.0, 1.25, 1.5];
 
-/// The 声音 card of the role editor: source selection (system preset / text
-/// design / voice clone), the style controls, and the fixed-sample preview.
-class ConversationRoleVoiceSection extends ConsumerStatefulWidget {
-  const ConversationRoleVoiceSection({
+/// Audio source and performance controls for one independent MiMo voice.
+class VoiceProfileAudioSection extends ConsumerStatefulWidget {
+  const VoiceProfileAudioSection({
     super.key,
     required this.draft,
     required this.previewing,
@@ -37,7 +35,7 @@ class ConversationRoleVoiceSection extends ConsumerStatefulWidget {
     this.onOpenSettings,
   });
 
-  final ConversationRoleDraft draft;
+  final VoiceProfileDraft draft;
   final bool previewing;
   final bool previewSucceeded;
   final String? previewError;
@@ -57,12 +55,12 @@ class ConversationRoleVoiceSection extends ConsumerStatefulWidget {
   final VoidCallback? onOpenSettings;
 
   @override
-  ConsumerState<ConversationRoleVoiceSection> createState() =>
-      _ConversationRoleVoiceSectionState();
+  ConsumerState<VoiceProfileAudioSection> createState() =>
+      _VoiceProfileAudioSectionState();
 }
 
-class _ConversationRoleVoiceSectionState
-    extends ConsumerState<ConversationRoleVoiceSection> {
+class _VoiceProfileAudioSectionState
+    extends ConsumerState<VoiceProfileAudioSection> {
   String? _clonePickError;
 
   Future<void> _pickCloneSample() async {
@@ -114,37 +112,15 @@ class _ConversationRoleVoiceSectionState
       ..._playbackRateChoices,
       draft.style.playbackRate,
     }.toList()..sort();
+
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '声音',
-                  style: AppType.headline.copyWith(color: tokens.ink),
-                ),
-              ),
-              if (draft.sourceKind == VoiceSourceKind.design)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.xs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(AppRadius.pill),
-                  ),
-                  child: Text(
-                    '文字设计',
-                    style: AppType.caption.copyWith(color: tokens.primaryText),
-                  ),
-                ),
-            ],
-          ),
+          Text('声音来源与表演', style: AppType.headline.copyWith(color: tokens.ink)),
           const SizedBox(height: AppSpacing.md),
           SegmentedButton<VoiceSourceKind>(
+            key: const Key('voice-source-kind'),
             showSelectedIcon: false,
             segments: const [
               ButtonSegment(
@@ -182,7 +158,7 @@ class _ConversationRoleVoiceSectionState
             ),
             VoiceSourceKind.design => TextFormField(
               key: const Key('voice-design-prompt'),
-              initialValue: draft.voiceDesignPrompt,
+              initialValue: draft.designPrompt,
               maxLength: 300,
               minLines: 3,
               maxLines: 5,
@@ -207,6 +183,7 @@ class _ConversationRoleVoiceSectionState
                   ),
                   subtitle: const Text('仅使用你有权使用的声音样本'),
                   trailing: TextButton(
+                    key: const Key('voice-clone-pick'),
                     onPressed: widget.previewing ? null : _pickCloneSample,
                     child: const Text('选择文件'),
                   ),
@@ -215,6 +192,7 @@ class _ConversationRoleVoiceSectionState
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
+                      key: const Key('voice-clone-clear'),
                       onPressed: widget.onClearClone,
                       child: const Text('移除'),
                     ),
@@ -222,7 +200,8 @@ class _ConversationRoleVoiceSectionState
               ],
             ),
           },
-          if (_clonePickError != null)
+          if (draft.sourceKind == VoiceSourceKind.clone &&
+              _clonePickError != null)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
               child: Text(
@@ -230,11 +209,11 @@ class _ConversationRoleVoiceSectionState
                 style: TextStyle(color: tokens.redText),
               ),
             ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.lg),
           Text('本地播放', style: AppType.eyebrow.copyWith(color: tokens.inkSoft)),
           const SizedBox(height: AppSpacing.xs),
           DropdownButtonFormField<double>(
-            key: ValueKey('voice-rate-${draft.style.playbackRate}'),
+            key: const Key('voice-playback-rate'),
             initialValue: draft.style.playbackRate,
             decoration: const InputDecoration(labelText: '播放倍率'),
             items: [
@@ -249,7 +228,7 @@ class _ConversationRoleVoiceSectionState
           ),
           const SizedBox(height: AppSpacing.sm),
           DropdownButtonFormField<VoicePace>(
-            key: ValueKey('voice-pace-${draft.style.pace}'),
+            key: const Key('voice-pace'),
             initialValue: draft.style.pace,
             decoration: const InputDecoration(labelText: '语速 / 节奏'),
             items: [
@@ -262,8 +241,79 @@ class _ConversationRoleVoiceSectionState
               }
             },
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.lg),
+          Text('音频表演', style: AppType.eyebrow.copyWith(color: tokens.inkSoft)),
+          const SizedBox(height: AppSpacing.xs),
+          TextFormField(
+            key: const Key('voice-emotion'),
+            initialValue: draft.style.emotion,
+            maxLength: 80,
+            decoration: const InputDecoration(
+              labelText: '情绪',
+              hintText: '例如：克制、轻松、温和',
+            ),
+            onChanged: (value) {
+              widget.onStyleChanged(draft.style.copyWith(emotion: value));
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextFormField(
+            key: const Key('voice-accent'),
+            initialValue: draft.style.accent,
+            maxLength: 80,
+            decoration: const InputDecoration(
+              labelText: '口音',
+              hintText: '例如：普通话、轻微北方口音',
+            ),
+            onChanged: (value) {
+              widget.onStyleChanged(draft.style.copyWith(accent: value));
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextFormField(
+            key: const Key('voice-role'),
+            initialValue: draft.style.role,
+            maxLength: 80,
+            decoration: const InputDecoration(
+              labelText: '声音角色',
+              hintText: '例如：纪录片旁白、年轻店员',
+            ),
+            onChanged: (value) {
+              widget.onStyleChanged(draft.style.copyWith(role: value));
+            },
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextFormField(
+            key: const Key('voice-performance-instruction'),
+            initialValue: draft.style.customInstruction,
+            minLines: 2,
+            maxLines: 4,
+            maxLength: 300,
+            decoration: const InputDecoration(
+              labelText: '表演指令',
+              alignLabelWithHint: true,
+              hintText: '补充停顿、重音或整体表演要求。',
+            ),
+            onChanged: (value) {
+              widget.onStyleChanged(
+                draft.style.copyWith(customInstruction: value),
+              );
+            },
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            draft.style.instruction,
+            key: const Key('voice-audio-direction-preview'),
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            '试听文本：${VoiceProfileEditorController.previewSampleText}',
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
+          ),
+          const SizedBox(height: AppSpacing.sm),
           OutlinedButton.icon(
+            key: const Key('voice-preview'),
             onPressed: widget.previewing ? null : widget.onPreview,
             icon: widget.previewing
                 ? const SizedBox(
@@ -294,7 +344,7 @@ class _ConversationRoleVoiceSectionState
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                key: const Key('preview-open-settings'),
+                key: const Key('voice-preview-open-settings'),
                 onPressed: widget.onOpenSettings,
                 icon: const Icon(Icons.settings_outlined, size: 18),
                 label: const Text('前往设置'),

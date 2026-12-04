@@ -673,7 +673,7 @@ void main() {
     expect(find.textContaining('清除失败'), findsOneWidget);
   });
 
-  testWidgets('mimo section opens conversation role management', (
+  testWidgets('settings top level opens conversation role management', (
     tester,
   ) async {
     final router = GoRouter(
@@ -692,16 +692,43 @@ void main() {
     );
     addTearDown(router.dispose);
     await pumpSettings(tester, router: router);
-    await _openVoiceTab(tester);
 
     final roleManagement = find.byKey(
-      const Key('voice-conversation-role-management'),
+      const Key('settings-conversation-role-management'),
     );
     await tester.ensureVisible(roleManagement);
     await tester.tap(roleManagement);
     await tester.pumpAndSettle();
 
     expect(find.text('/local-ai/conversation-roles'), findsOneWidget);
+  });
+
+  testWidgets('mimo section opens independent voice management', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      initialLocation: '/local-ai/settings',
+      routes: [
+        GoRoute(
+          path: '/local-ai/settings',
+          builder: (_, __) => LlmProviderSettingsScreen(space: SpaceId.guest()),
+        ),
+        GoRoute(
+          path: '/local-ai/voices',
+          builder: (_, __) => const Scaffold(body: Text('/local-ai/voices')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await pumpSettings(tester, router: router);
+    await _openVoiceTab(tester);
+
+    final voiceManagement = find.byKey(const Key('voice-library-management'));
+    await tester.ensureVisible(voiceManagement);
+    await tester.tap(voiceManagement);
+    await tester.pumpAndSettle();
+
+    expect(find.text('/local-ai/voices'), findsOneWidget);
   });
 
   testWidgets('voice key draft survives tab switching', (tester) async {
