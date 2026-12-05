@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +14,8 @@ import '../application/fish_voice_library_controller.dart';
 import '../application/fish_voice_preview_controller.dart';
 import '../application/local_ai_home_controller.dart';
 import '../application/local_ai_providers.dart';
+import '../application/mimo_voice_audition_controller.dart';
+import '../application/voice_key_controller.dart';
 import '../application/voice_library_controller.dart';
 import '../data/local_voice_repository.dart';
 import '../domain/conversation_role.dart';
@@ -41,7 +45,8 @@ class NewConversationScreen extends ConsumerStatefulWidget {
       _NewConversationScreenState();
 }
 
-class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
+class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
+    with WidgetsBindingObserver {
   static const String _fishConfigurationMessage =
       '请先保存 Fish Audio API Key，并选择一个 Fish 声音';
 
@@ -61,6 +66,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   void initState() {
     super.initState();
     _space = widget.space ?? ref.read(spaceIdProvider);
+    WidgetsBinding.instance.addObserver(this);
     _structuredFormController = StructuredChatFormController()
       ..addListener(_onStructuredFormChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -71,6 +77,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         ref.read(voiceLibraryControllerProvider(_space).notifier).load();
         ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
         ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load();
+        ref.read(mimoVoiceKeyControllerProvider(_space).notifier).load();
+        ref.read(fishVoiceKeyControllerProvider(_space).notifier).load();
       }
     });
   }
@@ -90,6 +98,15 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   FishVoicePreviewState get _fishPreviewState =>
       ref.watch(fishVoicePreviewControllerProvider(_space));
 
+  VoiceKeyState get _mimoKeyState =>
+      ref.watch(mimoVoiceKeyControllerProvider(_space));
+
+  VoiceKeyState get _fishKeyState =>
+      ref.watch(fishVoiceKeyControllerProvider(_space));
+
+  MimoVoiceAuditionState get _mimoAuditionState =>
+      ref.watch(mimoVoiceAuditionControllerProvider(_space));
+
   FishVoice? get _selectedFishVoice {
     final selectedId = _selectedFishVoiceId;
     if (selectedId == null) {
@@ -107,7 +124,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       !_fishState.loading &&
       !_fishState.busy &&
       !_fishVoiceState.loading &&
-      _fishState.keyConfigured &&
+      _fishKeyState.usable &&
       _selectedFishVoice != null;
 
   void _onStructuredFormChanged() {
@@ -118,10 +135,25 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _structuredFormController
       ..removeListener(_onStructuredFormChanged)
       ..dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _stopPreviews();
+    }
+  }
+
+  void _stopPreviews() {
+    unawaited(
+      ref.read(mimoVoiceAuditionControllerProvider(_space).notifier).stop(),
+    );
+    ref.invalidate(fishVoicePreviewControllerProvider(_space));
   }
 
   /// Creation never falls back to the stored default role.
@@ -301,6 +333,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     if (_selectedProvider == provider) {
       return;
     }
+    _stopPreviews();
     setState(() {
       _selectedProvider = provider;
       _selectedVoice = null;
@@ -325,6 +358,21 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     }
   }
 
+  Future<void> _previewMimoVoice(VoiceSelection selection) async {
+    await ref
+        .read(mimoVoiceAuditionControllerProvider(_space).notifier)
+        .preview(selection);
+    if (!mounted) {
+      return;
+    }
+    final error = ref
+        .read(mimoVoiceAuditionControllerProvider(_space))
+        .errorMessage;
+    if (error != null) {
+      _showError(error);
+    }
+  }
+
   void _advanceFromRole() {
     if (_selectedId == null) {
       return;
@@ -340,9 +388,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     if (provider == null) {
       return;
     }
+    _stopPreviews();
     setState(() {
       _providerError = null;
-      _selectedVoice = provider == TtsProviderKind.mimo
+      _selectedVoice =
+          provider == TtsProviderKind.mimo && _voiceState.errorMessage == null
           ? _selectedVoice ?? _voiceState.selection
           : null;
       _step = _NewConversationStep.voice;
@@ -360,6 +410,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     if (!ready) {
       return;
     }
+    _stopPreviews();
     setState(() {
       _providerError = null;
       _step = _NewConversationStep.mode;
@@ -367,6 +418,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Future<void> _openVoiceLibrary() async {
+    _stopPreviews();
     await context.push('/local-ai/voices');
     if (!mounted) {
       return;
@@ -383,10 +435,29 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     if (!mounted) {
       return;
     }
-    await ref.read(voiceLibraryControllerProvider(_space).notifier).load();
+    await Future.wait([
+      ref.read(voiceLibraryControllerProvider(_space).notifier).load(),
+      ref.read(mimoVoiceKeyControllerProvider(_space).notifier).load(),
+    ]);
+  }
+
+  Future<void> _openMimoSettings() async {
+    _stopPreviews();
+    await context.push(LlmProviderSettingsScreen.voiceRoute);
+    if (!mounted) {
+      return;
+    }
+    await Future.wait([
+      ref.read(voiceLibraryControllerProvider(_space).notifier).load(),
+      ref.read(mimoVoiceKeyControllerProvider(_space).notifier).load(),
+    ]);
+    if (mounted) {
+      setState(() => _providerError = null);
+    }
   }
 
   Future<void> _openFishVoiceLibrary() async {
+    _stopPreviews();
     final selectedId = await context.push<String>(
       '/local-ai/fish-voices?returnSelection=true',
     );
@@ -394,6 +465,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       return;
     }
     await ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load();
+    await ref.read(fishVoiceKeyControllerProvider(_space).notifier).load();
     if (!mounted) {
       return;
     }
@@ -411,6 +483,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Future<void> _openFishSettings() async {
+    _stopPreviews();
     await context.push(LlmProviderSettingsScreen.voiceRoute);
     if (!mounted) {
       return;
@@ -418,6 +491,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     await Future.wait([
       ref.read(fishTtsSettingsControllerProvider(_space).notifier).load(),
       ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load(),
+      ref.read(fishVoiceKeyControllerProvider(_space).notifier).load(),
     ]);
     if (mounted) {
       setState(() => _providerError = null);
@@ -434,6 +508,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     ref.watch(fishTtsSettingsControllerProvider(_space));
     ref.watch(fishVoiceLibraryControllerProvider(_space));
     ref.watch(fishVoicePreviewControllerProvider(_space));
+    ref.watch(mimoVoiceKeyControllerProvider(_space));
+    ref.watch(fishVoiceKeyControllerProvider(_space));
+    ref.watch(mimoVoiceAuditionControllerProvider(_space));
     ref.watch(voiceLibraryControllerProvider(_space));
     ref.listen<int>(appDataRevisionProvider, (previous, next) {
       if (previous == null || previous == next) {
@@ -449,6 +526,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         ref.read(voiceLibraryControllerProvider(_space).notifier).load();
         ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
         ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load();
+        ref.read(mimoVoiceKeyControllerProvider(_space).notifier).load();
+        ref.read(fishVoiceKeyControllerProvider(_space).notifier).load();
       });
     });
 
@@ -498,10 +577,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Widget _buildProviderStep(AppTokens tokens) {
-    final voiceState = _voiceState;
-    final voiceReady =
-        _selectedProvider != TtsProviderKind.mimo ||
-        (!voiceState.loading && voiceState.errorMessage == null);
     return Column(
       children: [
         Expanded(
@@ -537,30 +612,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                   selected: _selectedProvider == TtsProviderKind.fish,
                   onSelect: () => _selectProvider(TtsProviderKind.fish),
                 ),
-                if (_selectedProvider == TtsProviderKind.mimo &&
-                    voiceState.loading) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  const LinearProgressIndicator(),
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    '正在读取默认声音…',
-                    style: AppType.body.copyWith(color: tokens.inkSoft),
-                  ),
-                ],
-                if (_selectedProvider == TtsProviderKind.mimo &&
-                    voiceState.errorMessage != null) ...[
-                  const SizedBox(height: AppSpacing.md),
-                  Text(
-                    voiceState.errorMessage!,
-                    style: AppType.body.copyWith(color: tokens.redText),
-                  ),
-                  const SizedBox(height: AppSpacing.sm),
-                  OutlinedButton(
-                    key: const Key('new-conversation-voice-retry'),
-                    onPressed: _retryVoiceLibrary,
-                    child: const Text('重试'),
-                  ),
-                ],
                 if (_providerError case final error?) ...[
                   const SizedBox(height: AppSpacing.sm),
                   Text(
@@ -578,11 +629,175 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             _step = _NewConversationStep.role;
             _mode = null;
           }),
-          nextEnabled: _selectedProvider != null && voiceReady,
+          nextEnabled: _selectedProvider != null,
           onNext: _advanceFromProvider,
         ),
       ],
     );
+  }
+
+  Widget _buildMimoVoiceContent(
+    AppTokens tokens,
+    VoiceLibraryState voiceState,
+  ) {
+    final status = switch (_mimoKeyState.availability) {
+      VoiceKeyAvailability.unreadable => VoiceStatusPanel(
+        title: '无法读取 MiMo Key',
+        message: _mimoKeyState.errorMessage ?? '请稍后重试。',
+        tone: VoiceStatusTone.error,
+        actionLabel: '重试',
+        actionKey: const Key('new-conversation-mimo-key-retry'),
+        onAction: _retryVoiceLibrary,
+      ),
+      VoiceKeyAvailability.missing => VoiceStatusPanel(
+        title: '缺少 MiMo Key',
+        message: '保存 Key 后才能试听并开始 MiMo 对话。',
+        tone: VoiceStatusTone.warning,
+        actionLabel: '去设置',
+        actionKey: const Key('new-conversation-mimo-key-settings'),
+        onAction: _openMimoSettings,
+      ),
+      VoiceKeyAvailability.loading || VoiceKeyAvailability.ready => null,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (status != null) ...[status, const SizedBox(height: AppSpacing.md)],
+        if (voiceState.loading) ...[
+          const LoadingHint(message: '正在加载声音…'),
+          const SizedBox(height: AppSpacing.md),
+        ] else if (voiceState.errorMessage != null) ...[
+          VoiceStatusPanel(
+            title: '读取 MiMo 声音失败',
+            message: voiceState.errorMessage!,
+            tone: VoiceStatusTone.error,
+            actionLabel: '重试',
+            actionKey: const Key('new-conversation-voice-retry'),
+            onAction: _retryVoiceLibrary,
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        RadioGroup<VoiceSelection>(
+          groupValue: _selectedVoice,
+          onChanged: (selection) {
+            if (selection != null) {
+              setState(() => _selectedVoice = selection);
+            }
+          },
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '系统预设',
+                  style: AppType.body.copyWith(
+                    color: tokens.inkSoft,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              for (final preset in systemVoicePresets) ...[
+                VoiceOptionCard<VoiceSelection>(
+                  key: Key(
+                    'new-conversation-voice-preset-'
+                    '${preset.providerVoiceId}',
+                  ),
+                  value: VoiceSelection.preset(preset.providerVoiceId),
+                  title: preset.name,
+                  sourceLabel: '${preset.gender} · ${preset.language}',
+                  icon: Icons.record_voice_over_outlined,
+                  selected:
+                      _selectedVoice ==
+                      VoiceSelection.preset(preset.providerVoiceId),
+                  onTap: () => setState(
+                    () => _selectedVoice = VoiceSelection.preset(
+                      preset.providerVoiceId,
+                    ),
+                  ),
+                  previewState: _mimoPreviewVisualState(
+                    VoiceSelection.preset(preset.providerVoiceId),
+                  ),
+                  previewKey: Key(
+                    'new-conversation-voice-preview-'
+                    '${preset.providerVoiceId}',
+                  ),
+                  onPreview:
+                      _mimoKeyState.usable &&
+                          !_mimoAuditionState.previewing &&
+                          !voiceState.loading
+                      ? () => _previewMimoVoice(
+                          VoiceSelection.preset(preset.providerVoiceId),
+                        )
+                      : null,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              if (!voiceState.loading && voiceState.errorMessage == null) ...[
+                const SizedBox(height: AppSpacing.md),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '我的声音',
+                    style: AppType.body.copyWith(
+                      color: tokens.inkSoft,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                if (voiceState.profiles.isEmpty)
+                  const VoiceEmptyState(
+                    title: '还没有自定义声音',
+                    message: '使用页面上方的“管理声音”新建一个自定义声音。',
+                  )
+                else
+                  for (final profile in voiceState.profiles) ...[
+                    VoiceOptionCard<VoiceSelection>(
+                      key: Key('new-conversation-voice-profile-${profile.id}'),
+                      value: VoiceSelection.custom(profile.id),
+                      title: profile.name,
+                      sourceLabel: _voiceSourceLabel(profile),
+                      icon: profile.sourceKind == VoiceSourceKind.clone
+                          ? Icons.mic_none_outlined
+                          : Icons.record_voice_over_outlined,
+                      selected:
+                          _selectedVoice == VoiceSelection.custom(profile.id),
+                      onTap: () => setState(
+                        () =>
+                            _selectedVoice = VoiceSelection.custom(profile.id),
+                      ),
+                      previewState: _mimoPreviewVisualState(
+                        VoiceSelection.custom(profile.id),
+                      ),
+                      previewKey: Key(
+                        'new-conversation-voice-preview-${profile.id}',
+                      ),
+                      onPreview:
+                          _mimoKeyState.usable && !_mimoAuditionState.previewing
+                          ? () => _previewMimoVoice(
+                              VoiceSelection.custom(profile.id),
+                            )
+                          : null,
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  VoicePreviewVisualState _mimoPreviewVisualState(VoiceSelection selection) {
+    if (_mimoAuditionState.previewingSelection == selection) {
+      return VoicePreviewVisualState.loading;
+    }
+    if (_mimoAuditionState.succeededSelection == selection) {
+      return VoicePreviewVisualState.succeeded;
+    }
+    return VoicePreviewVisualState.idle;
   }
 
   Widget _buildFishVoiceContent(AppTokens tokens) {
@@ -614,15 +829,34 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             },
           ),
           const SizedBox(height: AppSpacing.md),
-        ] else if (!_fishState.keyConfigured) ...[
+        ] else if (_fishKeyState.availability ==
+            VoiceKeyAvailability.loading) ...[
+          const LoadingHint(message: '正在读取 Fish Key…'),
+          const SizedBox(height: AppSpacing.md),
+        ] else if (!_fishKeyState.usable) ...[
           VoiceStatusPanel(
             key: const Key('new-conversation-fish-not-configured'),
-            title: '缺少 Fish Key',
-            message: _fishConfigurationMessage,
-            tone: VoiceStatusTone.warning,
-            actionLabel: '去配置',
+            title: _fishKeyState.availability == VoiceKeyAvailability.unreadable
+                ? '无法读取 Fish Key'
+                : '缺少 Fish Key',
+            message:
+                _fishKeyState.availability == VoiceKeyAvailability.unreadable
+                ? _fishKeyState.errorMessage ?? '请稍后重试。'
+                : _fishConfigurationMessage,
+            tone: _fishKeyState.availability == VoiceKeyAvailability.unreadable
+                ? VoiceStatusTone.error
+                : VoiceStatusTone.warning,
+            actionLabel:
+                _fishKeyState.availability == VoiceKeyAvailability.unreadable
+                ? '重试'
+                : '去配置',
             actionKey: const Key('new-conversation-fish-settings'),
-            onAction: _openFishSettings,
+            onAction:
+                _fishKeyState.availability == VoiceKeyAvailability.unreadable
+                ? () => ref
+                      .read(fishVoiceKeyControllerProvider(_space).notifier)
+                      .load()
+                : _openFishSettings,
           ),
           const SizedBox(height: AppSpacing.md),
         ] else ...[
@@ -673,8 +907,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                     previewKey: ValueKey(
                       'new-conversation-fish-preview-${voice.id}',
                     ),
-                    onPreview:
-                        !_fishState.keyConfigured || previewState.previewing
+                    onPreview: !_fishKeyState.usable || previewState.previewing
                         ? null
                         : () => _previewFishVoice(voice),
                   ),
@@ -747,9 +980,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     final voiceState = _voiceState;
     final nextEnabled = fish
         ? _fishConfigured
-        : _selectedVoice != null &&
-              !voiceState.loading &&
-              voiceState.errorMessage == null;
+        : _selectedVoice != null && !voiceState.loading && _mimoKeyState.usable;
     return Column(
       children: [
         Expanded(
@@ -782,110 +1013,19 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
               const SizedBox(height: AppSpacing.md),
               if (fish)
                 _buildFishVoiceContent(tokens)
-              else if (voiceState.loading)
-                const LoadingHint(message: '正在加载声音…')
-              else if (voiceState.errorMessage != null)
-                VoiceStatusPanel(
-                  title: '读取 MiMo 声音失败',
-                  message: voiceState.errorMessage!,
-                  tone: VoiceStatusTone.error,
-                  actionLabel: '重试',
-                  actionKey: const Key('new-conversation-voice-retry'),
-                  onAction: _retryVoiceLibrary,
-                )
               else
-                RadioGroup<VoiceSelection>(
-                  groupValue: _selectedVoice,
-                  onChanged: (selection) {
-                    if (selection != null) {
-                      setState(() => _selectedVoice = selection);
-                    }
-                  },
-                  child: Column(
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '系统预设',
-                          style: AppType.body.copyWith(
-                            color: tokens.inkSoft,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      for (final preset in systemVoicePresets) ...[
-                        VoiceOptionCard<VoiceSelection>(
-                          key: Key(
-                            'new-conversation-voice-preset-'
-                            '${preset.providerVoiceId}',
-                          ),
-                          value: VoiceSelection.preset(preset.providerVoiceId),
-                          title: preset.name,
-                          sourceLabel: '${preset.gender} · ${preset.language}',
-                          icon: Icons.record_voice_over_outlined,
-                          selected:
-                              _selectedVoice ==
-                              VoiceSelection.preset(preset.providerVoiceId),
-                          onTap: () => setState(
-                            () => _selectedVoice = VoiceSelection.preset(
-                              preset.providerVoiceId,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                      ],
-                      const SizedBox(height: AppSpacing.md),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          '我的声音',
-                          style: AppType.body.copyWith(
-                            color: tokens.inkSoft,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      if (voiceState.profiles.isEmpty)
-                        const VoiceEmptyState(
-                          title: '还没有自定义声音',
-                          message: '使用页面上方的“管理声音”新建一个自定义声音。',
-                        )
-                      else
-                        for (final profile in voiceState.profiles) ...[
-                          VoiceOptionCard<VoiceSelection>(
-                            key: Key(
-                              'new-conversation-voice-profile-${profile.id}',
-                            ),
-                            value: VoiceSelection.custom(profile.id),
-                            title: profile.name,
-                            sourceLabel: _voiceSourceLabel(profile),
-                            icon: profile.sourceKind == VoiceSourceKind.clone
-                                ? Icons.mic_none_outlined
-                                : Icons.record_voice_over_outlined,
-                            selected:
-                                _selectedVoice ==
-                                VoiceSelection.custom(profile.id),
-                            onTap: () => setState(
-                              () => _selectedVoice = VoiceSelection.custom(
-                                profile.id,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                        ],
-                    ],
-                  ),
-                ),
+                _buildMimoVoiceContent(tokens, voiceState),
             ],
           ),
         ),
         _StepActions(
-          onBack: () => setState(() {
-            _step = _NewConversationStep.provider;
-            _mode = null;
-          }),
+          onBack: () {
+            _stopPreviews();
+            setState(() {
+              _step = _NewConversationStep.provider;
+              _mode = null;
+            });
+          },
           nextEnabled: nextEnabled,
           onNext: _advanceFromVoice,
         ),
@@ -986,10 +1126,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         _StepActions(
           onBack: busy
               ? null
-              : () => setState(() {
-                  _step = _NewConversationStep.voice;
-                  _mode = null;
-                }),
+              : () {
+                  _stopPreviews();
+                  setState(() {
+                    _step = _NewConversationStep.voice;
+                    _mode = null;
+                  });
+                },
           nextKey: const Key('new-conversation-start-chat'),
           nextLabel: '开始聊天',
           nextEnabled:

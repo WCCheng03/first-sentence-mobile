@@ -11,11 +11,15 @@ import 'package:go_router/go_router.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
+import 'package:first_sentence_mobile/core/state/app_data_change.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_home_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/mimo_voice_audition_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/structured_chat_scene_designer.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/voice_key_controller.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/voice_library_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
@@ -25,6 +29,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/fish_voice.dart';
@@ -42,6 +47,40 @@ import 'package:first_sentence_mobile/features/local_learning/data/learning_libr
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
 import '../../../support/local_ai_fakes.dart';
+
+final class _FixedVoiceKeyController extends VoiceKeyController {
+  _FixedVoiceKeyController(VoiceKeyAvailability availability)
+    : super(
+        hasKey: () async {
+          if (availability == VoiceKeyAvailability.unreadable) {
+            throw StateError('unreadable');
+          }
+          return availability == VoiceKeyAvailability.ready;
+        },
+        readKey: () async => null,
+        writeKey: (_) async {},
+        clearKey: () async {},
+      ) {
+    state = VoiceKeyState(availability: availability);
+  }
+}
+
+final class _FailingVoiceLibraryController extends VoiceLibraryController {
+  _FailingVoiceLibraryController({
+    required super.space,
+    required super.repository,
+    super.assets,
+    super.bus,
+  });
+
+  @override
+  Future<void> load() async {
+    state = const VoiceLibraryState(
+      loading: false,
+      errorMessage: '读取 MiMo 声音库失败，请重试',
+    );
+  }
+}
 
 final class _Gateway implements DeviceFileGateway {
   @override
@@ -306,12 +345,26 @@ Future<ProviderContainer> _pumpScreen(
   WidgetTester tester, {
   required _Fixture fixture,
   LlmTextReadiness readiness = LlmTextReadiness.ready,
+  VoiceKeyAvailability mimoKeyState = VoiceKeyAvailability.ready,
+  VoiceKeyAvailability fishKeyState = VoiceKeyAvailability.ready,
+  RecordingAudioOutput? audioOutput,
+  bool failMimoVoiceLibrary = false,
+  List<Object> auditionTtsResponses = const [
+    <int>[1, 2, 3],
+  ],
   ValueChanged<String>? onSessionOpened,
   ValueChanged<Uri>? onSettingsOpened,
   ValueChanged<Uri>? onFishVoiceLibraryOpened,
   Future<String?> Function()? createRoleFromManager,
   Future<String?> Function()? fishVoiceLibraryResult,
 }) async {
+  if (mimoKeyState == VoiceKeyAvailability.ready) {
+    await fixture.secure.write(
+      MimoKeyStore.storageKey(SpaceId.guest()),
+      'mimo-voice-key',
+    );
+  }
+  final output = audioOutput ?? RecordingAudioOutput();
   tester.view.physicalSize = const Size(1000, 2200);
   tester.view.devicePixelRatio = 1;
   addTearDown(() {
@@ -398,7 +451,29 @@ Future<ProviderContainer> _pumpScreen(
       llmTextReadinessProvider(SpaceId.guest())
           .overrideWith((ref) async => readiness),
       mimoTtsClientProvider.overrideWithValue(FakeTtsSynthesizer([])),
-      audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
+      ttsGatewayProvider(SpaceId.guest()).overrideWithValue(
+        FakeGatewayTtsSynthesizer([
+          for (final response in auditionTtsResponses)
+            if (response is List<int>)
+              Uint8List.fromList(response)
+            else
+              response,
+        ]),
+      ),
+      mimoVoiceKeyControllerProvider(SpaceId.guest())
+          .overrideWith((ref) => _FixedVoiceKeyController(mimoKeyState)),
+      fishVoiceKeyControllerProvider(SpaceId.guest())
+          .overrideWith((ref) => _FixedVoiceKeyController(fishKeyState)),
+      if (failMimoVoiceLibrary)
+        voiceLibraryControllerProvider(SpaceId.guest()).overrideWith(
+          (ref) => _FailingVoiceLibraryController(
+            space: SpaceId.guest(),
+            repository: fixture.voices,
+            assets: VoiceAssetRepository(fixture.db, fixture.files),
+            bus: AppDataChangeBus.instance,
+          ),
+        ),
+      audioOutputProvider.overrideWithValue(output),
       fishVoicePreviewControllerProvider(SpaceId.guest()).overrideWith(
         (ref) => _RecordingFishVoicePreviewController(
           space: SpaceId.guest(),
@@ -450,6 +525,31 @@ Future<void> _selectProviderAndContinue(
 Future<void> _continueFromVoice(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('new-conversation-next')));
   await tester.pumpAndSettle();
+}
+
+Future<void> pumpUntil(
+  WidgetTester tester,
+  bool Function() condition, {
+  int attempts = 80,
+}) async {
+  for (var i = 0; i < attempts; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump();
+    if (condition()) {
+      return;
+    }
+  }
+}
+
+Future<void> _openVoiceStep(
+  WidgetTester tester, {
+  required TtsProviderKind provider,
+  String roleName = 'Mia',
+}) async {
+  await _selectRoleAndContinue(tester, roleName: roleName);
+  await _selectProviderAndContinue(tester, provider: provider);
 }
 
 Future<void> _openModeStep(
@@ -823,6 +923,154 @@ void main() {
     );
   });
 
+  testWidgets('MiMo preview changes neither selection nor default', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    final container = await _pumpScreen(tester, fixture: fixture);
+    await _openVoiceStep(tester, provider: TtsProviderKind.mimo);
+    final beforeSelection = tester
+        .widget<RadioGroup<VoiceSelection>>(
+          find.byType(RadioGroup<VoiceSelection>),
+        )
+        .groupValue;
+    final beforeDefault = await fixture.voices.getSelection(SpaceId.guest());
+
+    await tester.tap(find.byTooltip('试听').first);
+    await tester.pump();
+    await pumpUntil(
+      tester,
+      () =>
+          container!
+              .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
+              .succeededSelection !=
+          null,
+    );
+
+    expect(
+      container
+          .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
+          .succeededSelection,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<RadioGroup<VoiceSelection>>(
+            find.byType(RadioGroup<VoiceSelection>),
+          )
+          .groupValue,
+      beforeSelection,
+    );
+    expect(await fixture.voices.getSelection(SpaceId.guest()), beforeDefault);
+  });
+
+  testWidgets('missing key blocks next from the voice step only', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      mimoKeyState: VoiceKeyAvailability.missing,
+    );
+    await _openVoiceStep(tester, provider: TtsProviderKind.mimo);
+
+    expect(find.text('缺少 MiMo Key'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('MiMo load failure keeps presets without a default selection', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture, failMimoVoiceLibrary: true);
+    await _openVoiceStep(tester, provider: TtsProviderKind.mimo);
+
+    expect(find.text('读取 MiMo 声音库失败，请重试'), findsOneWidget);
+    expect(find.byType(VoiceOptionCard<VoiceSelection>), findsWidgets);
+    expect(
+      tester
+          .widget<RadioGroup<VoiceSelection>>(
+            find.byType(RadioGroup<VoiceSelection>),
+          )
+          .groupValue,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('leaving the voice step stops preview', (tester) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    final output = RecordingAudioOutput();
+    final container = await _pumpScreen(
+      tester,
+      fixture: fixture,
+      audioOutput: output,
+    );
+    await _openVoiceStep(tester, provider: TtsProviderKind.mimo);
+
+    await tester.tap(find.byTooltip('试听').first);
+    await tester.pump();
+    await pumpUntil(
+      tester,
+      () =>
+          container!
+              .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
+              .succeededSelection !=
+          null,
+    );
+    expect(
+      container
+          .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
+          .succeededSelection,
+      isNotNull,
+    );
+    final beforeBack = output.stopCount;
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+
+    expect(output.stopCount, greaterThan(beforeBack));
+  });
+
+  testWidgets('backgrounding the app stops the current preview', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    final output = RecordingAudioOutput();
+    final container = await _pumpScreen(
+      tester,
+      fixture: fixture,
+      audioOutput: output,
+    );
+    await _openVoiceStep(tester, provider: TtsProviderKind.mimo);
+    await tester.tap(find.byTooltip('试听').first);
+    await tester.pump();
+    await pumpUntil(
+      tester,
+      () =>
+          container
+              .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
+              .succeededSelection !=
+          null,
+    );
+    final beforePause = output.stopCount;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+
+    expect(output.stopCount, greaterThan(beforePause));
+  });
+
   testWidgets('configured Fish with an empty library blocks next', (
     tester,
   ) async {
@@ -1085,7 +1333,11 @@ void main() {
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
-    await _pumpScreen(tester, fixture: fixture);
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      fishKeyState: VoiceKeyAvailability.missing,
+    );
 
     await _selectRoleAndContinue(tester);
     await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
@@ -1108,7 +1360,12 @@ void main() {
   ) async {
     final opened = <Uri>[];
     await fixture.roles.ensureDefaultRole(SpaceId.guest());
-    await _pumpScreen(tester, fixture: fixture, onSettingsOpened: opened.add);
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      fishKeyState: VoiceKeyAvailability.missing,
+      onSettingsOpened: opened.add,
+    );
 
     await _selectRoleAndContinue(tester, roleName: '默认语伴');
     await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
@@ -1125,7 +1382,11 @@ void main() {
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
-    await _pumpScreen(tester, fixture: fixture);
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      fishKeyState: VoiceKeyAvailability.missing,
+    );
 
     await _selectRoleAndContinue(tester);
     await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
