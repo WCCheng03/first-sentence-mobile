@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/state/app_data_change.dart';
-import '../data/fish_tts_key_store.dart';
 import '../data/fish_voice_repository.dart';
 import '../domain/fish_voice.dart';
 import '../domain/space_id.dart';
@@ -12,28 +11,24 @@ class FishVoiceLibraryState {
   const FishVoiceLibraryState({
     this.loading = true,
     this.busy = false,
-    this.keyConfigured = false,
     this.voices = const [],
     this.errorMessage,
   });
 
   final bool loading;
   final bool busy;
-  final bool keyConfigured;
   final List<FishVoice> voices;
   final String? errorMessage;
 
   FishVoiceLibraryState copyWith({
     bool? loading,
     bool? busy,
-    bool? keyConfigured,
     List<FishVoice>? voices,
     Object? errorMessage = _unset,
   }) {
     return FishVoiceLibraryState(
       loading: loading ?? this.loading,
       busy: busy ?? this.busy,
-      keyConfigured: keyConfigured ?? this.keyConfigured,
       voices: voices ?? this.voices,
       errorMessage: identical(errorMessage, _unset)
           ? this.errorMessage
@@ -47,7 +42,6 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
   FishVoiceLibraryController({
     required this._space,
     required this._repository,
-    required this._keyStore,
     AppDataChangeBus? bus,
   }) : _bus = bus ?? AppDataChangeBus.instance,
        super(const FishVoiceLibraryState());
@@ -59,7 +53,6 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
 
   final SpaceId _space;
   final FishVoiceRepository _repository;
-  final FishTtsKeyStore _keyStore;
   final AppDataChangeBus _bus;
 
   bool _operationInFlight = false;
@@ -73,14 +66,12 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
     state = state.copyWith(loading: true, busy: false, errorMessage: null);
     try {
       final voices = await _repository.listVoices(_space);
-      final keyConfigured = await _keyStore.hasKey(_space);
       if (_disposed) {
         return;
       }
       state = state.copyWith(
         loading: false,
         busy: false,
-        keyConfigured: keyConfigured,
         voices: List.unmodifiable(voices),
         errorMessage: null,
       );

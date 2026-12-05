@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme.dart';
 import '../../application/local_ai_providers.dart';
+import '../../application/voice_key_controller.dart';
 import '../../domain/fish_voice.dart';
 import '../../domain/space_id.dart';
 
@@ -115,9 +116,10 @@ class _FishVoiceEditorSheetState extends ConsumerState<FishVoiceEditorSheet> {
     final previewState = ref.watch(
       fishVoicePreviewControllerProvider(widget.space),
     );
+    final keyState = ref.watch(fishVoiceKeyControllerProvider(widget.space));
     final draftReferenceId = _referenceId.text.trim();
     final canPreview =
-        libraryState.keyConfigured &&
+        keyState.usable &&
         !previewState.previewing &&
         draftReferenceId.isNotEmpty;
     final previewSucceeded =
@@ -142,7 +144,7 @@ class _FishVoiceEditorSheetState extends ConsumerState<FishVoiceEditorSheet> {
               children: [
                 Expanded(
                   child: Text(
-                    _editing ? '重命名 Fish 声音' : '添加 Fish 声音',
+                    _editing ? '编辑 Fish 声音' : '新建 Fish 声音',
                     style: AppType.headline.copyWith(color: tokens.ink),
                   ),
                 ),
@@ -214,13 +216,17 @@ class _FishVoiceEditorSheetState extends ConsumerState<FishVoiceEditorSheet> {
                 ),
               ),
             ),
-            if (!libraryState.keyConfigured)
+            if (!keyState.usable)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.xs),
-                child: Text(
-                  '未配置 Fish Audio API Key，试听不可用；仍可保存和管理声音。',
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
-                ),
+                child: Text(switch (keyState.availability) {
+                  VoiceKeyAvailability.unreadable =>
+                    '无法读取 Fish Key，试听不可用；仍可保存和管理声音。',
+                  VoiceKeyAvailability.loading => '正在读取 Fish Key…',
+                  VoiceKeyAvailability.missing =>
+                    '缺少 Fish Key，试听不可用；仍可保存和管理声音。',
+                  VoiceKeyAvailability.ready => '',
+                }, style: AppType.caption.copyWith(color: tokens.inkSoft)),
               ),
             if (previewState.errorMessage case final error?) ...[
               const SizedBox(height: AppSpacing.sm),

@@ -10,6 +10,7 @@ import 'package:first_sentence_mobile/core/state/app_data_change.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/fish_voice_preview_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/voice_key_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
@@ -17,9 +18,27 @@ import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_reposito
 import 'package:first_sentence_mobile/features/local_ai/domain/fish_voice.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/fish_voice_library_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/voice_cards.dart';
 
 import '../../../support/harness.dart';
 import '../../../support/local_ai_fakes.dart';
+
+final class _FixedFishVoiceKeyController extends VoiceKeyController {
+  _FixedFishVoiceKeyController(VoiceKeyAvailability availability)
+    : super(
+        hasKey: () async {
+          if (availability == VoiceKeyAvailability.unreadable) {
+            throw StateError('unreadable');
+          }
+          return availability == VoiceKeyAvailability.ready;
+        },
+        readKey: () async => null,
+        writeKey: (_) async {},
+        clearKey: () async {},
+      ) {
+    state = VoiceKeyState(availability: availability);
+  }
+}
 
 class _PreviewingFishVoicePreviewController extends FishVoicePreviewController {
   _PreviewingFishVoicePreviewController({
@@ -72,15 +91,12 @@ void main() {
 
   Future<void> pumpLibrary(
     WidgetTester tester, {
-    bool keyConfigured = false,
+    VoiceKeyAvailability keyState = VoiceKeyAvailability.ready,
     bool returnSelection = false,
     ValueNotifier<String?>? selectionResult,
     FishVoicePreviewController? previewController,
   }) async {
     useTallSurface(tester, size: const Size(1000, 2400));
-    if (keyConfigured) {
-      await keyStore.write(SpaceId.guest(), 'fish-api-key');
-    }
     final screen = FishVoiceLibraryScreen(
       space: SpaceId.guest(),
       returnSelection: returnSelection,
@@ -96,6 +112,8 @@ void main() {
         fishTtsClientProvider.overrideWithValue(client),
         audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
         appDataChangeBusProvider.overrideWithValue(bus),
+        fishVoiceKeyControllerProvider(SpaceId.guest())
+            .overrideWith((ref) => _FixedFishVoiceKeyController(keyState)),
         if (previewController != null)
           fishVoicePreviewControllerProvider(SpaceId.guest())
               .overrideWith((ref) => previewController),
@@ -143,7 +161,7 @@ void main() {
 
     expect(find.text('Fish 声音'), findsOneWidget);
     expect(find.text('还没有 Fish 声音'), findsOneWidget);
-    expect(find.textContaining('试听会消耗 Fish Audio 额度'), findsOneWidget);
+    expect(find.textContaining('试听会消耗服务额度'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('fish-voice-library-create')));
     await tester.pumpAndSettle();
@@ -170,14 +188,29 @@ void main() {
     expect(find.text('我的旁白'), findsOneWidget);
   });
 
+  testWidgets('Fish management uses shared cards and a key status panel', (
+    tester,
+  ) async {
+    final voice = await seedVoice();
+    await pumpLibrary(tester, keyState: VoiceKeyAvailability.unreadable);
+
+    expect(find.byType(VoiceManagementCard), findsOneWidget);
+    expect(find.text('无法读取 Fish Key'), findsOneWidget);
+    await tester.tap(find.byKey(Key('fish-voice-more-${voice.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('复制 ID'), findsOneWidget);
+    expect(find.text('删除'), findsOneWidget);
+  });
+
   testWidgets('rename shows an immutable reference id and updates the card', (
     tester,
   ) async {
     final voice = await seedVoice();
     await pumpLibrary(tester);
 
-    await tester.tap(find.byKey(Key('fish-voice-rename-${voice.id}')));
+    await tester.tap(find.byKey(Key('fish-voice-edit-${voice.id}')));
     await tester.pumpAndSettle();
+    expect(find.text('编辑 Fish 声音'), findsOneWidget);
 
     final nameField = tester.widget<TextField>(
       find.byKey(const Key('fish-voice-name')),
@@ -209,16 +242,20 @@ void main() {
     final voice = await seedVoice();
     await pumpLibrary(tester);
 
-    await tester.tap(find.byKey(Key('fish-voice-delete-${voice.id}')));
+    await tester.tap(find.byKey(Key('fish-voice-more-${voice.id}')));
     await tester.pumpAndSettle();
-    expect(find.text('永久删除声音？'), findsOneWidget);
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('删除声音？'), findsOneWidget);
     expect(find.textContaining(voice.name), findsWidgets);
 
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(await repository.getVoice(SpaceId.guest(), voice.id), isNotNull);
 
-    await tester.tap(find.byKey(Key('fish-voice-delete-${voice.id}')));
+    await tester.tap(find.byKey(Key('fish-voice-more-${voice.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(of: find.byType(AlertDialog), matching: find.text('删除')),
@@ -233,7 +270,7 @@ void main() {
     tester,
   ) async {
     final voice = await seedVoice();
-    await pumpLibrary(tester);
+    await pumpLibrary(tester, keyState: VoiceKeyAvailability.missing);
 
     expect(
       tester
@@ -244,7 +281,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('fish-voice-library-create')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('未配置 Fish Audio API Key'), findsWidgets);
+    expect(find.text('缺少 Fish Key'), findsOneWidget);
+    expect(find.textContaining('缺少 Fish Key'), findsWidgets);
     expect(
       tester
           .widget<TextButton>(find.byKey(const Key('fish-voice-preview-draft')))
@@ -280,7 +318,7 @@ void main() {
     );
     await pumpLibrary(
       tester,
-      keyConfigured: true,
+      keyState: VoiceKeyAvailability.ready,
       previewController: previewController,
     );
 
@@ -322,7 +360,9 @@ void main() {
     });
     await pumpLibrary(tester);
 
-    await tester.tap(find.byKey(Key('fish-voice-copy-${voice.id}')));
+    await tester.tap(find.byKey(Key('fish-voice-more-${voice.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('复制 ID'));
     await tester.pumpAndSettle();
 
     expect(copiedText, voice.referenceId);

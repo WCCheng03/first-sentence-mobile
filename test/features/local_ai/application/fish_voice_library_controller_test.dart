@@ -49,7 +49,6 @@ class _Fixture {
       controller: FishVoiceLibraryController(
         space: SpaceId.guest(),
         repository: resolvedRepository,
-        keyStore: keyStore,
         bus: bus,
       ),
     );
@@ -168,7 +167,7 @@ class _DisposalRaceFishVoiceRepository extends FishVoiceRepository {
 
 void main() {
   group('FishVoiceLibraryController', () {
-    test('load publishes voices and whether a key is configured', () async {
+    test('load publishes voices', () async {
       final fixture = await _Fixture.create();
       addTearDown(fixture.close);
       await fixture.repository.createVoice(
@@ -176,14 +175,11 @@ void main() {
         name: '旁白',
         referenceId: 'ref-alpha',
       );
-      await fixture.keyStore.write(SpaceId.guest(), 'fish-key');
-
       expect(fixture.controller.state.loading, isTrue);
       await fixture.controller.load();
 
       expect(fixture.controller.state.loading, isFalse);
       expect(fixture.controller.state.busy, isFalse);
-      expect(fixture.controller.state.keyConfigured, isTrue);
       expect(fixture.controller.state.errorMessage, isNull);
       expect(fixture.controller.state.voices.single.referenceId, 'ref-alpha');
     });
@@ -197,7 +193,6 @@ void main() {
       );
       addTearDown(fixture.close);
       await fixture.controller.load();
-      expect(fixture.controller.state.keyConfigured, isFalse);
 
       final pending = fixture.controller.create(
         name: '新声音',

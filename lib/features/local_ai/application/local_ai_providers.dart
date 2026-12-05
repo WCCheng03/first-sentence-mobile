@@ -157,7 +157,6 @@ final fishVoiceLibraryControllerProvider = StateNotifierProvider.autoDispose
       return FishVoiceLibraryController(
         space: space,
         repository: ref.watch(fishVoiceRepositoryProvider),
-        keyStore: ref.watch(fishTtsKeyStoreProvider),
         bus: ref.watch(appDataChangeBusProvider),
       );
     });
