@@ -398,6 +398,47 @@ void main() {
       },
     );
 
+    test('persists user-selected provenance for Fish names that resemble legacy labels', () async {
+      final space = SpaceId.guest();
+      final role = await fixture.roles.createRole(
+        space,
+        _roleDraft(name: 'Fish partner'),
+      );
+      final resolution = (await fixture.roles.resolveRole(space, role.id))!;
+      final namesToReferences = {
+        'Fish Audio': 'fish-name-collision-1',
+        '旧版音色': 'fish-name-collision-2',
+      };
+
+      for (final entry in namesToReferences.entries) {
+        final fishVoice = await FishVoiceRepository(
+          fixture.db,
+        ).createVoice(space: space, name: entry.key, referenceId: entry.value);
+        final session = await fixture.sessions.createSession(
+          space: space,
+          mode: LocalChatMode.general,
+          ttsContext: TtsExecutionContext.fish(
+            model: FishTtsModel.s3ProFree,
+            referenceId: entry.value,
+          ),
+          role: resolution,
+          fishVoice: fishVoice,
+          autoPlay: true,
+        );
+
+        expect(
+          session.voiceSnapshot.fishVoiceNameSource,
+          FishVoiceNameSource.userSelected,
+        );
+        final reloaded = await fixture.sessions.getSession(space, session.id);
+        expect(
+          reloaded!.voiceSnapshot.fishVoiceNameSource,
+          FishVoiceNameSource.userSelected,
+        );
+        expect(reloaded.voiceSnapshot.profileName, entry.key);
+      }
+    });
+
     test('rejects a Fish voice that belongs to another space', () async {
       final space = SpaceId.guest();
       final role = await fixture.roles.createRole(

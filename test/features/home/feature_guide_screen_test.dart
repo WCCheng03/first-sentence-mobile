@@ -23,6 +23,8 @@ void main() {
     expect(find.textContaining('新建对话时固定选择 MiMo 或 Fish Audio'), findsOneWidget);
     expect(find.textContaining('Fish 声音可命名并独立保存，支持试听'), findsOneWidget);
     expect(find.textContaining('新建 Fish 对话时从声音库选择'), findsOneWidget);
+    expect(find.textContaining('角色人设和上下文会用于对话'), findsOneWidget);
+    expect(find.textContaining('Fish Audio 不使用角色的 MiMo 音色配置'), findsOneWidget);
     expect(
       find.textContaining('Fish Audio 使用已保存的 reference_id 和模型'),
       findsNothing,

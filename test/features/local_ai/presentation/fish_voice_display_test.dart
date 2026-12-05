@@ -11,6 +11,7 @@ LocalSession _session({
   String profileName = 'Fish Audio',
   String? fishReferenceId = 'ref_ab12_34567890',
   TtsProviderKind provider = TtsProviderKind.fish,
+  FishVoiceNameSource? fishVoiceNameSource,
 }) {
   final now = DateTime.utc(2026, 12, 5);
   return LocalSession(
@@ -18,7 +19,10 @@ LocalSession _session({
     spaceId: SpaceId.guest(),
     title: '测试对话',
     mode: LocalChatMode.general,
-    voiceSnapshot: VoiceSnapshot.forTest(profileName: profileName),
+    voiceSnapshot: VoiceSnapshot.forTest(
+      profileName: profileName,
+      fishVoiceNameSource: fishVoiceNameSource,
+    ),
     ttsContext: provider == TtsProviderKind.fish
         ? TtsExecutionContext.fish(
             model: FishTtsModel.s3Pro,
@@ -38,6 +42,18 @@ void main() {
 
     expect(fishVoiceNameLabel(session), '小明的声音');
     expect(fishProviderDisplayLabel(session), 'Fish Audio · 小明的声音');
+  });
+
+  test('keeps user-selected names that resemble legacy placeholders', () {
+    for (final profileName in ['Fish Audio', '旧版音色']) {
+      final session = _session(
+        profileName: profileName,
+        fishVoiceNameSource: FishVoiceNameSource.userSelected,
+      );
+
+      expect(fishVoiceNameLabel(session), profileName);
+      expect(fishProviderDisplayLabel(session), 'Fish Audio · $profileName');
+    }
   });
 
   test('falls back to a truncated reference ID for legacy Fish sessions', () {

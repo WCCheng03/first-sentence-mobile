@@ -65,12 +65,14 @@ class SnapshotPreview {
     required this.availableSections,
     this.encryptedApiKeyEnvelopeJson,
     this.excludedCloneVoiceCount = 0,
+    this.sourceLackedFishVoicesTable = false,
   });
 
   final int schemaVersion;
   final Set<SnapshotSection> availableSections;
   final String? encryptedApiKeyEnvelopeJson;
   final int excludedCloneVoiceCount;
+  final bool sourceLackedFishVoicesTable;
 
   bool get hasEncryptedApiKeys => encryptedApiKeyEnvelopeJson != null;
 }
@@ -327,6 +329,7 @@ class DatabaseSnapshotService {
         mode: OpenMode.readOnly,
       );
       final int sourceVersion;
+      final bool sourceLackedFishVoicesTable;
       try {
         final integrity = sourceVersionProbe.select('PRAGMA integrity_check');
         final verdict = integrity.isEmpty ? '' : integrity.first.values.first;
@@ -348,6 +351,11 @@ class DatabaseSnapshotService {
           );
         }
         sourceVersion = probedVersion;
+        sourceLackedFishVoicesTable = sourceVersionProbe.select(
+          "SELECT 1 FROM sqlite_master "
+          "WHERE type = 'table' AND name = ?",
+          [_fishVoicesTableName],
+        ).isEmpty;
       } finally {
         sourceVersionProbe.close();
       }
@@ -466,6 +474,7 @@ class DatabaseSnapshotService {
           ),
           encryptedApiKeyEnvelopeJson: encryptedApiKeyEnvelopeJson,
           excludedCloneVoiceCount: cloneVoiceCount,
+          sourceLackedFishVoicesTable: sourceLackedFishVoicesTable,
         );
       } finally {
         db.close();

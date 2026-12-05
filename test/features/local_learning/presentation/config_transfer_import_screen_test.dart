@@ -145,10 +145,15 @@ class _FakeConfigTransferService implements ConfigTransferService {
 
 class _FakeSnapshotRepairer implements LocalAiSnapshotRepairer {
   Set<SnapshotSection>? repairedSections;
+  bool? sourceLackedFishVoicesTable;
 
   @override
-  Future<void> repairAfterImport(Set<SnapshotSection> sections) async {
+  Future<void> repairAfterImport(
+    Set<SnapshotSection> sections, {
+    required bool sourceLackedFishVoicesTable,
+  }) async {
     repairedSections = Set<SnapshotSection>.unmodifiable(sections);
+    this.sourceLackedFishVoicesTable = sourceLackedFishVoicesTable;
   }
 }
 
@@ -201,6 +206,7 @@ DatabaseSnapshotPreview _snapshotPreview({
   String? envelope,
   int excludedCloneVoiceCount = 0,
   Set<SnapshotSection>? availableSections,
+  bool sourceLackedFishVoicesTable = false,
 }) {
   return DatabaseSnapshotPreview(
     fileName: 'backup.sqlite',
@@ -209,6 +215,7 @@ DatabaseSnapshotPreview _snapshotPreview({
     availableSections: availableSections ?? _configurationSections,
     encryptedApiKeyEnvelopeJson: envelope,
     excludedCloneVoiceCount: excludedCloneVoiceCount,
+    sourceLackedFishVoicesTable: sourceLackedFishVoicesTable,
   );
 }
 
@@ -364,6 +371,21 @@ void main() {
       SnapshotSection.conversationRoles,
       SnapshotSection.voicePreferences,
     });
+  });
+
+  testWidgets('repair receives the snapshot Fish library provenance', (
+    tester,
+  ) async {
+    final harness = await _pumpScreen(
+      tester,
+      pickedFile: _sqliteFile(),
+      preview: _snapshotPreview(sourceLackedFishVoicesTable: true),
+    );
+    await _pickFile(tester);
+
+    await _confirm(tester);
+
+    expect(harness.repairer.sourceLackedFishVoicesTable, isTrue);
   });
 
   testWidgets('partial manifests cannot enter full configuration mode', (

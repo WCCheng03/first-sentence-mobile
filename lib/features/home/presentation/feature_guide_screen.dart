@@ -72,7 +72,10 @@ class FeatureGuideScreen extends StatelessWidget {
                 ),
                 _GuideItem(
                   title: '对话角色',
-                  body: '仅用于 MiMo，包含身份、导演设定和 MiMo 音色；Fish Audio 不使用角色。',
+                  body:
+                      '角色人设和上下文会用于对话；'
+                      'MiMo 会使用角色的 MiMo 音色配置，'
+                      'Fish Audio 不使用角色的 MiMo 音色配置。',
                 ),
                 _GuideItem(
                   title: '历史与翻译',

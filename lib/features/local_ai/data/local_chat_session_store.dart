@@ -172,6 +172,9 @@ class LocalChatSessionStore {
           voiceSnapshot: VoiceSnapshot.fishAudioCompatibility(
             referenceId,
             profileName: fishVoice?.name ?? 'Fish Audio',
+            fishVoiceNameSource: fishVoice == null
+                ? FishVoiceNameSource.legacyPlaceholder
+                : FishVoiceNameSource.userSelected,
           ),
           fishModel: model,
           fishReferenceId: referenceId,

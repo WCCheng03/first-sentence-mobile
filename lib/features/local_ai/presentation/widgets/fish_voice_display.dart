@@ -7,8 +7,11 @@ const _legacyFishProfileNames = {'Fish Audio', '旧版音色'};
 /// for legacy sessions that only persisted the compatibility placeholder.
 String fishVoiceNameLabel(LocalSession session) {
   final profileName = session.voiceSnapshot.profileName.trim();
+  final nameSource = session.voiceSnapshot.fishVoiceNameSource;
   if (profileName.isNotEmpty &&
-      !_legacyFishProfileNames.contains(profileName)) {
+      (nameSource == FishVoiceNameSource.userSelected ||
+          (nameSource == null &&
+              !_legacyFishProfileNames.contains(profileName)))) {
     return profileName;
   }
 

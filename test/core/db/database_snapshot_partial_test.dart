@@ -203,6 +203,63 @@ void main() {
     expect(fishVoices.single.referenceId, 'fish-voice');
   });
 
+  test('current v24 partial snapshot keeps an intentionally empty Fish library empty after repair', () async {
+    await db
+        .into(db.ttsSettings)
+        .insert(
+          TtsSettingsCompanion.insert(
+            spaceId: 'guest',
+            fishReferenceId: const Value('legacy-ref'),
+            fishModel: const Value('s2-pro'),
+            updatedAt: _now,
+          ),
+        );
+    await service.exportPartialSnapshot({SnapshotSection.aiServices});
+    final bytes = gateway.sharedBytes!;
+    final preview = await service.inspectSnapshot(
+      bytes,
+      currentSchemaVersion: db.schemaVersion,
+    );
+    expect(preview.sourceLackedFishVoicesTable, isFalse);
+
+    final live = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(live.close);
+    await live
+        .into(live.fishVoices)
+        .insert(
+          FishVoicesCompanion.insert(
+            id: 'stale-fish',
+            spaceId: 'guest',
+            name: '本地旧声音',
+            referenceId: 'stale-ref',
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+        );
+    final liveService = DatabaseSnapshotService(
+      database: live,
+      gateway: gateway,
+    );
+    await liveService.importPartialSnapshot(bytes, {
+      SnapshotSection.aiServices,
+    });
+    final fishVoices = FishVoiceRepository(live);
+    await LocalAiSnapshotRepairer(
+      voices: LocalVoiceRepository(live),
+      roles: ConversationRoleRepository(live),
+      fishVoices: fishVoices,
+      fishSettings: FishTtsSettingsRepository(live),
+    ).repairAfterImport({
+      SnapshotSection.aiServices,
+    }, sourceLackedFishVoicesTable: preview.sourceLackedFishVoicesTable);
+
+    expect(await fishVoices.listVoices(SpaceId.guest()), isEmpty);
+    expect(
+      (await live.select(live.ttsSettings).get()).single.fishReferenceId,
+      'legacy-ref',
+    );
+  });
+
   test(
     'older partial snapshot is rejected without changing local settings',
     () async {
@@ -272,6 +329,7 @@ void main() {
         currentSchemaVersion: db.schemaVersion,
       );
       expect(preview.schemaVersion, db.schemaVersion);
+      expect(preview.sourceLackedFishVoicesTable, isTrue);
       expect(preview.availableSections, {SnapshotSection.aiServices});
 
       final live = AppDatabase.forTesting(NativeDatabase.memory());
@@ -309,13 +367,17 @@ void main() {
         fishVoices: fishVoices,
         fishSettings: FishTtsSettingsRepository(live),
       );
-      await repairer.repairAfterImport({SnapshotSection.aiServices});
+      await repairer.repairAfterImport({
+        SnapshotSection.aiServices,
+      }, sourceLackedFishVoicesTable: preview.sourceLackedFishVoicesTable);
       var repaired = await fishVoices.listVoices(SpaceId.guest());
       expect(repaired, hasLength(1));
       expect(repaired.single.name, '默认 Fish 声音');
       expect(repaired.single.referenceId, 'legacy-ref');
 
-      await repairer.repairAfterImport({SnapshotSection.aiServices});
+      await repairer.repairAfterImport({
+        SnapshotSection.aiServices,
+      }, sourceLackedFishVoicesTable: preview.sourceLackedFishVoicesTable);
       repaired = await fishVoices.listVoices(SpaceId.guest());
       expect(repaired, hasLength(1));
     },

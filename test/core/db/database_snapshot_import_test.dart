@@ -553,6 +553,11 @@ void main() {
         database: live,
         gateway: _NoopSnapshotFileGateway(),
       );
+      final preview = await liveService.inspectSnapshot(
+        v23,
+        currentSchemaVersion: live.schemaVersion,
+      );
+      expect(preview.sourceLackedFishVoicesTable, isTrue);
 
       await liveService.importPartialSnapshot(v23, {
         SnapshotSection.aiServices,
@@ -565,7 +570,9 @@ void main() {
         roles: ConversationRoleRepository(live),
         fishVoices: fishVoices,
         fishSettings: FishTtsSettingsRepository(live),
-      ).repairAfterImport({SnapshotSection.aiServices});
+      ).repairAfterImport({
+        SnapshotSection.aiServices,
+      }, sourceLackedFishVoicesTable: preview.sourceLackedFishVoicesTable);
 
       final repaired = await fishVoices.listVoices(SpaceId.guest());
       expect(repaired, hasLength(1));
@@ -573,6 +580,62 @@ void main() {
       expect(repaired.single.referenceId, 'legacy-ref');
     },
   );
+
+  test('current v24 full snapshot keeps an intentionally empty Fish library empty after repair', () async {
+    await db
+        .into(db.ttsSettings)
+        .insert(
+          TtsSettingsCompanion.insert(
+            spaceId: 'guest',
+            fishReferenceId: const Value('legacy-ref'),
+            fishModel: const Value('s2-pro'),
+            updatedAt: _now,
+          ),
+        );
+    await service.exportSnapshot();
+    final bytes = gateway.sharedBytes!;
+    final preview = await service.inspectSnapshot(
+      bytes,
+      currentSchemaVersion: db.schemaVersion,
+    );
+    expect(preview.sourceLackedFishVoicesTable, isFalse);
+
+    final live = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(live.close);
+    await live
+        .into(live.fishVoices)
+        .insert(
+          FishVoicesCompanion.insert(
+            id: 'stale-fish',
+            spaceId: 'guest',
+            name: '本地旧声音',
+            referenceId: 'stale-ref',
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+        );
+    final liveService = DatabaseSnapshotService(
+      database: live,
+      gateway: _NoopSnapshotFileGateway(),
+    );
+    await liveService.importConfigurationSnapshot(bytes);
+    final fishVoices = FishVoiceRepository(live);
+    await LocalAiSnapshotRepairer(
+      voices: LocalVoiceRepository(live),
+      roles: ConversationRoleRepository(live),
+      fishVoices: fishVoices,
+      fishSettings: FishTtsSettingsRepository(live),
+    ).repairAfterImport(
+      _configurationSections,
+      sourceLackedFishVoicesTable: preview.sourceLackedFishVoicesTable,
+    );
+
+    expect(await fishVoices.listVoices(SpaceId.guest()), isEmpty);
+    expect(
+      (await live.select(live.ttsSettings).get()).single.fishReferenceId,
+      'legacy-ref',
+    );
+  });
 
   test(
     'voice preferences exclude incoming clones and preserve local clones',
@@ -760,7 +823,10 @@ void main() {
         roles: liveRoles,
         fishVoices: FishVoiceRepository(live),
         fishSettings: FishTtsSettingsRepository(live),
-      ).repairAfterImport(_configurationSections);
+      ).repairAfterImport(
+        _configurationSections,
+        sourceLackedFishVoicesTable: false,
+      );
 
       expect(
         (await live.select(live.chatSessions).get()).map((row) => row.id),
@@ -1041,7 +1107,7 @@ void main() {
     await repairer.repairAfterImport({
       SnapshotSection.conversationRoles,
       SnapshotSection.voicePreferences,
-    });
+    }, sourceLackedFishVoicesTable: false);
 
     final importedRoles = await roles.listRoles(space);
     expect(importedRoles, hasLength(1));

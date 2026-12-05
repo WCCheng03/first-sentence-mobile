@@ -483,8 +483,12 @@ void main() {
       fishSettings: FishTtsSettingsRepository(db),
     );
 
-    await repairer.repairAfterImport({SnapshotSection.aiServices});
-    await repairer.repairAfterImport({SnapshotSection.aiServices});
+    await repairer.repairAfterImport({
+      SnapshotSection.aiServices,
+    }, sourceLackedFishVoicesTable: true);
+    await repairer.repairAfterImport({
+      SnapshotSection.aiServices,
+    }, sourceLackedFishVoicesTable: true);
 
     final repaired = await fishVoices.listVoices(space);
     expect(repaired, hasLength(1));

@@ -26,7 +26,10 @@ class LocalAiSnapshotRepairer {
   final FishVoiceRepository _fishVoices;
   final FishTtsSettingsRepository _fishSettings;
 
-  Future<void> repairAfterImport(Set<SnapshotSection> sections) async {
+  Future<void> repairAfterImport(
+    Set<SnapshotSection> sections, {
+    required bool sourceLackedFishVoicesTable,
+  }) async {
     final space = SpaceId.guest();
     if (sections.contains(SnapshotSection.conversationRoles)) {
       if ((await _roles.listRoles(space)).isEmpty) {
@@ -38,6 +41,7 @@ class LocalAiSnapshotRepairer {
       await _voices.ensureDefaultSelection(space);
     }
     if (sections.contains(SnapshotSection.aiServices) &&
+        sourceLackedFishVoicesTable &&
         (await _fishVoices.listVoices(space)).isEmpty) {
       final legacyReferenceId = await _fishSettings.readLegacyReferenceId(
         space,

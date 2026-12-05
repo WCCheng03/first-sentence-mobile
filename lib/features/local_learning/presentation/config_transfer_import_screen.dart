@@ -349,6 +349,7 @@ class _ConfigTransferImportScreenState
           .read(localAiSnapshotRepairerProvider)
           .repairAfterImport(
             _importPartial ? sections : preview.availableSections,
+            sourceLackedFishVoicesTable: preview.sourceLackedFishVoicesTable,
           );
       restoredSuccessfully = true;
       ref.invalidate(configTransferServiceProvider);
