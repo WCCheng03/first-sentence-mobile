@@ -95,20 +95,23 @@ class FeatureGuideScreen extends StatelessWidget {
                 ),
                 _GuideItem(
                   title: 'MiMo',
-                  body: 'MiMo 使用对话角色；语音 Key 用于合成、识别和声音克隆，不影响文本模型。',
+                  body:
+                      'MiMo 使用对话角色；系统预设和自定义声音都可在管理和新建对话时试听。'
+                      '语音 Key 用于合成、识别和声音克隆，不影响文本模型。',
                 ),
                 _GuideItem(
                   title: 'Fish Audio',
                   body:
-                      'Fish 声音可命名并独立保存，支持试听；'
-                      '新建 Fish 对话时从声音库选择，'
+                      'Fish 与 MiMo 使用一致的声音卡片、试听、空态和更多菜单；'
+                      'Fish 声音可命名并独立保存，新建 Fish 对话时从声音库选择，'
                       '选择后的 reference_id 和名称会固定在对话中。'
-                      '更换或清除 Key 会影响所有 Fish 对话。',
+                      'Fish Key 读取失败不会隐藏声音列表，但会禁用试听和继续创建对话。',
                 ),
                 _GuideItem(
                   title: '失败与 Key',
                   body:
                       '服务失败时不会自动改用另一个服务；'
+                      '缺少或无法读取 MiMo / Fish Key 时，对应语音对话会在选择声音步骤被阻止；'
                       'Key 默认不进入数据库、日志或学习备份，迁移时需显式导出并加密。',
                 ),
               ],

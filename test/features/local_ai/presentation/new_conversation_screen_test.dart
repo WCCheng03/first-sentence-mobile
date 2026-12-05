@@ -16,7 +16,6 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_home_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
-import 'package:first_sentence_mobile/features/local_ai/application/mimo_voice_audition_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/structured_chat_scene_designer.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_key_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_library_controller.dart';
@@ -941,7 +940,7 @@ void main() {
     await pumpUntil(
       tester,
       () =>
-          container!
+          container
               .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
               .succeededSelection !=
           null,
@@ -1024,7 +1023,7 @@ void main() {
     await pumpUntil(
       tester,
       () =>
-          container!
+          container
               .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
               .succeededSelection !=
           null,

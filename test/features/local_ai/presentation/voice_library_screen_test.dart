@@ -12,7 +12,6 @@ import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
 import 'package:first_sentence_mobile/core/state/app_data_change.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
-import 'package:first_sentence_mobile/features/local_ai/application/mimo_voice_audition_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_key_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
@@ -318,7 +317,6 @@ void main() {
     tester,
   ) async {
     final first = await seedDesignVoice(name: '旧声音');
-    final second = await seedDesignVoice(name: '新声音');
     final response = Completer<Uint8List>();
     await pumpVoiceLibrary(tester, ttsResponses: [response.future]);
 

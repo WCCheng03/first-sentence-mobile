@@ -21,7 +21,8 @@ void main() {
     expect(find.textContaining('统一配置'), findsNothing);
     expect(find.textContaining('数据库快照'), findsWidgets);
     expect(find.textContaining('新建对话时固定选择 MiMo 或 Fish Audio'), findsOneWidget);
-    expect(find.textContaining('Fish 声音可命名并独立保存，支持试听'), findsOneWidget);
+    expect(find.textContaining('Fish 与 MiMo 使用一致的声音卡片'), findsOneWidget);
+    expect(find.textContaining('系统预设和自定义声音都可在管理和新建对话时试听'), findsOneWidget);
     expect(find.textContaining('新建 Fish 对话时从声音库选择'), findsOneWidget);
     expect(find.textContaining('角色人设和上下文会用于对话'), findsOneWidget);
     expect(find.textContaining('Fish Audio 不使用角色的 MiMo 音色配置'), findsOneWidget);
@@ -30,6 +31,9 @@ void main() {
       findsNothing,
     );
     expect(find.textContaining('服务失败时不会自动改用另一个服务'), findsOneWidget);
+    expect(find.textContaining('Fish Key 读取失败不会隐藏声音列表'), findsOneWidget);
+    expect(find.textContaining('添加 Fish 声音'), findsNothing);
+    expect(find.textContaining('Fish 不可试听'), findsNothing);
     expect(find.textContaining('学习完成后，再提醒当天尚未进行的 AI 对话'), findsOneWidget);
     expect(find.textContaining('导入后仍需在学习计划中选择'), findsOneWidget);
     expect(find.textContaining('本机加密临时文件'), findsOneWidget);

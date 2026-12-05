@@ -57,7 +57,7 @@
 - **性能诊断**：关键学习与会话路径内置有界、脱敏的性能追踪。
 - **AI 生成学习资料**：从本地 PDF / TXT / Markdown 生成 v4 资料，Android 前台服务保活，分块并行、加密断点恢复、确认后单事务导入。
 - **本地 AI 会话**：OpenAI Chat Completions / Anthropic Messages 文本模型配置、流式回复；每个新对话固定选择 MiMo 或 Fish Audio 语音服务；消息可按需生成并持久保存中文翻译，本地历史支持批量删除。
-- **语音能力**：MiMo ASR 按住说话；MiMo 角色音色或 Fish Audio 参考音频自动朗读；MiMo 预设/文本设计/克隆音色；文字同步高亮。
+- **语音能力**：MiMo ASR 按住说话；MiMo 角色音色或 Fish Audio 参考音频自动朗读；MiMo 预设/文本设计/克隆音色；文字同步高亮。MiMo 与 Fish 的声音管理和新建对话选择使用同一套卡片、状态、试听与操作布局。
 - **数据库快照迁移**：一个 `.sqlite` 快照包含资料、进度、AI 配置、API Key、角色、语音、语言目录和聊天记录；支持整库/部分类别导出与用户口令加密的密钥信封。
 - **学习提醒**：每天在设定时间提醒未完成的学习任务或 AI 对话；Android 使用系统 AlarmManager 调度，不申请精确闹钟权限。
 - **集中功能说明**：学习、AI 对话、语音服务、提醒和数据说明统一放在“更多 → 功能说明”；日常页面只展示操作、状态和必要限制。
@@ -107,7 +107,7 @@ AI 服务是**运行时配置**，不是编译期写死在 APK 里的。
 2. 新增一个文本模型配置：选择协议 `openai_chat_completions` 或 `anthropic_messages`，填写 Base URL、端点路径、模型 ID、API Key，以及可选的认证头、额外请求头和查询参数。
 3. 把它设为当前配置，之后即可使用本地聊天、结构化会话和上下文摘要。
 4. 如需 MiMo 语音输入、单词发音或 MiMo 角色音色，在 `语音服务` 的 MiMo 区保存单独的 MiMo API Key。
-5. 如需 Fish Audio，在 `语音服务` 的 Fish Audio 区保存 Fish Audio API Key、填写 `reference_id`、选择模型并保存配置。
+5. 如需 Fish Audio，在 `语音服务` 的 Fish Audio 区保存 Fish Audio API Key、选择模型并保存配置；`reference_id` 在 Fish 声音管理中维护。
 
 要点：
 
@@ -115,12 +115,16 @@ AI 服务是**运行时配置**，不是编译期写死在 APK 里的。
 - 认证头的值必须包含 `{{apiKey}}` 模板；额外请求头中的认证类值也只保存模板。额外 query 不允许保存字面量认证信息。
 - 每个配置有自己的 API Key，保存在平台安全存储中；编辑器默认显示掩码，只有主动点开才明文显示。
 - 文本模型、MiMo 语音和 Fish Audio 的 API Key 分别保存在平台安全存储；明文不会进入 Drift 数据库、日志、异常、状态行或诊断文件。
+- MiMo Key、Fish Key 和文本模型各自维护加载与操作状态；一个服务保存或读取不会禁用另一个服务。
+- 声音管理页和新建对话都支持 MiMo / Fish 试听。缺少或无法读取语音 Key 时，声音列表仍可管理，但试听和继续创建对应语音对话会被阻止。
 - DB 快照导出是唯一可能包含 Key 的路径，并且必须显式选择；勾选后必须设置至少 8 个字符的口令，使用 AES-256-GCM 加密，没有口令无法还原。
 - 语音后端按会话固定，不在全局设置中切换；已有对话保留创建时的模型和参考音频快照。
 
 #### MiMo 与 Fish Audio 语音
 
 - 新建对话时先选择 MiMo 或 Fish Audio。普通聊天和结构化聊天共用同一套选择流程。
+- MiMo 与 Fish 的声音管理、选择卡、试听、空态和更多菜单保持一致；系统预设、默认 MiMo 声音和 Fish `reference_id` 等来源差异继续保留。
+- Fish Key 读取失败不会隐藏 Fish 声音列表；编辑、删除和复制 `reference_id` 仍可用。
 - MiMo 对话使用显式选择的对话角色；角色包含身份、导演提示词和 MiMo 音色。角色管理入口在 `新建对话 → MiMo → 管理角色`。
 - Fish Audio 对话直接使用已保存的 `reference_id` 和模型，不使用对话角色，也不发送 MiMo 导演提示词或 MiMo 音色字段。
 - Fish Audio 模型可选：`s3-pro`（S3 Pro）、`s3-pro-free`（S3 Pro Free）、`s2.1-pro`、`s2.1-pro-free`、`s2-pro`、`drama-3`；后四项在界面中标记为旧版。
