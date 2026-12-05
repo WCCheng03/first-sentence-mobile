@@ -11,6 +11,7 @@ import 'features/learning_generation/presentation/learning_generation_task_progr
 import 'features/learning_generation/presentation/learning_material_source_screen.dart';
 import 'features/local_ai/presentation/conversation_role_editor_screen.dart';
 import 'features/local_ai/presentation/conversation_role_library_screen.dart';
+import 'features/local_ai/presentation/fish_voice_library_screen.dart';
 import 'features/local_ai/presentation/widgets/conversation_role_template_sheet.dart';
 import 'features/local_ai/presentation/llm_provider_settings_screen.dart';
 import 'features/local_ai/presentation/local_ai_home_screen.dart';
@@ -153,6 +154,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/local-ai/conversation-roles',
         builder: (_, state) => ConversationRoleLibraryScreen(
+          returnSelection:
+              state.uri.queryParameters['returnSelection'] == 'true',
+        ),
+      ),
+      GoRoute(
+        path: FishVoiceLibraryScreen.route,
+        builder: (_, state) => FishVoiceLibraryScreen(
           returnSelection:
               state.uri.queryParameters['returnSelection'] == 'true',
         ),
