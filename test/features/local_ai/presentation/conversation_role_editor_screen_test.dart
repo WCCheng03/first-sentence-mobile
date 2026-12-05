@@ -118,6 +118,89 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> openRoleSettings(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('role-settings-tile')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('role settings starts collapsed and becomes customized', (
+    tester,
+  ) async {
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('基于「同龄室友」创建'), findsOneWidget);
+    expect(find.text('角色名称（必填）'), findsOneWidget);
+    expect(find.text('一句话简介（选填）'), findsOneWidget);
+    final tagline = tester.widget<TextFormField>(
+      find.byKey(const Key('role-tagline')),
+    );
+    expect(
+      tagline.controller!.text,
+      conversationRoleTemplateById('peer_roommate')!.tagline,
+    );
+    await tester.enterText(find.byKey(const Key('role-tagline')), '');
+    await tester.pumpAndSettle();
+    expect(find.text('预设音色'), findsNothing);
+    expect(find.text('声音克隆'), findsNothing);
+
+    expect(find.text('已继承「同龄室友」与「轻松平常」'), findsOneWidget);
+    expect(find.byKey(const Key('role-identity')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('role-settings-tile')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('role-identity')), findsOneWidget);
+    expect(find.text('表达习惯'), findsOneWidget);
+    expect(find.text('对话表现'), findsOneWidget);
+    expect(find.text('语言练习'), findsOneWidget);
+    expect(find.text('身份补充'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('role-user-brief')), '在伦敦读设计');
+    await tester.pumpAndSettle();
+    expect(find.text('已自定义'), findsOneWidget);
+  });
+
+  testWidgets('custom identity auto-opens role settings with blank intro', (
+    tester,
+  ) async {
+    await tester.pumpWidget(editorApp(templateId: customIdentityTemplateId));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('role-identity')), findsOneWidget);
+    final tagline = tester.widget<TextFormField>(
+      find.byKey(const Key('role-tagline')),
+    );
+    expect(tagline.controller!.text, isEmpty);
+  });
+
+  testWidgets(
+    'custom style preserves current fields and preset change confirms',
+    (tester) async {
+      await tester.pumpWidget(
+        editorApp(templateId: 'peer_roommate', styleId: 'pressure_strict'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-settings-tile')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('role-expression-style')),
+        '先短问一句',
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('role-style-preset')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('自定义风格').last);
+      await tester.pumpAndSettle();
+      expect(find.text('先短问一句'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('role-style-preset')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('轻松平常').last);
+      await tester.pumpAndSettle();
+      expect(find.text('替换当前风格设置？'), findsOneWidget);
+    },
+  );
+
   testWidgets('new custom draft opens edit without throwing', (tester) async {
     await tester.pumpWidget(editorApp(templateId: customIdentityTemplateId));
     await tester.pumpAndSettle();
@@ -197,6 +280,7 @@ void main() {
           .text,
       '像熟悉的朋友一样日常聊天',
     );
+    await openRoleSettings(tester);
     expect(
       tester
           .widget<DropdownButtonFormField<String>>(
@@ -210,7 +294,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('role-tagline')), '伦敦设计学生');
     await tester.pumpAndSettle();
     expect(find.text('有未保存修改'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('editor-save-bottom')));
+    await tester.tap(find.byKey(const Key('editor-save')));
     await tester.pumpAndSettle();
 
     final saved = await roles.listRoles(SpaceId.guest());
@@ -294,6 +378,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openRoleSettings(tester);
 
     expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
     expect(
@@ -459,6 +544,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await openEditTab(tester);
+    await openRoleSettings(tester);
 
     expect(
       tester
@@ -510,6 +596,9 @@ void main() {
     await tester.tap(find.byKey(const Key('role-style-preset')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('压力严厉').last);
+    await tester.pumpAndSettle();
+    expect(find.text('替换当前风格设置？'), findsOneWidget);
+    await tester.tap(find.text('替换'));
     await tester.pumpAndSettle();
 
     final container = ProviderScope.containerOf(
@@ -599,7 +688,7 @@ void main() {
 
     await tester.tap(find.text('编辑'));
     await tester.pumpAndSettle();
-    expect(find.text('风格设定'), findsOneWidget);
+    expect(find.text('角色设定'), findsOneWidget);
     expect(
       tester
           .widget<TextFormField>(find.byKey(const Key('role-name')))
@@ -678,6 +767,7 @@ void main() {
     await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
     await tester.pumpAndSettle();
     await generateDraft(tester);
+    await openRoleSettings(tester);
 
     final promptField = tester.widget<TextField>(
       find.byKey(const Key('director-prompt')),
@@ -713,6 +803,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await generateDraft(tester);
+    await openRoleSettings(tester);
 
     expect(find.byKey(const Key('role-style-customized')), findsNothing);
 
@@ -726,7 +817,7 @@ void main() {
     expect(find.text('已自定义'), findsOneWidget);
   });
 
-  testWidgets('switching to custom style restores balanced controls', (
+  testWidgets('switching to custom style preserves current fields', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -735,19 +826,29 @@ void main() {
     );
     await tester.pumpAndSettle();
     await generateDraft(tester);
+    await openRoleSettings(tester);
 
     await tester.tap(find.byKey(const Key('role-style-preset')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('自定义风格').last);
     await tester.pumpAndSettle();
 
+    expect(find.text('替换当前风格设置？'), findsNothing);
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('role-style-preset')),
+          )
+          .initialValue,
+      customStyleTemplateId,
+    );
     expect(
       tester
           .widget<DropdownButtonFormField<RoleResponseLength>>(
             find.byKey(const Key('role-response-length')),
           )
           .initialValue,
-      RoleResponseLength.balanced,
+      RoleResponseLength.concise,
     );
     expect(
       tester
@@ -755,7 +856,7 @@ void main() {
             find.byKey(const Key('role-initiative')),
           )
           .initialValue,
-      RoleInitiative.balanced,
+      RoleInitiative.leading,
     );
     expect(
       tester
@@ -763,7 +864,7 @@ void main() {
             find.byKey(const Key('role-follow-up')),
           )
           .initialValue,
-      RoleFollowUp.balanced,
+      RoleFollowUp.frequent,
     );
     expect(
       tester
@@ -771,7 +872,7 @@ void main() {
             find.byKey(const Key('role-correction')),
           )
           .initialValue,
-      RoleCorrection.balanced,
+      RoleCorrection.direct,
     );
   });
 

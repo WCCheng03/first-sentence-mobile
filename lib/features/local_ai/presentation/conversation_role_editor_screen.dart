@@ -10,12 +10,52 @@ import '../../../core/ui/state_views.dart';
 import '../application/conversation_role_editor_controller.dart';
 import '../application/local_ai_providers.dart';
 import '../domain/conversation_role.dart';
+import '../domain/conversation_role_prompt_composer.dart';
 import '../domain/conversation_style.dart';
 import '../domain/space_id.dart';
 import 'llm_provider_settings_screen.dart';
 import 'widgets/conversation_role_audition_view.dart';
-import 'widgets/conversation_role_director_section.dart';
-import 'widgets/conversation_role_style_section.dart';
+import 'widgets/conversation_role_progressive_section.dart';
+import 'widgets/conversation_role_settings_section.dart';
+
+/// Whether the advanced role settings still match the selected built-in
+/// identity and style templates.
+extension ConversationRoleEditorStateRoleSettings
+    on ConversationRoleEditorState {
+  bool get roleSettingsInherited {
+    final draft = this.draft;
+    final templateId = draft.templateId.trim();
+    final fields = draft.directorFields;
+    final styleId = fields.stylePresetId.trim();
+    if (templateId == customIdentityTemplateId ||
+        conversationRoleTemplateById(templateId) == null ||
+        styleId == customStyleTemplateId ||
+        conversationStyleTemplateById(styleId) == null) {
+      return false;
+    }
+
+    try {
+      final inheritedFields = const RolePromptComposer()
+          .composeDraft(templateId: templateId, styleId: styleId, brief: '')
+          .directorFields;
+      return fields == inheritedFields;
+    } on ArgumentError {
+      return false;
+    }
+  }
+
+  String get roleSettingsSummary {
+    if (!roleSettingsInherited) {
+      return '已自定义';
+    }
+    final draft = this.draft;
+    final template = conversationRoleTemplateById(draft.templateId)!;
+    final style = conversationStyleTemplateById(
+      draft.directorFields.stylePresetId,
+    )!;
+    return '已继承「${template.title}」与「${style.title}」';
+  }
+}
 
 /// Editor for one text-only conversation role. The edit tab contains basic
 /// information, text-role style fields, and the compiled prompt; the audition
@@ -65,6 +105,8 @@ class _ConversationRoleEditorScreenState
   late final TabController _tabController;
   late final TextEditingController _taglineController = TextEditingController();
   late final TextEditingController _promptController = TextEditingController();
+  final FocusNode _identityFocus = FocusNode();
+  final FocusNode _expressionFocus = FocusNode();
   final FocusNode _promptFocus = FocusNode();
   DirectorFields? _initialStyleFields;
 
@@ -271,6 +313,8 @@ class _ConversationRoleEditorScreenState
     _tabController.dispose();
     _taglineController.dispose();
     _promptController.dispose();
+    _identityFocus.dispose();
+    _expressionFocus.dispose();
     _promptFocus.dispose();
     super.dispose();
   }
@@ -386,6 +430,30 @@ class _ConversationRoleEditorScreenState
     }
 
     final draft = state.draft;
+    final template = conversationRoleTemplateById(draft.templateId);
+    final templateTitle =
+        template?.title ??
+        (draft.templateId == customIdentityTemplateId ? '自定义身份' : '自定义角色');
+    final style = conversationStyleTemplateById(
+      draft.directorFields.stylePresetId,
+    );
+    final styleTitle = style?.title ?? '自定义风格';
+    final nameError = state.showValidationErrors
+        ? state.errorFor(ConversationRoleField.name)
+        : null;
+    final taglineError = state.showValidationErrors
+        ? state.errorFor(ConversationRoleField.tagline)
+        : null;
+    final identityError = state.showValidationErrors
+        ? state.errorFor(ConversationRoleField.identity)
+        : null;
+    final expressionStyleError = state.showValidationErrors
+        ? state.errorFor(ConversationRoleField.expressionStyle)
+        : null;
+    final promptError = state.showValidationErrors
+        ? state.errorFor(ConversationRoleField.directorPrompt)
+        : null;
+
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: [
@@ -394,12 +462,21 @@ class _ConversationRoleEditorScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('基本信息', style: AppType.headline.copyWith(color: tokens.ink)),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '基于「$templateTitle」创建',
+                key: const Key('role-template-origin'),
+                style: AppType.caption.copyWith(color: tokens.inkSoft),
+              ),
               const SizedBox(height: AppSpacing.md),
               TextFormField(
                 key: const Key('role-name'),
                 initialValue: draft.name,
                 maxLength: 40,
-                decoration: const InputDecoration(labelText: '角色名称'),
+                decoration: InputDecoration(
+                  labelText: '角色名称（必填）',
+                  errorText: nameError,
+                ),
                 onChanged: (value) {
                   _controller.setName(value);
                   setState(() => _dirty = true);
@@ -409,7 +486,10 @@ class _ConversationRoleEditorScreenState
                 key: const Key('role-tagline'),
                 controller: _taglineController,
                 maxLength: 80,
-                decoration: const InputDecoration(labelText: '一句话简介'),
+                decoration: InputDecoration(
+                  labelText: '一句话简介（选填）',
+                  errorText: taglineError,
+                ),
                 onChanged: (value) {
                   _controller.setTagline(value);
                   setState(() => _dirty = true);
@@ -419,25 +499,27 @@ class _ConversationRoleEditorScreenState
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        ConversationRoleDirectorSection(
-          fields: draft.directorFields,
-          isPromptStale: draft.isDirectorPromptStale,
-          onFieldsChanged: (fields) {
-            _controller.setDirectorFields(fields);
-            setState(() => _dirty = true);
-          },
-          onRegenerate: () {
-            _controller.regenerateDirectorPrompt();
-            setState(() => _dirty = true);
-          },
-        ),
-        const SizedBox(height: AppSpacing.md),
-        ConversationRoleStyleSection(
-          fields: draft.directorFields,
-          onChanged: (fields) {
-            _controller.setDirectorFields(fields);
-            setState(() => _dirty = true);
-          },
+        ConversationRoleProgressiveSection(
+          tileKey: const Key('role-settings-tile'),
+          title: '角色设定',
+          summary: state.roleSettingsSummary,
+          initiallyExpanded: !state.roleSettingsInherited,
+          children: [
+            ConversationRoleSettingsSection(
+              fields: draft.directorFields,
+              inherited: state.roleSettingsInherited,
+              templateTitle: templateTitle,
+              styleTitle: styleTitle,
+              identityFocusNode: _identityFocus,
+              expressionFocusNode: _expressionFocus,
+              identityError: identityError,
+              expressionStyleError: expressionStyleError,
+              onChanged: (fields) {
+                _controller.setDirectorFields(fields);
+                setState(() => _dirty = true);
+              },
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.md),
         AppCard(
@@ -450,8 +532,25 @@ class _ConversationRoleEditorScreenState
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                '可直接编辑；根据上方重新生成会覆盖这里的修改。',
+                '可直接编辑；根据角色设定重新生成会覆盖这里的修改。',
                 style: AppType.caption.copyWith(color: tokens.inkSoft),
+              ),
+              if (draft.isDirectorPromptStale) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  '导演字段已修改，可重新生成完整提示词',
+                  style: AppType.caption.copyWith(color: tokens.amberText),
+                ),
+              ],
+              const SizedBox(height: AppSpacing.md),
+              OutlinedButton.icon(
+                key: const Key('director-regenerate'),
+                onPressed: () {
+                  _controller.regenerateDirectorPrompt();
+                  setState(() => _dirty = true);
+                },
+                icon: const Icon(Icons.refresh),
+                label: const Text('根据上方重新生成'),
               ),
               const SizedBox(height: AppSpacing.md),
               TextField(
@@ -461,9 +560,10 @@ class _ConversationRoleEditorScreenState
                 minLines: 6,
                 maxLines: 12,
                 maxLength: 1200,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   alignLabelWithHint: true,
                   hintText: '导演提示词',
+                  errorText: promptError,
                 ),
                 onChanged: (value) {
                   _controller.setDirectorPrompt(value);
