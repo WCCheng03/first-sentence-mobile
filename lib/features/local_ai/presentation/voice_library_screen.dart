@@ -5,17 +5,19 @@ import 'package:go_router/go_router.dart';
 import '../../../core/state/app_data_change.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui/app_card.dart';
-import '../../../core/ui/destructive_action.dart';
 import '../../../core/ui/state_views.dart';
 import '../application/local_ai_providers.dart';
+import '../application/mimo_voice_audition_controller.dart';
+import '../application/voice_key_controller.dart';
 import '../application/voice_library_controller.dart';
-import '../application/voice_profile_editor_controller.dart';
 import '../data/local_voice_repository.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/voice_preset_catalog.dart';
 import 'llm_provider_settings_screen.dart';
 import 'voice_profile_editor_screen.dart';
+import 'widgets/voice_cards.dart';
+import 'widgets/voice_feedback.dart';
 
 /// Independent MiMo voice library.
 class VoiceLibraryScreen extends ConsumerStatefulWidget {
@@ -29,126 +31,173 @@ class VoiceLibraryScreen extends ConsumerStatefulWidget {
   ConsumerState<VoiceLibraryScreen> createState() => _VoiceLibraryScreenState();
 }
 
-class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen> {
+class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen>
+    with WidgetsBindingObserver {
   late final SpaceId _space;
+  bool _mutating = false;
 
   @override
   void initState() {
     super.initState();
     _space = widget.space ?? ref.read(spaceIdProvider);
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _controller.load();
+        _refreshAll();
       }
     });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _stopAudition();
+    }
   }
 
   VoiceLibraryController get _controller =>
       ref.read(voiceLibraryControllerProvider(_space).notifier);
 
+  MimoVoiceAuditionController get _audition =>
+      ref.read(mimoVoiceAuditionControllerProvider(_space).notifier);
+
+  VoiceKeyController get _keyController =>
+      ref.read(mimoVoiceKeyControllerProvider(_space).notifier);
+
+  Future<void> _refreshAll() async {
+    await Future.wait([_controller.load(), _keyController.load()]);
+  }
+
+  Future<void> _stopAudition() async {
+    await _audition.stop();
+  }
+
   Future<void> _openEditor({String? profileId}) async {
+    if (_mutating) {
+      return;
+    }
+    await _stopAudition();
+    if (!mounted) {
+      return;
+    }
     final uri = Uri(
       path: VoiceProfileEditorScreen.route,
       queryParameters: profileId == null ? null : {'profileId': profileId},
     );
     await context.push(uri.toString());
     if (mounted) {
-      await _controller.load();
+      await _refreshAll();
+    }
+  }
+
+  Future<void> _openProviderSettings() async {
+    await _stopAudition();
+    if (!mounted) {
+      return;
+    }
+    await context.push(LlmProviderSettingsScreen.voiceRoute);
+    if (mounted) {
+      await _refreshAll();
     }
   }
 
   Future<void> _setDefault(VoiceSelection selection) async {
-    await _controller.setDefault(selection);
-    if (!mounted) {
+    if (_mutating) {
       return;
     }
-    final error = ref.read(voiceLibraryControllerProvider(_space)).errorMessage;
-    if (error != null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(error)));
+    setState(() => _mutating = true);
+    try {
+      await _controller.setDefault(selection);
+      if (!mounted) {
+        return;
+      }
+      final error = ref
+          .read(voiceLibraryControllerProvider(_space))
+          .errorMessage;
+      if (error != null) {
+        _showSnackBar(error);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _mutating = false);
+      }
     }
   }
 
   Future<void> _confirmDelete(VoiceProfile profile) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除声音？'),
-        content: Text('将删除“${profile.name}”及其未被使用的克隆样本。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: destructiveFilledButtonStyle(context),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) {
+    if (_mutating) {
       return;
     }
-    await _controller.deleteProfile(profile.id);
+    await _stopAudition();
+    if (!mounted) {
+      return;
+    }
+    final confirmed = await showVoiceDeleteConfirmation(
+      context,
+      body: '将删除“${profile.name}”及其未被使用的克隆样本。',
+      busy: _mutating,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _mutating = true);
+    try {
+      await _controller.deleteProfile(profile.id);
+      if (mounted) {
+        final error = ref
+            .read(voiceLibraryControllerProvider(_space))
+            .errorMessage;
+        if (error != null) {
+          _showSnackBar(error);
+        }
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _mutating = false);
+      }
+    }
   }
 
-  Future<void> _preview(VoiceProfile profile) async {
-    final editor = ref.read(
-      voiceProfileEditorControllerProvider(_space).notifier,
-    );
-    editor.startEdit(profile);
-    final result = await editor.preview();
-    if (!mounted || result == VoicePreviewResult.stale) {
+  Future<void> _preview(VoiceSelection selection) async {
+    await _audition.preview(selection);
+    if (!mounted) {
       return;
     }
-    final previewState = ref.read(voiceProfileEditorControllerProvider(_space));
-    final messenger = ScaffoldMessenger.of(context);
-    switch (result) {
-      case VoicePreviewResult.success:
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(const SnackBar(content: Text('试听已生成')));
-        return;
-      case VoicePreviewResult.failure:
-        final error = previewState.previewError;
-        if (error == null) {
-          return;
-        }
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(error),
-              action: previewState.previewNeedsSettings
-                  ? SnackBarAction(
-                      label: '前往设置',
-                      onPressed: () =>
-                          context.push(LlmProviderSettingsScreen.voiceRoute),
-                    )
-                  : null,
-            ),
-          );
-        return;
-      case VoicePreviewResult.stale:
-        return;
+    final error = ref
+        .read(mimoVoiceAuditionControllerProvider(_space))
+        .errorMessage;
+    if (error != null) {
+      _showSnackBar(error);
     }
+  }
+
+  void _showSnackBar(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     final provider = voiceLibraryControllerProvider(_space);
     final state = ref.watch(provider);
-    final editorState = ref.watch(voiceProfileEditorControllerProvider(_space));
+    final keyState = ref.watch(mimoVoiceKeyControllerProvider(_space));
+    final auditionState = ref.watch(
+      mimoVoiceAuditionControllerProvider(_space),
+    );
     ref.listen<int>(appDataRevisionProvider, (previous, next) {
       if (previous == null || previous == next) {
         return;
       }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _controller.load();
+          _refreshAll();
         }
       });
     });
@@ -158,238 +207,207 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen> {
           error != previous?.errorMessage &&
           next.profiles.isNotEmpty &&
           mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(error)));
+        _showSnackBar(error);
       }
     });
 
+    if (state.loading ||
+        keyState.availability == VoiceKeyAvailability.loading) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('声音库')),
+        body: const SafeArea(child: LoadingView(message: '正在加载数据…')),
+      );
+    }
+    if (state.profiles.isEmpty && state.errorMessage != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('声音库')),
+        body: SafeArea(
+          child: ErrorView(message: state.errorMessage!, onRetry: _refreshAll),
+        ),
+      );
+    }
+
+    final busy = _mutating || keyState.busy;
     return Scaffold(
       appBar: AppBar(title: const Text('声音库')),
       body: SafeArea(
-        child: state.loading
-            ? const LoadingView(message: '正在加载数据…')
-            : state.profiles.isEmpty && state.errorMessage != null
-            ? _LoadErrorView(
+        child: ListView(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          children: [
+            FilledButton.icon(
+              key: const Key('voice-library-create'),
+              onPressed: busy ? null : () => _openEditor(),
+              icon: const Icon(Icons.add),
+              label: const Text('新建声音'),
+            ),
+            if (_statusPanel(keyState) case final panel?) ...[
+              const SizedBox(height: AppSpacing.md),
+              panel,
+            ],
+            if (state.errorMessage != null && state.profiles.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.md),
+              VoiceStatusPanel(
+                title: '刷新声音库失败',
                 message: state.errorMessage!,
-                onRetry: _controller.load,
-              )
-            : ListView(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                children: [
-                  FilledButton.icon(
-                    key: const Key('voice-library-create'),
-                    onPressed: () => _openEditor(),
-                    icon: const Icon(Icons.add),
-                    label: const Text('新建声音'),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  const SectionHeader(title: '系统预设'),
-                  const SizedBox(height: AppSpacing.sm),
-                  for (final preset in systemVoicePresets) ...[
-                    _PresetTile(
-                      preset: preset,
-                      selected:
-                          state.selection.kind == VoiceSelectionKind.preset &&
-                          state.selection.presetVoiceId ==
-                              preset.providerVoiceId,
-                      onTap: () => _setDefault(
-                        VoiceSelection.preset(preset.providerVoiceId),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
-                  const SizedBox(height: AppSpacing.md),
-                  const SectionHeader(title: '我的声音'),
-                  const SizedBox(height: AppSpacing.sm),
-                  if (state.profiles.isEmpty)
-                    AppCard(
-                      muted: true,
-                      child: Text(
-                        '还没有自定义声音。',
-                        style: AppType.body.copyWith(
-                          color: context.tokens.inkSoft,
-                        ),
-                      ),
-                    )
-                  else
-                    for (final profile in state.profiles) ...[
-                      _ProfileCard(
-                        profile: profile,
-                        selected:
-                            state.selection.kind == VoiceSelectionKind.custom &&
-                            state.selection.profileId == profile.id,
-                        onDefault: () =>
-                            _setDefault(VoiceSelection.custom(profile.id)),
-                        previewing:
-                            editorState.previewing &&
-                            editorState.draft.profileId == profile.id,
-                        onPreview: () => _preview(profile),
-                        onEdit: () => _openEditor(profileId: profile.id),
-                        onDelete: () => _confirmDelete(profile),
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                    ],
-                ],
+                tone: VoiceStatusTone.error,
+                actionLabel: '重试',
+                onAction: _refreshAll,
               ),
-      ),
-    );
-  }
-}
-
-class _PresetTile extends StatelessWidget {
-  const _PresetTile({
-    required this.preset,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final SystemVoicePreset preset;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return AppCard(
-      padding: EdgeInsets.zero,
-      borderColor: selected ? tokens.primary : null,
-      backgroundColor: selected ? tokens.primary.withValues(alpha: 0.08) : null,
-      child: ListTile(
-        key: Key('voice-preset-${preset.providerVoiceId}'),
-        onTap: onTap,
-        leading: Icon(
-          selected ? Icons.check_circle : Icons.radio_button_unchecked,
-          key: selected
-              ? Key('voice-preset-active-${preset.providerVoiceId}')
-              : null,
-          color: selected ? tokens.primary : tokens.inkSoft,
+            ],
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              '试听会消耗服务额度，仅在点击试听时请求。',
+              style: AppType.caption.copyWith(color: context.tokens.inkSoft),
+            ),
+            const SizedBox(height: AppSpacing.lg),
+            const SectionHeader(title: '系统预设'),
+            const SizedBox(height: AppSpacing.sm),
+            for (final preset in systemVoicePresets) ...[
+              _presetCard(preset, state, keyState, auditionState, busy),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+            const SizedBox(height: AppSpacing.md),
+            const SectionHeader(title: '我的声音'),
+            const SizedBox(height: AppSpacing.sm),
+            if (state.profiles.isEmpty)
+              const VoiceEmptyState(
+                title: '还没有自定义声音',
+                message: '使用页面顶部的“新建声音”添加一个自定义声音。',
+              )
+            else
+              for (final profile in state.profiles) ...[
+                _profileCard(profile, state, keyState, auditionState, busy),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+          ],
         ),
-        title: Text(preset.name),
-        subtitle: Text(preset.gender),
-        trailing: selected
-            ? Text(
-                '默认',
-                style: AppType.caption.copyWith(color: tokens.primaryText),
-              )
-            : null,
       ),
     );
   }
-}
 
-class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({
-    required this.profile,
-    required this.selected,
-    required this.onDefault,
-    required this.previewing,
-    required this.onPreview,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  final VoiceProfile profile;
-  final bool selected;
-  final VoidCallback onDefault;
-  final bool previewing;
-  final VoidCallback onPreview;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return AppCard(
-      key: Key('voice-profile-card-${profile.id}'),
-      borderColor: selected ? tokens.primary : null,
-      spineColor: selected ? tokens.primary : null,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      profile.name,
-                      style: AppType.headline.copyWith(color: tokens.ink),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      _sourceLabel(profile),
-                      style: AppType.caption.copyWith(color: tokens.inkSoft),
-                    ),
-                  ],
-                ),
-              ),
-              if (selected)
-                Padding(
-                  key: Key('voice-profile-default-active-${profile.id}'),
-                  padding: const EdgeInsets.only(left: AppSpacing.sm),
-                  child: Icon(
-                    Icons.check_circle,
-                    size: 20,
-                    color: tokens.primary,
-                  ),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            _styleSummary(profile.style),
-            style: AppType.body.copyWith(color: tokens.inkSoft),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            children: [
-              if (selected)
-                TextButton.icon(
-                  onPressed: null,
-                  icon: const Icon(Icons.star, size: 18),
-                  label: const Text('默认声音'),
-                )
-              else
-                TextButton.icon(
-                  key: Key('voice-profile-default-${profile.id}'),
-                  onPressed: onDefault,
-                  icon: const Icon(Icons.star_border, size: 18),
-                  label: const Text('设为默认'),
-                ),
-              TextButton.icon(
-                key: Key('voice-profile-preview-${profile.id}'),
-                onPressed: previewing ? null : onPreview,
-                icon: previewing
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.volume_up_outlined, size: 18),
-                label: Text(previewing ? '生成中…' : '试听'),
-              ),
-              TextButton.icon(
-                key: Key('voice-profile-edit-${profile.id}'),
-                onPressed: onEdit,
-                icon: const Icon(Icons.edit_outlined, size: 18),
-                label: const Text('编辑'),
-              ),
-              TextButton.icon(
-                key: Key('voice-profile-delete-${profile.id}'),
-                onPressed: onDelete,
-                icon: const Icon(Icons.delete_outline, size: 18),
-                label: const Text('删除'),
-              ),
-            ],
-          ),
-        ],
+  Widget? _statusPanel(VoiceKeyState keyState) {
+    return switch (keyState.availability) {
+      VoiceKeyAvailability.unreadable => VoiceStatusPanel(
+        title: '无法读取 MiMo Key',
+        message: keyState.errorMessage ?? '请稍后重试。',
+        tone: VoiceStatusTone.error,
+        actionLabel: '重试',
+        actionKey: const Key('mimo-key-retry'),
+        onAction: _refreshAll,
       ),
+      VoiceKeyAvailability.missing => VoiceStatusPanel(
+        title: '缺少 MiMo Key',
+        message: '保存 Key 后才能试听 MiMo 声音。',
+        tone: VoiceStatusTone.warning,
+        actionLabel: '去设置',
+        actionKey: const Key('mimo-key-settings'),
+        onAction: _openProviderSettings,
+      ),
+      VoiceKeyAvailability.loading || VoiceKeyAvailability.ready => null,
+    };
+  }
+
+  Widget _presetCard(
+    SystemVoicePreset preset,
+    VoiceLibraryState state,
+    VoiceKeyState keyState,
+    MimoVoiceAuditionState auditionState,
+    bool busy,
+  ) {
+    final selection = VoiceSelection.preset(preset.providerVoiceId);
+    final selected = state.selection == selection;
+    final preview = _previewVisualState(selection, auditionState);
+    return VoiceManagementCard(
+      key: Key('voice-preset-${preset.providerVoiceId}'),
+      title: preset.name,
+      sourceLabel: '${preset.gender} · ${preset.language}',
+      icon: Icons.record_voice_over_outlined,
+      statusLabel: selected ? '默认' : null,
+      busy: busy,
+      previewState: preview,
+      previewKey: Key('voice-preset-preview-${preset.providerVoiceId}'),
+      menuKey: Key('voice-preset-more-${preset.providerVoiceId}'),
+      onPreview: _previewEnabled(keyState, auditionState)
+          ? () => _preview(selection)
+          : null,
+      menuActions: selected
+          ? const []
+          : [
+              VoiceMenuAction(
+                id: 'default-${preset.providerVoiceId}',
+                label: '设为默认',
+                icon: Icons.star_border,
+                onSelected: () => _setDefault(selection),
+              ),
+            ],
     );
+  }
+
+  Widget _profileCard(
+    VoiceProfile profile,
+    VoiceLibraryState state,
+    VoiceKeyState keyState,
+    MimoVoiceAuditionState auditionState,
+    bool busy,
+  ) {
+    final selection = VoiceSelection.custom(profile.id);
+    final selected = state.selection == selection;
+    final preview = _previewVisualState(selection, auditionState);
+    return VoiceManagementCard(
+      key: Key('voice-profile-card-${profile.id}'),
+      title: profile.name,
+      sourceLabel: _sourceLabel(profile),
+      summary: _styleSummary(profile.style),
+      statusLabel: selected ? '默认' : null,
+      icon: profile.sourceKind == VoiceSourceKind.clone
+          ? Icons.mic_none_outlined
+          : Icons.record_voice_over_outlined,
+      busy: busy,
+      previewState: preview,
+      previewKey: Key('voice-profile-preview-${profile.id}'),
+      editKey: Key('voice-profile-edit-${profile.id}'),
+      menuKey: Key('voice-profile-more-${profile.id}'),
+      onPreview: _previewEnabled(keyState, auditionState)
+          ? () => _preview(selection)
+          : null,
+      onEdit: () => _openEditor(profileId: profile.id),
+      menuActions: [
+        if (!selected)
+          VoiceMenuAction(
+            id: 'default-${profile.id}',
+            label: '设为默认',
+            icon: Icons.star_border,
+            onSelected: () => _setDefault(selection),
+          ),
+        VoiceMenuAction(
+          id: 'delete-${profile.id}',
+          label: '删除',
+          icon: Icons.delete_outline,
+          destructive: true,
+          onSelected: () => _confirmDelete(profile),
+        ),
+      ],
+    );
+  }
+
+  VoicePreviewVisualState _previewVisualState(
+    VoiceSelection selection,
+    MimoVoiceAuditionState state,
+  ) {
+    if (state.previewingSelection == selection) {
+      return VoicePreviewVisualState.loading;
+    }
+    if (state.succeededSelection == selection) {
+      return VoicePreviewVisualState.succeeded;
+    }
+    return VoicePreviewVisualState.idle;
+  }
+
+  bool _previewEnabled(
+    VoiceKeyState keyState,
+    MimoVoiceAuditionState auditionState,
+  ) {
+    return keyState.usable && !auditionState.previewing && !_mutating;
   }
 
   String _sourceLabel(VoiceProfile profile) {
@@ -419,32 +437,5 @@ class _ProfileCard extends StatelessWidget {
       if (style.role.trim().isNotEmpty) '角色 ${style.role.trim()}',
     ];
     return parts.join(' · ');
-  }
-}
-
-class _LoadErrorView extends StatelessWidget {
-  const _LoadErrorView({required this.message, required this.onRetry});
-
-  final String message;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              message,
-              style: AppType.body.copyWith(color: context.tokens.redText),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            OutlinedButton(onPressed: onRetry, child: const Text('重试')),
-          ],
-        ),
-      ),
-    );
   }
 }

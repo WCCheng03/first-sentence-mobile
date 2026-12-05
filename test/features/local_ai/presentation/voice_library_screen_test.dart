@@ -12,20 +12,36 @@ import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
 import 'package:first_sentence_mobile/core/state/app_data_change.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/mimo_voice_audition_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/voice_key_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/voice_preset_catalog.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/voice_library_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/voice_profile_editor_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/voice_cards.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../support/fakes.dart';
 import '../../../support/harness.dart';
 import '../../../support/local_ai_fakes.dart';
+
+final class _FixedVoiceKeyController extends VoiceKeyController {
+  _FixedVoiceKeyController(VoiceKeyAvailability availability)
+    : super(
+        hasKey: () async => availability == VoiceKeyAvailability.ready,
+        readKey: () async => null,
+        writeKey: (_) async {},
+        clearKey: () async {},
+      ) {
+    state = VoiceKeyState(availability: availability);
+  }
+}
 
 void main() {
   late Directory root;
@@ -69,6 +85,8 @@ void main() {
   Future<void> pumpVoiceLibrary(
     WidgetTester tester, {
     List<Object> ttsResponses = const [],
+    VoiceKeyAvailability keyState = VoiceKeyAvailability.ready,
+    RecordingAudioOutput? audioOutput,
   }) async {
     useTallSurface(tester, size: const Size(1000, 2600));
     tts = FakeGatewayTtsSynthesizer(ttsResponses);
@@ -79,7 +97,11 @@ void main() {
         voiceAssetRepositoryProvider.overrideWithValue(assets),
         appDataChangeBusProvider.overrideWithValue(bus),
         ttsGatewayProvider(SpaceId.guest()).overrideWithValue(tts),
-        audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
+        audioOutputProvider.overrideWithValue(
+          audioOutput ?? RecordingAudioOutput(),
+        ),
+        mimoVoiceKeyControllerProvider(SpaceId.guest())
+            .overrideWith((ref) => _FixedVoiceKeyController(keyState)),
       ],
     );
     router = GoRouter(
@@ -167,7 +189,9 @@ void main() {
     expect(find.text(profile.name), findsOneWidget);
     expect(find.textContaining('文字设计'), findsOneWidget);
 
-    await tester.tap(find.byKey(Key('voice-profile-default-${profile.id}')));
+    await tester.tap(find.byKey(Key('voice-profile-more-${profile.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设为默认'));
     await tester.pumpAndSettle();
 
     expect(
@@ -175,9 +199,43 @@ void main() {
       VoiceSelection.custom(profile.id),
     );
     expect(
-      find.byKey(Key('voice-profile-default-active-${profile.id}')),
+      find.descendant(
+        of: find.byKey(Key('voice-profile-card-${profile.id}')),
+        matching: find.text('默认'),
+      ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('preset and custom voices use shared management cards', (
+    tester,
+  ) async {
+    await seedDesignVoice();
+    await pumpVoiceLibrary(tester);
+
+    expect(
+      find.byType(VoiceManagementCard),
+      findsNWidgets(systemVoicePresets.length + 1),
+    );
+    expect(find.text('设为默认'), findsNothing);
+
+    await tester.tap(find.byTooltip('更多').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('设为默认'), findsOneWidget);
+  });
+
+  testWidgets('missing key keeps management available and disables preview', (
+    tester,
+  ) async {
+    await seedDesignVoice();
+    await pumpVoiceLibrary(tester, keyState: VoiceKeyAvailability.missing);
+
+    expect(find.text('缺少 MiMo Key'), findsOneWidget);
+    expect(find.text('新建声音'), findsOneWidget);
+    expect(find.byType(VoiceManagementCard), findsWidgets);
+    final preview = find.widgetWithText(TextButton, '试听').first;
+    expect(tester.widget<TextButton>(preview).onPressed, isNull);
   });
 
   testWidgets('voice library switches the default to a system preset', (
@@ -185,14 +243,22 @@ void main() {
   ) async {
     await pumpVoiceLibrary(tester);
 
-    await tester.tap(find.byKey(const Key('voice-preset-Mia')));
+    await tester.tap(find.byKey(const Key('voice-preset-more-Mia')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设为默认'));
     await tester.pumpAndSettle();
 
     expect(
       await repository.getSelection(SpaceId.guest()),
       const VoiceSelection.preset('Mia'),
     );
-    expect(find.byKey(const Key('voice-preset-active-Mia')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('voice-preset-Mia')),
+        matching: find.text('默认'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('voice library deletes a profile after confirmation', (
@@ -201,7 +267,9 @@ void main() {
     final profile = await seedDesignVoice();
     await pumpVoiceLibrary(tester);
 
-    await tester.tap(find.byKey(Key('voice-profile-delete-${profile.id}')));
+    await tester.tap(find.byKey(Key('voice-profile-more-${profile.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();
     expect(find.text('删除声音？'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
@@ -228,7 +296,7 @@ void main() {
       );
       await tester.pump();
       if (!container!
-          .read(voiceProfileEditorControllerProvider(SpaceId.guest()))
+          .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
           .previewing) {
         break;
       }
@@ -238,133 +306,71 @@ void main() {
     expect(tts.calls, 1);
     expect(tts.voices.single.profileName, profile.name);
     final previewState = container!.read(
-      voiceProfileEditorControllerProvider(SpaceId.guest()),
+      mimoVoiceAuditionControllerProvider(SpaceId.guest()),
     );
     expect(previewState.previewing, isFalse);
-    expect(previewState.previewError, isNull);
-    expect(previewState.previewSucceeded, isTrue);
-    expect(find.text('试听已生成'), findsOneWidget);
+    expect(previewState.errorMessage, isNull);
+    expect(previewState.succeededSelection, VoiceSelection.custom(profile.id));
+    expect(find.text('再次试听'), findsOneWidget);
   });
 
-  testWidgets('voice library ignores a stale preview success', (tester) async {
-    final first = await seedDesignVoice(name: '旧声音');
-    final second = await seedDesignVoice(name: '新声音');
-    final firstResponse = Completer<Uint8List>();
-    final secondResponse = Completer<Uint8List>();
-    await pumpVoiceLibrary(
-      tester,
-      ttsResponses: [firstResponse.future, secondResponse.future],
-    );
-
-    await tester.tap(find.byKey(Key('voice-profile-preview-${first.id}')));
-    await tester.pump();
-    await pumpUntil(tester, () => tts.calls == 1);
-
-    await tester.tap(find.byKey(Key('voice-profile-preview-${second.id}')));
-    await tester.pump();
-    await pumpUntil(tester, () => tts.calls == 2);
-
-    firstResponse.complete(Uint8List.fromList(const [1, 2, 3]));
-    await pumpUntil(tester, () => false, attempts: 10);
-    expect(find.text('试听已生成'), findsNothing);
-
-    secondResponse.complete(Uint8List.fromList(const [4, 5, 6]));
-    await pumpUntil(
-      tester,
-      () => container!
-          .read(voiceProfileEditorControllerProvider(SpaceId.guest()))
-          .previewSucceeded,
-    );
-    await tester.pump(const Duration(milliseconds: 300));
-
-    expect(find.text('试听已生成'), findsOneWidget);
-  });
-
-  testWidgets('stale preview does not dismiss the current snackbar', (
+  testWidgets('one pending preview disables every preview control', (
     tester,
   ) async {
     final first = await seedDesignVoice(name: '旧声音');
     final second = await seedDesignVoice(name: '新声音');
-    final firstResponse = Completer<Uint8List>();
-    final secondResponse = Completer<Uint8List>();
-    await pumpVoiceLibrary(
-      tester,
-      ttsResponses: [firstResponse.future, secondResponse.future],
-    );
+    final response = Completer<Uint8List>();
+    await pumpVoiceLibrary(tester, ttsResponses: [response.future]);
 
     await tester.tap(find.byKey(Key('voice-profile-preview-${first.id}')));
     await tester.pump();
     await pumpUntil(tester, () => tts.calls == 1);
-    await tester.tap(find.byKey(Key('voice-profile-preview-${second.id}')));
-    await tester.pump();
-    await pumpUntil(tester, () => tts.calls == 2);
 
-    final scaffoldContext = tester.element(find.byType(Scaffold));
-    ScaffoldMessenger.of(scaffoldContext)
-        .showSnackBar(const SnackBar(content: Text('当前提示')));
-    await tester.pump();
-    expect(find.text('当前提示'), findsOneWidget);
+    final disabled = find.widgetWithText(TextButton, '试听');
+    expect(disabled, findsWidgets);
+    for (final button in tester.widgetList<TextButton>(disabled)) {
+      expect(button.onPressed, isNull);
+    }
+    expect(
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, '试听中…'))
+          .onPressed,
+      isNull,
+    );
 
-    firstResponse.complete(Uint8List.fromList(const [1, 2, 3]));
-    await pumpUntil(tester, () => false, attempts: 10);
-
-    expect(find.text('当前提示'), findsOneWidget);
-
-    secondResponse.complete(Uint8List.fromList(const [4, 5, 6]));
+    response.complete(Uint8List.fromList(const [1, 2, 3]));
     await pumpUntil(
       tester,
-      () => container!
-          .read(voiceProfileEditorControllerProvider(SpaceId.guest()))
-          .previewSucceeded,
+      () =>
+          container!
+              .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
+              .succeededSelection ==
+          VoiceSelection.custom(first.id),
     );
+    expect(find.text('再次试听'), findsOneWidget);
   });
 
-  testWidgets('stale preview failure does not replace the current snackbar', (
-    tester,
-  ) async {
-    final first = await seedDesignVoice(name: '旧声音');
-    final second = await seedDesignVoice(name: '新声音');
-    final firstResponse = Completer<Uint8List>();
-    final secondResponse = Completer<Uint8List>();
-    await pumpVoiceLibrary(
-      tester,
-      ttsResponses: [firstResponse.future, secondResponse.future],
-    );
+  testWidgets('preview failure is shown in a snackbar', (tester) async {
+    final profile = await seedDesignVoice();
+    final response = Completer<Uint8List>();
+    await pumpVoiceLibrary(tester, ttsResponses: [response.future]);
 
-    await tester.tap(find.byKey(Key('voice-profile-preview-${first.id}')));
+    await tester.tap(find.byKey(Key('voice-profile-preview-${profile.id}')));
     await tester.pump();
     await pumpUntil(tester, () => tts.calls == 1);
-    await tester.tap(find.byKey(Key('voice-profile-preview-${second.id}')));
-    await tester.pump();
-    await pumpUntil(tester, () => tts.calls == 2);
-
-    secondResponse.completeError(
-      const TtsException(TtsFailureKind.network, message: '新声音试听失败'),
+    response.completeError(
+      const TtsException(TtsFailureKind.network, message: '声音试听失败'),
     );
     await pumpUntil(
       tester,
       () =>
           !container!
-              .read(voiceProfileEditorControllerProvider(SpaceId.guest()))
+              .read(mimoVoiceAuditionControllerProvider(SpaceId.guest()))
               .previewing &&
-          find.text('新声音试听失败').evaluate().isNotEmpty,
+          find.text('声音试听失败').evaluate().isNotEmpty,
     );
 
-    final scaffoldContext = tester.element(find.byType(Scaffold));
-    final messenger = ScaffoldMessenger.of(scaffoldContext);
-    messenger.hideCurrentSnackBar();
-    await tester.pumpAndSettle();
-    messenger.showSnackBar(const SnackBar(content: Text('当前提示')));
-    await tester.pump();
-
-    firstResponse.completeError(
-      const TtsException(TtsFailureKind.network, message: '旧声音试听失败'),
-    );
-    await pumpUntil(tester, () => false, attempts: 10);
-
-    expect(find.text('当前提示'), findsOneWidget);
-    expect(find.text('新声音试听失败'), findsNothing);
-    expect(find.text('旧声音试听失败'), findsNothing);
+    expect(find.text('声音试听失败'), findsOneWidget);
   });
 
   testWidgets('voice library opens the editor with create and edit routes', (
