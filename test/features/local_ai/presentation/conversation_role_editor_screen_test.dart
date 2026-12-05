@@ -1339,6 +1339,69 @@ void main() {
     expect(field.focusNode?.hasFocus, isTrue);
   });
 
+  testWidgets('short viewport audition validation reveals a collapsed prompt', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('role-settings-tile')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('role-settings-tile')));
+    await tester.pumpAndSettle();
+
+    final editorScrollable = find
+        .byWidgetPredicate(
+          (widget) =>
+              widget is Scrollable &&
+              widget.axisDirection == AxisDirection.down,
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('role-prompt-tile')),
+      300,
+      scrollable: editorScrollable,
+    );
+    await tester.drag(editorScrollable, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完整提示词'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('director-prompt')), '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('完整提示词'));
+    await tester.drag(editorScrollable, const Offset(0, 100));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完整提示词'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('director-prompt')), findsNothing);
+
+    await tester.drag(editorScrollable, const Offset(0, 5000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('试演'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+    expect(find.byKey(const Key('director-prompt')), findsOneWidget);
+    expect(find.text('完整提示词不能为空'), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('director-prompt')),
+    );
+    expect(field.focusNode?.hasFocus, isTrue);
+    final fieldRect = tester.getRect(find.byKey(const Key('director-prompt')));
+    expect(fieldRect.top, lessThan(420));
+    expect(fieldRect.bottom, greaterThan(0));
+  });
+
   testWidgets('audition content scrolls safely on a short viewport', (
     tester,
   ) async {

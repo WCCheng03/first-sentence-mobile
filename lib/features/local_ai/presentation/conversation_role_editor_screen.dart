@@ -327,17 +327,19 @@ class _ConversationRoleEditorScreenState
           return;
         }
         final targetContext = focusTarget.context;
-        if (targetContext != null) {
-          await Scrollable.ensureVisible(
-            targetContext,
-            duration: const Duration(milliseconds: 250),
-            curve: Curves.easeOut,
-            alignment: 0.12,
-          );
+        if (targetContext == null || !targetContext.mounted) {
+          return;
         }
-        if (mounted) {
-          focusTarget.requestFocus();
+        await Scrollable.ensureVisible(
+          targetContext,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+          alignment: 0.12,
+        );
+        if (!mounted || !targetContext.mounted) {
+          return;
         }
+        focusTarget.requestFocus();
       });
     });
   }
@@ -583,97 +585,104 @@ class _ConversationRoleEditorScreenState
         ? state.errorFor(ConversationRoleField.directorPrompt)
         : null;
 
-    return ListView(
+    return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.lg),
-      children: [
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '基本信息',
+                  style: AppType.headline.copyWith(color: tokens.ink),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  '基于「$templateTitle」创建',
+                  key: const Key('role-template-origin'),
+                  style: AppType.caption.copyWith(color: tokens.inkSoft),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  key: const Key('role-name'),
+                  initialValue: draft.name,
+                  focusNode: _nameFocus,
+                  maxLength: 40,
+                  decoration: InputDecoration(
+                    labelText: '角色名称（必填）',
+                    errorText: nameError,
+                  ),
+                  onChanged: (value) {
+                    _controller.setName(value);
+                    setState(() => _dirty = true);
+                  },
+                ),
+                TextFormField(
+                  key: const Key('role-tagline'),
+                  controller: _taglineController,
+                  maxLength: 80,
+                  decoration: InputDecoration(
+                    labelText: '一句话简介（选填）',
+                    errorText: taglineError,
+                  ),
+                  onChanged: (value) {
+                    _controller.setTagline(value);
+                    setState(() => _dirty = true);
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          ConversationRoleProgressiveSection(
+            tileKey: const Key('role-settings-tile'),
+            title: '角色设定',
+            summary: state.roleSettingsSummary,
+            controller: _settingsSectionController,
+            initiallyExpanded: !state.roleSettingsInherited,
             children: [
-              Text('基本信息', style: AppType.headline.copyWith(color: tokens.ink)),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '基于「$templateTitle」创建',
-                key: const Key('role-template-origin'),
-                style: AppType.caption.copyWith(color: tokens.inkSoft),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextFormField(
-                key: const Key('role-name'),
-                initialValue: draft.name,
-                focusNode: _nameFocus,
-                maxLength: 40,
-                decoration: InputDecoration(
-                  labelText: '角色名称（必填）',
-                  errorText: nameError,
-                ),
-                onChanged: (value) {
-                  _controller.setName(value);
-                  setState(() => _dirty = true);
-                },
-              ),
-              TextFormField(
-                key: const Key('role-tagline'),
-                controller: _taglineController,
-                maxLength: 80,
-                decoration: InputDecoration(
-                  labelText: '一句话简介（选填）',
-                  errorText: taglineError,
-                ),
-                onChanged: (value) {
-                  _controller.setTagline(value);
+              ConversationRoleSettingsSection(
+                fields: draft.directorFields,
+                inherited: state.roleSettingsInherited,
+                templateTitle: templateTitle,
+                styleTitle: styleTitle,
+                identityFocusNode: _identityFocus,
+                expressionFocusNode: _expressionFocus,
+                identityError: identityError,
+                expressionStyleError: expressionStyleError,
+                onChanged: (fields) {
+                  _controller.setDirectorFields(fields);
                   setState(() => _dirty = true);
                 },
               ),
             ],
           ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        ConversationRoleProgressiveSection(
-          tileKey: const Key('role-settings-tile'),
-          title: '角色设定',
-          summary: state.roleSettingsSummary,
-          controller: _settingsSectionController,
-          initiallyExpanded: !state.roleSettingsInherited,
-          children: [
-            ConversationRoleSettingsSection(
-              fields: draft.directorFields,
-              inherited: state.roleSettingsInherited,
-              templateTitle: templateTitle,
-              styleTitle: styleTitle,
-              identityFocusNode: _identityFocus,
-              expressionFocusNode: _expressionFocus,
-              identityError: identityError,
-              expressionStyleError: expressionStyleError,
-              onChanged: (fields) {
-                _controller.setDirectorFields(fields);
-                setState(() => _dirty = true);
-              },
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        ConversationRolePromptSection(
-          prompt: draft.directorPrompt,
-          manuallyEdited: draft.isDirectorManuallyEdited,
-          stale: draft.isDirectorPromptStale,
-          error: promptError,
-          onChanged: (value) {
-            _controller.setDirectorPrompt(value);
-            setState(() => _dirty = true);
-          },
-          onRegenerate: _regeneratePrompt,
-          focusNode: _promptFocus,
-          controller: _promptSectionController,
-        ),
-        const SizedBox(height: AppSpacing.xl),
-        FilledButton(
-          key: const Key('editor-save-bottom'),
-          onPressed: state.saving ? null : _save,
-          child: Text(state.saving ? '保存中…' : '保存角色'),
-        ),
-        const SizedBox(height: AppSpacing.md),
-      ],
+          const SizedBox(height: AppSpacing.md),
+          ConversationRolePromptSection(
+            prompt: draft.directorPrompt,
+            manuallyEdited: draft.isDirectorManuallyEdited,
+            stale: draft.isDirectorPromptStale,
+            error: promptError,
+            onChanged: (value) {
+              _controller.setDirectorPrompt(value);
+              setState(() => _dirty = true);
+            },
+            onRegenerate: _regeneratePrompt,
+            focusNode: _promptFocus,
+            controller: _promptSectionController,
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          FilledButton(
+            key: const Key('editor-save-bottom'),
+            onPressed: state.saving ? null : _save,
+            child: Text(state.saving ? '保存中…' : '保存角色'),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+      ),
     );
   }
 
