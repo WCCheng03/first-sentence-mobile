@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -902,6 +903,36 @@ void main() {
     );
   });
 
+  testWidgets('malformed legacy Fish snapshots fall back to the reference ID', (
+    tester,
+  ) async {
+    final fishSession = await sessions.createSession(
+      space: SpaceId.guest(),
+      mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'ref_ab12_34567890',
+      ),
+      role: (await roles.resolveRole(SpaceId.guest(), defaultRole.id))!,
+      autoPlay: true,
+    );
+    await (db.update(
+      db.chatSessions,
+    )..where((table) => table.id.equals(fishSession.id))).write(
+      const app_db.ChatSessionsCompanion(voiceSnapshotJson: drift.Value('{}')),
+    );
+
+    await _pumpHome(tester, db: db, files: files);
+
+    expect(
+      find.descendant(
+        of: find.byKey(Key('history-provider-badge-${fishSession.id}')),
+        matching: find.text('Fish Audio · ref_ab12…'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Fish Audio · 旧版音色'), findsNothing);
+  });
   testWidgets('long Fish voice names stay bounded in history', (tester) async {
     final fishVoice = await fishVoices.createVoice(
       space: SpaceId.guest(),

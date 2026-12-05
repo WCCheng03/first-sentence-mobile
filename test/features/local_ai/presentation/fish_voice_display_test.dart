@@ -47,6 +47,13 @@ void main() {
     expect(fishProviderDisplayLabel(session), 'Fish Audio · ref_ab12…');
   });
 
+  test('treats the legacy loader placeholder as a missing Fish name', () {
+    final session = _session(profileName: '旧版音色');
+
+    expect(fishVoiceNameLabel(session), 'ref_ab12…');
+    expect(fishProviderDisplayLabel(session), 'Fish Audio · ref_ab12…');
+  });
+
   test('keeps the MiMo display label unchanged', () {
     final session = _session(
       profileName: 'MiMo 默认',

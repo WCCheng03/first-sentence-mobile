@@ -1,11 +1,14 @@
 import '../../domain/local_ai_models.dart';
 import '../../domain/tts_provider.dart';
 
+const _legacyFishProfileNames = {'Fish Audio', '旧版音色'};
+
 /// Returns the display name frozen on a Fish session, or a readable fallback
 /// for legacy sessions that only persisted the compatibility placeholder.
 String fishVoiceNameLabel(LocalSession session) {
   final profileName = session.voiceSnapshot.profileName.trim();
-  if (profileName.isNotEmpty && profileName != 'Fish Audio') {
+  if (profileName.isNotEmpty &&
+      !_legacyFishProfileNames.contains(profileName)) {
     return profileName;
   }
 
