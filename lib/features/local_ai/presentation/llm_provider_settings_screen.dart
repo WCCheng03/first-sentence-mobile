@@ -12,16 +12,22 @@ import '../application/local_ai_providers.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
+import 'conversation_role_library_screen.dart';
 import 'widgets/llm_profile_editor_sheet.dart';
 
 const String _voiceKeyMask = '••••••••••••';
 
 enum LlmSettingsTab {
+  roles,
   text,
   voice;
 
   static LlmSettingsTab fromQuery(String? value) {
-    return value?.trim().toLowerCase() == 'voice' ? voice : text;
+    return switch (value?.trim().toLowerCase()) {
+      'roles' => roles,
+      'voice' => voice,
+      _ => text,
+    };
   }
 }
 
@@ -36,12 +42,11 @@ String _fishModelLabel(FishTtsModel model) {
   };
 }
 
-/// Text model and voice service settings for one space.
+/// Conversation roles, text models, and voice services for one space.
 ///
-/// The page renders two independent sections: switchable text model profiles
-/// (protocol, endpoint, model, per-profile key) and the separate MiMo voice
-/// key. Stored keys start masked and are loaded into the field only when the
-/// user explicitly asks to reveal them.
+/// The page renders three independent tabs: role management, switchable text
+/// model profiles, and voice-service credentials. Stored keys start masked and
+/// are loaded into the field only when the user explicitly asks to reveal them.
 class LlmProviderSettingsScreen extends ConsumerStatefulWidget {
   const LlmProviderSettingsScreen({
     super.key,
@@ -492,13 +497,14 @@ class _LlmProviderSettingsScreenState
     final status = _editorOpen ? null : llmStatusLine(state);
 
     return DefaultTabController(
-      length: 2,
+      length: 3,
       initialIndex: widget.initialTab.index,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('AI 服务设置'),
           bottom: TabBar(
             tabs: const [
+              Tab(key: Key('settings-tab-roles'), text: '对话角色'),
               Tab(key: Key('settings-tab-text'), text: '文本模型'),
               Tab(key: Key('settings-tab-voice'), text: '语音服务'),
             ],
@@ -525,6 +531,10 @@ class _LlmProviderSettingsScreenState
                     Expanded(
                       child: TabBarView(
                         children: [
+                          ConversationRoleLibraryScreen(
+                            space: _space,
+                            embedded: true,
+                          ),
                           _buildTextTab(context, state, busy),
                           _buildVoiceTab(context, state, fishState, busy),
                         ],
@@ -550,21 +560,6 @@ class _LlmProviderSettingsScreenState
         AppSpacing.xl,
       ),
       children: [
-        const SectionHeader(title: '通用'),
-        const SizedBox(height: AppSpacing.md),
-        AppCard(
-          padding: EdgeInsets.zero,
-          child: ListTile(
-            key: const Key('settings-conversation-role-management'),
-            leading: const Icon(Icons.manage_accounts_outlined),
-            title: const Text('对话角色'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: busy
-                ? null
-                : () => context.push('/local-ai/conversation-roles'),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.lg),
         SectionHeader(
           title: '文本模型',
           trailing: TextButton.icon(

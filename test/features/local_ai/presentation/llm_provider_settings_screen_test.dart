@@ -673,34 +673,26 @@ void main() {
     expect(find.textContaining('清除失败'), findsOneWidget);
   });
 
-  testWidgets('settings top level opens conversation role management', (
+  testWidgets('conversation roles lead the settings navigation', (
     tester,
   ) async {
-    final router = GoRouter(
-      initialLocation: '/local-ai/settings',
-      routes: [
-        GoRoute(
-          path: '/local-ai/settings',
-          builder: (_, __) => LlmProviderSettingsScreen(space: SpaceId.guest()),
-        ),
-        GoRoute(
-          path: '/local-ai/conversation-roles',
-          builder: (_, __) =>
-              const Scaffold(body: Text('/local-ai/conversation-roles')),
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-    await pumpSettings(tester, router: router);
+    await pumpSettings(tester);
 
-    final roleManagement = find.byKey(
-      const Key('settings-conversation-role-management'),
+    final tabBar = tester.widget<TabBar>(find.byType(TabBar));
+    expect(tabBar.tabs.map((tab) => (tab as Tab).text).toList(), [
+      '对话角色',
+      '文本模型',
+      '语音服务',
+    ]);
+    expect(
+      find.byKey(const Key('settings-conversation-role-management')),
+      findsNothing,
     );
-    await tester.ensureVisible(roleManagement);
-    await tester.tap(roleManagement);
+
+    await tester.tap(find.byKey(const Key('settings-tab-roles')));
     await tester.pumpAndSettle();
 
-    expect(find.text('/local-ai/conversation-roles'), findsOneWidget);
+    expect(find.text('新建对话角色'), findsOneWidget);
   });
 
   testWidgets('mimo section opens independent voice management', (

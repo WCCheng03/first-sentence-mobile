@@ -22,10 +22,14 @@ class ConversationRoleLibraryScreen extends ConsumerStatefulWidget {
     super.key,
     this.space,
     this.returnSelection = false,
+    this.embedded = false,
   });
 
   final SpaceId? space;
   final bool returnSelection;
+
+  /// Whether to render only the library body for embedding in another screen.
+  final bool embedded;
 
   @override
   ConsumerState<ConversationRoleLibraryScreen> createState() =>
@@ -164,46 +168,50 @@ class _ConversationRoleLibraryScreenState
       });
     });
 
+    final content = SafeArea(
+      child: state.loading
+          ? const LoadingView(message: '正在加载数据…')
+          : (state.roles.isEmpty && state.errorMessage != null)
+          ? _LoadErrorView(
+              message: state.errorMessage!,
+              onRetry: _controller.load,
+            )
+          : ListView(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              children: [
+                FilledButton.icon(
+                  onPressed: _openTemplateSheet,
+                  icon: const Icon(Icons.add),
+                  label: const Text('新建对话角色'),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                for (final role in state.roles) ...[
+                  ConversationRoleCard(
+                    key: Key('conversation-role-card-${role.id}'),
+                    role: role,
+                    onEdit: () => _openEditor(roleId: role.id),
+                    onAudition: () =>
+                        _openEditor(roleId: role.id, audition: true),
+                    onDelete: state.roles.length <= 1
+                        ? null
+                        : () => _confirmDelete(role),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
+                if (state.errorMessage != null)
+                  Text(
+                    state.errorMessage!,
+                    style: AppType.body.copyWith(color: tokens.redText),
+                  ),
+              ],
+            ),
+    );
+    if (widget.embedded) {
+      return content;
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('对话角色')),
-      body: SafeArea(
-        child: state.loading
-            ? const LoadingView(message: '正在加载数据…')
-            : (state.roles.isEmpty && state.errorMessage != null)
-            ? _LoadErrorView(
-                message: state.errorMessage!,
-                onRetry: _controller.load,
-              )
-            : ListView(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                children: [
-                  FilledButton.icon(
-                    onPressed: _openTemplateSheet,
-                    icon: const Icon(Icons.add),
-                    label: const Text('新建对话角色'),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  for (final role in state.roles) ...[
-                    ConversationRoleCard(
-                      key: Key('conversation-role-card-${role.id}'),
-                      role: role,
-                      onEdit: () => _openEditor(roleId: role.id),
-                      onAudition: () =>
-                          _openEditor(roleId: role.id, audition: true),
-                      onDelete: state.roles.length <= 1
-                          ? null
-                          : () => _confirmDelete(role),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
-                  if (state.errorMessage != null)
-                    Text(
-                      state.errorMessage!,
-                      style: AppType.body.copyWith(color: tokens.redText),
-                    ),
-                ],
-              ),
-      ),
+      body: content,
     );
   }
 }
