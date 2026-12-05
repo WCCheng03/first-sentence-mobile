@@ -128,17 +128,20 @@ class ConversationRoleEditorController
 
   Future<void> startCreate({
     required String templateId,
-    String styleId = relaxedCasualStyleId,
+    String? styleId,
     String? name,
+    String? tagline,
     String brief = '',
     String customIdentity = '',
     String customStyle = '',
     DirectorFields? styleFields,
   }) async {
-    final composed = _composer.compose(
+    final trimmedName = name?.trim() ?? '';
+    final composed = _composer.composeDraft(
       templateId: templateId,
       styleId: styleId,
-      name: name?.trim() ?? '',
+      name: trimmedName,
+      tagline: tagline,
       brief: brief,
       customIdentity: customIdentity,
       customStyle: customStyle,
@@ -146,21 +149,28 @@ class ConversationRoleEditorController
     final fields = _mergeInitialStyleFields(
       composed: composed.directorFields,
       initial: styleFields,
-      styleId: styleId,
+      styleId: composed.directorFields.stylePresetId,
     );
     _generation++;
     state = ConversationRoleEditorState(
       draft: ConversationRoleDraft(
         templateId: templateId,
-        name: name?.trim() ?? '',
+        name: trimmedName,
         tagline: composed.tagline,
-        directorPrompt: _composer.buildDirectorPrompt(
-          name: name?.trim() ?? '',
+        directorPrompt: _composeDirectorPrompt(
+          name: trimmedName,
           fields: fields,
         ),
         directorFields: fields,
       ),
     );
+  }
+
+  String _composeDirectorPrompt({
+    required String name,
+    required DirectorFields fields,
+  }) {
+    return _composer.buildDirectorPrompt(name: name, fields: fields);
   }
 
   DirectorFields _mergeInitialStyleFields({
@@ -216,6 +226,10 @@ class ConversationRoleEditorController
     if (role == null) {
       throw ArgumentError.value(roleId, 'roleId', 'role not found');
     }
+    final generatedPrompt = _composeDirectorPrompt(
+      name: role.name,
+      fields: role.directorFields,
+    );
     state = ConversationRoleEditorState(
       draft: ConversationRoleDraft(
         roleId: role.id,
@@ -224,12 +238,29 @@ class ConversationRoleEditorController
         tagline: role.tagline,
         directorPrompt: role.directorPrompt,
         directorFields: role.directorFields,
+        isDirectorManuallyEdited: generatedPrompt != role.directorPrompt,
       ),
     );
   }
 
   void setName(String name) {
-    state = state.copyWith(draft: state.draft.copyWith(name: name.trim()));
+    final draft = state.draft;
+    final trimmedName = name.trim();
+    final generatedPrompt = _composeDirectorPrompt(
+      name: trimmedName,
+      fields: draft.directorFields,
+    );
+    state = state.copyWith(
+      draft: draft.copyWith(
+        name: trimmedName,
+        directorPrompt: draft.isDirectorManuallyEdited
+            ? draft.directorPrompt
+            : generatedPrompt,
+        isDirectorPromptStale:
+            draft.isDirectorManuallyEdited &&
+            draft.directorPrompt != generatedPrompt,
+      ),
+    );
   }
 
   void setTagline(String tagline) {
@@ -238,22 +269,36 @@ class ConversationRoleEditorController
     );
   }
 
-  /// Guided edits keep the current full prompt until the user regenerates it.
   void setDirectorFields(DirectorFields fields) {
-    final changed = fields != state.draft.directorFields;
+    final draft = state.draft;
+    final generatedPrompt = _composeDirectorPrompt(
+      name: draft.name,
+      fields: fields,
+    );
     state = state.copyWith(
-      draft: state.draft.copyWith(
+      draft: draft.copyWith(
         directorFields: fields,
-        isDirectorPromptStale: changed,
+        directorPrompt: draft.isDirectorManuallyEdited
+            ? draft.directorPrompt
+            : generatedPrompt,
+        isDirectorPromptStale:
+            draft.isDirectorManuallyEdited &&
+            draft.directorPrompt != generatedPrompt,
       ),
     );
   }
 
   void setDirectorPrompt(String prompt) {
+    final draft = state.draft;
+    final generatedPrompt = _composeDirectorPrompt(
+      name: draft.name,
+      fields: draft.directorFields,
+    );
     state = state.copyWith(
-      draft: state.draft.copyWith(
+      draft: draft.copyWith(
         directorPrompt: prompt,
         isDirectorManuallyEdited: true,
+        isDirectorPromptStale: prompt != generatedPrompt,
       ),
     );
   }
@@ -261,7 +306,7 @@ class ConversationRoleEditorController
   void regenerateDirectorPrompt() {
     state = state.copyWith(
       draft: state.draft.copyWith(
-        directorPrompt: _composer.buildDirectorPrompt(
+        directorPrompt: _composeDirectorPrompt(
           name: state.draft.name,
           fields: state.draft.directorFields,
         ),

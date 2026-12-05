@@ -136,6 +136,15 @@ void main() {
     await fixture.close();
   });
 
+  test('director fields compare by value', () {
+    final first = DirectorFields(identity: '同龄室友', relationship: '认识多年的朋友');
+    final second = DirectorFields(identity: '同龄室友', relationship: '认识多年的朋友');
+
+    expect(first, second);
+    expect(first.hashCode, second.hashCode);
+    expect(first, isNot(const DirectorFields(identity: '调整后的身份')));
+  });
+
   test('quick create composes and saves a text-only role', () async {
     final controller = fixture.controller(RecordingLlmClient(''));
 
@@ -160,6 +169,37 @@ void main() {
     expect(saved!.directorPrompt, contains('手动补充'));
     final stored = await fixture.roles.getRole(SpaceId.guest(), saved.id);
     expect(stored!.directorFields.userBrief, '在伦敦读设计');
+  });
+
+  test('auto prompt follows name and guided field changes', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+    await controller.startCreate(templateId: 'peer_roommate');
+    expect(controller.state.draft.directorPrompt, isNot(contains('Mia')));
+
+    controller.setName('Mia');
+    expect(controller.state.draft.directorPrompt, contains('Mia'));
+
+    controller.setDirectorFields(
+      const DirectorFields(identity: '同龄室友', relationship: '认识多年的朋友'),
+    );
+    expect(controller.state.draft.directorPrompt, contains('认识多年的朋友'));
+    expect(controller.state.draft.isDirectorManuallyEdited, isFalse);
+  });
+
+  test('manual prompt survives reload and field edits', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+    final manual = '${controller.state.draft.directorPrompt}\n手动补充';
+    controller.setDirectorPrompt(manual);
+    final saved = await controller.save();
+
+    controller.setDirectorFields(const DirectorFields(identity: '调整后的身份'));
+    expect(controller.state.draft.directorPrompt, manual);
+    expect(controller.state.draft.isDirectorPromptStale, isTrue);
+
+    await controller.loadRole(saved!.id);
+    expect(controller.state.draft.isDirectorManuallyEdited, isTrue);
+    expect(controller.state.draft.directorPrompt, manual);
   });
 
   test('custom identity and style persist after save and reload', () async {

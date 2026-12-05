@@ -121,6 +121,52 @@ class DirectorFields {
   /// The user's optional one-sentence customization.
   final String userBrief;
 
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is DirectorFields &&
+            identity == other.identity &&
+            stylePresetId == other.stylePresetId &&
+            expressionStyle == other.expressionStyle &&
+            relationship == other.relationship &&
+            personality == other.personality &&
+            tone == other.tone &&
+            responseLength == other.responseLength &&
+            initiative == other.initiative &&
+            followUp == other.followUp &&
+            humor == other.humor &&
+            correction == other.correction &&
+            correctionNote == other.correctionNote &&
+            boundaries == other.boundaries &&
+            speechHabits == other.speechHabits &&
+            performance == other.performance &&
+            languagePractice == other.languagePractice &&
+            conversationStyle == other.conversationStyle &&
+            userBrief == other.userBrief;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    identity,
+    stylePresetId,
+    expressionStyle,
+    relationship,
+    personality,
+    tone,
+    responseLength,
+    initiative,
+    followUp,
+    humor,
+    correction,
+    correctionNote,
+    boundaries,
+    speechHabits,
+    performance,
+    languagePractice,
+    conversationStyle,
+    userBrief,
+  );
+
   Map<String, dynamic> toJson() => {
     'identity': identity,
     'stylePresetId': stylePresetId,
