@@ -114,7 +114,9 @@ class LearningProgressQueries {
         if (!await _library.planContainsWord(plan, wordId)) {
           return null;
         }
-        final matches = await _library.findCanonicalWordsByKeys([wordId]);
+        final matches = await _library.findCanonicalWordsByKeys([
+          wordId,
+        ], materialIds: plan.materialIds.toSet());
         if (matches.isEmpty) {
           return null;
         }
@@ -148,7 +150,9 @@ class LearningProgressQueries {
         if (day == null) {
           return null;
         }
-        final cards = await _study.cardsForPlan(plan.id);
+        final scopeKeys = await _library.scopeKeysForPlan(plan);
+        final cards = (await _study.cardsForPlan(plan.id))
+            .where((card) => scopeKeys.contains(card.wordId));
         DateTime? nextReviewAt;
         for (final card in cards) {
           if (card.lastReview == null) {

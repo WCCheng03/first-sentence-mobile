@@ -209,6 +209,7 @@ class _CanonicalWordBuilder {
   final String senseKey;
   final List<String> definitions = [];
   final Set<String> _definitionKeys = {};
+  final List<_DefinitionParts> _definitionParts = [];
   final List<LearningExample> examples = [];
   final Set<String> _exampleKeys = {};
   final List<LearningForm> forms = [];
@@ -227,7 +228,7 @@ class _CanonicalWordBuilder {
     partOfSpeech ??= _nonEmptyDisplayText(word.partOfSpeech);
 
     for (final definition in word.definitions) {
-      _addUniqueText(definitions, _definitionKeys, definition);
+      _addDefinition(definition, word.partOfSpeech);
     }
     for (final example in word.examples) {
       _addExample(example);
@@ -260,6 +261,56 @@ class _CanonicalWordBuilder {
         label: _nonEmptyDisplayText(form.label),
       ),
     );
+  }
+
+  void _addDefinition(String value, String? partOfSpeech) {
+    final display = _nonEmptyDisplayText(value);
+    if (display == null) {
+      return;
+    }
+    final parts = _parseDefinition(display, partOfSpeech);
+    final normalizedDisplay = normalizeIdentityText(display);
+    for (var index = 0; index < definitions.length; index++) {
+      final existing = _definitionParts[index];
+      if ((existing.group == null || parts.group == null) &&
+          normalizeIdentityText(definitions[index]) == normalizedDisplay) {
+        return;
+      }
+    }
+    final identityKey = jsonEncode([
+      parts.group,
+      normalizeIdentityText(parts.body),
+      parts.annotation == null
+          ? null
+          : normalizeIdentityText(parts.annotation!),
+    ]);
+    if (!_definitionKeys.add(identityKey)) {
+      return;
+    }
+
+    for (var index = 0; index < definitions.length; index++) {
+      final existing = _definitionParts[index];
+      if (!_definitionsCanMerge(existing, parts)) {
+        continue;
+      }
+      if (_newDefinitionIsPreferred(existing, parts)) {
+        _definitionKeys.remove(
+          jsonEncode([
+            existing.group,
+            normalizeIdentityText(existing.body),
+            existing.annotation == null
+                ? null
+                : normalizeIdentityText(existing.annotation!),
+          ]),
+        );
+        definitions[index] = display;
+        _definitionParts[index] = parts;
+      }
+      return;
+    }
+
+    definitions.add(display);
+    _definitionParts.add(parts);
   }
 
   void _addExample(LearningExample example) {
@@ -349,14 +400,32 @@ LearningQuestion _normalizeQuestion(LearningQuestion question) {
   );
 }
 
-void _addUniqueText(List<String> values, Set<String> keys, String value) {
-  final display = _nonEmptyDisplayText(value);
-  if (display == null) {
-    return;
+bool _definitionsCanMerge(_DefinitionParts left, _DefinitionParts right) {
+  if (!left.approximate || !right.approximate) {
+    return false;
   }
-  if (keys.add(normalizeIdentityText(display))) {
-    values.add(display);
+  if (left.group == null || left.group != right.group) {
+    return false;
   }
+  if (normalizeIdentityText(left.body) != normalizeIdentityText(right.body)) {
+    return false;
+  }
+  final leftAnnotation = left.annotation == null
+      ? null
+      : normalizeIdentityText(left.annotation!);
+  final rightAnnotation = right.annotation == null
+      ? null
+      : normalizeIdentityText(right.annotation!);
+  return leftAnnotation == null ||
+      rightAnnotation == null ||
+      leftAnnotation == rightAnnotation;
+}
+
+bool _newDefinitionIsPreferred(
+  _DefinitionParts existing,
+  _DefinitionParts candidate,
+) {
+  return existing.annotation == null && candidate.annotation != null;
 }
 
 String? _nonEmptyDisplayText(String? value) {
@@ -365,4 +434,106 @@ String? _nonEmptyDisplayText(String? value) {
   }
   final normalized = normalizeDisplayText(value);
   return normalized.isEmpty ? null : normalized;
+}
+
+enum _PartOfSpeechFamily {
+  noun,
+  verb,
+  adjective,
+  adverb,
+  preposition,
+  pronoun,
+  conjunction,
+  numeral,
+  article,
+  interjection,
+  unknown,
+}
+
+class _DefinitionParts {
+  const _DefinitionParts({
+    required this.group,
+    required this.body,
+    required this.annotation,
+    required this.approximate,
+  });
+
+  final String? group;
+  final String body;
+  final String? annotation;
+  final bool approximate;
+}
+
+final RegExp _definitionPrefix = RegExp(r'^([A-Za-z]+)\.\s*');
+final RegExp _trailingAnnotation = RegExp(r'^(.*?)\s*[（(]([^（）()]*)[）)]\s*$');
+final RegExp _terminalDefinitionPunctuation = RegExp(r'[。．.!！?？]+$');
+
+_DefinitionParts _parseDefinition(String display, String? partOfSpeech) {
+  var body = display;
+  String? prefix;
+  final prefixMatch = _definitionPrefix.firstMatch(body);
+  if (prefixMatch != null) {
+    final token = prefixMatch.group(1)!;
+    final family = _partOfSpeechFamily(token);
+    prefix = token;
+    if (family != _PartOfSpeechFamily.unknown) {
+      body = body.substring(prefixMatch.end);
+    }
+  }
+  body = body.replaceFirst(_terminalDefinitionPunctuation, '').trim();
+
+  String? annotation;
+  final annotationMatch = _trailingAnnotation.firstMatch(body.trim());
+  if (annotationMatch != null) {
+    body = annotationMatch.group(1)!;
+    final normalizedAnnotation = normalizeDisplayText(
+      annotationMatch.group(2)!,
+    );
+    annotation = normalizedAnnotation.isEmpty ? null : normalizedAnnotation;
+  }
+  body = body.replaceFirst(_terminalDefinitionPunctuation, '').trim();
+
+  final family = _partOfSpeechFamily(prefix ?? partOfSpeech);
+  final normalizedPartOfSpeech = partOfSpeech == null
+      ? null
+      : normalizeIdentityText(partOfSpeech);
+  final group = switch (family) {
+    _PartOfSpeechFamily.unknown =>
+      prefix == null
+          ? normalizedPartOfSpeech == null
+                ? null
+                : 'unknown:$normalizedPartOfSpeech'
+          : 'unknown:${normalizeIdentityText(prefix)}',
+    _ => family.name,
+  };
+  return _DefinitionParts(
+    group: group,
+    body: body,
+    annotation: annotation,
+    approximate: family != _PartOfSpeechFamily.unknown,
+  );
+}
+
+_PartOfSpeechFamily _partOfSpeechFamily(String? value) {
+  final normalized = value?.trim().toLowerCase();
+  return switch (normalized) {
+    'n' || 'noun' => _PartOfSpeechFamily.noun,
+    'v' ||
+    'vt' ||
+    'vi' ||
+    'verb' ||
+    'vbl' ||
+    'aux' ||
+    'modalv' ||
+    'modal verb' => _PartOfSpeechFamily.verb,
+    'adj' || 'a' || 'adjective' => _PartOfSpeechFamily.adjective,
+    'adv' || 'adverb' => _PartOfSpeechFamily.adverb,
+    'prep' || 'preposition' => _PartOfSpeechFamily.preposition,
+    'pron' || 'pro' || 'pronoun' => _PartOfSpeechFamily.pronoun,
+    'conj' || 'conjunction' => _PartOfSpeechFamily.conjunction,
+    'num' || 'numeral' => _PartOfSpeechFamily.numeral,
+    'art' || 'article' => _PartOfSpeechFamily.article,
+    'int' || 'interjection' => _PartOfSpeechFamily.interjection,
+    _ => _PartOfSpeechFamily.unknown,
+  };
 }

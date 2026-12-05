@@ -10,8 +10,10 @@ import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/learning_session_controller.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/learning_mappers.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/mastered_word_store.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/study_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/daily_learning_scheduler.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
@@ -967,6 +969,42 @@ void main() {
                 row.key.equals(staleDictationKey),
           ))
           .go();
+      final source = review.word.sources.single;
+      final sourceRow =
+          await (db.select(db.sourceWords)..where(
+                (row) =>
+                    row.packId.equals(source.packId) &
+                    row.id.equals(source.word.id),
+              ))
+              .getSingle();
+      final updatedSource = sourceWordToRow(
+        LearningWord(
+          id: source.word.id,
+          headword: source.word.headword,
+          reading: source.word.reading,
+          partOfSpeech: source.word.partOfSpeech,
+          senseKey: source.word.senseKey,
+          definitions: source.word.definitions,
+          examples: source.word.examples,
+          forms: source.word.forms,
+          questions: [
+            for (final question in source.word.questions)
+              if (canonicalQuestionKey(question) != staleDictationKey) question,
+          ],
+        ),
+        packId: source.packId,
+        sortIndex: sourceRow.sortIndex,
+      );
+      await (db.update(db.sourceWords)..where(
+            (row) =>
+                row.packId.equals(source.packId) &
+                row.id.equals(source.word.id),
+          ))
+          .write(
+            SourceWordsCompanion(
+              questionsJson: Value(updatedSource.questionsJson),
+            ),
+          );
 
       await controller.start();
       await _completeLearningPhase(container);
@@ -1211,7 +1249,6 @@ void main() {
 
       await controller.start();
       final before = container.read(learningSessionProvider);
-      final wordKey = before.currentItem!.wordKey;
       final itemKeys = before.today!.items.map((view) => view.wordKey).toList();
       final itemTypes = before.today!.items
           .map((view) => view.item.itemType)
@@ -1219,14 +1256,53 @@ void main() {
       final question = before.word!.questions.first;
       final originalStem = question.stem;
 
-      await (db.update(db.canonicalQuestions)..where(
+      final source = before.word!.sources.single;
+      final sourceRow =
+          await (db.select(db.sourceWords)..where(
+                (row) =>
+                    row.packId.equals(source.packId) &
+                    row.id.equals(source.word.id),
+              ))
+              .getSingle();
+      final updatedSource = sourceWordToRow(
+        LearningWord(
+          id: source.word.id,
+          headword: source.word.headword,
+          reading: source.word.reading,
+          partOfSpeech: source.word.partOfSpeech,
+          senseKey: source.word.senseKey,
+          definitions: source.word.definitions,
+          examples: source.word.examples,
+          forms: source.word.forms,
+          questions: [
+            for (var index = 0; index < source.word.questions.length; index++)
+              if (index == 0)
+                LearningQuestion(
+                  id: source.word.questions[index].id,
+                  wordId: source.word.questions[index].wordId,
+                  type: source.word.questions[index].type,
+                  stem: 'Updated persisted question.',
+                  options: source.word.questions[index].options,
+                  answers: source.word.questions[index].answers,
+                  explanation: source.word.questions[index].explanation,
+                  caseSensitive: source.word.questions[index].caseSensitive,
+                  formKey: source.word.questions[index].formKey,
+                )
+              else
+                source.word.questions[index],
+          ],
+        ),
+        packId: source.packId,
+        sortIndex: sourceRow.sortIndex,
+      );
+      await (db.update(db.sourceWords)..where(
             (row) =>
-                row.canonicalWordKey.equals(wordKey) &
-                row.key.equals(question.id),
+                row.packId.equals(source.packId) &
+                row.id.equals(source.word.id),
           ))
           .write(
-            CanonicalQuestionsCompanion(
-              stem: const Value('Updated persisted question.'),
+            SourceWordsCompanion(
+              questionsJson: Value(updatedSource.questionsJson),
             ),
           );
 
@@ -1239,16 +1315,12 @@ void main() {
         itemTypes,
       );
       expect(
-        after.word!.questions
-            .firstWhere((value) => value.id == question.id)
-            .stem,
-        isNot(originalStem),
+        after.word!.questions.map((value) => value.stem),
+        isNot(contains(originalStem)),
       );
       expect(
-        after.word!.questions
-            .firstWhere((value) => value.id == question.id)
-            .stem,
-        'Updated persisted question.',
+        after.word!.questions.map((value) => value.stem),
+        contains('Updated persisted question.'),
       );
     },
   );

@@ -40,6 +40,7 @@ LearningWord _word({
   required String headword,
   String? senseKey,
   List<LearningForm>? forms,
+  List<String> definitions = const ['释义'],
   List<LearningQuestion>? questions,
 }) {
   return LearningWord(
@@ -47,9 +48,33 @@ LearningWord _word({
     headword: headword,
     senseKey: senseKey ?? headword,
     forms: forms ?? [LearningForm(key: 'base', text: headword)],
-    definitions: const ['释义'],
+    definitions: definitions,
     questions: questions ?? _defaultQuestions(id, headword),
   );
+}
+
+List<LearningQuestion> _scopedReviewQuestions(String prefix, String headword) {
+  return [
+    _question(
+      '$prefix.general',
+      stem: '$prefix general',
+      answers: ['$prefix meaning'],
+    ),
+    _question(
+      '$prefix.base',
+      stem: '$prefix base ___',
+      type: LearningQuestionType.fillBlank,
+      formKey: 'base',
+      answers: [headword],
+    ),
+    _question(
+      '$prefix.base.two',
+      stem: '$prefix dictate ___',
+      type: LearningQuestionType.dictation,
+      formKey: 'base',
+      answers: [headword],
+    ),
+  ];
 }
 
 /// One general question plus two distinct base-form questions, the smallest
@@ -469,55 +494,57 @@ void main() {
     },
   );
 
-  test('plan edit keeps reviews from the previous material', () async {
-    await importPack(
-      _pack('source.review-business', [
-        _word(id: 'review', headword: 'review'),
-        _word(id: 'meeting', headword: 'meeting'),
-      ]),
-    );
-    await importPack(
-      _pack('source.review-travel', [_word(id: 'travel', headword: 'travel')]),
-    );
-    final initial = await savePlan(
-      materialIds: ['source.review-business'],
-      dailyNewCount: 1,
-    );
-    final reviewKey = _key('review');
-    await addDueReviewCard(initial.id, reviewKey);
+  test(
+    'plan edit removes unstarted reviews from the previous material',
+    () async {
+      await importPack(
+        _pack('source.review-business', [
+          _word(id: 'review', headword: 'review'),
+          _word(id: 'meeting', headword: 'meeting'),
+        ]),
+      );
+      await importPack(
+        _pack('source.review-travel', [
+          _word(id: 'travel', headword: 'travel'),
+        ]),
+      );
+      final initial = await savePlan(
+        materialIds: ['source.review-business'],
+        dailyNewCount: 1,
+      );
+      final reviewKey = _key('review');
+      await addDueReviewCard(initial.id, reviewKey);
 
-    final first = await study.loadOrCreateDay(plan: initial, clock: clock);
-    expect(first.newItems.single.wordKey, _key('meeting'));
-    expect(first.reviewItems.single.wordKey, reviewKey);
+      final first = await study.loadOrCreateDay(plan: initial, clock: clock);
+      expect(first.newItems.single.wordKey, _key('meeting'));
+      expect(first.reviewItems.single.wordKey, reviewKey);
 
-    final edited = await savePlan(
-      materialIds: ['source.review-travel'],
-      dailyNewCount: 1,
-    );
-    final refreshed = await study.loadOrCreateDay(plan: edited, clock: clock);
+      final edited = await savePlan(
+        materialIds: ['source.review-travel'],
+        dailyNewCount: 1,
+      );
+      final refreshed = await study.loadOrCreateDay(plan: edited, clock: clock);
 
-    expect(refreshed.newItems.single.wordKey, _key('travel'));
-    expect(refreshed.reviewItems.single.wordKey, reviewKey);
-    expect(
-      refreshed.reviewItems.single.word.sources.single.packId,
-      'source.review-business',
-    );
+      expect(refreshed.newItems.single.wordKey, _key('travel'));
+      expect(refreshed.reviewItems, isEmpty);
+      expect(await study.loadCard(edited.id, reviewKey), isNotNull);
 
-    final stored = await (db.select(
-      db.dailyItems,
-    )..where((row) => row.planId.equals(edited.id))).get();
-    expect(
-      stored.where(
-        (row) =>
-            row.canonicalWordKey == reviewKey &&
-            row.itemType == DailyItemType.review.wire,
-      ),
-      hasLength(1),
-    );
-  });
+      final stored = await (db.select(
+        db.dailyItems,
+      )..where((row) => row.planId.equals(edited.id))).get();
+      expect(
+        stored.where(
+          (row) =>
+              row.canonicalWordKey == reviewKey &&
+              row.itemType == DailyItemType.review.wire,
+        ),
+        isEmpty,
+      );
+    },
+  );
 
   test(
-    'first load includes due reviews outside the new-word materials',
+    'first load excludes due reviews outside the selected materials',
     () async {
       await importPack(
         _pack('source.review-independent-load', [
@@ -539,13 +566,114 @@ void main() {
       final day = await study.loadOrCreateDay(plan: plan, clock: clock);
 
       expect(day.newItems.single.wordKey, _key('travel'));
-      expect(day.reviewItems.single.wordKey, reviewKey);
-      expect(
-        day.reviewItems.single.word.sources.single.packId,
-        'source.review-independent-load',
-      );
+      expect(day.reviewItems, isEmpty);
+      expect(await study.loadCard(plan.id, reviewKey), isNotNull);
     },
   );
+
+  test('an already started out-of-scope review can finish', () async {
+    await importPack(
+      _pack('source.review-started', [_word(id: 'review', headword: 'review')]),
+    );
+    await importPack(
+      _pack('source.review-travel', [_word(id: 'travel', headword: 'travel')]),
+    );
+    final initial = await savePlan(
+      materialIds: ['source.review-started'],
+      dailyNewCount: 1,
+    );
+    final reviewKey = _key('review');
+    await addDueReviewCard(initial.id, reviewKey);
+    final first = await study.loadOrCreateDay(plan: initial, clock: clock);
+    final review = first.reviewItems.single;
+    await study.saveReviewQuestion(
+      planId: initial.id,
+      localDate: first.localDate,
+      canonicalWordKey: reviewKey,
+      slot: ReviewQuestionSlot.other,
+      canonicalQuestionKey: review.word.questions.first.id,
+      selectedAt: _t0.add(const Duration(minutes: 1)),
+    );
+
+    final edited = await savePlan(
+      materialIds: ['source.review-travel'],
+      dailyNewCount: 1,
+    );
+    final refreshed = await study.loadOrCreateDay(plan: edited, clock: clock);
+
+    expect(refreshed.reviewItems.single.wordKey, reviewKey);
+    expect(
+      refreshed.reviewItems.single.word.sources.single.packId,
+      'source.review-started',
+    );
+  });
+
+  test('a protected item keeps its original source projection', () async {
+    await importPack(
+      _pack('source.protected.b', [
+        _word(
+          id: 'protected.b',
+          headword: 'shared',
+          definitions: const ['n.B'],
+          questions: _scopedReviewQuestions('B', 'shared'),
+        ),
+      ]),
+    );
+    await importPack(
+      _pack('source.protected.a', [
+        _word(
+          id: 'protected.a',
+          headword: 'shared',
+          definitions: const ['n.A'],
+          questions: _scopedReviewQuestions('A', 'shared'),
+        ),
+      ]),
+    );
+    await importPack(
+      _pack('source.protected.c', [
+        _word(
+          id: 'protected.c',
+          headword: 'shared',
+          definitions: const ['n.C'],
+          questions: _scopedReviewQuestions('C', 'shared'),
+        ),
+      ]),
+    );
+    final initial = await savePlan(
+      materialIds: ['source.protected.b'],
+      dailyNewCount: 1,
+    );
+    final sharedKey = _key('shared');
+    await addDueReviewCard(initial.id, sharedKey);
+    final first = await study.loadOrCreateDay(plan: initial, clock: clock);
+    final review = first.reviewItems.single;
+    await study.saveReviewQuestion(
+      planId: initial.id,
+      localDate: first.localDate,
+      canonicalWordKey: sharedKey,
+      slot: ReviewQuestionSlot.other,
+      canonicalQuestionKey: review.word.questions
+          .firstWhere(
+            (question) => question.type == LearningQuestionType.fillBlank,
+          )
+          .id,
+      selectedAt: _t0.add(const Duration(minutes: 1)),
+    );
+
+    final edited = await savePlan(
+      materialIds: ['source.protected.a'],
+      dailyNewCount: 1,
+    );
+    final refreshed = await study.loadOrCreateDay(plan: edited, clock: clock);
+    final protected = refreshed.reviewItems.single;
+
+    expect(protected.word.definitions, ['n.B']);
+    expect(protected.word.sources.single.packId, 'source.protected.b');
+    expect(
+      protected.word.questions.map((question) => question.stem),
+      everyElement(startsWith('B ')),
+    );
+  });
 
   test(
     'legacy generation markers are upgraded once and stay idempotent',
@@ -1058,6 +1186,55 @@ void main() {
       expect(await db.select(db.attempts).get(), hasLength(4));
     },
   );
+
+  test('submitAnswer completes against current-plan questions only', () async {
+    await importPack(
+      _pack('source.answer.a', [
+        _word(
+          id: 'answer.a',
+          headword: 'shared',
+          definitions: const ['n.A'],
+          questions: _scopedReviewQuestions('A', 'shared'),
+        ),
+      ]),
+    );
+    await importPack(
+      _pack('source.answer.b', [
+        _word(
+          id: 'answer.b',
+          headword: 'shared',
+          definitions: const ['n.B'],
+          questions: _scopedReviewQuestions('B', 'shared'),
+        ),
+      ]),
+    );
+    final plan = await savePlan(
+      materialIds: ['source.answer.a'],
+      dailyNewCount: 1,
+    );
+    final day = await study.loadOrCreateDay(plan: plan, clock: clock);
+    final word = day.items.single.word;
+    await study.rate(
+      plan: plan,
+      canonicalWordKey: word.key,
+      rating: LearningRating.good,
+      reviewedAt: _t0.add(const Duration(minutes: 1)),
+      localDate: day.localDate,
+    );
+
+    AnswerWriteResult? result;
+    for (var index = 0; index < word.questions.length; index++) {
+      result = await answerQuestion(
+        plan,
+        word,
+        word.questions[index],
+        localDate: day.localDate,
+        answeredAt: _t0.add(Duration(minutes: index + 2)),
+      );
+    }
+
+    expect(result!.wordComplete, isTrue);
+  });
 
   test(
     'wrong submissions remain immutable attempts and pass nothing',

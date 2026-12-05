@@ -22,6 +22,9 @@ class LearningLibraryCatalogStore {
   final LearningLibrarySourceStore _sources;
   final LearningClock _clock;
 
+  static const String canonicalDefinitionBackfillMarkerKey =
+      'learning.canonical_definitions.pos_merge.v1';
+
   /// Canonical words supplied by one of the plan's selected materials.
   ///
   /// Canonical words are deduplicated by identity and ordered by global
@@ -48,7 +51,7 @@ class LearningLibraryCatalogStore {
                 (row) => OrderingTerm(expression: row.key),
               ]))
             .get();
-    return loadCanonicalWords(rows);
+    return loadCanonicalWords(rows, materialIds: materialIds);
   }
 
   /// Loads canonical words for an exact set of keys.
@@ -56,8 +59,9 @@ class LearningLibraryCatalogStore {
   /// Used by the daily queue to keep already scheduled review tasks when the
   /// current plan selects different resource materials for new words.
   Future<List<CanonicalWord>> findCanonicalWordsByKeys(
-    Iterable<String> canonicalWordKeys,
-  ) async {
+    Iterable<String> canonicalWordKeys, {
+    Set<String>? materialIds,
+  }) async {
     final keys = canonicalWordKeys.where((key) => key.isNotEmpty).toSet();
     if (keys.isEmpty) {
       return const [];
@@ -70,7 +74,7 @@ class LearningLibraryCatalogStore {
                 (row) => OrderingTerm(expression: row.key),
               ]))
             .get();
-    return loadCanonicalWords(rows);
+    return loadCanonicalWords(rows, materialIds: materialIds);
   }
 
   /// Loads canonical words for one language and a bounded headword set.
@@ -128,6 +132,61 @@ class LearningLibraryCatalogStore {
     ).seedFromLibrary();
   }
 
+  /// Rebuilds global canonical definitions with the current merge rules once.
+  ///
+  /// Callers must wrap this in a transaction. The completion marker is written
+  /// after all definition updates so a failure leaves both unchanged.
+  Future<bool> backfillCanonicalDefinitions() async {
+    final marker =
+        await (_database.select(_database.syncState)..where(
+              (row) => row.key.equals(canonicalDefinitionBackfillMarkerKey),
+            ))
+            .getSingleOrNull();
+    if (marker != null) {
+      return false;
+    }
+
+    final orderedPacks = await _sources.orderedPackRows();
+    final packById = {for (final pack in orderedPacks) pack.id: pack};
+    final rank = {
+      for (var index = 0; index < orderedPacks.length; index++)
+        orderedPacks[index].id: index,
+    };
+    final sourceRows = await _database.select(_database.sourceWords).get();
+    sourceRows.sort((left, right) {
+      final byPack = (rank[left.packId] ?? 1 << 30).compareTo(
+        rank[right.packId] ?? 1 << 30,
+      );
+      return byPack != 0 ? byPack : left.sortIndex.compareTo(right.sortIndex);
+    });
+    final sources = <SourceWord>[];
+    for (final row in sourceRows) {
+      final pack = packById[row.packId];
+      if (pack == null) continue;
+      sources.add(sourceWordFromRow(row, languageCode: pack.languageCode));
+    }
+
+    for (final word in buildCanonicalWords(sources)) {
+      final row = canonicalWordToRow(word);
+      await (_database.update(
+        _database.canonicalWords,
+      )..where((candidate) => candidate.key.equals(word.key))).write(
+        CanonicalWordsCompanion(definitionsJson: Value(row.definitionsJson)),
+      );
+    }
+
+    await _database
+        .into(_database.syncState)
+        .insert(
+          SyncStateCompanion.insert(
+            key: canonicalDefinitionBackfillMarkerKey,
+            value: const Value('done'),
+            updatedAt: Value(_clock.nowUtc()),
+          ),
+        );
+    return true;
+  }
+
   /// Review and answer history for one canonical key, newest first.
   Future<List<CanonicalWordHistoryEntry>> historyForCanonicalWord(
     String canonicalWordKey,
@@ -170,16 +229,21 @@ class LearningLibraryCatalogStore {
   }
 
   Future<List<CanonicalWord>> loadCanonicalWords(
-    List<CanonicalWordRow> rows,
-  ) async {
+    List<CanonicalWordRow> rows, {
+    Set<String>? materialIds,
+  }) async {
     if (rows.isEmpty) return const [];
+    if (materialIds != null && materialIds.isEmpty) return const [];
     final keys = rows.map((row) => row.key).toSet();
-    final questions = await (_database.select(
-      _database.canonicalQuestions,
-    )..where((row) => row.canonicalWordKey.isIn(keys))).get();
-    final joins = await (_database.select(
-      _database.canonicalWordSources,
-    )..where((row) => row.canonicalWordKey.isIn(keys))).get();
+    final joins =
+        await (_database.select(_database.canonicalWordSources)..where(
+              (row) =>
+                  row.canonicalWordKey.isIn(keys) &
+                  (materialIds == null
+                      ? const Constant(true)
+                      : row.packId.isIn(materialIds)),
+            ))
+            .get();
     final packs = await _sources.orderedPackRows();
     final packById = {for (final pack in packs) pack.id: pack};
     final packRank = {
@@ -215,12 +279,6 @@ class LearningLibraryCatalogStore {
       for (var index = 0; index < sourceRows.length; index++)
         '${sourceRows[index].packId}\u0000${sourceRows[index].id}': index,
     };
-    final questionsByWord = <String, List<CanonicalQuestionRow>>{};
-    for (final question in questions) {
-      questionsByWord
-          .putIfAbsent(question.canonicalWordKey, () => [])
-          .add(question);
-    }
     final joinsByWord = <String, List<CanonicalWordSourceRow>>{};
     for (final join in joins) {
       joinsByWord.putIfAbsent(join.canonicalWordKey, () => []).add(join);
@@ -248,12 +306,19 @@ class LearningLibraryCatalogStore {
               sourceWordFromRow(source, languageCode: pack.languageCode),
             );
           }
-          return canonicalWordFromRows(
-            row: row,
-            questions: questionsByWord[row.key] ?? const [],
-            sources: sources,
-          );
+          if (sources.isEmpty) {
+            if (materialIds != null) {
+              return null;
+            }
+            return canonicalWordFromRows(
+              row: row,
+              questions: const [],
+              sources: const [],
+            );
+          }
+          return buildCanonicalWords(sources).single;
         })
+        .whereType<CanonicalWord>()
         .toList(growable: false);
   }
 

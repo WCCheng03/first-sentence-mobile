@@ -124,6 +124,41 @@ void main() {
     },
   );
 
+  test('ensureBootstrap backfills canonical definitions once', () async {
+    await _importDefinitionSources(library);
+    await _replaceCanonicalDefinition(db, '["n.银行n.银行（金融机构）"]');
+
+    await preparation.ensureBootstrap();
+
+    expect(await _canonicalDefinitions(db), '["n.银行（金融机构）"]');
+    expect(await _definitionBackfillMarkerCount(db), 1);
+
+    await _replaceCanonicalDefinition(db, '["stale"]');
+    await preparation.ensureBootstrap();
+    expect(await _canonicalDefinitions(db), '["stale"]');
+  });
+
+  test(
+    'definition backfill rolls back when the marker cannot be written',
+    () async {
+      await _importDefinitionSources(library);
+      await _replaceCanonicalDefinition(db, '["n.银行n.银行（金融机构）"]');
+      await db.customStatement('''
+      CREATE TRIGGER reject_definition_backfill_marker
+      BEFORE INSERT ON sync_state
+      WHEN NEW.key = 'learning.canonical_definitions.pos_merge.v1'
+      BEGIN
+        SELECT RAISE(ABORT, 'marker rejected');
+      END;
+      ''');
+
+      await expectLater(preparation.ensureBootstrap(), throwsA(anything));
+
+      expect(await _canonicalDefinitions(db), '["n.银行n.银行（金融机构）"]');
+      expect(await _definitionBackfillMarkerCount(db), 0);
+    },
+  );
+
   test(
     'prepareCurrentDay is idempotent for an unchanged plan signature',
     () async {
@@ -205,34 +240,39 @@ LearningPack _pack(List<String> headwords) {
   );
 }
 
-LearningWord _word(String headword) {
-  final id = 'preparation.${headword.toLowerCase()}';
+LearningWord _word(
+  String headword, {
+  List<String> definitions = const ['definition'],
+  String? id,
+  String? senseKey,
+}) {
+  final wordId = id ?? 'preparation.${headword.toLowerCase()}';
   return LearningWord(
-    id: id,
+    id: wordId,
     headword: headword,
-    senseKey: headword.toLowerCase(),
-    definitions: const ['definition'],
+    senseKey: senseKey ?? headword.toLowerCase(),
+    definitions: definitions,
     forms: [LearningForm(key: 'base', text: headword)],
     questions: [
       LearningQuestion(
-        id: '$id.general',
-        wordId: id,
+        id: '$wordId.general',
+        wordId: wordId,
         type: LearningQuestionType.choice,
         stem: 'Choose $headword.',
         options: const ['definition', 'other'],
         answers: const ['definition'],
       ),
       LearningQuestion(
-        id: '$id.base.fill',
-        wordId: id,
+        id: '$wordId.base.fill',
+        wordId: wordId,
         type: LearningQuestionType.fillBlank,
         formKey: 'base',
         stem: 'Write the base form: ___',
         answers: [headword],
       ),
       LearningQuestion(
-        id: '$id.base.dictation',
-        wordId: id,
+        id: '$wordId.base.dictation',
+        wordId: wordId,
         type: LearningQuestionType.dictation,
         formKey: 'base',
         stem: 'Spell the base form.',
@@ -240,4 +280,68 @@ LearningWord _word(String headword) {
       ),
     ],
   );
+}
+
+Future<void> _importDefinitionSources(LearningLibraryRepository library) async {
+  final preview = await library.previewContentImport(
+    LearningContentFile(
+      packs: [
+        LearningPack(
+          id: 'definition.a',
+          version: 1,
+          title: 'Definition A',
+          language: const LearningLanguage(code: 'en', name: 'English'),
+          words: [
+            _word(
+              'bank',
+              definitions: const ['n.银行'],
+              id: 'definition.a.bank',
+              senseKey: 'financial-institution',
+            ),
+          ],
+        ),
+        LearningPack(
+          id: 'definition.b',
+          version: 1,
+          title: 'Definition B',
+          language: const LearningLanguage(code: 'en', name: 'English'),
+          words: [
+            _word(
+              'bank',
+              definitions: const ['n.银行（金融机构）'],
+              id: 'definition.b.bank',
+              senseKey: 'financial-institution',
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+  await library.applyContentImport(ContentImportPlan.fromPreview(preview));
+}
+
+Future<void> _replaceCanonicalDefinition(
+  AppDatabase db,
+  String definitionsJson,
+) async {
+  await (db.update(db.canonicalWords)
+        ..where((row) => row.headword.equals('bank')))
+      .write(CanonicalWordsCompanion(definitionsJson: Value(definitionsJson)));
+}
+
+Future<String> _canonicalDefinitions(AppDatabase db) async {
+  final row = await (db.select(
+    db.canonicalWords,
+  )..where((row) => row.headword.equals('bank'))).getSingle();
+  return row.definitionsJson;
+}
+
+Future<int> _definitionBackfillMarkerCount(AppDatabase db) async {
+  final rows =
+      await (db.select(db.syncState)..where(
+            (row) =>
+                row.key.equals('learning.canonical_definitions.pos_merge.v1'),
+          ))
+          .get();
+  return rows.length;
 }

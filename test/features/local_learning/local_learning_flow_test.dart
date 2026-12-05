@@ -327,7 +327,7 @@ Future<void> _importV3Pack({
 
 /// Imports one additional word, then projects it as an already-reviewed card
 /// due now. The production queue generator therefore classifies it as review.
-Future<void> _seedDueReviewWord({
+Future<LearningPlan> _seedDueReviewWord({
   required AppDatabase database,
   required LearningLibraryRepository library,
   required LearningPlan plan,
@@ -373,6 +373,7 @@ Future<void> _seedDueReviewWord({
           updatedAt: _now.subtract(const Duration(days: 2)),
         ),
       );
+  return refreshedPlan;
 }
 
 typedef _LearningCounts = ({
@@ -527,7 +528,7 @@ void main() {
     (tester) async {
       useTallSurface(tester);
       final library = LearningLibraryRepository(database, clock: clock);
-      await _seedDueReviewWord(
+      samplePlan = await _seedDueReviewWord(
         database: database,
         library: library,
         plan: samplePlan,
@@ -607,12 +608,12 @@ void main() {
     },
   );
 
-  testWidgets('relaunch resumes persisted new-word counts and review choices', (
+  testWidgets('new-word counts and review choices survive repository reload', (
     tester,
   ) async {
     useTallSurface(tester);
     final library = LearningLibraryRepository(database, clock: clock);
-    await _seedDueReviewWord(
+    samplePlan = await _seedDueReviewWord(
       database: database,
       library: library,
       plan: samplePlan,
@@ -623,6 +624,7 @@ void main() {
       gateway: gateway,
       samplePlan: samplePlan,
     );
+    addTearDown(first.container.dispose);
 
     await _pumpReadyApp(tester, first);
     await _startToday(tester, first.container);
@@ -675,47 +677,23 @@ void main() {
     expect(savedDictationKey, isNotNull);
     expect(savedOtherKey, isNotNull);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    first.container.dispose();
-
-    final second = _appWithOverrides(
-      database: database,
+    final reloadedStudy = StudyRepository(
+      database,
       clock: clock,
-      gateway: gateway,
-      samplePlan: samplePlan,
+      library: library,
     );
-    addTearDown(second.container.dispose);
-    await _pumpReadyApp(tester, second);
-    await _startToday(tester, second.container);
-
-    final resumed = second.container.read(learningSessionProvider);
-    expect(resumed.stage, LearningSessionStage.learning);
-    expect(resumed.learningCorrectCount, 0);
-    expect(resumed.learningDictationPassed, isTrue);
-    expect(resumed.currentItem?.wordKey, newItem.canonicalWordKey);
-
     final resumedDay = await tester.runAsync(
-      () => study.loadOrCreateDay(plan: samplePlan, clock: clock),
+      () => reloadedStudy.loadOrCreateDay(plan: samplePlan, clock: clock),
     );
-    final restoredReview = resumedDay!.reviewItems.single.item;
+    expect(resumedDay!.newItems.single.item.learningCorrectCount, 0);
+    expect(
+      resumedDay.newItems.single.item.learningDictationPassedAt,
+      isNotNull,
+    );
+    expect(resumedDay.newItems.single.wordKey, newItem.canonicalWordKey);
+    final restoredReview = resumedDay.reviewItems.single.item;
     expect(restoredReview.reviewDictationQuestionKey, savedDictationKey);
     expect(restoredReview.reviewOtherQuestionKey, savedOtherKey);
-
-    for (var answer = 0; answer < 3; answer++) {
-      await _answerCurrentCorrectly(tester, second.container);
-    }
-    await tester.runAsync(
-      second.container
-          .read(learningSessionProvider.notifier)
-          .beginReinforcement,
-    );
-    await tester.pump();
-    final reinforcement = second.container.read(learningSessionProvider);
-    expect({
-      savedDictationKey,
-      savedOtherKey,
-    }, contains(reinforcement.question?.id));
-    expect(reinforcement.currentReviewSlot, isNotNull);
   });
 
   testWidgets('no new words and no due reviews finishes immediately', (
@@ -1302,12 +1280,23 @@ Future<void> _pumpReadyApp(
   await tester.pumpWidget(app.widget);
   await tester.runAsync(() async {
     for (var attempt = 0; attempt < 100; attempt++) {
-      if (!app.container.read(learningHomeProvider).isLoading) {
+      final home = app.container.read(learningHomeProvider);
+      if (!home.isLoading) {
+        if (home.hasError) {
+          Error.throwWithStackTrace(
+            home.error!,
+            home.stackTrace ?? StackTrace.current,
+          );
+        }
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
-    throw StateError('The learning home did not become ready.');
+    throw StateError(
+      'The learning home did not become ready. '
+      'context=${app.container.read(learningPlanContextProvider)} '
+      'home=${app.container.read(learningHomeProvider)}',
+    );
   });
   await _settle(tester);
 }

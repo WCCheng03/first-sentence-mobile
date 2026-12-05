@@ -45,16 +45,20 @@ LearningWord _word({
   required String id,
   required String headword,
   String? senseKey,
+  String? partOfSpeech,
   List<LearningForm>? forms,
   List<String> definitions = const ['释义'],
+  List<LearningExample> examples = const [],
   List<LearningQuestion>? questions,
 }) {
   return LearningWord(
     id: id,
     headword: headword,
     senseKey: senseKey ?? headword,
+    partOfSpeech: partOfSpeech,
     forms: forms ?? [LearningForm(key: 'base', text: headword)],
     definitions: definitions,
+    examples: examples,
     questions: questions ?? _defaultQuestions(id, headword),
   );
 }
@@ -1487,10 +1491,86 @@ void main() {
       _sensePack('p2', senseKey: 'river-edge', extraExample: true),
     );
 
-    expect((await repo.matchingWords(plan)).single.key, key);
-    expect((await repo.matchingWords(plan)).single.sources, hasLength(2));
+    final scoped = (await repo.matchingWords(plan)).single;
+    expect(scoped.key, key);
+    expect(scoped.sources.map((source) => source.packId), ['p1']);
+    final global = (await repo.findCanonicalWordsByKeys([key])).single;
+    expect(global.sources.map((source) => source.packId).toSet(), {'p1', 'p2'});
     expect(await repo.historyForCanonicalWord(key), isNotEmpty);
   });
+
+  test(
+    'matching words project only the plan selected source content',
+    () async {
+      final aForms = const [LearningForm(key: 'base', text: 'bank')];
+      final bForms = const [
+        LearningForm(key: 'base', text: 'bank'),
+        LearningForm(key: 'b_only', text: 'banked'),
+      ];
+      await _applyNew(
+        repo,
+        _pack(
+          'pack.a',
+          words: [
+            _word(
+              id: 'bank.a',
+              headword: 'bank',
+              senseKey: 'financial-institution',
+              partOfSpeech: 'noun',
+              forms: aForms,
+              definitions: const ['n.银行'],
+              examples: const [LearningExample(text: 'A example')],
+              questions: _riverQuestions(
+                'a',
+                forms: aForms,
+                generalStem: 'A question',
+                generalAnswers: const ['A meaning'],
+              ),
+            ),
+          ],
+        ),
+      );
+      await _applyNew(
+        repo,
+        _pack(
+          'pack.b',
+          words: [
+            _word(
+              id: 'bank.b',
+              headword: 'bank',
+              senseKey: 'financial-institution',
+              partOfSpeech: 'noun',
+              forms: bForms,
+              definitions: const ['n.银行（金融机构）'],
+              examples: const [LearningExample(text: 'B example')],
+              questions: _riverQuestions(
+                'b',
+                forms: bForms,
+                generalStem: 'B question',
+                generalAnswers: const ['B meaning'],
+              ),
+            ),
+          ],
+        ),
+      );
+      final plan = await repo.savePlan(
+        languageCode: 'en',
+        materialIds: ['pack.a'],
+        dailyNewCount: 10,
+      );
+
+      final word = (await repo.matchingWords(plan)).single;
+
+      expect(word.definitions, ['n.银行']);
+      expect(word.examples.map((example) => example.text), ['A example']);
+      expect(word.forms.map((form) => form.key), ['base']);
+      expect(word.questions.map((question) => question.stem), [
+        'A question',
+        'Write the base form: ___',
+        'Spell the base form: ___',
+      ]);
+    },
+  );
 
   test(
     'renamed sense key requires explicit reset when progress exists',

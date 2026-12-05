@@ -8,9 +8,8 @@ import '../domain/learning_models.dart';
 
 /// Executes explicit learning preparation commands.
 ///
-/// Bootstrap only refreshes the language catalog. Day preparation delegates to
-/// [StudyRepository] so the existing frozen queue and plan-signature semantics
-/// remain the single source of truth.
+/// Bootstrap applies one-time canonical definition backfills, then refreshes
+/// the language catalog. Day preparation delegates to [StudyRepository].
 class LearningPreparationService {
   LearningPreparationService({
     required LearningLibraryRepository library,
@@ -29,6 +28,7 @@ class LearningPreparationService {
   final LearningClock _clock;
 
   Future<void> ensureBootstrap() async {
+    await library.backfillCanonicalDefinitions();
     await _languages.seedFromLibrary();
   }
 

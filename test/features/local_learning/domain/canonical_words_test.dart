@@ -265,6 +265,94 @@ void main() {
       expect(word.questions.first.id, canonicalQuestionKey(sharedQuestion));
     });
 
+    test('merges a same-POS definition with a trailing annotation', () {
+      final merged = buildCanonicalWords([
+        _sourceWord(packId: 'a', definitions: const ['n.银行']),
+        _sourceWord(packId: 'b', definitions: const ['n.银行（金融机构）']),
+      ]);
+
+      expect(merged.single.definitions, ['n.银行（金融机构）']);
+    });
+
+    test(
+      'keeps the first display when prefixed and bare same-POS text match',
+      () {
+        final merged = buildCanonicalWords([
+          _sourceWord(
+            packId: 'a',
+            partOfSpeech: 'noun',
+            definitions: const ['银行'],
+          ),
+          _sourceWord(packId: 'b', definitions: const ['n.银行']),
+        ]);
+
+        expect(merged.single.definitions, ['银行']);
+      },
+    );
+
+    test('keeps different parenthetical annotations in the same POS', () {
+      final merged = buildCanonicalWords([
+        _sourceWord(packId: 'a', definitions: const ['n.银行（金融机构）']),
+        _sourceWord(packId: 'b', definitions: const ['n.银行（存贷款机构）']),
+      ]);
+
+      expect(merged.single.definitions, ['n.银行（金融机构）', 'n.银行（存贷款机构）']);
+    });
+
+    test('keeps distinct meanings in the same POS', () {
+      final merged = buildCanonicalWords([
+        _sourceWord(packId: 'a', definitions: const ['n.河岸']),
+        _sourceWord(packId: 'b', definitions: const ['n.金融市场']),
+      ]);
+
+      expect(merged.single.definitions, ['n.河岸', 'n.金融市场']);
+    });
+
+    test('keeps identical bodies when their POS families differ', () {
+      final merged = buildCanonicalWords([
+        _sourceWord(packId: 'a', definitions: const ['n.银行']),
+        _sourceWord(packId: 'b', definitions: const ['v.银行']),
+      ]);
+
+      expect(merged.single.definitions, ['n.银行', 'v.银行']);
+    });
+
+    test('does not fuzzy-merge unknown or missing POS families', () {
+      final unknown = buildCanonicalWords([
+        _sourceWord(packId: 'a', definitions: const ['x.银行']),
+        _sourceWord(packId: 'b', definitions: const ['x.银行（金融机构）']),
+      ]);
+      final unknownWithMetadata = buildCanonicalWords([
+        _sourceWord(
+          packId: 'a',
+          partOfSpeech: 'noun',
+          definitions: const ['x.银行'],
+        ),
+        _sourceWord(
+          packId: 'b',
+          partOfSpeech: 'noun',
+          definitions: const ['x.银行（金融机构）'],
+        ),
+      ]);
+      final missing = buildCanonicalWords([
+        _sourceWord(packId: 'a', definitions: const ['银行']),
+        _sourceWord(packId: 'b', definitions: const ['银行（金融机构）']),
+      ]);
+
+      expect(unknown.single.definitions, ['x.银行', 'x.银行（金融机构）']);
+      expect(unknownWithMetadata.single.definitions, ['x.银行', 'x.银行（金融机构）']);
+      expect(missing.single.definitions, ['银行', '银行（金融机构）']);
+    });
+
+    test('ignores terminal punctuation after a trailing annotation', () {
+      final merged = buildCanonicalWords([
+        _sourceWord(packId: 'a', definitions: const ['n.银行']),
+        _sourceWord(packId: 'b', definitions: const ['n.银行（金融机构）。']),
+      ]);
+
+      expect(merged.single.definitions, ['n.银行（金融机构）。']);
+    });
+
     test('keeps an explanation found after an earlier empty explanation', () {
       final merged = buildCanonicalWords([
         _sourceWord(

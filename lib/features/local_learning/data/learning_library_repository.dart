@@ -144,6 +144,11 @@ class LearningLibraryRepository {
     return words.where((word) => !mastered.contains(word.key)).toList();
   }
 
+  /// Applies the current definition merge rules to existing canonical rows.
+  Future<void> backfillCanonicalDefinitions() {
+    return _database.transaction(_catalog.backfillCanonicalDefinitions);
+  }
+
   /// Canonical words in the plan's scope without removing mastered words.
   ///
   /// Statistics use this so globally mastered words stay visible in the
@@ -165,6 +170,11 @@ class LearningLibraryRepository {
     return scopeKeys.contains(canonicalWordKey);
   }
 
+  /// Canonical keys supplied by the plan's selected materials.
+  Future<Set<String>> scopeKeysForPlan(LearningPlan plan) {
+    return _catalog.scopeKeysForPlan(plan);
+  }
+
   /// Materializes external-pack words entering today's daily queue.
   ///
   /// Returns how many words were admitted. Safe to call repeatedly: already
@@ -176,8 +186,12 @@ class LearningLibraryRepository {
 
   /// Loads canonical words for an exact set of keys.
   Future<List<CanonicalWord>> findCanonicalWordsByKeys(
-    Iterable<String> canonicalWordKeys,
-  ) => _catalog.findCanonicalWordsByKeys(canonicalWordKeys);
+    Iterable<String> canonicalWordKeys, {
+    Set<String>? materialIds,
+  }) => _catalog.findCanonicalWordsByKeys(
+    canonicalWordKeys,
+    materialIds: materialIds,
+  );
 
   /// Loads canonical words for one language and a bounded headword set.
   Future<List<CanonicalWord>> findCanonicalWordsByHeadwords({

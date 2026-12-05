@@ -8,6 +8,7 @@ import 'package:first_sentence_mobile/features/local_learning/data/learning_prog
 import 'package:first_sentence_mobile/features/local_learning/data/learning_stats_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/mastered_word_store.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/study_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/study_schedule.dart';
@@ -21,14 +22,17 @@ LearningQuestion _question(
   required String headword,
   LearningQuestionType type = LearningQuestionType.fillBlank,
   String? formKey,
+  String? stem,
 }) {
   return LearningQuestion(
     id: id,
     type: type,
     formKey: formKey,
-    stem: type == LearningQuestionType.fillBlank
-        ? 'Practice ___.'
-        : 'Practice $headword.',
+    stem:
+        stem ??
+        (type == LearningQuestionType.fillBlank
+            ? 'Practice ___.'
+            : 'Practice $headword.'),
     options: type == LearningQuestionType.choice
         ? [headword, 'other']
         : const [],
@@ -68,6 +72,94 @@ LearningPack _pack() {
     language: const LearningLanguage(code: 'en', name: 'English'),
     words: [_word()],
   );
+}
+
+LearningPack _scopePack(
+  String id, {
+  required String definition,
+  required String example,
+  required String questionPrefix,
+}) {
+  return LearningPack(
+    id: id,
+    version: 1,
+    title: 'Source $id',
+    language: const LearningLanguage(code: 'en', name: 'English'),
+    words: [
+      LearningWord(
+        id: '$id.word',
+        headword: 'bank',
+        senseKey: 'financial-institution',
+        partOfSpeech: 'noun',
+        definitions: [definition],
+        examples: [LearningExample(text: example)],
+        forms: const [LearningForm(key: 'base', text: 'bank')],
+        questions: [
+          _question(
+            '$id.general',
+            headword: 'bank',
+            type: LearningQuestionType.choice,
+            stem: '$questionPrefix general',
+          ),
+          _question(
+            '$id.base',
+            headword: 'bank',
+            formKey: 'base',
+            stem: '$questionPrefix base ___',
+          ),
+          _question(
+            '$id.base.two',
+            headword: 'bank',
+            type: LearningQuestionType.dictation,
+            formKey: 'base',
+            stem: '$questionPrefix dictate ___',
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+LearningPack _progressPack(String id, String headword) {
+  return LearningPack(
+    id: id,
+    version: 1,
+    title: id,
+    language: const LearningLanguage(code: 'en', name: 'English'),
+    words: [
+      LearningWord(
+        id: '$id.$headword',
+        headword: headword,
+        senseKey: headword,
+        definitions: [headword],
+        forms: [LearningForm(key: 'base', text: headword)],
+        questions: [
+          _question(
+            '$id.general',
+            headword: headword,
+            type: LearningQuestionType.choice,
+          ),
+          _question('$id.base', headword: headword, formKey: 'base'),
+          _question(
+            '$id.base.two',
+            headword: headword,
+            type: LearningQuestionType.dictation,
+            formKey: 'base',
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+Future<void> _applyNew(
+  LearningLibraryRepository library,
+  LearningPack pack,
+) async {
+  final preview = await library.previewContentImport(
+    LearningContentFile(packs: [pack]),
+  );
+  await library.applyContentImport(ContentImportPlan.fromPreview(preview));
 }
 
 Future<T> _nextWhere<T>(
@@ -302,6 +394,84 @@ void main() {
     expect(marked!.history, hasLength(1));
   });
 
+  test('word detail uses only the current plan source content', () async {
+    await _applyNew(
+      library,
+      _scopePack(
+        'pack.a',
+        definition: 'n.银行',
+        example: 'A example',
+        questionPrefix: 'A',
+      ),
+    );
+    await _applyNew(
+      library,
+      _scopePack(
+        'pack.b',
+        definition: 'n.银行（金融机构）',
+        example: 'B example',
+        questionPrefix: 'B',
+      ),
+    );
+    final plan = await library.savePlan(
+      languageCode: 'en',
+      materialIds: const ['pack.a'],
+      dailyNewCount: 1,
+    );
+    final word = (await library.matchingWords(plan)).single;
+    final iterator = StreamIterator(
+      queries.watchWordDetail(planId: plan.id, wordId: word.key),
+    );
+    addTearDown(iterator.cancel);
+
+    final detail = await _nextWhere(iterator, (_) => true);
+
+    expect(detail!.word.definitions, ['n.银行']);
+    expect(detail.word.examples.map((example) => example.text), ['A example']);
+    expect(detail.word.questions.map((question) => question.stem), [
+      'A general',
+      'A base ___',
+      'A dictate ___',
+    ]);
+  });
+
+  test('word detail does not fall back to unselected global content', () async {
+    await _applyNew(
+      library,
+      _scopePack(
+        'pack.a',
+        definition: 'n.银行',
+        example: 'A example',
+        questionPrefix: 'A',
+      ),
+    );
+    await _applyNew(
+      library,
+      _scopePack(
+        'pack.b',
+        definition: 'n.银行（金融机构）',
+        example: 'B example',
+        questionPrefix: 'B',
+      ),
+    );
+    final plan = await library.savePlan(
+      languageCode: 'en',
+      materialIds: const ['pack.a'],
+      dailyNewCount: 1,
+    );
+    final word = (await library.matchingWords(plan)).single;
+    final iterator = StreamIterator(
+      queries.watchWordDetail(planId: plan.id, wordId: word.key),
+    );
+    addTearDown(iterator.cancel);
+
+    expect(await _nextWhere(iterator, (value) => value != null), isNotNull);
+
+    await library.deleteSource('pack.a');
+
+    expect(await _nextWhere(iterator, (value) => value == null), isNull);
+  });
+
   test(
     'missing word detail returns null after the plan no longer contains it',
     () async {
@@ -332,6 +502,74 @@ void main() {
     expect(await _nextWhere(iterator, (value) => value == null), isNull);
     expect(await database.select(database.dailyItems).get(), isEmpty);
   });
+
+  test(
+    'settlement ignores review cards outside the selected materials',
+    () async {
+      await _applyNew(library, _progressPack('pack.a', 'bank'));
+      await _applyNew(library, _progressPack('pack.b', 'travel'));
+      final plan = await library.savePlan(
+        languageCode: 'en',
+        materialIds: const ['pack.a'],
+        dailyNewCount: 1,
+      );
+      final bank = (await library.matchingWords(plan)).single;
+      final travel = (await library.findCanonicalWordsByKeys([
+        canonicalWordKey(
+          languageCode: 'en',
+          headword: 'travel',
+          senseKey: 'travel',
+        ),
+      ])).single;
+      await database.batch((batch) {
+        batch.insertAll(database.learningCards, [
+          LearningCardRow(
+            cardId: 1,
+            cardKey: cardKeyFor(plan.id, bank.key),
+            planId: plan.id,
+            canonicalWordKey: bank.key,
+            stability: 2.5,
+            difficulty: 5,
+            dueDate: _now.add(const Duration(days: 2)),
+            lastReview: _now.subtract(const Duration(days: 1)),
+            elapsedDays: 1,
+            scheduledDays: 2,
+            reps: 1,
+            lapses: 0,
+            state: LearningCardState.review.wire,
+            createdAt: _now.subtract(const Duration(days: 2)),
+            updatedAt: _now.subtract(const Duration(days: 1)),
+          ),
+          LearningCardRow(
+            cardId: 2,
+            cardKey: cardKeyFor(plan.id, travel.key),
+            planId: plan.id,
+            canonicalWordKey: travel.key,
+            stability: 2.5,
+            difficulty: 5,
+            dueDate: _now.add(const Duration(days: 1)),
+            lastReview: _now.subtract(const Duration(days: 2)),
+            elapsedDays: 1,
+            scheduledDays: 1,
+            reps: 1,
+            lapses: 0,
+            state: LearningCardState.review.wire,
+            createdAt: _now.subtract(const Duration(days: 3)),
+            updatedAt: _now.subtract(const Duration(days: 2)),
+          ),
+        ]);
+      });
+      await study.loadOrCreateDay(plan: plan, clock: clock);
+      final iterator = StreamIterator(
+        queries.watchSettlement(plan: plan, localDate: '2026-10-22'),
+      );
+      addTearDown(iterator.cancel);
+
+      final settlement = await _nextWhere(iterator, (value) => value != null);
+
+      expect(settlement!.nextReviewAt, _now.add(const Duration(days: 2)));
+    },
+  );
 
   test('settlement emits after the final daily item completes', () async {
     final seeded = await prepare();

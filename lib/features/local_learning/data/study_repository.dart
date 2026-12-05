@@ -34,6 +34,9 @@ enum ReviewReplayOrder {
 /// can always be rebuilt with [rebuildCardsFromEvents]. The single plan is the
 /// only scheduling filter; pack IDs are never read by this repository.
 class StudyRepository {
+  static const String _protectedItemScopePrefix =
+      'local_learning.protected_item_scopes.';
+
   static const String _dailyQueueMarkerPrefix =
       'local_learning.daily_queue_generated.';
   static const Set<String> _dayWatchTables = <String>{
@@ -77,9 +80,9 @@ class StudyRepository {
   /// Reads a prepared day without creating, pruning or rebalancing anything.
   ///
   /// A missing or stale queue signature means the day is not prepared. A
-  /// matching signature with no rows is still a valid, empty prepared day. Once
-  /// a signature matches, every stored frozen row remains part of the snapshot;
-  /// current material-content changes do not hide or remove it.
+  /// matching signature with no rows is still a valid, empty prepared day.
+  /// Current content comes from the plan's selected sources; protected started
+  /// or rated rows retain global content so they can finish after a plan edit.
   Future<StudyDay?> loadPreparedDay({
     required LearningPlan plan,
     required String localDate,
@@ -104,7 +107,40 @@ class StudyRepository {
     }
 
     final wordKeys = {for (final row in rows) row.canonicalWordKey};
-    final words = await _library.findCanonicalWordsByKeys(wordKeys);
+    final protectedScopes = await _readProtectedItemScopes(
+      planId: plan.id,
+      localDate: localDate,
+    );
+    final protectedKeys = wordKeys.intersection(protectedScopes.keys.toSet());
+    final currentKeys = wordKeys.difference(protectedKeys);
+    final words = <CanonicalWord>[
+      ...await _library.findCanonicalWordsByKeys(
+        currentKeys,
+        materialIds: plan.materialIds.toSet(),
+      ),
+    ];
+    final keysByScope = <String, Set<String>>{};
+    for (final key in protectedKeys) {
+      final materialIds = protectedScopes[key]!;
+      final scopeKey = jsonEncode(materialIds);
+      keysByScope.putIfAbsent(scopeKey, () => <String>{}).add(key);
+    }
+    for (final entry in keysByScope.entries) {
+      final materialIds = (jsonDecode(entry.key) as List)
+          .whereType<String>()
+          .toSet();
+      words.addAll(
+        await _library.findCanonicalWordsByKeys(
+          entry.value,
+          materialIds: materialIds,
+        ),
+      );
+    }
+    final loadedKeys = words.map((word) => word.key).toSet();
+    final missingCurrentKeys = currentKeys.difference(loadedKeys);
+    if (missingCurrentKeys.isNotEmpty) {
+      words.addAll(await _library.findCanonicalWordsByKeys(missingCurrentKeys));
+    }
     final cardRows =
         await (_database.select(_database.learningCards)..where(
               (row) =>
@@ -138,8 +174,8 @@ class StudyRepository {
 
   /// Loads the frozen queue for the plan's current local date.
   ///
-  /// New-word candidates follow the single plan filter. Due reviews are loaded\n  /// independently of the new-word resource materials. The day is
-  /// generated once, then rebalanced only when the plan's semantic signature
+  /// New-word candidates and due reviews follow the single plan filter. The day
+  /// is generated once, then rebalanced only when the plan's semantic signature
   /// changes. Newly matching or newly due words otherwise wait until the next
   /// local day.
   Future<StudyDay> loadOrCreateDay({
@@ -877,9 +913,9 @@ class StudyRepository {
           grade.correct &&
           await _isWordComplete(
             plan.id,
-            plan.languageCode,
             localDate,
             canonicalWordKey,
+            plan.materialIds.toSet(),
           );
       if (wordComplete) {
         await (_database.update(_database.dailyItems)..where(
@@ -1107,7 +1143,12 @@ class StudyRepository {
       localDate: localDate,
     );
     if (storedSignature != signature) {
-      await _pruneUnstartedOutOfScopeNewWords(
+      await _rememberProtectedItemScopes(
+        planId: plan.id,
+        localDate: localDate,
+        previousSignature: storedSignature,
+      );
+      await _pruneUnstartedOutOfScopeItems(
         planId: plan.id,
         localDate: localDate,
         newWordKeys: newWordKeys,
@@ -1131,7 +1172,7 @@ class StudyRepository {
     return _selectDayItems(plan.id, localDate);
   }
 
-  Future<void> _pruneUnstartedOutOfScopeNewWords({
+  Future<void> _pruneUnstartedOutOfScopeItems({
     required String planId,
     required String localDate,
     required Set<String> newWordKeys,
@@ -1139,8 +1180,7 @@ class StudyRepository {
     final rows = await _selectDayItems(planId, localDate);
     final deleteKeys = <String>{
       for (final row in rows)
-        if (row.itemType == DailyItemType.newItem.wire &&
-            row.status == DailyItemStatus.pending.wire &&
+        if (row.status == DailyItemStatus.pending.wire &&
             !_isProtectedDailyItem(row) &&
             !newWordKeys.contains(row.canonicalWordKey))
           row.canonicalWordKey,
@@ -1150,6 +1190,88 @@ class StudyRepository {
       localDate: localDate,
       canonicalWordKeys: deleteKeys,
     );
+  }
+
+  String _protectedItemScopeKey(String planId, String localDate) {
+    return '$_protectedItemScopePrefix${jsonEncode([planId, localDate])}';
+  }
+
+  Future<Map<String, List<String>>> _readProtectedItemScopes({
+    required String planId,
+    required String localDate,
+  }) async {
+    final row =
+        await (_database.select(_database.syncState)..where(
+              (candidate) => candidate.key.equals(
+                _protectedItemScopeKey(planId, localDate),
+              ),
+            ))
+            .getSingleOrNull();
+    final value = row?.value;
+    if (value == null) return const {};
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is! Map) return const {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.key is String && entry.value is List)
+            entry.key as String: [
+              for (final materialId in entry.value as List)
+                if (materialId is String) materialId,
+            ],
+      };
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  Future<void> _rememberProtectedItemScopes({
+    required String planId,
+    required String localDate,
+    required String? previousSignature,
+  }) async {
+    final materialIds = _materialIdsFromQueueSignature(previousSignature);
+    if (materialIds.isEmpty) return;
+    final rows = await _selectDayItems(planId, localDate);
+    final protectedKeys = {
+      for (final row in rows)
+        if (_isProtectedDailyItem(row)) row.canonicalWordKey,
+    };
+    if (protectedKeys.isEmpty) return;
+    final scopes = Map<String, List<String>>.from(
+      await _readProtectedItemScopes(planId: planId, localDate: localDate),
+    );
+    for (final key in protectedKeys) {
+      scopes.putIfAbsent(key, () => materialIds);
+    }
+    await _database
+        .into(_database.syncState)
+        .insert(
+          SyncStateCompanion.insert(
+            key: _protectedItemScopeKey(planId, localDate),
+            value: Value(jsonEncode(scopes)),
+            updatedAt: Value(_clock.nowUtc()),
+          ),
+          mode: InsertMode.insertOrReplace,
+        );
+  }
+
+  List<String> _materialIdsFromQueueSignature(String? signature) {
+    if (signature == null || !signature.startsWith('v3:')) {
+      return const [];
+    }
+    try {
+      final decoded = jsonDecode(signature.substring(3));
+      if (decoded is! Map) return const [];
+      final materialIds = decoded['materialIds'];
+      if (materialIds is! List) return const [];
+      return [
+        for (final materialId in materialIds)
+          if (materialId is String) materialId,
+      ];
+    } on FormatException {
+      return const [];
+    }
   }
 
   Future<void> _rebalanceToday({
@@ -1233,7 +1355,8 @@ class StudyRepository {
               (card) =>
                   card.lastReview != null &&
                   !card.due.isAfter(now) &&
-                  !masteredKeys.contains(card.wordId),
+                  !masteredKeys.contains(card.wordId) &&
+                  newWordScopeKeys.contains(card.wordId),
             )
             .toList(growable: true)
           ..sort((left, right) {
@@ -1518,22 +1641,18 @@ class StudyRepository {
 
   Future<bool> _isWordComplete(
     String planId,
-    String languageCode,
     String localDate,
     String canonicalWordKey,
+    Set<String> materialIds,
   ) async {
-    final questions = await (_database.select(
-      _database.canonicalQuestions,
-    )..where((row) => row.canonicalWordKey.equals(canonicalWordKey))).get();
-    final studyQuestions = <CanonicalQuestionRow>[
-      for (final question in questions)
-        if (_supportedQuestionType(question.type) != null &&
-            !_isExcludedStudyQuestionRow(question))
-          question,
-    ];
-    if (studyQuestions.isEmpty) {
+    final words = await _library.findCanonicalWordsByKeys([
+      canonicalWordKey,
+    ], materialIds: materialIds);
+    if (words.isEmpty) {
       return false;
     }
+    final studyQuestions = filterStudyQuestions(words.single).questions;
+    if (studyQuestions.isEmpty) return false;
     final progress =
         await (_database.select(_database.questionProgress)..where(
               (row) =>
@@ -1543,7 +1662,7 @@ class StudyRepository {
             ))
             .get();
     final passed = progress.map((row) => row.canonicalQuestionKey).toSet();
-    return studyQuestions.every((question) => passed.contains(question.key));
+    return studyQuestions.every((question) => passed.contains(question.id));
   }
 
   LearningQuestionType? _supportedQuestionType(String value) {
@@ -1556,12 +1675,6 @@ class StudyRepository {
       if (type.jsonValue == value) return type;
     }
     return null;
-  }
-
-  bool _isExcludedStudyQuestionRow(CanonicalQuestionRow row) {
-    final type = _supportedQuestionType(row.type);
-    if (type == null) return true;
-    return isExcludedStudyQuestionType(type, formKey: row.formKey);
   }
 
   Future<LearningQuestion?> _loadCanonicalQuestion(
