@@ -1081,6 +1081,7 @@ void main() {
 
     expect(find.text('保存失败，请稍后重试'), findsOneWidget);
     expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 1);
   });
 
   testWidgets('missing text model audition offers a settings entry', (
@@ -1133,6 +1134,211 @@ void main() {
     expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
   });
 
+  testWidgets('saving blank name focuses name and shows inline error', (
+    tester,
+  ) async {
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final nameEditor = find.descendant(
+      of: find.byKey(const Key('role-name')),
+      matching: find.byType(EditableText),
+    );
+    expect(tester.widget<EditableText>(nameEditor).focusNode.hasFocus, isFalse);
+
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('请填写角色名称'), findsOneWidget);
+    expect(tester.widget<EditableText>(nameEditor).focusNode.hasFocus, isTrue);
+  });
+
+  testWidgets(
+    'validation on audition tab returns to edit and opens role settings',
+    (tester) async {
+      useTallSurface(tester);
+      await tester.pumpWidget(editorApp(templateId: customIdentityTemplateId));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('试演'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('填写角色名称和身份后再试演'), findsOneWidget);
+      final input = tester.widget<TextField>(
+        find.byKey(const Key('audition-input')),
+      );
+      expect(input.enabled, isNot(false));
+      await tester.enterText(find.byKey(const Key('audition-input')), '你好');
+      await tester.pump();
+      final runButton = tester.widget<FilledButton>(
+        find.byKey(const Key('audition-run')),
+      );
+      expect(runButton.onPressed, isNull);
+
+      await tester.tap(find.byKey(const Key('editor-save')));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+      expect(find.byKey(const Key('role-identity')), findsOneWidget);
+      expect(find.text('请填写角色身份'), findsOneWidget);
+    },
+  );
+
+  testWidgets('collapsed role settings opens and focuses identity error', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+    await openRoleSettings(tester);
+    await tester.enterText(find.byKey(const Key('role-identity')), '');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('角色设定'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('role-identity')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('role-identity')), findsOneWidget);
+    expect(find.text('请填写角色身份'), findsOneWidget);
+    final editable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('role-identity')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editable.focusNode.hasFocus, isTrue);
+  });
+
+  testWidgets(
+    'audition validation expands collapsed identity after returning',
+    (tester) async {
+      useTallSurface(tester);
+      await tester.pumpWidget(
+        editorApp(templateId: customIdentityTemplateId, name: 'Mia'),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('角色设定'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('role-identity')), findsNothing);
+
+      await tester.tap(find.text('试演'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('audition-disabled-reason')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('editor-save')));
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+      expect(find.byKey(const Key('role-identity')), findsOneWidget);
+      expect(find.text('请填写角色身份'), findsOneWidget);
+      final editable = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('role-identity')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(editable.focusNode.hasFocus, isTrue);
+    },
+  );
+
+  testWidgets('collapsed role settings opens and focuses expression error', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
+    await tester.pumpAndSettle();
+    await openRoleSettings(tester);
+    await tester.tap(find.byKey(const Key('role-style-preset')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自定义风格').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-expression-style')), '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('角色设定'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('role-expression-style')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('role-expression-style')), findsOneWidget);
+    expect(find.text('自定义风格的表达方式不能为空'), findsOneWidget);
+    final editable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('role-expression-style')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editable.focusNode.hasFocus, isTrue);
+  });
+
+  testWidgets('audition validation expands collapsed prompt after returning', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+    await openPrompt(tester);
+    await tester.enterText(find.byKey(const Key('director-prompt')), '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('role-prompt-tile')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完整提示词'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('director-prompt')), findsNothing);
+
+    await tester.tap(find.text('试演'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('audition-disabled-reason')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+    expect(find.byKey(const Key('director-prompt')), findsOneWidget);
+    expect(find.text('完整提示词不能为空'), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('director-prompt')),
+    );
+    expect(field.focusNode?.hasFocus, isTrue);
+  });
+
+  testWidgets('collapsed prompt opens and focuses prompt error', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+    await openPrompt(tester);
+    await tester.enterText(find.byKey(const Key('director-prompt')), '');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('role-prompt-tile')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('完整提示词'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('director-prompt')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('director-prompt')), findsOneWidget);
+    expect(find.text('完整提示词不能为空'), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const Key('director-prompt')),
+    );
+    expect(field.focusNode?.hasFocus, isTrue);
+  });
+
   testWidgets('audition content scrolls safely on a short viewport', (
     tester,
   ) async {
@@ -1148,7 +1354,7 @@ void main() {
         theme: buildAppTheme(),
         home: Scaffold(
           body: ConversationRoleAuditionView(
-            draftReady: true,
+            disabledReason: null,
             running: false,
             text: [for (var i = 0; i < 8; i++) '第 ${i + 1} 段角色回复'].join('\n'),
             error: null,

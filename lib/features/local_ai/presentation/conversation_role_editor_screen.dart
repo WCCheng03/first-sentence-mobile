@@ -105,11 +105,16 @@ class _ConversationRoleEditorScreenState
   late final SpaceId _space;
   late final TabController _tabController;
   late final TextEditingController _taglineController = TextEditingController();
+  final FocusNode _nameFocus = FocusNode();
   final FocusNode _identityFocus = FocusNode();
   final FocusNode _expressionFocus = FocusNode();
   final FocusNode _promptFocus = FocusNode();
 
   // The task interface requires the legacy controller name.
+  // ignore: deprecated_member_use
+  final ExpansionTileController _settingsSectionController =
+      // ignore: deprecated_member_use
+      ExpansionTileController();
   // ignore: deprecated_member_use
   final ExpansionTileController _promptSectionController =
       // ignore: deprecated_member_use
@@ -267,11 +272,10 @@ class _ConversationRoleEditorScreenState
       final failedState = ref.read(
         conversationRoleEditorControllerProvider(_space),
       );
-      if (failedState.saveFailure == ConversationRoleSaveFailure.validation &&
-          failedState.errorFor(ConversationRoleField.directorPrompt) != null) {
-        _promptSectionController.expand();
+      if (failedState.saveFailure == ConversationRoleSaveFailure.validation) {
+        _revealFirstValidationError(failedState);
       }
-      return; // Validation is rendered inline below each field.
+      return; // Persistence errors stay in the banner on the current tab.
     }
     setState(() => _dirty = false);
     if (widget.returnRoleId && wasNew) {
@@ -281,6 +285,86 @@ class _ConversationRoleEditorScreenState
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('已保存')));
+  }
+
+  void _revealFirstValidationError(ConversationRoleEditorState state) {
+    FocusNode? target;
+    var expandSettings = false;
+    var expandPrompt = false;
+
+    if (state.errorFor(ConversationRoleField.name) != null) {
+      target = _nameFocus;
+    } else if (state.errorFor(ConversationRoleField.identity) != null) {
+      target = _identityFocus;
+      expandSettings = true;
+    } else if (state.errorFor(ConversationRoleField.expressionStyle) != null) {
+      target = _expressionFocus;
+      expandSettings = true;
+    } else if (state.errorFor(ConversationRoleField.directorPrompt) != null) {
+      target = _promptFocus;
+      expandPrompt = true;
+    }
+
+    _tabController.index = 0;
+    if (target == null) {
+      return;
+    }
+    final focusTarget = target;
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      if (expandSettings) {
+        _settingsSectionController.expand();
+      }
+      if (expandPrompt) {
+        _promptSectionController.expand();
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) {
+          return;
+        }
+        final targetContext = focusTarget.context;
+        if (targetContext != null) {
+          await Scrollable.ensureVisible(
+            targetContext,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+            alignment: 0.12,
+          );
+        }
+        if (mounted) {
+          focusTarget.requestFocus();
+        }
+      });
+    });
+  }
+
+  String? _auditionDisabledReason(ConversationRoleEditorState state) {
+    if (state.validationIssues.isEmpty) {
+      return null;
+    }
+
+    final draft = state.draft;
+    final fields = draft.directorFields;
+    final missing = <String>[
+      if (draft.name.trim().isEmpty) '角色名称',
+      if (fields.identity.trim().isEmpty) '身份',
+      if (fields.stylePresetId.trim() == customStyleTemplateId &&
+          fields.expressionStyle.trim().isEmpty)
+        '表达方式',
+      if (draft.directorPrompt.trim().isEmpty) '完整提示词',
+    ];
+
+    if (missing.isEmpty) {
+      return state.validationIssues.first.message;
+    }
+    if (missing.length == 1) {
+      return '填写${missing.single}后再试演';
+    }
+    return '填写${missing.take(missing.length - 1).join('、')}和${missing.last}后再试演';
   }
 
   Future<void> _regeneratePrompt() async {
@@ -360,6 +444,7 @@ class _ConversationRoleEditorScreenState
   void dispose() {
     _tabController.dispose();
     _taglineController.dispose();
+    _nameFocus.dispose();
     _identityFocus.dispose();
     _expressionFocus.dispose();
     _promptFocus.dispose();
@@ -440,7 +525,9 @@ class _ConversationRoleEditorScreenState
                         children: [
                           _buildEditTab(state, showDraft, loadingRole),
                           ConversationRoleAuditionView(
-                            draftReady: showDraft,
+                            disabledReason: showDraft
+                                ? _auditionDisabledReason(state)
+                                : '正在准备角色草稿…',
                             running: state.auditionRunning,
                             text: state.auditionText,
                             error: state.auditionError,
@@ -514,6 +601,7 @@ class _ConversationRoleEditorScreenState
               TextFormField(
                 key: const Key('role-name'),
                 initialValue: draft.name,
+                focusNode: _nameFocus,
                 maxLength: 40,
                 decoration: InputDecoration(
                   labelText: '角色名称（必填）',
@@ -545,6 +633,7 @@ class _ConversationRoleEditorScreenState
           tileKey: const Key('role-settings-tile'),
           title: '角色设定',
           summary: state.roleSettingsSummary,
+          controller: _settingsSectionController,
           initiallyExpanded: !state.roleSettingsInherited,
           children: [
             ConversationRoleSettingsSection(

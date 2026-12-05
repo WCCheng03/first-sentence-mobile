@@ -7,7 +7,7 @@ import '../../../../core/ui/app_card.dart';
 class ConversationRoleAuditionView extends StatefulWidget {
   const ConversationRoleAuditionView({
     super.key,
-    required this.draftReady,
+    required this.disabledReason,
     required this.running,
     required this.text,
     required this.error,
@@ -16,7 +16,7 @@ class ConversationRoleAuditionView extends StatefulWidget {
     this.onOpenSettings,
   });
 
-  final bool draftReady;
+  final String? disabledReason;
   final bool running;
   final String? text;
   final String? error;
@@ -42,20 +42,9 @@ class _ConversationRoleAuditionViewState
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    if (!widget.draftReady) {
-      return ListView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        children: [
-          AppCard(
-            child: Text(
-              '请先生成角色初稿，再开始试演',
-              style: AppType.body.copyWith(color: tokens.inkSoft),
-            ),
-          ),
-        ],
-      );
-    }
-
+    final disabledReason = widget.disabledReason?.trim();
+    final auditionDisabled =
+        disabledReason != null && disabledReason.isNotEmpty;
     final hasResult = widget.text != null || widget.error != null;
     return ListView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -71,6 +60,14 @@ class _ConversationRoleAuditionViewState
                 '说一句话，角色会用文字回你一段。',
                 style: AppType.caption.copyWith(color: tokens.inkSoft),
               ),
+              if (auditionDisabled) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  disabledReason,
+                  key: const Key('audition-disabled-reason'),
+                  style: AppType.caption.copyWith(color: tokens.amberText),
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               TextField(
                 key: const Key('audition-input'),
@@ -88,7 +85,10 @@ class _ConversationRoleAuditionViewState
               const SizedBox(height: AppSpacing.md),
               FilledButton.icon(
                 key: const Key('audition-run'),
-                onPressed: widget.running || _input.text.trim().isEmpty
+                onPressed:
+                    auditionDisabled ||
+                        widget.running ||
+                        _input.text.trim().isEmpty
                     ? null
                     : () => widget.onRun(_input.text.trim()),
                 icon: widget.running
