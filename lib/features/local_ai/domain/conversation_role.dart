@@ -269,6 +269,7 @@ class ConversationRoleResolution {
 class ConversationRoleTemplate {
   const ConversationRoleTemplate({
     required this.id,
+    required this.defaultStyleId,
     required this.title,
     required this.voiceSeed,
     required this.tagline,
@@ -279,6 +280,7 @@ class ConversationRoleTemplate {
   });
 
   final String id;
+  final String defaultStyleId;
   final String title;
   final String voiceSeed;
   final String tagline;
@@ -294,6 +296,7 @@ const String neutralCustomVoiceSeed = '自然、清晰、贴近真实对话的�
 const List<ConversationRoleTemplate> conversationRoleTemplates = [
   ConversationRoleTemplate(
     id: 'patient_tutor',
+    defaultStyleId: 'relaxed_casual',
     title: '学习搭子',
     voiceSeed: '二十多岁，中低音，清晰自然，语速中等，像面对面聊天。',
     tagline: '陪你练表达，也把话题聊开',
@@ -304,6 +307,7 @@ const List<ConversationRoleTemplate> conversationRoleTemplates = [
   ),
   ConversationRoleTemplate(
     id: 'strict_interviewer',
+    defaultStyleId: 'pressure_strict',
     title: '面试官',
     voiceSeed: '三十多岁，中低音，音色干净利落，吐字清楚，语速中等。',
     tagline: '在真实问题里把回答追问到具体',
@@ -314,6 +318,7 @@ const List<ConversationRoleTemplate> conversationRoleTemplates = [
   ),
   ConversationRoleTemplate(
     id: 'peer_roommate',
+    defaultStyleId: 'relaxed_casual',
     title: '同龄室友',
     voiceSeed: '二十岁出头，音色自然，语速中等偏快，像身边熟悉的人。',
     tagline: '像熟悉的朋友一样日常聊天',
@@ -324,6 +329,7 @@ const List<ConversationRoleTemplate> conversationRoleTemplates = [
   ),
   ConversationRoleTemplate(
     id: 'storyteller',
+    defaultStyleId: 'dramatic_expressive',
     title: '故事讲述者',
     voiceSeed: '四十岁左右，低音温暖，音色有颗粒感，语速从容。',
     tagline: '把普通经历讲成有画面的片段',

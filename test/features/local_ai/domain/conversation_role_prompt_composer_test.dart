@@ -4,6 +4,50 @@ import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 
 void main() {
+  test('template default styles match the confirmed mapping', () {
+    expect(
+      defaultConversationStyleIdForTemplate('patient_tutor'),
+      relaxedCasualStyleId,
+    );
+    expect(
+      defaultConversationStyleIdForTemplate('strict_interviewer'),
+      'pressure_strict',
+    );
+    expect(
+      defaultConversationStyleIdForTemplate('peer_roommate'),
+      relaxedCasualStyleId,
+    );
+    expect(
+      defaultConversationStyleIdForTemplate('storyteller'),
+      'dramatic_expressive',
+    );
+    expect(
+      defaultConversationStyleIdForTemplate(customIdentityTemplateId),
+      relaxedCasualStyleId,
+    );
+  });
+
+  test('composeDraft permits a blank custom identity draft', () {
+    final result = const RolePromptComposer().composeDraft(
+      templateId: customIdentityTemplateId,
+      name: '',
+    );
+    expect(result.directorFields.identity, isEmpty);
+    expect(result.tagline, isEmpty);
+  });
+
+  test('explicit tagline overrides the template and may be cleared', () {
+    for (final tagline in ['伦敦设计学生', '']) {
+      final result = const RolePromptComposer().compose(
+        templateId: 'peer_roommate',
+        styleId: relaxedCasualStyleId,
+        name: 'Mia',
+        tagline: tagline,
+      );
+      expect(result.tagline, tagline);
+    }
+  });
+
   group('RolePromptComposer.compose', () {
     test('composes a built-in identity and style', () {
       final result = RolePromptComposer().compose(
@@ -18,7 +62,7 @@ void main() {
       expect(result.directorFields.stylePresetId, 'humorous_banter');
       expect(result.directorFields.expressionStyle, style.prompt);
       expect(result.directorFields.conversationStyle, isEmpty);
-      expect(result.tagline, '同龄室友 · 幽默打趣');
+      expect(result.tagline, template.tagline);
       expect(result.directorPrompt, contains('【表达方式】'));
       expect(result.directorPrompt, contains(style.prompt));
     });
@@ -172,24 +216,17 @@ void main() {
       }
     });
 
-    test('uses a built-in identity brief as a legacy supplement', () {
-      final template = conversationRoleTemplateById('peer_roommate')!;
-      final brief = List.filled(81, '😀').join();
-
-      final composed = RolePromptComposer().compose(
-        templateId: template.id,
-        styleId: 'relaxed_casual',
+    test('brief affects userBrief but no longer replaces tagline', () {
+      final result = const RolePromptComposer().compose(
+        templateId: 'peer_roommate',
+        styleId: relaxedCasualStyleId,
         name: 'Mia',
-        brief: brief,
+        brief: '在伦敦读设计',
       );
-
-      expect(composed.directorFields.identity, template.identity);
-      expect(composed.directorFields.userBrief, brief);
-      expect(composed.tagline, List.filled(80, '😀').join());
-      expect(composed.directorPrompt, contains('用户补充：$brief'));
+      expect(result.directorFields.userBrief, '在伦敦读设计');
       expect(
-        composed.directorPrompt.indexOf('【表达方式】'),
-        lessThan(composed.directorPrompt.indexOf('【补充设定】')),
+        result.tagline,
+        conversationRoleTemplateById('peer_roommate')!.tagline,
       );
     });
 
@@ -220,7 +257,7 @@ void main() {
         );
 
         expect(custom.directorFields.identity, '一位在伦敦生活的独立书店老板。');
-        expect(custom.tagline, '自定义身份 · 自定义风格');
+        expect(custom.tagline, isEmpty);
         expect(custom.directorPrompt, isNot(contains('补充设定')));
       },
     );

@@ -118,6 +118,15 @@ ConversationStyleTemplate? conversationStyleTemplateById(String id) {
   return null;
 }
 
+/// Returns the style preselected for a built-in identity template.
+String defaultConversationStyleIdForTemplate(String templateId) {
+  if (templateId == customIdentityTemplateId) {
+    return relaxedCasualStyleId;
+  }
+  return conversationRoleTemplateById(templateId)?.defaultStyleId ??
+      relaxedCasualStyleId;
+}
+
 /// Applies a preset as a deterministic starting point while preserving fields
 /// owned by the current role, such as identity, relationship and boundaries.
 DirectorFields applyConversationStylePreset({

@@ -27,6 +27,7 @@ class RolePromptComposer {
     required String templateId,
     required String styleId,
     required String name,
+    String? tagline,
     String brief = '',
     String customIdentity = '',
     String customStyle = '',
@@ -42,6 +43,57 @@ class RolePromptComposer {
       throw ArgumentError(error);
     }
 
+    return _compose(
+      templateId: templateId,
+      styleId: styleId,
+      name: name,
+      tagline: tagline,
+      brief: brief,
+      customIdentity: customIdentity,
+      customStyle: customStyle,
+    );
+  }
+
+  ComposedRolePrompts composeDraft({
+    required String templateId,
+    String? styleId,
+    String name = '',
+    String? tagline,
+    String brief = '',
+    String customIdentity = '',
+    String customStyle = '',
+  }) {
+    final resolvedStyleId =
+        styleId ?? defaultConversationStyleIdForTemplate(templateId);
+    if (templateId != customIdentityTemplateId &&
+        conversationRoleTemplateById(templateId) == null) {
+      throw ArgumentError('身份模板不存在');
+    }
+    if (resolvedStyleId != customStyleTemplateId &&
+        conversationStyleTemplateById(resolvedStyleId) == null) {
+      throw ArgumentError('对话风格模板不存在');
+    }
+
+    return _compose(
+      templateId: templateId,
+      styleId: resolvedStyleId,
+      name: name,
+      tagline: tagline,
+      brief: brief,
+      customIdentity: customIdentity,
+      customStyle: customStyle,
+    );
+  }
+
+  ComposedRolePrompts _compose({
+    required String templateId,
+    required String styleId,
+    required String name,
+    required String? tagline,
+    required String brief,
+    required String customIdentity,
+    required String customStyle,
+  }) {
     final isCustomIdentity = templateId == customIdentityTemplateId;
     final isCustomStyle = styleId == customStyleTemplateId;
     final template = isCustomIdentity
@@ -54,9 +106,7 @@ class RolePromptComposer {
         ? customIdentity.trim()
         : template!.identity;
     final stylePrompt = isCustomStyle ? customStyle.trim() : style!.prompt;
-    final hasBrief = !isCustomIdentity && brief.isNotEmpty;
-    final identityTitle = template?.title ?? '自定义身份';
-    final styleTitle = style?.title ?? '自定义风格';
+    final userBrief = isCustomIdentity ? '' : brief;
 
     final baseFields = DirectorFields(
       identity: identity,
@@ -65,16 +115,14 @@ class RolePromptComposer {
       speechHabits: template?.speechHabits ?? '',
       performance: template?.performance ?? '',
       languagePractice: template?.languagePractice ?? '',
-      userBrief: hasBrief ? brief : '',
+      userBrief: userBrief,
     );
     final fields = style == null
         ? baseFields
         : applyConversationStylePreset(fields: baseFields, style: style);
 
     return ComposedRolePrompts(
-      tagline: hasBrief
-          ? String.fromCharCodes(brief.runes.take(_maxTaglineRunes))
-          : '$identityTitle · $styleTitle',
+      tagline: tagline ?? template?.tagline ?? '',
       directorPrompt: buildDirectorPrompt(name: name, fields: fields),
       directorFields: fields,
     );
