@@ -46,6 +46,7 @@ final Uint8List _validFishMp3Frame = Uint8List(417)
 
 Future<void> pumpSettings(
   WidgetTester tester, {
+  LlmSettingsTab initialTab = LlmSettingsTab.text,
   String? voiceKey,
   String? fishKey,
   FishTtsSettings? fishSettings,
@@ -101,7 +102,10 @@ Future<void> pumpSettings(
   );
   addTearDown(container.dispose);
 
-  final home = LlmProviderSettingsScreen(space: SpaceId.guest());
+  final home = LlmProviderSettingsScreen(
+    space: SpaceId.guest(),
+    initialTab: initialTab,
+  );
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,

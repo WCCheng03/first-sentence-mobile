@@ -887,7 +887,10 @@ void main() {
           container: container,
           child: MaterialApp(
             theme: buildAppTheme(),
-            home: LlmProviderSettingsScreen(space: space),
+            home: LlmProviderSettingsScreen(
+              space: space,
+              initialTab: LlmSettingsTab.text,
+            ),
           ),
         ),
       );

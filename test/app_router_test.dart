@@ -464,6 +464,24 @@ void main() {
     expect(find.byType(ConfigTransferExportScreen), findsOneWidget);
   });
 
+  testWidgets('AI settings route opens the Conversation Roles tab by default', (
+    tester,
+  ) async {
+    useTallSurface(tester, size: const Size(1000, 2200));
+    await tester.pumpWidget(appWithLocalOverrides());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FirstSentenceApp)),
+    );
+
+    container.read(routerProvider).go('/local-ai/settings');
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LlmProviderSettingsScreen), findsOneWidget);
+    expect(find.text('新建对话角色'), findsOneWidget);
+    expect(find.text('添加模型'), findsNothing);
+  });
+
   testWidgets('voice settings deep link opens the Voice tab', (tester) async {
     useTallSurface(tester, size: const Size(1000, 2200));
     await tester.pumpWidget(appWithLocalOverrides());

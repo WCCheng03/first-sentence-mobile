@@ -24,9 +24,9 @@ enum LlmSettingsTab {
 
   static LlmSettingsTab fromQuery(String? value) {
     return switch (value?.trim().toLowerCase()) {
-      'roles' => roles,
+      'text' => text,
       'voice' => voice,
-      _ => text,
+      _ => roles,
     };
   }
 }
@@ -51,7 +51,7 @@ class LlmProviderSettingsScreen extends ConsumerStatefulWidget {
   const LlmProviderSettingsScreen({
     super.key,
     this.space,
-    this.initialTab = LlmSettingsTab.text,
+    this.initialTab = LlmSettingsTab.roles,
   });
 
   static const String route = '/local-ai/settings';
