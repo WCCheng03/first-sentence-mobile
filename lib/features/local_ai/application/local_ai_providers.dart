@@ -213,6 +213,8 @@ final localAiSnapshotRepairerProvider = Provider<LocalAiSnapshotRepairer>((
   return LocalAiSnapshotRepairer(
     voices: ref.watch(localVoiceRepositoryProvider),
     roles: ref.watch(conversationRoleRepositoryProvider),
+    fishVoices: ref.watch(fishVoiceRepositoryProvider),
+    fishSettings: ref.watch(fishTtsSettingsRepositoryProvider),
   );
 });
 final conversationRoleMigrationServiceProvider =

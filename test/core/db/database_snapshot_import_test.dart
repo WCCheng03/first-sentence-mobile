@@ -9,6 +9,8 @@ import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/io/snapshot_file_gateway.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_snapshot_repairer.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
@@ -476,7 +478,7 @@ void main() {
     },
   );
 
-  test('old schema snapshots are rejected', () async {
+  test('schema 22 and older snapshots are rejected', () async {
     final bytes = await exportBytesFrom(db);
     final tempDir = await Directory.systemTemp.createTemp('snapshot-v22-');
     addTearDown(() => tempDir.delete(recursive: true));
@@ -486,7 +488,10 @@ void main() {
     raw.close();
 
     await expectLater(
-      service.inspectSnapshot(file.readAsBytesSync(), currentSchemaVersion: 23),
+      service.inspectSnapshot(
+        file.readAsBytesSync(),
+        currentSchemaVersion: db.schemaVersion,
+      ),
       throwsA(isA<SnapshotFormatException>()),
     );
   });
@@ -675,6 +680,8 @@ void main() {
       await LocalAiSnapshotRepairer(
         voices: liveVoices,
         roles: liveRoles,
+        fishVoices: FishVoiceRepository(live),
+        fishSettings: FishTtsSettingsRepository(live),
       ).repairAfterImport(_configurationSections);
 
       expect(
@@ -946,7 +953,12 @@ void main() {
         );
     final voices = LocalVoiceRepository(db);
     final roles = ConversationRoleRepository(db);
-    final repairer = LocalAiSnapshotRepairer(voices: voices, roles: roles);
+    final repairer = LocalAiSnapshotRepairer(
+      voices: voices,
+      roles: roles,
+      fishVoices: FishVoiceRepository(db),
+      fishSettings: FishTtsSettingsRepository(db),
+    );
 
     await repairer.repairAfterImport({
       SnapshotSection.conversationRoles,

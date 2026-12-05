@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/app.dart';
 import 'package:go_router/go_router.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
+import 'package:first_sentence_mobile/core/db/database_snapshot_service.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
@@ -17,6 +19,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/audio_pipeli
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_bootstrap.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_home_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/local_ai_snapshot_repairer.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_chat_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
@@ -25,6 +28,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_r
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_voice_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
@@ -457,6 +461,34 @@ void main() {
     expect(fishBody, isNot(contains('audioDirection')));
     expect(jsonEncode(fishBody), isNot(contains(audioDirectionMarker)));
     expect(jsonEncode(fishBody), isNot(contains(sharedPersona)));
+  });
+
+  test('snapshot repair seeds a legacy Fish voice only once', () async {
+    final space = SpaceId.guest();
+    await db
+        .into(db.ttsSettings)
+        .insert(
+          app_db.TtsSettingsCompanion.insert(
+            spaceId: space.value,
+            fishReferenceId: const Value('legacy-ref'),
+            updatedAt: DateTime.utc(2026, 12, 5),
+          ),
+        );
+    final fishVoices = FishVoiceRepository(db);
+    final repairer = LocalAiSnapshotRepairer(
+      voices: voices,
+      roles: roles,
+      fishVoices: fishVoices,
+      fishSettings: FishTtsSettingsRepository(db),
+    );
+
+    await repairer.repairAfterImport({SnapshotSection.aiServices});
+    await repairer.repairAfterImport({SnapshotSection.aiServices});
+
+    final repaired = await fishVoices.listVoices(space);
+    expect(repaired, hasLength(1));
+    expect(repaired.single.name, '默认 Fish 声音');
+    expect(repaired.single.referenceId, 'legacy-ref');
   });
 
   testWidgets('local AI home is fixed to the guest space', (tester) async {

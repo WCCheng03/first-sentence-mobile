@@ -245,6 +245,26 @@ Future<Uint8List> _withSnapshotManifest(
   }
 }
 
+Future<Uint8List> _mutateSnapshot(
+  Uint8List bytes,
+  void Function(Database snapshot) mutate,
+) async {
+  final tempDir = await Directory.systemTemp.createTemp('snapshot-mutate-');
+  try {
+    final file = File('${tempDir.path}/snapshot.sqlite')
+      ..writeAsBytesSync(bytes);
+    final snapshot = sqlite3.open(file.path);
+    try {
+      mutate(snapshot);
+    } finally {
+      snapshot.close();
+    }
+    return file.readAsBytesSync();
+  } finally {
+    await tempDir.delete(recursive: true);
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late AppDatabase db;
@@ -414,6 +434,34 @@ void main() {
       );
     },
   );
+
+  test('configuration export carries named Fish voices', () async {
+    await db
+        .into(db.fishVoices)
+        .insert(
+          FishVoicesCompanion.insert(
+            id: 'fish-voice-id',
+            spaceId: 'guest',
+            name: '旁白声音',
+            referenceId: 'fish-reference-id',
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+        );
+
+    await service.exportSnapshot();
+
+    await _inSnapshot(gateway.sharedBytes!, (snapshot) {
+      final rows = snapshot.select(
+        'SELECT id, space_id, name, reference_id FROM fish_voices',
+      );
+      expect(rows, hasLength(1));
+      expect(rows.single['id'], 'fish-voice-id');
+      expect(rows.single['space_id'], 'guest');
+      expect(rows.single['name'], '旁白声音');
+      expect(rows.single['reference_id'], 'fish-reference-id');
+    });
+  });
 
   test('partial export manifest exposes only the requested section', () async {
     await db
@@ -720,10 +768,165 @@ void main() {
 
     final preview = await service.inspectSnapshot(
       bytes,
-      currentSchemaVersion: 23,
+      currentSchemaVersion: db.schemaVersion,
     );
 
     expect(preview.excludedCloneVoiceCount, 1);
+  });
+
+  test('inspectSnapshot rejects corrupt Fish voice data', () async {
+    await db
+        .into(db.fishVoices)
+        .insert(
+          FishVoicesCompanion.insert(
+            id: 'fish-voice-id',
+            spaceId: 'guest',
+            name: 'Test Fish',
+            referenceId: 'fish-ref',
+            createdAt: _now,
+            updatedAt: _now,
+          ),
+        );
+    await service.exportPartialSnapshot({SnapshotSection.aiServices});
+    final valid = gateway.sharedBytes!;
+
+    final cases = <(String, void Function(Database))>[
+      (
+        'empty name',
+        (snapshot) {
+          snapshot.execute(
+            "UPDATE fish_voices SET name = '   ' WHERE id = 'fish-voice-id'",
+          );
+        },
+      ),
+      (
+        'empty reference id',
+        (snapshot) {
+          snapshot.execute(
+            "UPDATE fish_voices SET reference_id = '   ' "
+            "WHERE id = 'fish-voice-id'",
+          );
+        },
+      ),
+      (
+        'duplicate normalized name',
+        (snapshot) {
+          snapshot.execute(
+            'INSERT INTO fish_voices '
+            '(id, space_id, name, reference_id, created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?)',
+            [
+              'fish-voice-2',
+              'guest',
+              ' test fish ',
+              'fish-ref-2',
+              _now.millisecondsSinceEpoch ~/ 1000,
+              _now.millisecondsSinceEpoch ~/ 1000,
+            ],
+          );
+        },
+      ),
+      (
+        'duplicate reference id in one space',
+        (snapshot) {
+          snapshot.execute('DROP TABLE fish_voices');
+          snapshot.execute(
+            'CREATE TABLE fish_voices ('
+            'id TEXT NOT NULL, space_id TEXT NOT NULL, name TEXT NOT NULL, '
+            'reference_id TEXT NOT NULL, created_at INTEGER NOT NULL, '
+            'updated_at INTEGER NOT NULL)',
+          );
+          final insert = snapshot.prepare(
+            'INSERT INTO fish_voices '
+            '(id, space_id, name, reference_id, created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?)',
+          );
+          try {
+            final timestamp = _now.millisecondsSinceEpoch ~/ 1000;
+            insert.execute([
+              'fish-voice-1',
+              'guest',
+              'Voice One',
+              'fish-ref',
+              timestamp,
+              timestamp,
+            ]);
+            insert.execute([
+              'fish-voice-2',
+              'guest',
+              'Voice Two',
+              ' fish-ref ',
+              timestamp,
+              timestamp,
+            ]);
+          } finally {
+            insert.close();
+          }
+        },
+      ),
+      (
+        'duplicate Fish voice id',
+        (snapshot) {
+          snapshot.execute('DROP TABLE fish_voices');
+          snapshot.execute(
+            'CREATE TABLE fish_voices ('
+            'id TEXT NOT NULL, space_id TEXT NOT NULL, name TEXT NOT NULL, '
+            'reference_id TEXT NOT NULL, created_at INTEGER NOT NULL, '
+            'updated_at INTEGER NOT NULL)',
+          );
+          final insert = snapshot.prepare(
+            'INSERT INTO fish_voices '
+            '(id, space_id, name, reference_id, created_at, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?)',
+          );
+          try {
+            final timestamp = _now.millisecondsSinceEpoch ~/ 1000;
+            insert.execute([
+              'fish-voice-id',
+              'guest',
+              'Voice One',
+              'fish-ref-1',
+              timestamp,
+              timestamp,
+            ]);
+            insert.execute([
+              'fish-voice-id',
+              'guest',
+              'Voice Two',
+              'fish-ref-2',
+              timestamp,
+              timestamp,
+            ]);
+          } finally {
+            insert.close();
+          }
+        },
+      ),
+    ];
+
+    for (final (description, mutate) in cases) {
+      final corrupt = await _mutateSnapshot(valid, mutate);
+      await expectLater(
+        service.inspectSnapshot(
+          corrupt,
+          currentSchemaVersion: db.schemaVersion,
+        ),
+        throwsA(
+          isA<SnapshotFormatException>()
+              .having(
+                (error) => error.code,
+                'code',
+                SnapshotFormatException.corruptCode,
+              )
+              .having(
+                (error) => error.toString(),
+                'message',
+                '快照中的 Fish 声音数据已损坏，无法导入。',
+              ),
+        ),
+        reason: description,
+      );
+    }
   });
 
   test('withoutTransferApiKeys removes the metadata table', () async {
