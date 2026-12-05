@@ -22,6 +22,8 @@ import '../domain/tts_provider.dart';
 import '../domain/voice_preset_catalog.dart';
 import 'llm_provider_settings_screen.dart';
 import 'widgets/structured_chat_form.dart';
+import 'widgets/voice_cards.dart';
+import 'widgets/voice_feedback.dart';
 
 /// How the user wants to talk after picking a role.
 enum _ChatModeChoice { general, structured }
@@ -583,130 +585,60 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     );
   }
 
-  Widget _buildFishConfiguration(AppTokens tokens) {
-    if (_fishState.loading || _fishVoiceState.loading) {
-      return AppCard(
-        key: const Key('new-conversation-fish-loading'),
-        child: Text(
-          '正在读取 Fish 配置…',
-          style: AppType.body.copyWith(color: tokens.inkSoft),
-        ),
-      );
-    }
-
-    final error = _fishState.errorMessage ?? _fishVoiceState.errorMessage;
-    if (error != null) {
-      return AppCard(
-        key: const Key('new-conversation-fish-error'),
-        borderColor: tokens.red,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(error, style: AppType.body.copyWith(color: tokens.redText)),
-            const SizedBox(height: AppSpacing.sm),
-            OutlinedButton.icon(
-              key: const Key('new-conversation-fish-retry'),
-              onPressed: () async {
-                await Future.wait([
-                  ref
-                      .read(fishTtsSettingsControllerProvider(_space).notifier)
-                      .load(),
-                  ref
-                      .read(fishVoiceLibraryControllerProvider(_space).notifier)
-                      .load(),
-                ]);
-              },
-              icon: const Icon(Icons.refresh),
-              label: const Text('重试'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (!_fishState.keyConfigured) {
-      return AppCard(
-        key: const Key('new-conversation-fish-not-configured'),
-        borderColor: tokens.amber,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Fish 尚未配置完整',
-              style: AppType.body.copyWith(
-                color: tokens.ink,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              _fishConfigurationMessage,
-              style: AppType.body.copyWith(color: tokens.inkSoft),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            OutlinedButton.icon(
-              key: const Key('new-conversation-fish-settings'),
-              onPressed: _openFishSettings,
-              icon: const Icon(Icons.tune_outlined),
-              label: const Text('去配置 Fish'),
-            ),
-          ],
-        ),
-      );
-    }
-
+  Widget _buildFishVoiceContent(AppTokens tokens) {
     final voices = _fishVoiceState.voices;
     final previewState = _fishPreviewState;
-    if (voices.isEmpty) {
-      return AppCard(
-        key: const Key('new-conversation-fish-not-configured'),
-        borderColor: tokens.amber,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '还没有 Fish 声音',
-              style: AppType.body.copyWith(
-                color: tokens.ink,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '先在 Fish 声音库添加并命名一个声音，再开始对话。',
-              style: AppType.body.copyWith(color: tokens.inkSoft),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            OutlinedButton.icon(
-              key: const Key('new-conversation-fish-manage'),
-              onPressed: _openFishVoiceLibrary,
-              icon: const Icon(Icons.add),
-              label: const Text('添加 Fish 声音'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return AppCard(
-      key: const Key('new-conversation-fish-configured'),
-      borderColor: _selectedFishVoice == null ? tokens.amber : tokens.green,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '选择 Fish 声音',
-            style: AppType.body.copyWith(
-              color: tokens.ink,
-              fontWeight: FontWeight.w600,
-            ),
+    final error = _fishState.errorMessage ?? _fishVoiceState.errorMessage;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_fishState.loading || _fishVoiceState.loading)
+          const LoadingHint(message: '正在读取 Fish 配置…')
+        else if (error != null) ...[
+          VoiceStatusPanel(
+            key: const Key('new-conversation-fish-error'),
+            title: '读取 Fish 配置失败',
+            message: error,
+            tone: VoiceStatusTone.error,
+            actionLabel: '重试',
+            actionKey: const Key('new-conversation-fish-retry'),
+            onAction: () async {
+              await Future.wait([
+                ref
+                    .read(fishTtsSettingsControllerProvider(_space).notifier)
+                    .load(),
+                ref
+                    .read(fishVoiceLibraryControllerProvider(_space).notifier)
+                    .load(),
+              ]);
+            },
           ),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.md),
+        ] else if (!_fishState.keyConfigured) ...[
+          VoiceStatusPanel(
+            key: const Key('new-conversation-fish-not-configured'),
+            title: '缺少 Fish Key',
+            message: _fishConfigurationMessage,
+            tone: VoiceStatusTone.warning,
+            actionLabel: '去配置',
+            actionKey: const Key('new-conversation-fish-settings'),
+            onAction: _openFishSettings,
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ] else ...[
           Text(
             '全局模型：${_fishState.model.label}',
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        if (voices.isEmpty && !_fishState.loading && !_fishVoiceState.loading)
+          const VoiceEmptyState(
+            key: Key('new-conversation-fish-empty'),
+            title: '还没有 Fish 声音',
+            message: '先在 Fish 声音库添加并命名一个声音，再开始对话。',
+          )
+        else
           RadioGroup<FishVoice>(
             groupValue: _selectedFishVoice,
             onChanged: (voice) {
@@ -719,61 +651,47 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             },
             child: Column(
               children: [
-                for (final voice in voices)
-                  RadioListTile<FishVoice>(
+                for (final voice in voices) ...[
+                  VoiceOptionCard<FishVoice>(
                     key: ValueKey('new-conversation-fish-voice-${voice.id}'),
                     value: voice,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(voice.name),
-                    subtitle: Text(
-                      voice.referenceId,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    title: voice.name,
+                    sourceLabel:
+                        'reference_id：${_shortReferenceId(voice.referenceId)}',
+                    icon: Icons.graphic_eq,
+                    selected: _selectedFishVoice == voice,
+                    onTap: () => setState(() {
+                      _selectedFishVoiceId = voice.id;
+                      _providerError = null;
+                    }),
+                    previewState:
+                        previewState.previewingReferenceId == voice.referenceId
+                        ? VoicePreviewVisualState.loading
+                        : previewState.succeededReferenceId == voice.referenceId
+                        ? VoicePreviewVisualState.succeeded
+                        : VoicePreviewVisualState.idle,
+                    previewKey: ValueKey(
+                      'new-conversation-fish-preview-${voice.id}',
                     ),
-                    secondary: IconButton(
-                      key: ValueKey(
-                        'new-conversation-fish-preview-${voice.id}',
-                      ),
-                      onPressed:
-                          !_fishState.keyConfigured || previewState.previewing
-                          ? null
-                          : () => _previewFishVoice(voice),
-                      tooltip: '试听',
-                      icon:
-                          previewState.previewingReferenceId ==
-                              voice.referenceId
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.play_arrow_rounded),
-                    ),
+                    onPreview:
+                        !_fishState.keyConfigured || previewState.previewing
+                        ? null
+                        : () => _previewFishVoice(voice),
                   ),
+                  const SizedBox(height: AppSpacing.sm),
+                ],
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            children: [
-              OutlinedButton.icon(
-                key: const Key('new-conversation-fish-manage'),
-                onPressed: _openFishVoiceLibrary,
-                icon: const Icon(Icons.library_music_outlined, size: 18),
-                label: const Text('管理 Fish 声音'),
-              ),
-              TextButton.icon(
-                key: const Key('new-conversation-fish-settings'),
-                onPressed: _openFishSettings,
-                icon: const Icon(Icons.tune_outlined, size: 18),
-                label: const Text('Fish 设置'),
-              ),
-            ],
-          ),
-        ],
-      ),
+      ],
     );
+  }
+
+  String _shortReferenceId(String value) {
+    if (value.length <= 20) {
+      return value;
+    }
+    return '${value.substring(0, 10)}…${value.substring(value.length - 6)}';
   }
 
   Widget _buildRoleStep(AppTokens tokens) {
@@ -835,73 +753,81 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     return Column(
       children: [
         Expanded(
-          child: fish
-              ? ListView(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  children: [
-                    Text(
+          child: ListView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
                       '选择声音',
                       style: AppType.headline.copyWith(color: tokens.ink),
                     ),
-                    const SizedBox(height: AppSpacing.md),
-                    _buildFishConfiguration(tokens),
-                  ],
-                )
-              : voiceState.loading
-              ? const LoadingView(message: '正在加载声音…')
-              : voiceState.errorMessage != null
-              ? _LoadErrorView(
+                  ),
+                  TextButton.icon(
+                    key: fish
+                        ? const Key('new-conversation-fish-manage')
+                        : const Key('new-conversation-voice-manage'),
+                    onPressed: fish ? _openFishVoiceLibrary : _openVoiceLibrary,
+                    icon: const Icon(Icons.library_music_outlined),
+                    label: const Text('管理声音'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                '试听会消耗服务额度，仅在点击试听时请求。',
+                style: AppType.caption.copyWith(color: tokens.inkSoft),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (fish)
+                _buildFishVoiceContent(tokens)
+              else if (voiceState.loading)
+                const LoadingHint(message: '正在加载声音…')
+              else if (voiceState.errorMessage != null)
+                VoiceStatusPanel(
+                  title: '读取 MiMo 声音失败',
                   message: voiceState.errorMessage!,
-                  onRetry: _retryVoiceLibrary,
+                  tone: VoiceStatusTone.error,
+                  actionLabel: '重试',
+                  actionKey: const Key('new-conversation-voice-retry'),
+                  onAction: _retryVoiceLibrary,
                 )
-              : RadioGroup<VoiceSelection>(
+              else
+                RadioGroup<VoiceSelection>(
                   groupValue: _selectedVoice,
                   onChanged: (selection) {
                     if (selection != null) {
                       setState(() => _selectedVoice = selection);
                     }
                   },
-                  child: ListView(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Column(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '选择声音',
-                              style: AppType.headline.copyWith(
-                                color: tokens.ink,
-                              ),
-                            ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '系统预设',
+                          style: AppType.body.copyWith(
+                            color: tokens.inkSoft,
+                            fontWeight: FontWeight.w600,
                           ),
-                          TextButton.icon(
-                            key: const Key('new-conversation-voice-manage'),
-                            onPressed: _openVoiceLibrary,
-                            icon: const Icon(Icons.library_music_outlined),
-                            label: const Text('管理声音'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        '系统预设',
-                        style: AppType.body.copyWith(
-                          color: tokens.inkSoft,
-                          fontWeight: FontWeight.w600,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       for (final preset in systemVoicePresets) ...[
-                        _VoiceOptionCard(
+                        VoiceOptionCard<VoiceSelection>(
                           key: Key(
                             'new-conversation-voice-preset-'
                             '${preset.providerVoiceId}',
                           ),
-                          title: preset.name,
-                          subtitle: '${preset.gender} · ${preset.language}',
                           value: VoiceSelection.preset(preset.providerVoiceId),
-                          groupValue: _selectedVoice,
-                          onSelect: () => setState(
+                          title: preset.name,
+                          sourceLabel: '${preset.gender} · ${preset.language}',
+                          icon: Icons.record_voice_over_outlined,
+                          selected:
+                              _selectedVoice ==
+                              VoiceSelection.preset(preset.providerVoiceId),
+                          onTap: () => setState(
                             () => _selectedVoice = VoiceSelection.preset(
                               preset.providerVoiceId,
                             ),
@@ -910,33 +836,38 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                         const SizedBox(height: AppSpacing.sm),
                       ],
                       const SizedBox(height: AppSpacing.md),
-                      Text(
-                        '我的声音',
-                        style: AppType.body.copyWith(
-                          color: tokens.inkSoft,
-                          fontWeight: FontWeight.w600,
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          '我的声音',
+                          style: AppType.body.copyWith(
+                            color: tokens.inkSoft,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       if (voiceState.profiles.isEmpty)
-                        AppCard(
-                          muted: true,
-                          child: Text(
-                            '还没有自定义声音。',
-                            style: AppType.body.copyWith(color: tokens.inkSoft),
-                          ),
+                        const VoiceEmptyState(
+                          title: '还没有自定义声音',
+                          message: '使用页面上方的“管理声音”新建一个自定义声音。',
                         )
                       else
                         for (final profile in voiceState.profiles) ...[
-                          _VoiceOptionCard(
+                          VoiceOptionCard<VoiceSelection>(
                             key: Key(
                               'new-conversation-voice-profile-${profile.id}',
                             ),
-                            title: profile.name,
-                            subtitle: _voiceSourceLabel(profile),
                             value: VoiceSelection.custom(profile.id),
-                            groupValue: _selectedVoice,
-                            onSelect: () => setState(
+                            title: profile.name,
+                            sourceLabel: _voiceSourceLabel(profile),
+                            icon: profile.sourceKind == VoiceSourceKind.clone
+                                ? Icons.mic_none_outlined
+                                : Icons.record_voice_over_outlined,
+                            selected:
+                                _selectedVoice ==
+                                VoiceSelection.custom(profile.id),
+                            onTap: () => setState(
                               () => _selectedVoice = VoiceSelection.custom(
                                 profile.id,
                               ),
@@ -947,6 +878,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                     ],
                   ),
                 ),
+            ],
+          ),
         ),
         _StepActions(
           onBack: () => setState(() {
@@ -991,7 +924,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                 if (_selectedProvider == TtsProviderKind.fish &&
                     !_fishConfigured) ...[
                   const SizedBox(height: AppSpacing.md),
-                  _buildFishConfiguration(tokens),
+                  _buildFishVoiceContent(tokens),
                 ],
                 if (_providerError case final error?) ...[
                   const SizedBox(height: AppSpacing.sm),
@@ -1162,49 +1095,6 @@ class _RoleOptionCard extends StatelessWidget {
       return '角';
     }
     return String.fromCharCode(trimmed.runes.first);
-  }
-}
-
-class _VoiceOptionCard extends StatelessWidget {
-  const _VoiceOptionCard({
-    super.key,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.groupValue,
-    required this.onSelect,
-  });
-
-  final String title;
-  final String subtitle;
-  final VoiceSelection value;
-  final VoiceSelection? groupValue;
-  final VoidCallback onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    final selected = value == groupValue;
-    return AppCard(
-      backgroundColor: selected ? tokens.primary.withValues(alpha: 0.08) : null,
-      borderColor: selected ? tokens.primary : null,
-      padding: EdgeInsets.zero,
-      child: ListTile(
-        onTap: onSelect,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
-        leading: Icon(
-          value.kind == VoiceSelectionKind.preset
-              ? Icons.record_voice_over_outlined
-              : Icons.mic_none_outlined,
-          color: selected ? tokens.primary : tokens.inkSoft,
-        ),
-        title: Text(title),
-        subtitle: Text(subtitle),
-        trailing: Radio<VoiceSelection>(value: value),
-      ),
-    );
   }
 }
 

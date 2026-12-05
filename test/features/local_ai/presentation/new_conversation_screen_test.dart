@@ -34,6 +34,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/new_conversation_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/voice_cards.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/structured_chat_form.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/fish_voice_preview_controller.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
@@ -802,6 +803,26 @@ void main() {
     expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
   });
 
+  testWidgets('MiMo and Fish use the same option-card shell', (tester) async {
+    await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.mimo);
+    expect(find.byType(VoiceOptionCard<VoiceSelection>), findsWidgets);
+
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+
+    expect(find.byType(VoiceOptionCard<FishVoice>), findsWidgets);
+    expect(
+      find.byKey(const Key('new-conversation-fish-configured')),
+      findsNothing,
+    );
+  });
+
   testWidgets('configured Fish with an empty library blocks next', (
     tester,
   ) async {
@@ -817,7 +838,7 @@ void main() {
     await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
 
     expect(
-      find.byKey(const Key('new-conversation-fish-not-configured')),
+      find.byKey(const Key('new-conversation-fish-empty')),
       findsOneWidget,
     );
     expect(
