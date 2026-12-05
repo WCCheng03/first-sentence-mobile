@@ -173,6 +173,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             templateId: _queryValue(state, 'templateId'),
             styleId: _queryValue(state, 'styleId'),
             name: _queryValue(state, 'name'),
+            tagline: _queryValue(state, 'tagline'),
             brief: _queryValue(state, 'brief'),
             customIdentity: _queryValue(state, 'customIdentity'),
             customStyle: _queryValue(state, 'customStyle'),

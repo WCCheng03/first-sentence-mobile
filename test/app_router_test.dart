@@ -660,6 +660,8 @@ void main() {
           'templateId': 'peer_roommate',
           'styleId': 'humorous_banter',
           'name': 'Mia',
+          'tagline': '伦敦设计学生',
+          'brief': '在伦敦读设计',
           'customIdentity': '书店老板',
           'customStyle': '偶尔冷幽默',
         },
@@ -673,6 +675,8 @@ void main() {
       expect(screen.templateId, 'peer_roommate');
       expect(screen.styleId, 'humorous_banter');
       expect(screen.name, 'Mia');
+      expect(screen.tagline, '伦敦设计学生');
+      expect(screen.brief, '在伦敦读设计');
       expect(screen.customIdentity, '书店老板');
       expect(screen.customStyle, '偶尔冷幽默');
     },

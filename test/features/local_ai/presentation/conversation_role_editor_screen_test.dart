@@ -53,6 +53,7 @@ void main() {
     String? templateId,
     String? styleId,
     String? name,
+    String? tagline,
     String? brief,
     String? customIdentity,
     String? customStyle,
@@ -71,6 +72,7 @@ void main() {
           templateId: templateId,
           styleId: styleId,
           name: name,
+          tagline: tagline,
           brief: brief,
           customIdentity: customIdentity,
           customStyle: customStyle,
@@ -105,8 +107,7 @@ void main() {
   }
 
   Future<void> generateDraft(WidgetTester tester) async {
-    await tester.enterText(find.byKey(const Key('role-brief')), '在伦敦读设计');
-    await tester.tap(find.text('生成初稿'));
+    // The editor composes the draft before its first interactive frame.
     await tester.pumpAndSettle();
   }
 
@@ -115,7 +116,26 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('template quick setup composes a draft and saves the role', (
+  testWidgets('new custom draft opens edit without throwing', (tester) async {
+    await tester.pumpWidget(editorApp(templateId: customIdentityTemplateId));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+    final tagline = tester.widget<TextFormField>(
+      find.byKey(const Key('role-tagline')),
+    );
+    expect(tagline.controller!.text, isEmpty);
+    expect(find.text('快速开始'), findsNothing);
+  });
+
+  testWidgets('missing new template shows recoverable error', (tester) async {
+    await tester.pumpWidget(editorApp());
+    await tester.pumpAndSettle();
+    expect(find.text('模板不可用'), findsOneWidget);
+    expect(find.text('返回角色库'), findsOneWidget);
+  });
+
+  testWidgets('built-in template auto composes the default draft on edit', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -123,22 +143,34 @@ void main() {
     await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
     await tester.pumpAndSettle();
 
-    expect(find.text('编辑'), findsOneWidget);
-    expect(find.text('试演'), findsOneWidget);
-    expect(find.text('你想和谁聊？'), findsOneWidget);
-
-    await generateDraft(tester);
-
-    expect(find.text('风格设定'), findsOneWidget);
-    expect(find.text('身份与提示词'), findsOneWidget);
-    expect(find.text('完整提示词'), findsOneWidget);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+    expect(find.text('快速开始'), findsNothing);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('role-name')))
+          .initialValue,
+      '同龄室友',
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('role-tagline')))
+          .controller!
+          .text,
+      '像熟悉的朋友一样日常聊天',
+    );
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('role-style-preset')),
+          )
+          .initialValue,
+      relaxedCasualStyleId,
+    );
 
     await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
     await tester.enterText(find.byKey(const Key('role-tagline')), '伦敦设计学生');
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('editor-role-title')), findsOneWidget);
     expect(find.text('有未保存修改'), findsOneWidget);
-    expect(find.byKey(const Key('editor-save-bottom')), findsOneWidget);
     await tester.tap(find.byKey(const Key('editor-save-bottom')));
     await tester.pumpAndSettle();
 
@@ -162,47 +194,26 @@ void main() {
     expect(find.textContaining('对话角色仅用于 MiMo'), findsNothing);
   });
 
-  testWidgets('overlong legacy quick-create brief stays in quick setup', (
-    tester,
-  ) async {
+  testWidgets('legacy brief maps to DirectorFields.userBrief', (tester) async {
     useTallSurface(tester);
 
     await tester.pumpWidget(
-      editorApp(templateId: 'peer_roommate', name: 'Mia', brief: '补' * 301),
+      editorApp(templateId: 'peer_roommate', name: 'Mia', brief: '在伦敦读设计'),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('快速开始'), findsOneWidget);
-    expect(find.text('身份补充不能超过 300 个字'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
-          .onPressed,
-      isNull,
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConversationRoleEditorScreen)),
     );
+    final draft = container
+        .read(conversationRoleEditorControllerProvider(SpaceId.guest()))
+        .draft;
+    expect(draft.name, 'Mia');
+    expect(draft.tagline, '像熟悉的朋友一样日常聊天');
+    expect(draft.directorFields.userBrief, '在伦敦读设计');
   });
 
-  testWidgets('legacy custom identity quick setup leaves name empty', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-
-    await tester.pumpWidget(
-      editorApp(
-        templateId: customIdentityTemplateId,
-        styleId: relaxedCasualStyleId,
-        customIdentity: '书店老板',
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final nameField = tester.widget<TextField>(
-      find.byKey(const Key('role-quick-name')),
-    );
-    expect(nameField.controller!.text, isEmpty);
-  });
-
-  testWidgets('legacy custom identity quick setup hides ignored brief field', (
+  testWidgets('legacy custom identity auto composes an editable draft', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -216,76 +227,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('快速开始'), findsOneWidget);
-    expect(find.byKey(const Key('role-brief')), findsNothing);
-    expect(find.text('你想和谁聊？'), findsNothing);
-  });
-
-  testWidgets('legacy quick setup gates overlong name and brief values', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-
-    await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(find.byKey(const Key('role-brief')), '补' * 301);
-    await tester.pumpAndSettle();
-    expect(find.text('身份补充不能超过 300 个字'), findsOneWidget);
+    expect(find.text('快速开始'), findsNothing);
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
-          .onPressed,
-      isNull,
+          .widget<TextFormField>(find.byKey(const Key('role-name')))
+          .initialValue,
+      isEmpty,
     );
-
-    await tester.enterText(find.byKey(const Key('role-brief')), '在伦敦读设计');
-    await tester.enterText(find.byKey(const Key('role-quick-name')), '名' * 41);
-    await tester.pumpAndSettle();
-    expect(find.text('角色名称不能超过 40 个字'), findsOneWidget);
     expect(
       tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
-          .onPressed,
-      isNull,
-    );
-
-    await tester.enterText(find.byKey(const Key('role-quick-name')), '名' * 40);
-    await tester.pumpAndSettle();
-    expect(find.text('角色名称不能超过 40 个字'), findsNothing);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
-          .onPressed,
-      isNotNull,
+          .widget<TextFormField>(find.byKey(const Key('role-identity')))
+          .initialValue,
+      '书店老板',
     );
   });
 
-  testWidgets('unknown legacy style explains and disables generation', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-
-    await tester.pumpWidget(
-      editorApp(
-        templateId: 'peer_roommate',
-        styleId: 'missing_style',
-        name: 'Mia',
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('快速开始'), findsOneWidget);
-    expect(find.text('对话风格模板不存在'), findsOneWidget);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成初稿'))
-          .onPressed,
-      isNull,
-    );
-  });
-
-  testWidgets('preset quick-create composes the selected conversation style', (
+  testWidgets('legacy preset style auto composes the selected style', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -299,9 +256,32 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('试演'), findsOneWidget);
-    await openEditTab(tester);
-    expect(find.byKey(const Key('role-style-preset')), findsOneWidget);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 0);
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('role-style-preset')),
+          )
+          .initialValue,
+      'dramatic_expressive',
+    );
+  });
+
+  testWidgets('tagline parameter seeds the editable draft', (tester) async {
+    useTallSurface(tester);
+
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia', tagline: '伦敦设计学生'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('role-tagline')))
+          .controller!
+          .text,
+      '伦敦设计学生',
+    );
   });
 
   testWidgets('built-in role prompt contains no audio delivery guidance', (
@@ -589,7 +569,7 @@ void main() {
     );
   });
 
-  testWidgets('named template quick-create starts directly on audition', (
+  testWidgets('only explicit audition overrides the new edit default', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -600,9 +580,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final tabBar = tester.widget<TabBar>(find.byType(TabBar));
-    expect(tabBar.controller!.index, 1);
-    expect(find.byKey(const Key('audition-input')), findsOneWidget);
-    expect(find.text('请先生成角色初稿，再开始试演'), findsNothing);
+    expect(tabBar.controller!.index, 0);
+    expect(find.byKey(const Key('role-tagline')), findsOneWidget);
   });
 
   testWidgets('audition accepts a sample line and shows the text reply', (
@@ -652,7 +631,7 @@ void main() {
     expect(find.text('正在播放'), findsNothing);
   });
 
-  testWidgets('structured style edits keep manual prompt until regenerate', (
+  testWidgets('structured style edits auto-sync the untouched prompt', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -680,18 +659,9 @@ void main() {
     final afterEdit = tester.widget<TextField>(
       find.byKey(const Key('director-prompt')),
     );
-    expect(afterEdit.controller!.text, before);
-    expect(find.text('导演字段已修改，可重新生成完整提示词'), findsOneWidget);
-
-    await tester.tap(find.text('根据上方重新生成'));
-    await tester.pumpAndSettle();
-
-    final afterRegenerate = tester.widget<TextField>(
-      find.byKey(const Key('director-prompt')),
-    );
-    expect(afterRegenerate.controller!.text, contains('认识多年的朋友'));
-    expect(afterRegenerate.controller!.text, contains('【回复长度】'));
-    expect(afterRegenerate.controller!.text, contains('像朋友一样直接，偶尔冷幽默。'));
+    expect(afterEdit.controller!.text, isNot(before));
+    expect(afterEdit.controller!.text, contains('认识多年的朋友'));
+    expect(afterEdit.controller!.text, contains('像朋友一样直接，偶尔冷幽默。'));
     expect(find.text('导演字段已修改，可重新生成完整提示词'), findsNothing);
   });
 

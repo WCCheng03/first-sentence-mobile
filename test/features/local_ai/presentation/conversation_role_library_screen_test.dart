@@ -317,63 +317,57 @@ void main() {
     expect(find.text('设为默认'), findsNothing);
   });
 
-  testWidgets('two-step quick-create routes built-in identity and style', (
+  testWidgets('template selection is one tap and carries only template id', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app(router: routerWithScreen()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建对话角色'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('先选身份'), findsOneWidget);
+    expect(find.text('默认风格 · 轻松平常'), findsWidgets);
+    await tester.tap(find.text('同龄室友'));
+    await tester.pumpAndSettle();
+
+    final destination = editorDestinationText(tester);
+    expect(destination, contains('templateId=peer_roommate;'));
+    expect(destination, contains('styleId=;'));
+    expect(destination, contains('name=;'));
+    expect(destination, contains('tab=;'));
+  });
+
+  testWidgets('template cards show each identity default style', (
     tester,
   ) async {
     useTallSurface(tester);
-    final router = routerWithScreen();
 
-    await tester.pumpWidget(app(router: router));
+    await tester.pumpWidget(app(router: routerWithScreen()));
     await tester.pumpAndSettle();
-
     await tester.tap(find.text('新建对话角色'));
     await tester.pumpAndSettle();
-    expect(find.text('先选身份'), findsOneWidget);
-    expect(
-      find.byKey(const Key('role-identity-patient_tutor')),
-      findsOneWidget,
-    );
-    expect(find.text('自定义身份'), findsOneWidget);
 
-    await tester.tap(find.text('同龄室友'));
+    expect(find.text('默认风格 · 压力严厉'), findsOneWidget);
+    expect(find.text('默认风格 · 轻松平常'), findsNWidgets(3));
+    expect(find.text('默认风格 · 戏剧夸张'), findsOneWidget);
+  });
+
+  testWidgets('custom identity is one tap and carries only template id', (
+    tester,
+  ) async {
+    await tester.pumpWidget(app(router: routerWithScreen()));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-template-next')));
+    await tester.tap(find.text('新建对话角色'));
     await tester.pumpAndSettle();
-
-    expect(find.text('TA 怎么和你说话？'), findsOneWidget);
-    expect(find.text('幽默打趣'), findsOneWidget);
-    expect(find.text('戏剧夸张'), findsOneWidget);
-    expect(find.byKey(const Key('role-style-custom_style')), findsOneWidget);
-
-    await tester.tap(find.text('幽默打趣'));
+    await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byKey(const Key('role-template-name')), 'Mia');
-    await tester.enterText(
-      find.byKey(const Key('role-template-brief')),
-      '在伦敦读设计',
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('继续'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text(
-        'tab=audition;templateId=peer_roommate;styleId=humorous_banter;'
-        'name=Mia;brief=在伦敦读设计;customIdentity=;customStyle=;'
-        'styleFields={"identity":"","stylePresetId":"humorous_banter",'
-        '"expressionStyle":"用轻松玩笑和轻微打趣接住用户的话；'
-        '每次回复最多一个笑点。可以调侃观点、情境或表达方式，'
-        '但不嘲笑错误、口音、身份、外貌和隐私。纠错时先用一句玩笑复述，'
-        '再给出自然说法。","relationship":"","personality":"","tone":"",'
-        '"responseLength":"balanced","initiative":"balanced",'
-        '"followUp":"balanced","humor":"light","correction":"gentle",'
-        '"correctionNote":"","boundaries":"","speechHabits":"",'
-        '"performance":"","languagePractice":"","conversationStyle":"",'
-        '"userBrief":""};roleId=',
-      ),
-      findsOneWidget,
-    );
+    final destination = editorDestinationText(tester);
+    expect(destination, contains('templateId=custom_identity;'));
+    expect(destination, contains('styleId=;'));
+    expect(destination, contains('name=;'));
+    expect(destination, contains('customIdentity=;'));
+    expect(destination, contains('tab=;'));
   });
 
   testWidgets('selection flow returns a newly created role id', (tester) async {
@@ -439,14 +433,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('同龄室友'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-template-next')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('轻松平常'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('role-template-name')), 'Mia');
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('继续'));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('complete-new-role')));
     await tester.pumpAndSettle();
 
@@ -455,296 +441,10 @@ void main() {
     expect(find.byKey(const Key('open-role-selection')), findsOneWidget);
   });
 
-  testWidgets(
-    'identity selection prefills built-in name and clears custom name',
-    (tester) async {
-      useTallSurface(tester);
-
-      await tester.pumpWidget(app(router: routerWithScreen()));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('新建对话角色'));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('同龄室友'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-template-next')));
-      await tester.pumpAndSettle();
-
-      final builtInName = tester.widget<TextField>(
-        find.byKey(const Key('role-template-name')),
-      );
-      expect(builtInName.controller!.text, '同龄室友');
-
-      await tester.tap(find.byKey(const Key('role-template-back')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('role-template-custom-identity')),
-        '书店老板',
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-template-next')));
-      await tester.pumpAndSettle();
-
-      final customName = tester.widget<TextField>(
-        find.byKey(const Key('role-template-name')),
-      );
-      expect(customName.controller!.text, isEmpty);
-    },
-  );
-
-  testWidgets('custom identity is entered once on the identity step', (
+  testWidgets('single-step template sheet scrolls on a narrow viewport', (
     tester,
   ) async {
-    useTallSurface(tester);
-
-    await tester.pumpWidget(app(router: routerWithScreen()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('新建对话角色'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const Key('role-template-custom-identity')),
-      findsOneWidget,
-    );
-    await tester.enterText(
-      find.byKey(const Key('role-template-custom-identity')),
-      '独立书店老板',
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-template-next')));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const Key('role-template-custom-identity')),
-      findsNothing,
-    );
-  });
-
-  testWidgets('custom identity and style reach the editor route decoded', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-    final router = routerWithScreen();
-    final customIdentity = '身' * 300;
-    final customStyle = '风' * 300;
-
-    await tester.pumpWidget(app(router: router));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('新建对话角色'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('role-template-custom-identity')),
-      customIdentity,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-template-next')));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('role-style-custom_style')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const Key('role-expression-style')),
-      customStyle,
-    );
-    await tester.enterText(find.byKey(const Key('role-template-name')), 'Mia');
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '继续'));
-    await tester.pumpAndSettle();
-
-    final destination = editorDestinationText(tester);
-    expect(destination, contains('tab=audition;'));
-    expect(destination, contains('templateId=custom_identity;'));
-    expect(destination, contains('styleId=custom_style;'));
-    expect(destination, contains('name=Mia;'));
-    expect(destination, contains('customIdentity=$customIdentity;'));
-    expect(destination, contains('customStyle=$customStyle;'));
-    expect(destination, contains('styleFields='));
-    expect(destination, contains('"expressionStyle":"$customStyle"'));
-  });
-
-  testWidgets('custom identity rejects blank and overlong values', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-
-    await tester.pumpWidget(app(router: routerWithScreen()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('新建对话角色'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('role-template-next')))
-          .onPressed,
-      isNull,
-    );
-
-    await tester.enterText(
-      find.byKey(const Key('role-template-custom-identity')),
-      '身' * 301,
-    );
-    await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('role-template-next')))
-          .onPressed,
-      isNull,
-    );
-  });
-
-  testWidgets(
-    'custom style starts from advanced defaults without free-form text',
-    (tester) async {
-      useTallSurface(tester);
-
-      await tester.pumpWidget(app(router: routerWithScreen()));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('新建对话角色'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('role-template-custom-identity')),
-        '独立书店老板',
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-template-next')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-style-custom_style')));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('role-template-name')),
-        'Mia',
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('role-template-custom-style')), findsNothing);
-      expect(find.byKey(const Key('role-expression-style')), findsOneWidget);
-      expect(find.byKey(const Key('role-response-length')), findsOneWidget);
-      expect(find.byKey(const Key('role-boundaries')), findsOneWidget);
-      expect(
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, '继续'))
-            .onPressed,
-        isNotNull,
-      );
-
-      await tester.enterText(
-        find.byKey(const Key('role-relationship')),
-        '认识多年的朋友',
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, '继续'));
-      await tester.pumpAndSettle();
-
-      final destination = editorDestinationText(tester);
-      expect(destination, contains('tab=audition;'));
-      expect(destination, contains('templateId=custom_identity;'));
-      expect(destination, contains('styleId=custom_style;'));
-      expect(destination, contains('styleFields='));
-      expect(destination, contains('认识多年的朋友'));
-    },
-  );
-
-  testWidgets('overlong built-in identity brief disables continue', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-
-    await tester.pumpWidget(app(router: routerWithScreen()));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('新建对话角色'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('同龄室友'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-template-next')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('幽默打趣'));
-    await tester.enterText(find.byKey(const Key('role-template-name')), 'Mia');
-    await tester.enterText(
-      find.byKey(const Key('role-template-brief')),
-      '补' * 301,
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '继续'))
-          .onPressed,
-      isNull,
-    );
-  });
-
-  testWidgets(
-    'switching to custom identity ignores a retained overlong brief',
-    (tester) async {
-      useTallSurface(tester);
-
-      await tester.pumpWidget(app(router: routerWithScreen()));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('新建对话角色'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('同龄室友'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-template-next')));
-      await tester.pumpAndSettle();
-
-      await tester.enterText(
-        find.byKey(const Key('role-template-brief')),
-        '补' * 301,
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-template-back')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const Key('role-identity-custom_identity')));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('role-template-custom-identity')),
-        '书店老板',
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('role-template-next')));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.text('幽默打趣'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const Key('role-template-name')),
-        'Mia',
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('role-template-brief')), findsNothing);
-      final continueButton = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, '继续'),
-      );
-      expect(continueButton.onPressed, isNotNull);
-      await tester.tap(find.widgetWithText(FilledButton, '继续'));
-      await tester.pumpAndSettle();
-
-      final destination = editorDestinationText(tester);
-      expect(destination, contains('templateId=custom_identity;'));
-      expect(destination, contains('styleId=humorous_banter;'));
-      expect(destination, contains('name=Mia;'));
-      expect(destination, contains('brief=;'));
-      expect(destination, contains('customIdentity=书店老板;'));
-    },
-  );
-
-  testWidgets('style cards use a two-column wrap on a narrow sheet', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(390, 1800);
+    tester.view.physicalSize = const Size(390, 700);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
 
@@ -752,24 +452,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('新建对话角色'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('同龄室友'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('role-template-next')));
-    await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(
-      tester.getRect(find.byKey(const Key('role-style-humorous_banter'))).top,
-      tester.getRect(find.byKey(const Key('role-style-pressure_strict'))).top,
-    );
-    expect(
-      tester.getRect(find.byKey(const Key('role-style-custom_style'))).width,
-      greaterThan(
-        tester
-            .getRect(find.byKey(const Key('role-style-humorous_banter')))
-            .width,
-      ),
-    );
+    expect(find.text('先选身份'), findsOneWidget);
+    expect(find.text('自定义身份'), findsOneWidget);
   });
 
   testWidgets('audition opens the editor with the audition tab parameter', (

@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme.dart';
@@ -16,12 +15,13 @@ import 'llm_provider_settings_screen.dart';
 import 'widgets/conversation_role_audition_view.dart';
 import 'widgets/conversation_role_director_section.dart';
 import 'widgets/conversation_role_style_section.dart';
-import 'widgets/conversation_role_template_sheet.dart';
 
-/// Editor for one conversation role. Two tabs: 编辑 (quick setup when creating,
-/// then basic info / text-role style / compiled prompt) and 试演. The route may
-/// pass roleId (edit existing), or templateId+name+brief (quick-create draft);
-/// tab=audition lands on the audition tab.
+/// Editor for one text-only conversation role. The edit tab contains basic
+/// information, text-role style fields, and the compiled prompt; the audition
+/// tab exercises that text role. Existing roles load by roleId. New templates
+/// compose an editable draft immediately, while every legacy creation route
+/// parameter remains accepted. A new role opens on edit unless tab=audition was
+/// explicitly requested.
 class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
   const ConversationRoleEditorScreen({
     super.key,
@@ -30,6 +30,7 @@ class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
     this.templateId,
     this.styleId,
     this.name,
+    this.tagline,
     this.brief,
     this.customIdentity,
     this.customStyle,
@@ -43,6 +44,7 @@ class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
   final String? templateId;
   final String? styleId;
   final String? name;
+  final String? tagline;
   final String? brief;
   final String? customIdentity;
   final String? customStyle;
@@ -60,8 +62,7 @@ class _ConversationRoleEditorScreenState
     with TickerProviderStateMixin {
   late final SpaceId _space;
   late final TabController _tabController;
-  late final TextEditingController _quickName = TextEditingController();
-  late final TextEditingController _quickBrief = TextEditingController();
+  late final TextEditingController _taglineController = TextEditingController();
   late final TextEditingController _promptController = TextEditingController();
   final FocusNode _promptFocus = FocusNode();
   DirectorFields? _initialStyleFields;
@@ -74,30 +75,21 @@ class _ConversationRoleEditorScreenState
   void initState() {
     super.initState();
     _space = widget.space ?? ref.read(spaceIdProvider);
-    final quickCreate = _canStartQuickCreate;
     _initialStyleFields = _decodeStyleFields(widget.styleFieldsJson);
     _tabController = TabController(
       length: 2,
       vsync: this,
-      initialIndex: widget.startInAudition || quickCreate ? 1 : 0,
+      initialIndex: widget.startInAudition ? 1 : 0,
     );
-    final identity = _template;
-    final passedName = widget.name?.trim() ?? '';
-    final passedBrief = widget.brief?.trim() ?? '';
-    _quickName.text = passedName.isNotEmpty
-        ? passedName
-        : identity?.title ?? '';
-    _quickBrief.text = passedBrief;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
       }
       if (widget.roleId != null) {
         _loadRole(widget.roleId!);
-      } else if (quickCreate) {
-        // The template sheet already collected the name and brief. Compose the
-        // deterministic draft immediately so quick-create lands on audition
-        // without an extra LLM call or a manual draft-generation step.
+      } else if (_templateUnavailable) {
+        setState(() => _loadError = '模板不可用');
+      } else {
         _startCreate();
       }
     });
@@ -118,77 +110,31 @@ class _ConversationRoleEditorScreenState
     return null;
   }
 
-  ConversationRoleTemplate? get _template =>
-      conversationRoleTemplateById(widget.templateId ?? '');
+  bool get _isCustomIdentity =>
+      widget.templateId?.trim() == customIdentityTemplateId;
 
-  bool get _isCustomIdentity => widget.templateId == customIdentityTemplateId;
-
-  String? get _identitySourceError {
-    final templateId = widget.templateId;
-    if (templateId == null) {
-      return '请选择角色模板';
+  bool get _templateUnavailable {
+    if (widget.roleId != null) {
+      return false;
     }
-    if (templateId == customIdentityTemplateId) {
-      final customIdentity = widget.customIdentity?.trim() ?? '';
-      if (customIdentity.isEmpty) {
-        return '自定义身份不能为空';
-      }
-      if (customIdentity.runes.length > conversationRoleCreationTextMaxLength) {
-        return '自定义身份不能超过 300 个字符';
-      }
-      return null;
-    }
-    return conversationRoleTemplateById(templateId) == null ? '身份模板不存在' : null;
+    final templateId = widget.templateId?.trim() ?? '';
+    return templateId != customIdentityTemplateId &&
+        conversationRoleTemplateById(templateId) == null;
   }
 
-  String get _effectiveStyleId {
-    final passedStyleId = widget.styleId?.trim() ?? '';
-    return passedStyleId.isEmpty ? relaxedCasualStyleId : passedStyleId;
+  String get _newDraftName {
+    final passedName = widget.name?.trim() ?? '';
+    if (passedName.isNotEmpty) {
+      return passedName;
+    }
+    return conversationRoleTemplateById(widget.templateId?.trim() ?? '')
+            ?.title ??
+        '';
   }
 
-  String? get _styleSourceError {
-    final styleId = _effectiveStyleId;
-    if (styleId == customStyleTemplateId) {
-      final customStyle = widget.customStyle?.trim() ?? '';
-      if (customStyle.runes.length > conversationRoleCreationTextMaxLength) {
-        return '自定义风格不能超过 300 个字符';
-      }
-      return null;
-    }
-    return conversationStyleTemplateById(styleId) == null ? '对话风格模板不存在' : null;
-  }
-
-  String? _quickCreateValidationError({
-    required String name,
-    required String brief,
-  }) {
-    final identityError = _identitySourceError;
-    if (identityError != null) {
-      return identityError;
-    }
-    final styleError = _styleSourceError;
-    if (styleError != null) {
-      return styleError;
-    }
-    final trimmedName = name.trim();
-    if (trimmedName.isEmpty ||
-        trimmedName.runes.length > conversationRoleNameMaxLength) {
-      return '角色名不能为空且不能超过 40 个字符';
-    }
-    if (!_isCustomIdentity &&
-        brief.runes.length > conversationRoleCreationTextMaxLength) {
-      return '身份补充不能超过 300 个字符';
-    }
-    return null;
-  }
-
-  bool get _canStartQuickCreate {
-    return widget.roleId == null &&
-        _quickCreateValidationError(
-              name: widget.name ?? '',
-              brief: widget.brief?.trim() ?? '',
-            ) ==
-            null;
+  String? get _creationStyleId {
+    final styleId = widget.styleId?.trim() ?? '';
+    return styleId.isEmpty ? null : styleId;
   }
 
   ConversationRoleEditorController get _controller =>
@@ -197,6 +143,13 @@ class _ConversationRoleEditorScreenState
   Future<void> _loadRole(String roleId) async {
     try {
       await _controller.loadRole(roleId);
+      if (!mounted) {
+        return;
+      }
+      _taglineController.text = ref
+          .read(conversationRoleEditorControllerProvider(_space))
+          .draft
+          .tagline;
     } on Object {
       if (mounted) {
         setState(() => _loadError = '未找到该对话角色');
@@ -205,27 +158,24 @@ class _ConversationRoleEditorScreenState
   }
 
   Future<void> _startCreate() async {
-    final templateId = widget.templateId;
-    final validationError = _quickCreateValidationError(
-      name: _quickName.text,
-      brief: _quickBrief.text.trim(),
-    );
-    if (templateId == null || validationError != null) {
+    final templateId = widget.templateId?.trim() ?? '';
+    if (_templateUnavailable) {
       if (mounted) {
-        setState(() => _loadError = validationError ?? '请选择角色模板');
+        setState(() => _loadError = '模板不可用');
       }
       return;
     }
     try {
       await _controller.startCreate(
         templateId: templateId,
-        styleId: _effectiveStyleId,
-        name: _quickName.text.trim(),
-        brief: _quickBrief.text.trim(),
+        styleId: _creationStyleId,
+        name: _newDraftName,
+        tagline: widget.tagline,
+        brief: widget.brief?.trim() ?? '',
         customIdentity: _isCustomIdentity
             ? widget.customIdentity?.trim() ?? ''
             : '',
-        customStyle: _effectiveStyleId == customStyleTemplateId
+        customStyle: _creationStyleId == customStyleTemplateId
             ? widget.customStyle?.trim() ?? ''
             : '',
         styleFields: _initialStyleFields,
@@ -233,6 +183,10 @@ class _ConversationRoleEditorScreenState
       if (!mounted) {
         return;
       }
+      _taglineController.text = ref
+          .read(conversationRoleEditorControllerProvider(_space))
+          .draft
+          .tagline;
       setState(() {
         _draftCreated = true;
         _dirty = true;
@@ -314,8 +268,7 @@ class _ConversationRoleEditorScreenState
   @override
   void dispose() {
     _tabController.dispose();
-    _quickName.dispose();
-    _quickBrief.dispose();
+    _taglineController.dispose();
     _promptController.dispose();
     _promptFocus.dispose();
     super.dispose();
@@ -331,7 +284,7 @@ class _ConversationRoleEditorScreenState
         widget.roleId != null && !showDraft && _loadError == null;
 
     // Keep the compiled-prompt field in sync when the controller rebuilds it
-    // (生成初稿 or 根据上方重新生成), without fighting the user's cursor.
+    // (根据上方重新生成), without fighting the user's cursor.
     if (showDraft &&
         !_promptFocus.hasFocus &&
         _promptController.text != draft.directorPrompt) {
@@ -387,15 +340,9 @@ class _ConversationRoleEditorScreenState
           // like an empty draft); save failures render as a banner above the
           // tabs so they stay visible from either tab.
           child: _loadError != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.xl),
-                    child: Text(
-                      _loadError!,
-                      textAlign: TextAlign.center,
-                      style: AppType.body.copyWith(color: tokens.redText),
-                    ),
-                  ),
+              ? _EditorError(
+                  message: _loadError!,
+                  showReturnToLibrary: _templateUnavailable,
                 )
               : Column(
                   children: [
@@ -433,33 +380,8 @@ class _ConversationRoleEditorScreenState
     if (loadingRole) {
       return const LoadingView(message: '正在加载数据…');
     }
-    if (_loadError != null) {
-      return Center(
-        child: Text(
-          _loadError!,
-          style: AppType.body.copyWith(color: tokens.redText),
-        ),
-      );
-    }
     if (!showDraft) {
-      if (widget.templateId == null) {
-        return Center(
-          child: Text(
-            '缺少角色参数',
-            style: AppType.body.copyWith(color: tokens.redText),
-          ),
-        );
-      }
-      return _QuickSetupCard(
-        nameController: _quickName,
-        briefController: _quickBrief,
-        showBrief: !_isCustomIdentity,
-        templateTitle:
-            _template?.title ??
-            (widget.templateId == customIdentityTemplateId ? '自定义身份' : ''),
-        sourceError: _identitySourceError ?? _styleSourceError,
-        onGenerate: _startCreate,
-      );
+      return const LoadingView(message: '正在生成草稿…');
     }
 
     final draft = state.draft;
@@ -484,7 +406,7 @@ class _ConversationRoleEditorScreenState
               ),
               TextFormField(
                 key: const Key('role-tagline'),
-                initialValue: draft.tagline,
+                controller: _taglineController,
                 maxLength: 80,
                 decoration: const InputDecoration(labelText: '一句话简介'),
                 onChanged: (value) {
@@ -609,145 +531,39 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
-class _QuickSetupCard extends StatefulWidget {
-  const _QuickSetupCard({
-    required this.nameController,
-    required this.briefController,
-    required this.showBrief,
-    required this.templateTitle,
-    required this.sourceError,
-    required this.onGenerate,
+class _EditorError extends StatelessWidget {
+  const _EditorError({
+    required this.message,
+    required this.showReturnToLibrary,
   });
 
-  final TextEditingController nameController;
-  final TextEditingController briefController;
-  final bool showBrief;
-  final String templateTitle;
-  final String? sourceError;
-  final VoidCallback onGenerate;
-
-  @override
-  State<_QuickSetupCard> createState() => _QuickSetupCardState();
-}
-
-class _QuickSetupCardState extends State<_QuickSetupCard> {
-  bool get _nameIsValid =>
-      widget.nameController.text.trim().isNotEmpty &&
-      widget.nameController.text.trim().runes.length <=
-          conversationRoleNameMaxLength;
-
-  bool get _briefIsValid =>
-      !widget.showBrief ||
-      widget.briefController.text.trim().runes.length <=
-          conversationRoleCreationTextMaxLength;
-
-  bool get _canGenerate =>
-      _nameIsValid && _briefIsValid && widget.sourceError == null;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.nameController.addListener(_rebuild);
-    widget.briefController.addListener(_rebuild);
-  }
-
-  @override
-  void dispose() {
-    widget.nameController.removeListener(_rebuild);
-    widget.briefController.removeListener(_rebuild);
-    super.dispose();
-  }
-
-  @override
-  void didUpdateWidget(covariant _QuickSetupCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.nameController != widget.nameController) {
-      oldWidget.nameController.removeListener(_rebuild);
-      widget.nameController.addListener(_rebuild);
-    }
-    if (oldWidget.briefController != widget.briefController) {
-      oldWidget.briefController.removeListener(_rebuild);
-      widget.briefController.addListener(_rebuild);
-    }
-  }
-
-  void _rebuild() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
+  final String message;
+  final bool showReturnToLibrary;
 
   @override
   Widget build(BuildContext context) {
-    final nameController = widget.nameController;
-    final briefController = widget.briefController;
-    final templateTitle = widget.templateTitle;
-    final sourceError = widget.sourceError;
-    final onGenerate = widget.onGenerate;
     final tokens = context.tokens;
-    final nameTooLong =
-        nameController.text.trim().runes.length > conversationRoleNameMaxLength;
-    final briefTooLong =
-        briefController.text.trim().runes.length >
-        conversationRoleCreationTextMaxLength;
-    return ListView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      children: [
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('快速开始', style: AppType.headline.copyWith(color: tokens.ink)),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '从「$templateTitle」模板开始，先生成一份可编辑的初稿。',
-                style: AppType.caption.copyWith(color: tokens.inkSoft),
-              ),
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.xl),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: AppType.body.copyWith(color: tokens.redText),
+            ),
+            if (showReturnToLibrary) ...[
               const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const Key('role-quick-name'),
-                controller: nameController,
-                maxLength: conversationRoleNameMaxLength,
-                maxLengthEnforcement: MaxLengthEnforcement.none,
-                decoration: InputDecoration(
-                  labelText: '角色名称',
-                  errorText: nameTooLong ? '角色名称不能超过 40 个字' : null,
-                ),
-              ),
-              if (widget.showBrief) ...[
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  key: const Key('role-brief'),
-                  controller: briefController,
-                  minLines: 2,
-                  maxLines: 4,
-                  maxLength: conversationRoleCreationTextMaxLength,
-                  maxLengthEnforcement: MaxLengthEnforcement.none,
-                  decoration: InputDecoration(
-                    labelText: '你想和谁聊？',
-                    alignLabelWithHint: true,
-                    errorText: briefTooLong ? '身份补充不能超过 300 个字' : null,
-                  ),
-                ),
-              ],
-              if (sourceError != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  sourceError,
-                  key: const Key('role-quick-source-error'),
-                  style: AppType.caption.copyWith(color: tokens.redText),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              FilledButton(
-                key: const Key('role-quick-generate'),
-                onPressed: _canGenerate ? onGenerate : null,
-                child: const Text('生成初稿'),
+              OutlinedButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                child: const Text('返回角色库'),
               ),
             ],
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

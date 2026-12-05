@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -57,14 +55,14 @@ class _ConversationRoleLibraryScreenState
       ref.read(conversationRoleLibraryControllerProvider(_space).notifier);
 
   Future<void> _openTemplateSheet() async {
-    final request =
-        await showModalBottomSheet<ConversationRoleQuickCreateRequest>(
+    final selection =
+        await showModalBottomSheet<ConversationRoleTemplateSelection>(
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
           builder: (_) => const ConversationRoleTemplateSheet(),
         );
-    if (request == null || !mounted) {
+    if (selection == null || !mounted) {
       return;
     }
     // The sheet only gathers the input; the screen owns the editor push so the
@@ -73,14 +71,7 @@ class _ConversationRoleLibraryScreenState
       Uri(
         path: conversationRoleEditorRoute,
         queryParameters: {
-          'templateId': request.templateId,
-          'styleId': request.styleId,
-          'name': request.name,
-          'brief': request.brief,
-          'customIdentity': request.customIdentity,
-          'customStyle': request.customStyle,
-          'styleFields': jsonEncode(request.styleFields.toJson()),
-          'tab': 'audition',
+          'templateId': selection.templateId,
           if (widget.returnSelection) 'returnRoleId': 'true',
         },
       ).toString(),
