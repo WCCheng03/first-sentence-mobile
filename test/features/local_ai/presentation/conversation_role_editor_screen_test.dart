@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -1147,6 +1148,133 @@ void main() {
     expect(returnedId, saved.single.id);
   });
 
+  testWidgets('new role save locks content until persistence completes', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final gatedRoles = _GatedSaveRolesRepository(db);
+    final controller = ConversationRoleEditorController(
+      space: SpaceId.guest(),
+      repository: gatedRoles,
+      auditionService: ConversationRoleAuditionService(
+        llm: RecordingLlmClient(''),
+      ),
+    );
+
+    await tester.pumpWidget(
+      launcherApp(
+        ConversationRoleEditorScreen(
+          space: SpaceId.guest(),
+          templateId: 'peer_roommate',
+        ),
+        extraOverrides: [
+          conversationRoleEditorControllerProvider(SpaceId.guest())
+              .overrideWith((ref) => controller),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pump();
+
+    expect(gatedRoles.createStarted.isCompleted, isTrue);
+    await tester.tap(find.byKey(const Key('role-name')), warnIfMissed: false);
+    await tester.pump();
+    tester.testTextInput.enterText('Mia Later');
+    await tester.pump();
+    expect(controller.state.draft.name, 'Mia');
+    expect(tester.testTextInput.hasAnyClients, isFalse);
+    expect(
+      tester
+          .widget<AbsorbPointer>(find.byKey(const Key('editor-saving-barrier')))
+          .absorbing,
+      isTrue,
+    );
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('离开编辑？'), findsNothing);
+
+    gatedRoles.releaseCreate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开'), findsOneWidget);
+    final saved = await roles.listRoles(SpaceId.guest());
+    expect(saved, hasLength(1));
+    expect(saved.single.name, 'Mia');
+  });
+
+  testWidgets(
+    'save completion does not pop a covering dialog or latch exit bypass',
+    (tester) async {
+      useTallSurface(tester);
+      final gatedRoles = _GatedSaveRolesRepository(db);
+      final controller = ConversationRoleEditorController(
+        space: SpaceId.guest(),
+        repository: gatedRoles,
+        auditionService: ConversationRoleAuditionService(
+          llm: RecordingLlmClient(''),
+        ),
+      );
+
+      await tester.pumpWidget(
+        launcherApp(
+          ConversationRoleEditorScreen(
+            space: SpaceId.guest(),
+            templateId: 'peer_roommate',
+          ),
+          extraOverrides: [
+            conversationRoleEditorControllerProvider(SpaceId.guest())
+                .overrideWith((ref) => controller),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('editor-save')));
+      await tester.pump();
+      expect(gatedRoles.createStarted.isCompleted, isTrue);
+
+      final editorContext = tester.element(
+        find.byType(ConversationRoleEditorScreen),
+      );
+      unawaited(
+        Navigator.of(editorContext).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => const AlertDialog(
+              title: Text('上层对话框'),
+              content: Text('保存完成只能作用于编辑器路由'),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('上层对话框'), findsOneWidget);
+
+      gatedRoles.releaseCreate.complete();
+      await tester.pumpAndSettle();
+
+      expect(find.text('上层对话框'), findsOneWidget);
+      Navigator.of(tester.element(find.text('上层对话框'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(ConversationRoleEditorScreen), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('role-tagline')), '新的简介');
+      await tester.pumpAndSettle();
+      expect(find.text('有未保存修改'), findsOneWidget);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('离开编辑？'), findsOneWidget);
+    },
+  );
+
   testWidgets('existing role save stays in editor', (tester) async {
     useTallSurface(tester);
     final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
@@ -1582,6 +1710,26 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('第 8 段角色回复'), findsOneWidget);
   });
+}
+
+final class _GatedSaveRolesRepository
+    extends role_repo.ConversationRoleRepository {
+  _GatedSaveRolesRepository(super.db);
+
+  final Completer<void> createStarted = Completer<void>();
+  final Completer<void> releaseCreate = Completer<void>();
+
+  @override
+  Future<ConversationRole> createRole(
+    SpaceId space,
+    role_repo.ConversationRoleDraft draft,
+  ) async {
+    if (!createStarted.isCompleted) {
+      createStarted.complete();
+    }
+    await releaseCreate.future;
+    return super.createRole(space, draft);
+  }
 }
 
 final class _FailingSaveRolesRepository

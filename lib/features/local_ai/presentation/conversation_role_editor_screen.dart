@@ -122,7 +122,7 @@ class _ConversationRoleEditorScreenState
   DirectorFields? _initialStyleFields;
 
   bool _draftCreated = false;
-  bool _leaveConfirmed = false;
+  bool _allowDiscardPop = false;
   String? _loadError;
 
   @override
@@ -255,12 +255,14 @@ class _ConversationRoleEditorScreenState
   }
 
   Future<void> _save() async {
-    final wasNew =
-        ref
-            .read(conversationRoleEditorControllerProvider(_space))
-            .draft
-            .roleId ==
-        null;
+    final initialState = ref.read(
+      conversationRoleEditorControllerProvider(_space),
+    );
+    if (initialState.saving) {
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    final wasNew = initialState.draft.roleId == null;
     final role = await _controller.save();
     if (!mounted) {
       return;
@@ -278,18 +280,51 @@ class _ConversationRoleEditorScreenState
       return;
     }
 
-    setState(() => _leaveConfirmed = true);
-    // Wait for the rebuilt PopScope before returning. New roles always leave
-    // the editor; selection entry points additionally receive the saved id.
+    // New roles always leave after a successful save. The pop is scoped to the
+    // editor route, so a covering dialog is never mistaken for this screen.
+    _popEditorRouteIfCurrent(result: widget.returnRoleId ? role.id : null);
+  }
+
+  void _popEditorRouteIfCurrent({String? result, bool allowDirty = false}) {
+    final editorRoute = ModalRoute.of(context);
+    if (editorRoute == null) {
+      return;
+    }
+    if (allowDirty) {
+      setState(() => _allowDiscardPop = true);
+    }
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
       }
-      if (widget.returnRoleId) {
-        Navigator.of(context).pop(role.id);
-      } else {
-        Navigator.of(context).pop();
+      final currentRoute = ModalRoute.of(context);
+      if (!identical(currentRoute, editorRoute) || !editorRoute.isCurrent) {
+        if (_allowDiscardPop) {
+          setState(() => _allowDiscardPop = false);
+        }
+        return;
       }
+      if (!allowDirty) {
+        final editorState = ref.read(
+          conversationRoleEditorControllerProvider(_space),
+        );
+        if (editorState.saving || editorState.isDirty) {
+          return;
+        }
+      }
+
+      if (result == null) {
+        Navigator.of(context).pop();
+      } else {
+        Navigator.of(context).pop(result);
+      }
+
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _allowDiscardPop) {
+          setState(() => _allowDiscardPop = false);
+        }
+      });
     });
   }
 
@@ -434,14 +469,7 @@ class _ConversationRoleEditorScreenState
       ),
     );
     if (leave == true && mounted) {
-      setState(() => _leaveConfirmed = true);
-      // Wait for the rebuilt PopScope before leaving so the confirmed discard
-      // is not intercepted a second time.
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          Navigator.of(context).pop();
-        }
-      });
+      _popEditorRouteIfCurrent(allowDirty: true);
     }
   }
 
@@ -466,85 +494,92 @@ class _ConversationRoleEditorScreenState
         widget.roleId != null && !showDraft && _loadError == null;
 
     return PopScope(
-      canPop: _leaveConfirmed || !state.isDirty,
+      canPop: !state.saving && (_allowDiscardPop || !state.isDirty),
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || _leaveConfirmed || !state.isDirty) {
+        if (didPop || state.saving || _allowDiscardPop || !state.isDirty) {
           return;
         }
         _confirmLeave();
       },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                draft.name.trim().isNotEmpty
-                    ? draft.name.trim()
-                    : (widget.roleId == null ? '新建对话角色' : '对话角色'),
-                key: const Key('editor-role-title'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+      child: AbsorbPointer(
+        key: const Key('editor-saving-barrier'),
+        absorbing: state.saving,
+        child: ExcludeFocus(
+          excluding: state.saving,
+          child: Scaffold(
+            appBar: AppBar(
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    draft.name.trim().isNotEmpty
+                        ? draft.name.trim()
+                        : (widget.roleId == null ? '新建对话角色' : '对话角色'),
+                    key: const Key('editor-role-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    _saveStateLabel(state, showDraft),
+                    key: const Key('editor-save-state'),
+                    style: AppType.caption.copyWith(color: tokens.inkSoft),
+                  ),
+                ],
               ),
-              Text(
-                _saveStateLabel(state, showDraft),
-                key: const Key('editor-save-state'),
-                style: AppType.caption.copyWith(color: tokens.inkSoft),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              key: const Key('editor-save'),
-              onPressed: showDraft && !state.saving ? _save : null,
-              child: Text(state.saving ? '保存中…' : '保存'),
-            ),
-          ],
-          bottom: TabBar(
-            controller: _tabController,
-            tabs: const [
-              Tab(text: '编辑'),
-              Tab(text: '试演'),
-            ],
-          ),
-        ),
-        body: SafeArea(
-          // Load failures replace both tabs (a failed role load must not look
-          // like an empty draft); save failures render as a banner above the
-          // tabs so they stay visible from either tab.
-          child: _loadError != null
-              ? _EditorError(
-                  message: _loadError!,
-                  showReturnToLibrary: _templateUnavailable,
-                )
-              : Column(
-                  children: [
-                    if (state.saveError != null &&
-                        state.saveFailure !=
-                            ConversationRoleSaveFailure.validation)
-                      _ErrorBanner(state.saveError!),
-                    Expanded(
-                      child: TabBarView(
-                        controller: _tabController,
-                        children: [
-                          _buildEditTab(state, showDraft, loadingRole),
-                          ConversationRoleAuditionView(
-                            disabledReason: showDraft
-                                ? _auditionDisabledReason(state)
-                                : '正在准备角色草稿…',
-                            running: state.auditionRunning,
-                            text: state.auditionText,
-                            error: state.auditionError,
-                            onRun: _controller.runAudition,
-                            showSettingsAction: state.auditionNeedsSettings,
-                            onOpenSettings: _openSettings,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+              actions: [
+                TextButton(
+                  key: const Key('editor-save'),
+                  onPressed: showDraft && !state.saving ? _save : null,
+                  child: Text(state.saving ? '保存中…' : '保存'),
                 ),
+              ],
+              bottom: TabBar(
+                controller: _tabController,
+                tabs: const [
+                  Tab(text: '编辑'),
+                  Tab(text: '试演'),
+                ],
+              ),
+            ),
+            body: SafeArea(
+              // Load failures replace both tabs (a failed role load must not look
+              // like an empty draft); save failures render as a banner above the
+              // tabs so they stay visible from either tab.
+              child: _loadError != null
+                  ? _EditorError(
+                      message: _loadError!,
+                      showReturnToLibrary: _templateUnavailable,
+                    )
+                  : Column(
+                      children: [
+                        if (state.saveError != null &&
+                            state.saveFailure !=
+                                ConversationRoleSaveFailure.validation)
+                          _ErrorBanner(state.saveError!),
+                        Expanded(
+                          child: TabBarView(
+                            controller: _tabController,
+                            children: [
+                              _buildEditTab(state, showDraft, loadingRole),
+                              ConversationRoleAuditionView(
+                                disabledReason: showDraft
+                                    ? _auditionDisabledReason(state)
+                                    : '正在准备角色草稿…',
+                                running: state.auditionRunning,
+                                text: state.auditionText,
+                                error: state.auditionError,
+                                onRun: _controller.runAudition,
+                                showSettingsAction: state.auditionNeedsSettings,
+                                onOpenSettings: _openSettings,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
         ),
       ),
     );
