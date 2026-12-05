@@ -51,6 +51,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.d
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_ai_home_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_chat_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/fish_voice_display.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
@@ -655,6 +656,97 @@ void main() {
     },
   );
 
+  test(
+    'named Fish voices keep two session histories after rename and delete',
+    () async {
+      final space = SpaceId.guest();
+      final fishVoices = FishVoiceRepository(db);
+      final home = LocalAiHomeController(
+        space: space,
+        sessions: sessions,
+        roles: roles,
+        voices: voices,
+        fishVoices: fishVoices,
+        assets: assets,
+      );
+      addTearDown(home.dispose);
+      await home.load();
+      final role = await roles.ensureDefaultRole(space);
+      final morning = await fishVoices.createVoice(
+        space: space,
+        name: '清晨英语',
+        referenceId: 'fish-ref-morning',
+      );
+      final evening = await fishVoices.createVoice(
+        space: space,
+        name: '晚间英语',
+        referenceId: 'fish-ref-evening',
+      );
+
+      final morningSessionId = await home.createGeneralChat(
+        ttsContext: const TtsExecutionContext.fish(
+          model: FishTtsModel.s3ProFree,
+          referenceId: 'fish-ref-morning',
+        ),
+        roleId: role.id,
+        fishVoiceId: morning.id,
+      );
+      final eveningSessionId = await home.createGeneralChat(
+        ttsContext: const TtsExecutionContext.fish(
+          model: FishTtsModel.s3ProFree,
+          referenceId: 'fish-ref-evening',
+        ),
+        roleId: role.id,
+        fishVoiceId: evening.id,
+      );
+
+      expect(morningSessionId, isNot(eveningSessionId));
+      final originalMorning = await sessions.getSession(
+        space,
+        morningSessionId,
+      );
+      final originalEvening = await sessions.getSession(
+        space,
+        eveningSessionId,
+      );
+      expect(originalMorning!.ttsContext.fishReferenceId, morning.referenceId);
+      expect(originalMorning.voiceSnapshot.profileName, '清晨英语');
+      expect(originalEvening!.ttsContext.fishReferenceId, evening.referenceId);
+      expect(originalEvening.voiceSnapshot.profileName, '晚间英语');
+      final morningLabel = fishProviderDisplayLabel(originalMorning);
+      final eveningLabel = fishProviderDisplayLabel(originalEvening);
+
+      await fishVoices.deleteVoice(space: space, voiceId: morning.id);
+      await fishVoices.renameVoice(
+        space: space,
+        voiceId: evening.id,
+        name: '商务英语',
+      );
+      await home.load();
+
+      final persistedMorning = await sessions.getSession(
+        space,
+        morningSessionId,
+      );
+      final persistedEvening = await sessions.getSession(
+        space,
+        eveningSessionId,
+      );
+      expect(persistedMorning!.ttsContext.fishReferenceId, 'fish-ref-morning');
+      expect(persistedMorning.voiceSnapshot.profileName, '清晨英语');
+      expect(persistedEvening!.ttsContext.fishReferenceId, 'fish-ref-evening');
+      expect(persistedEvening.voiceSnapshot.profileName, '晚间英语');
+      expect(fishProviderDisplayLabel(persistedMorning), morningLabel);
+      expect(fishProviderDisplayLabel(persistedEvening), eveningLabel);
+      expect(morningLabel, 'Fish Audio · 清晨英语');
+      expect(eveningLabel, 'Fish Audio · 晚间英语');
+      expect(
+        home.state.sessions.map((session) => session.id),
+        containsAll([morningSessionId, eveningSessionId]),
+      );
+      expect(await fishVoices.listVoices(space), hasLength(1));
+    },
+  );
   test('guest chats, caches audio and reopens persistent history', () async {
     final home = LocalAiHomeController(
       space: SpaceId.guest(),

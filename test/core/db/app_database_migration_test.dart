@@ -931,70 +931,72 @@ void main() {
     expect(session.ttsContext.fishModel, isNull);
     expect(await db.select(db.ttsSettings).get(), isEmpty);
   });
-  test('v23 to v24 fish voice migration seeds one default voice per space',
-      () async {
-    final directory = await Directory.systemTemp.createTemp('langrage-v24-');
-    addTearDown(() async {
-      if (await directory.exists()) {
-        await directory.delete(recursive: true);
-      }
-    });
-    final file = p.join(directory.path, 'db.sqlite');
+  test(
+    'v23 to v24 fish voice migration seeds one default voice per space',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('langrage-v24-');
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      final file = p.join(directory.path, 'db.sqlite');
 
-    final first = AppDatabase.forTesting(NativeDatabase(File(file)));
-    await first.customSelect('SELECT 1').get();
-    Future<void> seedLegacy(String spaceId, String referenceId) {
-      return first
+      final first = AppDatabase.forTesting(NativeDatabase(File(file)));
+      await first.customSelect('SELECT 1').get();
+      Future<void> seedLegacy(String spaceId, String referenceId) {
+        return first
+            .into(first.ttsSettings)
+            .insert(
+              TtsSettingsCompanion.insert(
+                spaceId: spaceId,
+                fishReferenceId: Value(referenceId),
+                updatedAt: DateTime.utc(2026, 12, 4),
+              ),
+            );
+      }
+
+      await seedLegacy('guest', 'legacy-fish-ref');
+      await seedLegacy('user:7', 'user-legacy-ref');
+      // A space without a legacy Fish reference must stay empty.
+      await first
           .into(first.ttsSettings)
           .insert(
             TtsSettingsCompanion.insert(
-              spaceId: spaceId,
-              fishReferenceId: Value(referenceId),
+              spaceId: 'user:8',
               updatedAt: DateTime.utc(2026, 12, 4),
             ),
           );
-    }
+      await first.customStatement('DROP TABLE fish_voices');
+      await first.customStatement('PRAGMA user_version = 23');
+      await first.close();
 
-    await seedLegacy('guest', 'legacy-fish-ref');
-    await seedLegacy('user:7', 'user-legacy-ref');
-    // A space without a legacy Fish reference must stay empty.
-    await first
-        .into(first.ttsSettings)
-        .insert(
-          TtsSettingsCompanion.insert(
-            spaceId: 'user:8',
-            updatedAt: DateTime.utc(2026, 12, 4),
-          ),
-        );
-    await first.customStatement('DROP TABLE fish_voices');
-    await first.customStatement('PRAGMA user_version = 23');
-    await first.close();
+      final db = AppDatabase.forTesting(NativeDatabase(File(file)));
+      addTearDown(db.close);
+      await db.customSelect('SELECT 1').get();
 
-    final db = AppDatabase.forTesting(NativeDatabase(File(file)));
-    addTearDown(db.close);
-    await db.customSelect('SELECT 1').get();
+      expect(db.schemaVersion, 24);
+      final version = await db.customSelect('PRAGMA user_version').get();
+      expect(version.single.read<int>('user_version'), 24);
 
-    expect(db.schemaVersion, 24);
-    final version = await db.customSelect('PRAGMA user_version').get();
-    expect(version.single.read<int>('user_version'), 24);
+      final voices = await db.select(db.fishVoices).get();
+      expect(voices, hasLength(2));
+      final bySpace = {for (final voice in voices) voice.spaceId: voice};
+      expect(bySpace['guest']!.name, '默认 Fish 声音');
+      expect(bySpace['guest']!.referenceId, 'legacy-fish-ref');
+      expect(bySpace['user:7']!.name, '默认 Fish 声音');
+      expect(bySpace['user:7']!.referenceId, 'user-legacy-ref');
+      expect(bySpace.containsKey('user:8'), isFalse);
 
-    final voices = await db.select(db.fishVoices).get();
-    expect(voices, hasLength(2));
-    final bySpace = {for (final voice in voices) voice.spaceId: voice};
-    expect(bySpace['guest']!.name, '默认 Fish 声音');
-    expect(bySpace['guest']!.referenceId, 'legacy-fish-ref');
-    expect(bySpace['user:7']!.name, '默认 Fish 声音');
-    expect(bySpace['user:7']!.referenceId, 'user-legacy-ref');
-    expect(bySpace.containsKey('user:8'), isFalse);
-
-    final indexes = await db
-        .customSelect(
-          "SELECT name FROM sqlite_master WHERE type = 'index' "
-          "AND name = 'fish_voices_space_updated'",
-        )
-        .get();
-    expect(indexes, isNotEmpty);
-  });
+      final indexes = await db
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'fish_voices_space_updated'",
+          )
+          .get();
+      expect(indexes, isNotEmpty);
+    },
+  );
 
   test('fish voice migration is replay-safe', () async {
     final directory = await Directory.systemTemp.createTemp('langrage-v24-');
@@ -1037,6 +1039,7 @@ void main() {
     expect(voice.referenceId, 'legacy-fish-ref');
   });
 }
+
 const int _day1 = 1782864000;
 const int _day2 = 1782950400;
 const int _day3 = 1783036800;

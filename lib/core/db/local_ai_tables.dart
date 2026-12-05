@@ -86,10 +86,7 @@ class TtsSettings extends Table {
   Set<Column<Object>> get primaryKey => {spaceId};
 }
 
-@TableIndex(
-  name: 'fish_voices_space_updated',
-  columns: {#spaceId, #updatedAt},
-)
+@TableIndex(name: 'fish_voices_space_updated', columns: {#spaceId, #updatedAt})
 @DataClassName('FishVoiceRow')
 class FishVoices extends Table {
   TextColumn get id => text()();

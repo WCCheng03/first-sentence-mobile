@@ -106,19 +106,20 @@ class FishVoiceRepository {
         );
       }
       await _ensureNoDuplicateName(space, trimmedName, excludeId: voiceId);
-      await (_database.update(_database.fishVoices)
-            ..where(
-              (table) =>
-                  table.id.equals(voiceId) &
-                  table.spaceId.equals(space.value),
-            ))
+      await (_database.update(_database.fishVoices)..where(
+            (table) =>
+                table.id.equals(voiceId) & table.spaceId.equals(space.value),
+          ))
           .write(
             app_db.FishVoicesCompanion(
               name: drift.Value(trimmedName),
               updatedAt: drift.Value(now),
             ),
           );
-      return _voiceFromRow(row, space).copyWith(name: trimmedName, updatedAt: now);
+      return _voiceFromRow(
+        row,
+        space,
+      ).copyWith(name: trimmedName, updatedAt: now);
     });
   }
 
@@ -127,12 +128,10 @@ class FishVoiceRepository {
     required String voiceId,
   }) async {
     await _database.transaction(() async {
-      await (_database.delete(_database.fishVoices)
-            ..where(
-              (table) =>
-                  table.id.equals(voiceId) &
-                  table.spaceId.equals(space.value),
-            ))
+      await (_database.delete(_database.fishVoices)..where(
+            (table) =>
+                table.id.equals(voiceId) & table.spaceId.equals(space.value),
+          ))
           .go();
     });
   }
@@ -181,12 +180,10 @@ class FishVoiceRepository {
   }
 
   Future<app_db.FishVoiceRow?> _findVoiceRow(SpaceId space, String voiceId) {
-    return (_database.select(_database.fishVoices)
-          ..where(
-            (table) =>
-                table.id.equals(voiceId) &
-                table.spaceId.equals(space.value),
-          ))
+    return (_database.select(_database.fishVoices)..where(
+          (table) =>
+              table.id.equals(voiceId) & table.spaceId.equals(space.value),
+        ))
         .getSingleOrNull();
   }
 
@@ -196,13 +193,12 @@ class FishVoiceRepository {
     required String? excludeId,
   }) async {
     final normalized = name.toLowerCase();
-    final query =
-        _database.select(_database.fishVoices)
-          ..where(
-            (table) =>
-                table.spaceId.equals(space.value) &
-                table.name.lower().equals(normalized),
-          );
+    final query = _database.select(_database.fishVoices)
+      ..where(
+        (table) =>
+            table.spaceId.equals(space.value) &
+            table.name.lower().equals(normalized),
+      );
     if (excludeId != null) {
       query.where((table) => table.id.isNotIn([excludeId]));
     }
@@ -220,13 +216,12 @@ class FishVoiceRepository {
     String referenceId, {
     required String? excludeId,
   }) async {
-    final query =
-        _database.select(_database.fishVoices)
-          ..where(
-            (table) =>
-                table.spaceId.equals(space.value) &
-                table.referenceId.equals(referenceId),
-          );
+    final query = _database.select(_database.fishVoices)
+      ..where(
+        (table) =>
+            table.spaceId.equals(space.value) &
+            table.referenceId.equals(referenceId),
+      );
     if (excludeId != null) {
       query.where((table) => table.id.isNotIn([excludeId]));
     }
@@ -263,10 +258,7 @@ final RegExp _controlCharacters = RegExp(r'[\u0000-\u001F\u007F-\u009F]');
 String _validatedName(String value) {
   final normalized = value.trim();
   if (normalized.isEmpty) {
-    throw const FishVoiceException(
-      FishVoiceErrorCode.invalidName,
-      '声音名称不能为空。',
-    );
+    throw const FishVoiceException(FishVoiceErrorCode.invalidName, '声音名称不能为空。');
   }
   if (normalized.length > 40) {
     throw const FishVoiceException(

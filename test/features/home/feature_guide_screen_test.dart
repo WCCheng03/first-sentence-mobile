@@ -21,9 +21,11 @@ void main() {
     expect(find.textContaining('统一配置'), findsNothing);
     expect(find.textContaining('数据库快照'), findsWidgets);
     expect(find.textContaining('新建对话时固定选择 MiMo 或 Fish Audio'), findsOneWidget);
+    expect(find.textContaining('Fish 声音可命名并独立保存，支持试听'), findsOneWidget);
+    expect(find.textContaining('新建 Fish 对话时从声音库选择'), findsOneWidget);
     expect(
       find.textContaining('Fish Audio 使用已保存的 reference_id 和模型'),
-      findsOneWidget,
+      findsNothing,
     );
     expect(find.textContaining('服务失败时不会自动改用另一个服务'), findsOneWidget);
     expect(find.textContaining('学习完成后，再提醒当天尚未进行的 AI 对话'), findsOneWidget);

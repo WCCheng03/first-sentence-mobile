@@ -97,8 +97,10 @@ class FeatureGuideScreen extends StatelessWidget {
                 _GuideItem(
                   title: 'Fish Audio',
                   body:
-                      'Fish Audio 使用已保存的 reference_id 和模型；'
-                      '配置会复制到新对话，更换或清除 Key 会影响所有 Fish 对话。',
+                      'Fish 声音可命名并独立保存，支持试听；'
+                      '新建 Fish 对话时从声音库选择，'
+                      '选择后的 reference_id 和名称会固定在对话中。'
+                      '更换或清除 Key 会影响所有 Fish 对话。',
                 ),
                 _GuideItem(
                   title: '失败与 Key',

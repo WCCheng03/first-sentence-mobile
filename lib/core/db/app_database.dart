@@ -744,4 +744,3 @@ Future<void> _addFishVoiceStorage(AppDatabase db, Migrator m) async {
         );
   }
 }
-

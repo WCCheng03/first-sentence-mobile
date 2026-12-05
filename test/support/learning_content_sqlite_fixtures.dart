@@ -8,7 +8,7 @@ import 'package:first_sentence_mobile/features/local_learning/domain/learning_mo
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
-/// Builds a real schema-v17 app snapshot from learning packs.
+/// Builds a real snapshot using the current app schema from learning packs.
 ///
 /// The repository produces the same rows as the app's content importer so the
 /// decoder tests exercise the persisted column contract rather than a
