@@ -232,6 +232,32 @@ void main() {
     });
 
     test(
+      'dispose during invalid reference cleanup does not update state',
+      () async {
+        final fixture = await _Fixture.create();
+        addTearDown(() => fixture.close(disposeController: false));
+        await fixture.configure();
+
+        expect(await fixture.controller.preview('ref-alpha'), isTrue);
+        final path = fixture.audio.paths.single;
+        expect(await File(path).exists(), isTrue);
+
+        final observedErrors = <String?>[];
+        fixture.controller.addListener((state) {
+          observedErrors.add(state.errorMessage);
+        });
+
+        final pending = fixture.controller.preview('   ');
+        fixture.controller.dispose();
+
+        expect(await pending, isFalse);
+        await Future<void>.delayed(Duration.zero);
+        expect(observedErrors, everyElement(isNull));
+        expect(observedErrors, isNot(contains('Fish Audio reference_id 不能为空')));
+      },
+    );
+
+    test(
       'dispose stops gated playback before deleting its temp file',
       () async {
         final audio = RecordingAudioOutput(gateFirst: true);

@@ -85,10 +85,16 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
     final normalizedReferenceId = referenceId.trim();
     if (normalizedReferenceId.isEmpty) {
       _operationInFlight = true;
-      await _deleteCurrentFile();
-      _operationInFlight = false;
-      _setError(_invalidReferenceMessage);
-      return false;
+      try {
+        await _deleteCurrentFile();
+        if (_disposed) {
+          return false;
+        }
+        _setError(_invalidReferenceMessage);
+        return false;
+      } finally {
+        _operationInFlight = false;
+      }
     }
 
     _operationInFlight = true;
