@@ -79,6 +79,7 @@ const String apiKeyTableName = 'langrage_transfer_api_keys';
 const String apiKeyEnvelopeFormat = 'langrage.api-key-envelope.v1';
 const String _apiKeyRowId = 'api_keys';
 const String _conversationRolesTableName = 'conversation_roles';
+const String _fishVoicesTableName = 'fish_voices';
 const String _voiceProfilesTableName = 'voice_profiles';
 const String _voiceAssetsTableName = 'voice_assets';
 const String _conversationRoleSnapshotColumns = '''
@@ -665,7 +666,12 @@ class DatabaseSnapshotService {
             final tables = _tablesFor(section).reversed.toList();
             for (final table in tables) {
               final name = table.actualTableName;
-              if (!await _snapshotHasTable(name)) {
+              // Schema v23 predates fish_voices. For an AI-services
+              // replacement, an absent table means an empty incoming library.
+              final missingV23FishLibrary =
+                  section == SnapshotSection.aiServices &&
+                  name == _fishVoicesTableName;
+              if (!await _snapshotHasTable(name) && !missingV23FishLibrary) {
                 continue;
               }
               if (name == _voiceAssetsTableName) {

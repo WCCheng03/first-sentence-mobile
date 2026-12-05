@@ -249,7 +249,7 @@ void main() {
   );
 
   test(
-    'schema 23 AI-services snapshot migrates and repairs Fish voices',
+    'schema 23 AI-services import clears stale Fish voices before repair',
     () async {
       await db
           .into(db.ttsSettings)
@@ -280,6 +280,18 @@ void main() {
         database: live,
         gateway: gateway,
       );
+      await live
+          .into(live.fishVoices)
+          .insert(
+            FishVoicesCompanion.insert(
+              id: 'stale-fish',
+              spaceId: 'guest',
+              name: '本地旧声音',
+              referenceId: 'stale-ref',
+              createdAt: _now,
+              updatedAt: _now,
+            ),
+          );
       await liveService.importPartialSnapshot(v23, {
         SnapshotSection.aiServices,
       });
