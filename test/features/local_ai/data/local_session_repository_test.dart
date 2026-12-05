@@ -308,10 +308,7 @@ void main() {
         final settingsRepository = FishTtsSettingsRepository(fixture.db);
         await settingsRepository.save(
           space,
-          const FishTtsSettings(
-            referenceId: 'fish-voice',
-            model: FishTtsModel.s2Pro,
-          ),
+          const FishTtsSettings(model: FishTtsModel.s2Pro),
         );
         final settings = (await settingsRepository.read(space))!;
         final role = await fixture.roles.createRole(
@@ -325,7 +322,7 @@ void main() {
           mode: LocalChatMode.general,
           ttsContext: TtsExecutionContext.fish(
             model: settings.model,
-            referenceId: settings.referenceId,
+            referenceId: 'fish-voice',
           ),
           role: resolution,
           voice: VoiceSnapshot.forTest(profileName: 'ignored MiMo voice'),
@@ -341,10 +338,7 @@ void main() {
 
         await settingsRepository.save(
           space,
-          const FishTtsSettings(
-            referenceId: 'changed-voice',
-            model: FishTtsModel.drama3,
-          ),
+          const FishTtsSettings(model: FishTtsModel.drama3),
         );
         final reloaded = await fixture.sessions.getSession(space, session.id);
 

@@ -11,47 +11,44 @@ class FishTtsSettingsRepository {
   final app_db.AppDatabase _database;
   final DateTime Function() _clock;
 
-  /// Reads only the per-space Fish model, independent of the legacy
-  /// reference ID stored in the same row.
+  /// Reads the global Fish model for preview and new-conversation defaults.
   Future<FishTtsModel> readModel(SpaceId space) async {
-    final row = await (_database.select(
-      _database.ttsSettings,
-    )..where((table) => table.spaceId.equals(space.value))).getSingleOrNull();
+    final row = await _selectRow(space);
     return FishTtsModel.tryParse(row?.fishModel) ?? FishTtsModel.s3Pro;
   }
 
+  /// Returns global Fish settings when the space has a settings row.
+  ///
+  /// The legacy reference column is intentionally ignored here; an empty or
+  /// missing reference no longer distinguishes a configured row.
   Future<FishTtsSettings?> read(SpaceId space) async {
-    final row = await (_database.select(
-      _database.ttsSettings,
-    )..where((table) => table.spaceId.equals(space.value))).getSingleOrNull();
+    final row = await _selectRow(space);
     if (row == null) {
       return null;
     }
-
-    final referenceId = row.fishReferenceId?.trim();
-    if (referenceId == null || referenceId.isEmpty) {
-      return null;
-    }
     return FishTtsSettings(
-      referenceId: referenceId,
       model: FishTtsModel.tryParse(row.fishModel) ?? FishTtsModel.s3Pro,
     );
   }
 
+  /// Reads the raw legacy reference for snapshot repair only.
+  ///
+  /// Runtime Fish voice selection comes from `fish_voices`. This value is
+  /// deliberately not trimmed so later repair can preserve the persisted data.
+  Future<String?> readLegacyReferenceId(SpaceId space) async {
+    return (await _selectRow(space))?.fishReferenceId;
+  }
+
   Future<void> save(SpaceId space, FishTtsSettings settings) async {
-    final referenceId = _validatedReferenceId(settings.referenceId);
-    await _database.transaction(() async {
-      await _database
-          .into(_database.ttsSettings)
-          .insertOnConflictUpdate(
-            app_db.TtsSettingsCompanion.insert(
-              spaceId: space.value,
-              fishReferenceId: Value(referenceId),
-              fishModel: Value(settings.model.wireId),
-              updatedAt: _clock(),
-            ),
-          );
-    });
+    await _database
+        .into(_database.ttsSettings)
+        .insertOnConflictUpdate(
+          app_db.TtsSettingsCompanion.insert(
+            spaceId: space.value,
+            fishModel: Value(settings.model.wireId),
+            updatedAt: _clock(),
+          ),
+        );
   }
 
   Future<int> fishSessionCount(SpaceId space) async {
@@ -66,21 +63,10 @@ class FishTtsSettingsRepository {
       );
     return (await query.getSingle()).read(count) ?? 0;
   }
-}
 
-final RegExp _controlCharacters = RegExp(r'[\u0000-\u001F\u007F-\u009F]');
-
-String _validatedReferenceId(String value) {
-  final normalized = value.trim();
-  if (normalized.isEmpty) {
-    throw ArgumentError.value(value, 'referenceId', 'must not be empty');
+  Future<app_db.TtsSetting?> _selectRow(SpaceId space) {
+    return (_database.select(
+      _database.ttsSettings,
+    )..where((table) => table.spaceId.equals(space.value))).getSingleOrNull();
   }
-  if (_controlCharacters.hasMatch(normalized)) {
-    throw ArgumentError.value(
-      value,
-      'referenceId',
-      'must not contain control characters',
-    );
-  }
-  return normalized;
 }

@@ -213,13 +213,8 @@ Future<_Fixture> _fixture({
 }) async {
   final root = await Directory.systemTemp.createTemp('pronunciation-service-');
   final db = AppDatabase.forTesting(NativeDatabase.memory());
-  await FishTtsSettingsRepository(db).save(
-    SpaceId.guest(),
-    const FishTtsSettings(
-      referenceId: 'fish-reference',
-      model: FishTtsModel.s3Pro,
-    ),
-  );
+  await FishTtsSettingsRepository(db)
+      .save(SpaceId.guest(), const FishTtsSettings(model: FishTtsModel.s3Pro));
   final files = PronunciationAudioFileStore(root);
   final repository = PronunciationAudioRepository(database: db, files: files);
   final tts = _FakeTts(

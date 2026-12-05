@@ -120,8 +120,7 @@ final fishTtsSettingsControllerProvider = StateNotifierProvider.autoDispose
       return FishTtsSettingsController(
         repository: ref.watch(fishTtsSettingsRepositoryProvider),
         keyStore: ref.watch(fishTtsKeyStoreProvider),
-        client: ref.watch(fishTtsClientProvider),
-        audioOutput: ref.watch(audioOutputProvider),
+        voices: ref.watch(fishVoiceRepositoryProvider),
         space: space,
       );
     });

@@ -115,10 +115,7 @@ class _Fixture {
   }
 
   Future<void> configure({FishTtsModel model = FishTtsModel.s3ProFree}) async {
-    await settings.save(
-      SpaceId.guest(),
-      FishTtsSettings(referenceId: 'legacy-reference', model: model),
-    );
+    await settings.save(SpaceId.guest(), FishTtsSettings(model: model));
     await keyStore.write(SpaceId.guest(), 'fish-key');
   }
 }

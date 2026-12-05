@@ -19,6 +19,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/structured_c
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
@@ -169,6 +170,7 @@ final class _Fixture {
     required this.sessions,
     required this.secure,
     required this.fishSettings,
+    required this.fishVoices,
     required this.fishKeys,
     required this.controller,
     required this.designer,
@@ -182,6 +184,7 @@ final class _Fixture {
   final LocalSessionRepository sessions;
   final MemorySecureValueStore secure;
   final FishTtsSettingsRepository fishSettings;
+  final FishVoiceRepository fishVoices;
   final FishTtsKeyStore fishKeys;
   final LocalAiHomeController controller;
   final _StubDesigner designer;
@@ -223,6 +226,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
     sessions: sessions,
     secure: secure,
     fishSettings: FishTtsSettingsRepository(db),
+    fishVoices: FishVoiceRepository(db),
     fishKeys: FishTtsKeyStore(secure),
     controller: controller,
     designer: stub,
@@ -247,10 +251,12 @@ ConversationRoleDraft _roleDraft(String name, String tagline) {
 Future<void> _configureFish(_Fixture fixture) async {
   await fixture.fishSettings.save(
     SpaceId.guest(),
-    const FishTtsSettings(
-      referenceId: 'fish-reference-1',
-      model: FishTtsModel.s3ProFree,
-    ),
+    const FishTtsSettings(model: FishTtsModel.s3ProFree),
+  );
+  await fixture.fishVoices.createVoice(
+    space: SpaceId.guest(),
+    name: 'Fish 测试声音',
+    referenceId: 'fish-reference-1',
   );
   await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
 }
@@ -389,6 +395,18 @@ Future<void> _openModeStep(
 }) async {
   await _selectRoleAndContinue(tester, roleName: roleName);
   await _selectProviderAndContinue(tester, provider: provider);
+  if (provider == TtsProviderKind.fish) {
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'new-conversation-fish-voice-',
+            ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
   await _continueFromVoice(tester);
 }
 
@@ -698,8 +716,25 @@ void main() {
     expect(find.text('选择语音服务'), findsOneWidget);
     await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
 
-    expect(find.text('参考音频已配置'), findsOneWidget);
-    expect(find.textContaining('fish-reference-1'), findsOneWidget);
+    expect(find.text('Fish 测试声音'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(
+      find.byKey(
+        const ValueKey<String>('new-conversation-fish-voice-fish-reference-1'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNotNull,
+    );
     expect(find.text('选择聊天方式'), findsNothing);
     expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
   });
