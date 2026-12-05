@@ -211,6 +211,48 @@ void main() {
       },
     );
 
+    test('invalid reference id clears the previous temp file', () async {
+      final fixture = await _Fixture.create();
+      addTearDown(fixture.close);
+      await fixture.configure();
+
+      expect(await fixture.controller.preview('ref-alpha'), isTrue);
+      final path = fixture.audio.paths.single;
+      expect(await File(path).exists(), isTrue);
+
+      final result = await fixture.controller.preview('   ');
+
+      expect(result, isFalse);
+      expect(
+        fixture.controller.state.errorMessage,
+        'Fish Audio reference_id 不能为空',
+      );
+      expect(await File(path).exists(), isFalse);
+      expect(fixture.adapter.requests, hasLength(1));
+    });
+
+    test(
+      'dispose stops gated playback before deleting its temp file',
+      () async {
+        final audio = RecordingAudioOutput(gateFirst: true);
+        final fixture = await _Fixture.create(audio: audio);
+        addTearDown(() => fixture.close(disposeController: false));
+        await fixture.configure();
+
+        final pending = fixture.controller.preview('ref-alpha');
+        await audio.firstStarted.future;
+        final path = audio.paths.single;
+        expect(await File(path).exists(), isTrue);
+
+        fixture.controller.dispose();
+        audio.releaseFirst();
+
+        expect(await pending, isFalse);
+        await _waitUntil(() async => audio.stopCount == 1);
+        await _waitUntil(() async => !await File(path).exists());
+        expect(audio.stopCount, 1);
+      },
+    );
     test('dispose removes the latest temp MP3 file', () async {
       final fixture = await _Fixture.create();
       addTearDown(() => fixture.close(disposeController: false));

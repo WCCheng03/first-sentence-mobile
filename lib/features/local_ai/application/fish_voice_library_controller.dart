@@ -113,6 +113,7 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
         name: name,
         referenceId: referenceId,
       );
+      _bus.notify();
       if (_disposed) {
         return null;
       }
@@ -121,7 +122,6 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
         voices: _withUpdatedVoice(created),
         errorMessage: null,
       );
-      _bus.notify();
       return created;
     } on FishVoiceException catch (error) {
       _setOperationError(error.message);
@@ -146,6 +146,7 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
         voiceId: voiceId,
         name: name,
       );
+      _bus.notify();
       if (_disposed) {
         return false;
       }
@@ -154,7 +155,6 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
         voices: _withUpdatedVoice(renamed),
         errorMessage: null,
       );
-      _bus.notify();
       return true;
     } on FishVoiceException catch (error) {
       _setOperationError(error.message);
@@ -175,6 +175,7 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
     state = state.copyWith(loading: false, busy: true, errorMessage: null);
     try {
       await _repository.deleteVoice(space: _space, voiceId: voiceId);
+      _bus.notify();
       if (_disposed) {
         return false;
       }
@@ -185,7 +186,6 @@ class FishVoiceLibraryController extends StateNotifier<FishVoiceLibraryState> {
         ),
         errorMessage: null,
       );
-      _bus.notify();
       return true;
     } on FishVoiceException catch (error) {
       _setOperationError(error.message);

@@ -84,6 +84,9 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
     }
     final normalizedReferenceId = referenceId.trim();
     if (normalizedReferenceId.isEmpty) {
+      _operationInFlight = true;
+      await _deleteCurrentFile();
+      _operationInFlight = false;
       _setError(_invalidReferenceMessage);
       return false;
     }
@@ -213,10 +216,19 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
     final file = _currentFile;
     _currentFile = null;
     if (file != null) {
-      unawaited(_deleteFile(file));
+      unawaited(_stopPlaybackAndDelete(_audioOutput, file));
     }
     super.dispose();
   }
+}
+
+Future<void> _stopPlaybackAndDelete(AudioOutput output, File file) async {
+  try {
+    await output.stop();
+  } catch (_) {
+    // Cleanup still proceeds if the player is already unavailable.
+  }
+  await _deleteFile(file);
 }
 
 Future<void> _deleteFile(File file) async {

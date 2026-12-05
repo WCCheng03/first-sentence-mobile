@@ -61,8 +61,10 @@ class _Fixture {
   final AppDataChangeBus bus;
   final FishVoiceLibraryController controller;
 
-  Future<void> close() async {
-    controller.dispose();
+  Future<void> close({bool disposeController = true}) async {
+    if (disposeController) {
+      controller.dispose();
+    }
     bus.dispose();
     await database.close();
   }
@@ -98,6 +100,69 @@ class _GatedCreateFishVoiceRepository extends FishVoiceRepository {
       name: name,
       referenceId: referenceId,
     );
+  }
+}
+
+class _DisposalRaceFishVoiceRepository extends FishVoiceRepository {
+  _DisposalRaceFishVoiceRepository(super.database);
+
+  bool gateCreate = false;
+  bool gateRename = false;
+  bool gateDelete = false;
+
+  final Completer<void> createStarted = Completer<void>();
+  final Completer<void> releaseCreate = Completer<void>();
+  final Completer<void> renameStarted = Completer<void>();
+  final Completer<void> releaseRename = Completer<void>();
+  final Completer<void> deleteStarted = Completer<void>();
+  final Completer<void> releaseDelete = Completer<void>();
+
+  @override
+  Future<FishVoice> createVoice({
+    required SpaceId space,
+    required String name,
+    required String referenceId,
+  }) async {
+    if (gateCreate) {
+      if (!createStarted.isCompleted) {
+        createStarted.complete();
+      }
+      await releaseCreate.future;
+    }
+    return super.createVoice(
+      space: space,
+      name: name,
+      referenceId: referenceId,
+    );
+  }
+
+  @override
+  Future<FishVoice> renameVoice({
+    required SpaceId space,
+    required String voiceId,
+    required String name,
+  }) async {
+    if (gateRename) {
+      if (!renameStarted.isCompleted) {
+        renameStarted.complete();
+      }
+      await releaseRename.future;
+    }
+    return super.renameVoice(space: space, voiceId: voiceId, name: name);
+  }
+
+  @override
+  Future<void> deleteVoice({
+    required SpaceId space,
+    required String voiceId,
+  }) async {
+    if (gateDelete) {
+      if (!deleteStarted.isCompleted) {
+        deleteStarted.complete();
+      }
+      await releaseDelete.future;
+    }
+    return super.deleteVoice(space: space, voiceId: voiceId);
   }
 }
 
@@ -242,6 +307,91 @@ void main() {
       expect(fixture.controller.state.loading, isFalse);
       expect(fixture.controller.state.voices, isEmpty);
       expect(fixture.controller.state.errorMessage, '读取 Fish 声音库失败，请重试');
+    });
+
+    test('create notifies the data bus when disposed mid-operation', () async {
+      final database = app_db.AppDatabase.forTesting(NativeDatabase.memory());
+      final repository = _DisposalRaceFishVoiceRepository(database);
+      final fixture = await _Fixture.create(
+        database: database,
+        repository: repository,
+      );
+      addTearDown(() => fixture.close(disposeController: false));
+      await fixture.controller.load();
+      repository.gateCreate = true;
+
+      final pending = fixture.controller.create(
+        name: '并发创建',
+        referenceId: 'ref-race-create',
+      );
+      await repository.createStarted.future;
+      fixture.controller.dispose();
+      repository.releaseCreate.complete();
+
+      expect(await pending, isNull);
+      expect(fixture.bus.value, 1);
+      expect(
+        (await repository.listVoices(SpaceId.guest())).single.referenceId,
+        'ref-race-create',
+      );
+    });
+
+    test('rename notifies the data bus when disposed mid-operation', () async {
+      final database = app_db.AppDatabase.forTesting(NativeDatabase.memory());
+      final repository = _DisposalRaceFishVoiceRepository(database);
+      final fixture = await _Fixture.create(
+        database: database,
+        repository: repository,
+      );
+      addTearDown(() => fixture.close(disposeController: false));
+      final voice = await repository.createVoice(
+        space: SpaceId.guest(),
+        name: '旧名称',
+        referenceId: 'ref-race-rename',
+      );
+      await fixture.controller.load();
+      repository.gateRename = true;
+
+      final pending = fixture.controller.rename(
+        voiceId: voice.id,
+        name: '并发改名',
+      );
+      await repository.renameStarted.future;
+      fixture.controller.dispose();
+      repository.releaseRename.complete();
+
+      expect(await pending, isFalse);
+      expect(fixture.bus.value, 1);
+      expect(
+        (await repository.getVoice(SpaceId.guest(), voice.id))!.name,
+        '并发改名',
+      );
+    });
+
+    test('delete notifies the data bus when disposed mid-operation', () async {
+      final database = app_db.AppDatabase.forTesting(NativeDatabase.memory());
+      final repository = _DisposalRaceFishVoiceRepository(database);
+      final fixture = await _Fixture.create(
+        database: database,
+        repository: repository,
+      );
+      addTearDown(() => fixture.close(disposeController: false));
+      final voice = await repository.createVoice(
+        space: SpaceId.guest(),
+        name: '待删除',
+        referenceId: 'ref-race-delete',
+      );
+      await fixture.controller.load();
+      repository.gateDelete = true;
+
+      final pending = fixture.controller.delete(voice.id);
+      await repository.deleteStarted.future;
+      fixture.controller.dispose();
+      repository.releaseDelete.complete();
+
+      expect(await pending, isFalse);
+      expect(fixture.bus.value, 1);
+      expect(await repository.getVoice(SpaceId.guest(), voice.id), isNull);
     });
 
     test('providers expose both controllers for a space', () async {
