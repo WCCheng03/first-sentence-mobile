@@ -42,6 +42,7 @@ import 'local_chat_controller.dart';
 import 'voice_library_controller.dart';
 import 'voice_profile_editor_controller.dart';
 import 'voice_input_controller.dart';
+import 'voice_key_controller.dart';
 import 'local_ai_bootstrap.dart';
 import 'local_ai_snapshot_repairer.dart';
 import '../data/anthropic_messages_adapter.dart';
@@ -69,6 +70,28 @@ final mimoKeyStoreProvider = Provider<MimoKeyStore>(
 final fishTtsKeyStoreProvider = Provider<FishTtsKeyStore>(
   (ref) => FishTtsKeyStore(ref.watch(secureValueStoreProvider)),
 );
+
+final mimoVoiceKeyControllerProvider = StateNotifierProvider.autoDispose
+    .family<VoiceKeyController, VoiceKeyState, SpaceId>((ref, space) {
+      final store = ref.watch(mimoKeyStoreProvider);
+      return VoiceKeyController(
+        hasKey: () => store.hasKey(space),
+        readKey: () => store.read(space),
+        writeKey: (key) => store.write(space, key),
+        clearKey: () => store.clear(space),
+      );
+    });
+
+final fishVoiceKeyControllerProvider = StateNotifierProvider.autoDispose
+    .family<VoiceKeyController, VoiceKeyState, SpaceId>((ref, space) {
+      final store = ref.watch(fishTtsKeyStoreProvider);
+      return VoiceKeyController(
+        hasKey: () => store.hasKey(space),
+        readKey: () => store.read(space),
+        writeKey: (key) => store.write(space, key),
+        clearKey: () => store.clear(space),
+      );
+    });
 
 final mimoDioProvider = Provider<Dio>((ref) {
   return Dio(
