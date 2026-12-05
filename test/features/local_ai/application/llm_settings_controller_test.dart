@@ -46,19 +46,18 @@ void main() {
   late LlmProviderRepository repo;
   late MemorySecureValueStore backend;
   late LlmProviderKeyStore keys;
-  late MimoKeyStore voiceKeys;
   late SettingsProtocolAdapter adapter;
   late LlmSettingsController controller;
 
   LlmSettingsController buildController({
     SecureValueStore? store,
     SpaceId? space,
+    LlmProviderRepository? repository,
   }) {
     final secureStore = store ?? backend;
     return LlmSettingsController(
-      repository: repo,
+      repository: repository ?? repo,
       keyStore: LlmProviderKeyStore(secureStore),
-      voiceKeyStore: MimoKeyStore(secureStore),
       connectionTester: LlmConnectionTester({
         LlmProtocol.openAiChatCompletions: adapter,
       }),
@@ -71,7 +70,6 @@ void main() {
     repo = LlmProviderRepository(db, now: () => DateTime.utc(2026, 10, 24, 12));
     backend = MemorySecureValueStore();
     keys = LlmProviderKeyStore(backend);
-    voiceKeys = MimoKeyStore(backend);
     adapter = SettingsProtocolAdapter();
     controller = buildController();
   });
@@ -81,16 +79,14 @@ void main() {
     await db.close();
   });
 
-  test('loads profiles active id and voice status per space', () async {
+  test('loads profiles and active id per space', () async {
     final profile = await repo.createProfile(
       SpaceId.guest(),
       input(name: 'OpenAI'),
     );
-    await voiceKeys.write(SpaceId.guest(), 'voice-secret');
     await controller.load();
     expect(controller.state.profiles.single.id, profile.id);
     expect(controller.state.activeProfileId, profile.id);
-    expect(controller.state.voiceConfigured, isTrue);
     expect(controller.state.loading, isFalse);
     expect(controller.state.notice, isNull);
   });
@@ -135,17 +131,6 @@ void main() {
     expect(await keys.read(SpaceId.guest(), 'draft-id'), isNull);
     expect(controller.state.connectionResult?.ok, isTrue);
     expect(adapter.lastApiKey, 'secret');
-  });
-
-  test('voice key save does not change active text profile', () async {
-    final profile = await repo.createProfile(
-      SpaceId.guest(),
-      input(name: 'One'),
-    );
-    await controller.saveVoiceKey('voice-only');
-    expect(controller.state.activeProfileId, profile.id);
-    expect(await voiceKeys.read(SpaceId.guest()), 'voice-only');
-    expect(controller.state.voiceConfigured, isTrue);
   });
 
   test('profiles stay isolated per space', () async {
@@ -335,37 +320,29 @@ void main() {
     expect(controller.state.notice, 'API Key 已清除');
   });
   test('load failure reports a fixed notice', () async {
+    final failing = buildController(
+      repository: _FailingLlmProviderRepository(db),
+    );
+    addTearDown(failing.dispose);
+
+    await failing.load();
+
+    expect(failing.state.loading, isFalse);
+    expect(failing.state.notice, '读取失败，请稍后重试');
+  });
+
+  test('voice key failure does not affect text settings load', () async {
+    final profile = await repo.createProfile(
+      SpaceId.guest(),
+      input(name: 'OpenAI'),
+    );
     backend.failReads = true;
 
     await controller.load();
 
-    expect(controller.state.loading, isFalse);
-    expect(controller.state.notice, '读取失败，请稍后重试');
-  });
-
-  test('voice key failures report a fixed notice without the key', () async {
-    backend.failWrites = true;
-
-    await controller.saveVoiceKey('voice-secret');
-
-    expect(controller.state.voiceConfigured, isFalse);
-    expect(controller.state.busy, isFalse);
-    expect(controller.state.notice, isNot(contains('voice-secret')));
-  });
-
-  test('clearVoiceKey clears only the voice key', () async {
-    final profile = await repo.createProfile(
-      SpaceId.guest(),
-      input(name: 'One'),
-    );
-    await voiceKeys.write(SpaceId.guest(), 'voice-secret');
-
-    await controller.clearVoiceKey();
-
-    expect(await voiceKeys.read(SpaceId.guest()), isNull);
-    expect(controller.state.voiceConfigured, isFalse);
+    expect(controller.state.notice, isNull);
+    expect(controller.state.profiles.single.id, profile.id);
     expect(controller.state.activeProfileId, profile.id);
-    expect(controller.state.profiles, hasLength(1));
   });
 
   test('concurrent saves are ignored while one save runs', () async {
@@ -459,6 +436,15 @@ class SettingsProtocolAdapter implements LlmProtocolAdapter {
       throw error;
     }
     return 'OK';
+  }
+}
+
+class _FailingLlmProviderRepository extends LlmProviderRepository {
+  _FailingLlmProviderRepository(super.database);
+
+  @override
+  Future<List<LlmProfile>> listProfiles(SpaceId space) {
+    throw StateError('load failed');
   }
 }
 

@@ -9,6 +9,7 @@ import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/llm_connection_tester.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/llm_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/fish_tts_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
@@ -24,6 +25,24 @@ import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/llm
 import 'package:go_router/go_router.dart';
 
 import '../../../support/local_ai_fakes.dart';
+
+final class _FixedFishTtsSettingsController extends FishTtsSettingsController {
+  _FixedFishTtsSettingsController({
+    required super.repository,
+    required super.voices,
+    required super.space,
+    required bool busy,
+  }) {
+    state = FishTtsSettingsState(
+      loading: false,
+      busy: busy,
+      model: FishTtsModel.s3ProFree,
+    );
+  }
+
+  @override
+  Future<void> load() async {}
+}
 
 late app_db.AppDatabase db;
 late LlmProviderRepository repo;
@@ -47,6 +66,7 @@ Future<void> pumpSettings(
   GoRouter? router,
   bool seedFishSession = false,
   bool failFishKeyDelete = false,
+  bool fishBusy = false,
 }) async {
   // The editor sheet is taller than a phone screen, so the tests run on a tall
   // surface and keep every field hit-testable.
@@ -94,6 +114,15 @@ Future<void> pumpSettings(
       secureValueStoreProvider.overrideWithValue(secure),
       llmConnectionTesterProvider.overrideWithValue(connectionTester),
       llmModelCatalogProvider.overrideWithValue(modelCatalog),
+      if (fishBusy)
+        fishTtsSettingsControllerProvider(SpaceId.guest()).overrideWith(
+          (ref) => _FixedFishTtsSettingsController(
+            repository: fishSettingsRepository,
+            voices: fishVoiceRepository,
+            space: SpaceId.guest(),
+            busy: true,
+          ),
+        ),
     ],
   );
   addTearDown(container.dispose);
@@ -287,6 +316,13 @@ void main() {
     expect(find.byKey(const Key('voice-api-key')), findsNothing);
   });
 
+  testWidgets('Fish save does not disable text controls', (tester) async {
+    await pumpSettings(tester, fishBusy: true);
+
+    final add = find.widgetWithText(TextButton, '添加模型');
+    expect(tester.widget<TextButton>(add).onPressed, isNotNull);
+  });
+
   testWidgets('voice tab shows MiMo key controls', (tester) async {
     await pumpSettings(tester);
     await _openVoiceTab(tester);
@@ -309,7 +345,7 @@ void main() {
     expect(find.byKey(const Key('fish-save-config')), findsOneWidget);
     expect(find.text('Fish 声音库'), findsOneWidget);
     expect(find.text('已保存 0 个声音'), findsOneWidget);
-    expect(find.text('管理 Fish 声音'), findsOneWidget);
+    expect(find.text('管理声音'), findsNWidgets(2));
     expect(find.textContaining('每个对话单独选择'), findsNothing);
     expect(find.textContaining('当前草稿'), findsNothing);
     expect(find.textContaining('已保存的 API Key'), findsNothing);
@@ -325,7 +361,7 @@ void main() {
 
     expect(find.text('Fish 声音库'), findsOneWidget);
     expect(find.text('已保存 2 个声音'), findsOneWidget);
-    expect(find.text('管理 Fish 声音'), findsOneWidget);
+    expect(find.text('管理声音'), findsNWidgets(2));
     expect(find.byKey(const Key('fish-reference-id')), findsNothing);
     expect(find.byKey(const Key('fish-preview')), findsNothing);
   });
@@ -516,7 +552,7 @@ void main() {
           ?.text,
       '••••••••••••',
     );
-    expect(find.textContaining('清除失败'), findsOneWidget);
+    expect(find.text('清除语音 Key 失败，请重试'), findsOneWidget);
   });
 
   testWidgets('conversation roles lead the settings navigation', (
@@ -1130,14 +1166,14 @@ void main() {
     await tester.tap(find.byKey(const Key('voice-save')));
     await tester.pumpAndSettle();
 
-    expect(find.text('请输入 MiMo API Key'), findsOneWidget);
+    expect(find.text('请输入语音 API Key'), findsOneWidget);
     expect(
       tester.widget<LlmStatusBanner>(find.byType(LlmStatusBanner)).isError,
       isTrue,
     );
   });
 
-  testWidgets('a successful save reports a success styled banner', (
+  testWidgets('a successful save masks the key and reports saved state', (
     tester,
   ) async {
     await pumpSettings(tester);
@@ -1147,9 +1183,13 @@ void main() {
     await tester.tap(find.byKey(const Key('voice-save')));
     await tester.pumpAndSettle();
 
+    expect(find.text('已保存（未验证）'), findsOneWidget);
     expect(
-      tester.widget<LlmStatusBanner>(find.byType(LlmStatusBanner)).isError,
-      isFalse,
+      tester
+          .widget<TextField>(find.byKey(const Key('voice-api-key')))
+          .controller
+          ?.text,
+      '••••••••••••',
     );
   });
 

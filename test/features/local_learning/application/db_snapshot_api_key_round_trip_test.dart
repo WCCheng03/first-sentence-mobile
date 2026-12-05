@@ -133,12 +133,20 @@ void main() {
       llmSettingsControllerProvider(SpaceId.guest()).notifier,
     );
     await settingsController.load();
+    final keySubscription = container.listen(
+      mimoVoiceKeyControllerProvider(SpaceId.guest()),
+      (_, __) {},
+      fireImmediately: true,
+    );
+    final keyController = container.read(
+      mimoVoiceKeyControllerProvider(SpaceId.guest()).notifier,
+    );
+    await keyController.load();
     expect(
-      container
-          .read(llmSettingsControllerProvider(SpaceId.guest()))
-          .voiceConfigured,
+      container.read(mimoVoiceKeyControllerProvider(SpaceId.guest())).usable,
       isTrue,
     );
+    keySubscription.close();
     settingsSubscription.close();
   });
 }

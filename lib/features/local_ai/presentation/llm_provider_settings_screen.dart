@@ -9,6 +9,7 @@ import '../../../core/ui/app_card.dart';
 import '../application/fish_tts_settings_controller.dart';
 import '../application/llm_settings_controller.dart';
 import '../application/local_ai_providers.dart';
+import '../application/voice_key_controller.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
@@ -73,7 +74,7 @@ class _LlmProviderSettingsScreenState
   bool _voiceKeyUsingStored = false;
   bool _voiceKeyRevealed = false;
   bool _revealingVoiceKey = false;
-  final TextEditingController _fishKeyController = TextEditingController();
+  final TextEditingController _fishKeyField = TextEditingController();
   FishTtsModel _fishModel = FishTtsModel.s3Pro;
   bool _fishKeyUsingStored = false;
 
@@ -92,12 +93,15 @@ class _LlmProviderSettingsScreenState
       await Future.wait([
         ref.read(llmSettingsControllerProvider(_space).notifier).load(),
         ref.read(fishTtsSettingsControllerProvider(_space).notifier).load(),
+        ref.read(mimoVoiceKeyControllerProvider(_space).notifier).load(),
+        ref.read(fishVoiceKeyControllerProvider(_space).notifier).load(),
       ]);
       if (!mounted) {
         return;
       }
       _syncVoiceKeyState(
-        ref.read(llmSettingsControllerProvider(_space)).voiceConfigured,
+        ref.read(mimoVoiceKeyControllerProvider(_space)).availability ==
+            VoiceKeyAvailability.ready,
       );
       _syncFishState(ref.read(fishTtsSettingsControllerProvider(_space)));
     });
@@ -106,7 +110,7 @@ class _LlmProviderSettingsScreenState
   @override
   void dispose() {
     _voiceKeyController.dispose();
-    _fishKeyController.dispose();
+    _fishKeyField.dispose();
     super.dispose();
   }
 
@@ -115,6 +119,12 @@ class _LlmProviderSettingsScreenState
 
   FishTtsSettingsController get _fishController =>
       ref.read(fishTtsSettingsControllerProvider(_space).notifier);
+
+  VoiceKeyController get _mimoKeyController =>
+      ref.read(mimoVoiceKeyControllerProvider(_space).notifier);
+
+  VoiceKeyController get _fishKeyController =>
+      ref.read(fishVoiceKeyControllerProvider(_space).notifier);
 
   Future<void> _openEditor({LlmProfile? profile}) async {
     setState(() => _editorOpen = true);
@@ -239,7 +249,7 @@ class _LlmProviderSettingsScreenState
     if (_voiceKeyUsingStored) {
       setState(() => _revealingVoiceKey = true);
       try {
-        final storedKey = await ref.read(mimoKeyStoreProvider).read(_space);
+        final storedKey = await _mimoKeyController.readForReveal();
         if (!mounted) {
           return;
         }
@@ -286,14 +296,13 @@ class _LlmProviderSettingsScreenState
   }
 
   Future<void> _saveVoiceKey() async {
-    final state = ref.read(llmSettingsControllerProvider(_space));
-    if (state.loading || state.busy || state.testingConnection) {
+    final state = ref.read(mimoVoiceKeyControllerProvider(_space));
+    if (state.busy) {
       return;
     }
     FocusScope.of(context).unfocus();
-    await _controller.saveVoiceKey(_voiceKeyController.text);
-    if (mounted &&
-        ref.read(llmSettingsControllerProvider(_space)).voiceConfigured) {
+    await _mimoKeyController.save(_voiceKeyController.text);
+    if (mounted && ref.read(mimoVoiceKeyControllerProvider(_space)).usable) {
       setState(() {
         _voiceKeyUsingStored = true;
         _voiceKeyRevealed = false;
@@ -327,7 +336,7 @@ class _LlmProviderSettingsScreenState
     if (confirmed != true || !mounted) {
       return;
     }
-    await _controller.clearVoiceKey();
+    await _mimoKeyController.clear();
     if (mounted) {
       setState(() {
         _voiceKeyUsingStored = false;
@@ -341,22 +350,25 @@ class _LlmProviderSettingsScreenState
     if (!mounted) {
       return;
     }
+    final keyConfigured = ref
+        .read(fishVoiceKeyControllerProvider(_space))
+        .usable;
     setState(() {
       _fishModel = state.model;
-      if (state.keyConfigured && _fishKeyController.text.isEmpty) {
+      if (keyConfigured && _fishKeyField.text.isEmpty) {
         _showFishStoredMask();
-      } else if (!state.keyConfigured && _fishKeyUsingStored) {
+      } else if (!keyConfigured && _fishKeyUsingStored) {
         _fishKeyUsingStored = false;
-        _fishKeyController.clear();
+        _fishKeyField.clear();
       }
     });
   }
 
   void _showFishStoredMask() {
     _fishKeyUsingStored = true;
-    _fishKeyController.text = _voiceKeyMask;
-    _fishKeyController.selection = TextSelection.collapsed(
-      offset: _fishKeyController.text.length,
+    _fishKeyField.text = _voiceKeyMask;
+    _fishKeyField.selection = TextSelection.collapsed(
+      offset: _fishKeyField.text.length,
     );
   }
 
@@ -373,17 +385,17 @@ class _LlmProviderSettingsScreenState
   }
 
   Future<void> _saveFishKey() async {
-    final state = ref.read(fishTtsSettingsControllerProvider(_space));
-    if (state.loading || state.busy) {
+    final state = ref.read(fishVoiceKeyControllerProvider(_space));
+    if (state.busy) {
       return;
     }
     FocusScope.of(context).unfocus();
-    await _fishController.saveKey(_fishKeyController.text);
+    await _fishKeyController.save(_fishKeyField.text);
     if (!mounted) {
       return;
     }
-    final next = ref.read(fishTtsSettingsControllerProvider(_space));
-    if (next.keyConfigured) {
+    final next = ref.read(fishVoiceKeyControllerProvider(_space));
+    if (next.usable) {
       setState(_showFishStoredMask);
     }
   }
@@ -459,17 +471,17 @@ class _LlmProviderSettingsScreenState
     if (confirmed != true || !mounted) {
       return;
     }
-    await _fishController.clearKey();
+    await _fishKeyController.clear();
     if (!mounted) {
       return;
     }
-    final next = ref.read(fishTtsSettingsControllerProvider(_space));
+    final next = ref.read(fishVoiceKeyControllerProvider(_space));
     setState(() {
-      if (next.keyConfigured) {
+      if (next.usable) {
         _showFishStoredMask();
       } else {
         _fishKeyUsingStored = false;
-        _fishKeyController.clear();
+        _fishKeyField.clear();
       }
     });
   }
@@ -480,13 +492,16 @@ class _LlmProviderSettingsScreenState
     final state = ref.watch(provider);
     final fishProvider = fishTtsSettingsControllerProvider(_space);
     final fishState = ref.watch(fishProvider);
-    final busy =
+    final mimoKeyState = ref.watch(mimoVoiceKeyControllerProvider(_space));
+    final fishKeyState = ref.watch(fishVoiceKeyControllerProvider(_space));
+    final textBusy =
         state.loading ||
         state.busy ||
         state.testingConnection ||
-        _revealingVoiceKey ||
-        fishState.loading ||
-        fishState.busy;
+        _revealingVoiceKey;
+    final mimoKeyBusy = mimoKeyState.busy || _revealingVoiceKey;
+    final fishBusy = fishState.loading || fishState.busy;
+    final fishKeyBusy = fishKeyState.busy;
     final status = _editorOpen ? null : llmStatusLine(state);
 
     return DefaultTabController(
@@ -504,37 +519,43 @@ class _LlmProviderSettingsScreenState
           ),
         ),
         body: SafeArea(
-          child: state.loading || fishState.loading
-              ? const LoadingView(message: '正在加载数据…')
-              : Column(
+          child: Column(
+            children: [
+              if (status != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                  ),
+                  child: LlmStatusBanner(
+                    message: status.message,
+                    isError: status.isError,
+                  ),
+                ),
+              Expanded(
+                child: TabBarView(
                   children: [
-                    if (status != null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.lg,
-                          AppSpacing.md,
-                          AppSpacing.lg,
-                          AppSpacing.md,
-                        ),
-                        child: LlmStatusBanner(
-                          message: status.message,
-                          isError: status.isError,
-                        ),
-                      ),
-                    Expanded(
-                      child: TabBarView(
-                        children: [
-                          ConversationRoleLibraryScreen(
-                            space: _space,
-                            embedded: true,
-                          ),
-                          _buildTextTab(context, state, busy),
-                          _buildVoiceTab(context, state, fishState, busy),
-                        ],
-                      ),
+                    ConversationRoleLibraryScreen(
+                      space: _space,
+                      embedded: true,
+                    ),
+                    _buildTextTab(context, state, textBusy),
+                    _buildVoiceTab(
+                      context,
+                      fishState,
+                      mimoKeyState,
+                      fishKeyState,
+                      mimoKeyBusy,
+                      fishBusy,
+                      fishKeyBusy,
                     ),
                   ],
                 ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -545,6 +566,9 @@ class _LlmProviderSettingsScreenState
     LlmSettingsState state,
     bool busy,
   ) {
+    if (state.loading) {
+      return const LoadingView(message: '正在加载文本模型…');
+    }
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -556,6 +580,7 @@ class _LlmProviderSettingsScreenState
         SectionHeader(
           title: '文本模型',
           trailing: TextButton.icon(
+            key: const Key('settings-text-add'),
             onPressed: busy ? null : () => _openEditor(),
             icon: const Icon(Icons.add, size: 18),
             label: const Text('添加模型'),
@@ -586,11 +611,18 @@ class _LlmProviderSettingsScreenState
 
   Widget _buildVoiceTab(
     BuildContext context,
-    LlmSettingsState state,
     FishTtsSettingsState fishState,
-    bool busy,
+    VoiceKeyState mimoKeyState,
+    VoiceKeyState fishKeyState,
+    bool mimoKeyBusy,
+    bool fishBusy,
+    bool fishKeyBusy,
   ) {
     final tokens = context.tokens;
+    final mimoConfigured =
+        mimoKeyState.availability == VoiceKeyAvailability.ready;
+    final fishConfigured =
+        fishKeyState.availability == VoiceKeyAvailability.ready;
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -610,7 +642,7 @@ class _LlmProviderSettingsScreenState
               TextField(
                 key: const Key('voice-api-key'),
                 controller: _voiceKeyController,
-                enabled: !busy,
+                enabled: !mimoKeyBusy,
                 obscureText: _obscureVoiceKey,
                 autocorrect: false,
                 enableSuggestions: false,
@@ -630,7 +662,7 @@ class _LlmProviderSettingsScreenState
                   helperText: _voiceKeyUsingStored ? '已保存，可查看或替换' : '仅保存在本机',
                   suffixIcon: IconButton(
                     tooltip: _obscureVoiceKey ? '显示 Key' : '隐藏 Key',
-                    onPressed: busy ? null : _toggleVoiceKeyVisibility,
+                    onPressed: mimoKeyBusy ? null : _toggleVoiceKeyVisibility,
                     icon: Icon(
                       _obscureVoiceKey
                           ? Icons.visibility_outlined
@@ -645,17 +677,17 @@ class _LlmProviderSettingsScreenState
                   Expanded(
                     child: FilledButton(
                       key: const Key('voice-save'),
-                      onPressed: busy || _voiceKeyUsingStored
+                      onPressed: mimoKeyBusy || _voiceKeyUsingStored
                           ? null
                           : _saveVoiceKey,
                       child: Text(_voiceKeyUsingStored ? '已保存' : '保存'),
                     ),
                   ),
-                  if (state.voiceConfigured) ...[
+                  if (mimoConfigured) ...[
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: OutlinedButton(
-                        onPressed: busy ? null : _clearVoiceKey,
+                        onPressed: mimoKeyBusy ? null : _clearVoiceKey,
                         child: const Text('清除 Key'),
                       ),
                     ),
@@ -664,21 +696,33 @@ class _LlmProviderSettingsScreenState
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                state.voiceConfigured ? '已保存（未验证）' : '未配置',
+                switch (mimoKeyState.availability) {
+                  VoiceKeyAvailability.ready => '已保存（未验证）',
+                  VoiceKeyAvailability.unreadable => '读取失败，请重试',
+                  VoiceKeyAvailability.loading => '正在读取…',
+                  VoiceKeyAvailability.missing => '未配置',
+                },
                 style: AppType.caption.copyWith(
-                  color: state.voiceConfigured
+                  color: mimoConfigured
                       ? tokens.greenText
+                      : mimoKeyState.availability ==
+                            VoiceKeyAvailability.unreadable
+                      ? tokens.redText
                       : tokens.inkSoft,
                 ),
               ),
+              if (mimoKeyState.errorMessage case final error?) ...[
+                const SizedBox(height: AppSpacing.sm),
+                LlmStatusBanner(message: error, isError: true),
+              ],
               const SizedBox(height: AppSpacing.md),
               Divider(height: 1, color: tokens.line),
               const SizedBox(height: AppSpacing.sm),
               Align(
                 alignment: Alignment.centerLeft,
-                child: TextButton.icon(
+                child: OutlinedButton.icon(
                   key: const Key('voice-library-management'),
-                  onPressed: busy
+                  onPressed: mimoKeyBusy
                       ? null
                       : () => context.push('/local-ai/voices'),
                   icon: const Icon(Icons.library_music_outlined, size: 18),
@@ -697,17 +741,17 @@ class _LlmProviderSettingsScreenState
             children: [
               TextField(
                 key: const Key('fish-api-key'),
-                controller: _fishKeyController,
-                enabled: !busy,
+                controller: _fishKeyField,
+                enabled: !fishKeyBusy,
                 obscureText: true,
                 autocorrect: false,
                 enableSuggestions: false,
                 keyboardType: TextInputType.visiblePassword,
                 onTap: _fishKeyUsingStored
                     ? () {
-                        _fishKeyController.selection = TextSelection(
+                        _fishKeyField.selection = TextSelection(
                           baseOffset: 0,
-                          extentOffset: _fishKeyController.text.length,
+                          extentOffset: _fishKeyField.text.length,
                         );
                       }
                     : null,
@@ -726,18 +770,18 @@ class _LlmProviderSettingsScreenState
                   Expanded(
                     child: FilledButton(
                       key: const Key('fish-save-key'),
-                      onPressed: busy || _fishKeyUsingStored
+                      onPressed: fishKeyBusy || _fishKeyUsingStored
                           ? null
                           : _saveFishKey,
                       child: Text(_fishKeyUsingStored ? 'Key 已保存' : '保存 Key'),
                     ),
                   ),
-                  if (fishState.keyConfigured) ...[
+                  if (fishConfigured) ...[
                     const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: OutlinedButton(
                         key: const Key('fish-clear-key'),
-                        onPressed: busy ? null : _clearFishKey,
+                        onPressed: fishKeyBusy ? null : _clearFishKey,
                         child: const Text('清除 Key'),
                       ),
                     ),
@@ -746,13 +790,25 @@ class _LlmProviderSettingsScreenState
               ),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                fishState.keyConfigured ? 'API Key 已保存' : 'API Key 未配置',
+                switch (fishKeyState.availability) {
+                  VoiceKeyAvailability.ready => '已保存（未验证）',
+                  VoiceKeyAvailability.unreadable => '读取失败，请重试',
+                  VoiceKeyAvailability.loading => '正在读取…',
+                  VoiceKeyAvailability.missing => '未配置',
+                },
                 style: AppType.caption.copyWith(
-                  color: fishState.keyConfigured
+                  color: fishConfigured
                       ? tokens.greenText
+                      : fishKeyState.availability ==
+                            VoiceKeyAvailability.unreadable
+                      ? tokens.redText
                       : tokens.inkSoft,
                 ),
               ),
+              if (fishKeyState.errorMessage case final error?) ...[
+                const SizedBox(height: AppSpacing.sm),
+                LlmStatusBanner(message: error, isError: true),
+              ],
               const SizedBox(height: AppSpacing.lg),
               Divider(height: 1, color: tokens.line),
               const SizedBox(height: AppSpacing.lg),
@@ -768,7 +824,7 @@ class _LlmProviderSettingsScreenState
                       child: Text(_fishModelLabel(model)),
                     ),
                 ],
-                onChanged: busy
+                onChanged: fishBusy
                     ? null
                     : (model) {
                         if (model == null) {
@@ -780,7 +836,7 @@ class _LlmProviderSettingsScreenState
               const SizedBox(height: AppSpacing.md),
               FilledButton(
                 key: const Key('fish-save-config'),
-                onPressed: busy ? null : _saveFishConfig,
+                onPressed: fishBusy ? null : _saveFishConfig,
                 child: const Text('保存配置'),
               ),
               if (fishState.errorMessage case final error?) ...[
@@ -805,9 +861,9 @@ class _LlmProviderSettingsScreenState
               const SizedBox(height: AppSpacing.sm),
               OutlinedButton.icon(
                 key: const Key('fish-voice-management'),
-                onPressed: busy ? null : _openFishVoiceLibrary,
+                onPressed: fishBusy ? null : _openFishVoiceLibrary,
                 icon: const Icon(Icons.library_music_outlined, size: 18),
-                label: const Text('管理 Fish 声音'),
+                label: const Text('管理声音'),
               ),
             ],
           ),

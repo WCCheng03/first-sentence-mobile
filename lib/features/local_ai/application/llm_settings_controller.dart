@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/llm_provider_key_store.dart';
 import '../data/llm_provider_repository.dart';
-import '../data/mimo_key_store.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/space_id.dart';
 import 'llm_connection_tester.dart';
@@ -18,9 +17,6 @@ const String _keyWriteFailedNotice = 'API Key 保存失败，配置已保存但�
 const String _keyDeleteFailedNotice = 'API Key 删除失败，配置已保留';
 const String _keyClearFailedNotice = 'API Key 清除失败，请稍后重试';
 const String _keyReadFailedNotice = 'API Key 读取失败，无法测试连接';
-const String _voiceKeyWriteFailedNotice = '语音 API Key 保存失败，请稍后重试';
-const String _voiceKeyClearFailedNotice = '语音 API Key 清除失败，请稍后重试';
-const String _emptyVoiceKeyNotice = '请输入 MiMo API Key';
 const String _profileMissingNotice = '配置不存在，无法操作';
 
 /// Snapshot of everything the settings page renders for one space.
@@ -33,7 +29,6 @@ class LlmSettingsState {
     this.activeProfileId,
     this.notice,
     this.connectionResult,
-    this.voiceConfigured = false,
   });
 
   final bool loading;
@@ -53,9 +48,6 @@ class LlmSettingsState {
   /// Outcome of the last connection test. Never carries a key or a body.
   final LlmConnectionTestResult? connectionResult;
 
-  /// True when the MiMo voice key is stored; unrelated to the text profiles.
-  final bool voiceConfigured;
-
   LlmSettingsState copyWith({
     bool? loading,
     bool? busy,
@@ -64,7 +56,6 @@ class LlmSettingsState {
     Object? activeProfileId = _unset,
     Object? notice = _unset,
     Object? connectionResult = _unset,
-    bool? voiceConfigured,
   }) {
     return LlmSettingsState(
       loading: loading ?? this.loading,
@@ -78,21 +69,15 @@ class LlmSettingsState {
       connectionResult: identical(connectionResult, _unset)
           ? this.connectionResult
           : connectionResult as LlmConnectionTestResult?,
-      voiceConfigured: voiceConfigured ?? this.voiceConfigured,
     );
   }
 }
 
 class _Snapshot {
-  const _Snapshot({
-    required this.profiles,
-    required this.activeProfileId,
-    required this.voiceConfigured,
-  });
+  const _Snapshot({required this.profiles, required this.activeProfileId});
 
   final List<LlmProfile> profiles;
   final String? activeProfileId;
-  final bool voiceConfigured;
 }
 
 /// Drives the settings page: text provider profiles, their per-profile secure
@@ -104,7 +89,6 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
   LlmSettingsController({
     required this._repository,
     required this._keyStore,
-    required this._voiceKeyStore,
     required this._connectionTester,
     required this._space,
     this.onDataChanged,
@@ -112,7 +96,6 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
 
   final LlmProviderRepository _repository;
   final LlmProviderKeyStore _keyStore;
-  final MimoKeyStore _voiceKeyStore;
   final LlmConnectionTester _connectionTester;
   final SpaceId _space;
   final void Function()? onDataChanged;
@@ -140,7 +123,7 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     _operationInFlight = true;
     state = state.copyWith(loading: true, notice: null);
     try {
-      final snapshot = await _readSnapshot(requireVoiceStatus: true);
+      final snapshot = await _readSnapshot();
       if (!mounted) {
         return;
       }
@@ -359,60 +342,6 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     }
   }
 
-  /// Stores the MiMo voice key. It never touches the text profiles or the
-  /// active text profile.
-  Future<void> saveVoiceKey(String key) async {
-    if (_operationInFlight) {
-      return;
-    }
-
-    _operationInFlight = true;
-    state = state.copyWith(loading: false, busy: true, notice: null);
-    try {
-      await _voiceKeyStore.write(_space, key);
-      _markDataChanged();
-      final snapshot = await _readSnapshot();
-      if (!mounted) {
-        return;
-      }
-      state = _stateFrom(snapshot, loading: false, notice: '语音 API Key 已保存');
-    } on ArgumentError {
-      await _fail(_emptyVoiceKeyNotice);
-    } on MimoKeyStorageException {
-      await _fail(_voiceKeyWriteFailedNotice);
-    } catch (_) {
-      await _fail(_voiceKeyWriteFailedNotice);
-    } finally {
-      _flushDataChange();
-      _operationInFlight = false;
-    }
-  }
-
-  Future<void> clearVoiceKey() async {
-    if (_operationInFlight) {
-      return;
-    }
-
-    _operationInFlight = true;
-    state = state.copyWith(loading: false, busy: true, notice: null);
-    try {
-      await _voiceKeyStore.clear(_space);
-      _markDataChanged();
-      final snapshot = await _readSnapshot();
-      if (!mounted) {
-        return;
-      }
-      state = _stateFrom(snapshot, loading: false, notice: '语音 API Key 已清除');
-    } on MimoKeyStorageException {
-      await _fail(_voiceKeyClearFailedNotice);
-    } catch (_) {
-      await _fail(_voiceKeyClearFailedNotice);
-    } finally {
-      _flushDataChange();
-      _operationInFlight = false;
-    }
-  }
-
   /// Returns false when the secure key could not be deleted; the caller then
   /// keeps the profile row.
   Future<bool> _deleteSecureKey(String id) async {
@@ -427,35 +356,10 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     }
   }
 
-  /// [requireVoiceStatus] makes an unreadable voice key fail the whole read,
-  /// which is what a fresh load wants: the page must not guess the voice
-  /// status. Mutations instead keep the previous value, because their own
-  /// result must survive a transient voice-key failure.
-  Future<_Snapshot> _readSnapshot({bool requireVoiceStatus = false}) async {
+  Future<_Snapshot> _readSnapshot() async {
     final profiles = await _repository.listProfiles(_space);
     final active = await _repository.activeProfile(_space);
-    final bool voiceConfigured;
-    if (requireVoiceStatus) {
-      final apiKey = await _voiceKeyStore.read(_space);
-      voiceConfigured = apiKey != null && apiKey.trim().isNotEmpty;
-    } else {
-      voiceConfigured = await _readVoiceConfigured();
-    }
-    return _Snapshot(
-      profiles: profiles,
-      activeProfileId: active?.id,
-      voiceConfigured: voiceConfigured,
-    );
-  }
-
-  Future<bool> _readVoiceConfigured() async {
-    try {
-      final apiKey = await _voiceKeyStore.read(_space);
-      return apiKey != null && apiKey.trim().isNotEmpty;
-    } on MimoKeyStorageException {
-      // A transient voice-key read failure must not discard the text state.
-      return state.voiceConfigured;
-    }
+    return _Snapshot(profiles: profiles, activeProfileId: active?.id);
   }
 
   LlmSettingsState _stateFrom(
@@ -469,7 +373,6 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
       testingConnection: false,
       profiles: snapshot.profiles,
       activeProfileId: snapshot.activeProfileId,
-      voiceConfigured: snapshot.voiceConfigured,
       notice: notice,
     );
   }

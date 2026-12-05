@@ -245,7 +245,6 @@ void main() {
     late app_db.AppDatabase db;
     late LlmProviderRepository repo;
     late LlmProviderKeyStore keyStore;
-    late MimoKeyStore voiceKeyStore;
     late _FailOnceForKeyStore secure;
     late RecordingAdapter wire;
 
@@ -257,7 +256,6 @@ void main() {
         now: () => DateTime.utc(2026, 10, 24, 12),
       );
       keyStore = LlmProviderKeyStore(secure);
-      voiceKeyStore = MimoKeyStore(secure);
       wire = RecordingAdapter(
         (_) async => jsonBody({
           'choices': [
@@ -278,7 +276,6 @@ void main() {
       final controller = LlmSettingsController(
         repository: repo,
         keyStore: keyStore,
-        voiceKeyStore: voiceKeyStore,
         connectionTester: LlmConnectionTester({
           LlmProtocol.openAiChatCompletions: OpenAiChatCompletionsAdapter(dio),
           LlmProtocol.anthropicMessages: AnthropicMessagesAdapter(dio),

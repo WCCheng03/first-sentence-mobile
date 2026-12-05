@@ -143,7 +143,6 @@ final fishTtsSettingsControllerProvider = StateNotifierProvider.autoDispose
     ) {
       return FishTtsSettingsController(
         repository: ref.watch(fishTtsSettingsRepositoryProvider),
-        keyStore: ref.watch(fishTtsKeyStoreProvider),
         voices: ref.watch(fishVoiceRepositoryProvider),
         space: space,
       );
@@ -602,7 +601,6 @@ final llmSettingsControllerProvider = StateNotifierProvider.autoDispose
       return LlmSettingsController(
         repository: ref.watch(llmProviderRepositoryProvider),
         keyStore: ref.watch(llmProviderKeyStoreProvider),
-        voiceKeyStore: ref.watch(mimoKeyStoreProvider),
         connectionTester: ref.watch(llmConnectionTesterProvider),
         space: space,
         onDataChanged: () {
