@@ -128,7 +128,7 @@ void main() {
       expect(role.directorPrompt, isNot(contains('句尾轻')));
       final template = conversationRoleTemplateById('patient_tutor')!;
       expect(role.directorFields.identity, template.identity);
-      expect(role.tagline, '学习搭子 · 轻松平常');
+      expect(role.tagline, '陪你练表达，也把话题聊开');
       expect((await fixture.roles.getDefaultRole(space))!.id, role.id);
       expect((await _migrationMarker(fixture))?.value, 'true');
       expect(await fixture.db.select(fixture.db.voiceProfiles).get(), isEmpty);
@@ -163,7 +163,7 @@ void main() {
       final template = conversationRoleTemplateById('patient_tutor')!;
       expect(role!.directorPrompt, manualPrompt);
       expect(role.directorFields.identity, template.identity);
-      expect(role.tagline, '学习搭子 · 轻松平常');
+      expect(role.tagline, '陪你练表达，也把话题聊开');
 
       final gateway = _CapturingSnapshotGateway();
       final sourceService = DatabaseSnapshotService(
@@ -195,7 +195,7 @@ void main() {
       expect(importedRole, isNotNull);
       expect(importedRole!.directorPrompt, manualPrompt);
       expect(importedRole.directorFields.identity, template.identity);
-      expect(importedRole.tagline, '学习搭子 · 轻松平常');
+      expect(importedRole.tagline, '陪你练表达，也把话题聊开');
     },
   );
 

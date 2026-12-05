@@ -358,7 +358,7 @@ void main() {
         expect(role.directorFields.expressionStyle, relaxed.prompt);
         expect(role.directorPrompt, contains('【角色】'));
         expect(role.directorPrompt, contains('【表达方式】'));
-        expect(role.tagline, '学习搭子 · 轻松平常');
+        expect(role.tagline, '陪你练表达，也把话题聊开');
         expect(role.revision, 1);
 
         final again = await repo.ensureDefaultRole(space);

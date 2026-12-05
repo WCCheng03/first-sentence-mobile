@@ -15,6 +15,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_library_screen.dart';
 
 import '../../../support/harness.dart';
@@ -335,6 +336,43 @@ void main() {
     expect(destination, contains('styleId=;'));
     expect(destination, contains('name=;'));
     expect(destination, contains('tab=;'));
+  });
+
+  testWidgets('new role save returns to the library and refreshes the list', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final router = GoRouter(
+      initialLocation: '/local-ai/conversation-roles',
+      routes: [
+        GoRoute(
+          path: '/local-ai/conversation-roles',
+          builder: (_, __) =>
+              ConversationRoleLibraryScreen(space: SpaceId.guest()),
+        ),
+        GoRoute(
+          path: '/local-ai/conversation-role-editor',
+          builder: (_, state) => ConversationRoleEditorScreen(
+            space: SpaceId.guest(),
+            templateId: state.uri.queryParameters['templateId'],
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(app(router: router));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('新建对话角色'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('同龄室友'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ConversationRoleEditorScreen), findsNothing);
+    expect(find.text('Mia'), findsOneWidget);
   });
 
   testWidgets('template cards show each identity default style', (

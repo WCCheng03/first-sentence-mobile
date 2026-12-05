@@ -1588,7 +1588,7 @@ void main() {
     ) async {
       await _pumpScreen(tester, _fixture.session);
 
-      expect(find.textContaining('默认语伴 · 学习搭子 · 轻松平常'), findsOneWidget);
+      expect(find.textContaining('默认语伴 · 陪你练表达，也把话题聊开'), findsOneWidget);
     });
 
     testWidgets(
@@ -1608,7 +1608,7 @@ void main() {
         );
         expect(find.byKey(const Key('chat-fish-boundary')), findsNothing);
         expect(find.textContaining('Fish Audio 使用已保存的参考音频'), findsNothing);
-        expect(find.textContaining('默认语伴 · 学习搭子 · 轻松平常'), findsOneWidget);
+        expect(find.textContaining('默认语伴 · 陪你练表达，也把话题聊开'), findsOneWidget);
         expect(find.text('参考音频'), findsNothing);
         expect(find.text('旧版音色'), findsNothing);
       },

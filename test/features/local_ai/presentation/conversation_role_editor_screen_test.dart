@@ -61,6 +61,7 @@ void main() {
     String? customStyle,
     String? styleFieldsJson,
     bool audition = false,
+    bool returnRoleId = false,
     String? roleId,
     List<Override> extraOverrides = const [],
   }) {
@@ -80,6 +81,7 @@ void main() {
           customStyle: customStyle,
           styleFieldsJson: styleFieldsJson,
           startInAudition: audition,
+          returnRoleId: returnRoleId,
         ),
       ),
     );
@@ -100,6 +102,36 @@ void main() {
                     Navigator.of(context)
                         .push(MaterialPageRoute<void>(builder: (_) => page)),
                 child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget selectionLauncher({required ValueChanged<String?> onResult}) {
+    return ProviderScope(
+      overrides: baseOverrides(),
+      child: MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () async {
+                  final roleId = await Navigator.of(context).push<String>(
+                    MaterialPageRoute<String>(
+                      builder: (_) => ConversationRoleEditorScreen(
+                        space: SpaceId.guest(),
+                        templateId: 'peer_roommate',
+                        returnRoleId: true,
+                      ),
+                    ),
+                  );
+                  onResult(roleId);
+                },
+                child: const Text('打开新建角色'),
               ),
             ),
           ),
@@ -225,6 +257,42 @@ void main() {
     expect(find.text('返回角色库'), findsOneWidget);
   });
 
+  testWidgets('existing role with retired template remains editable', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final role = await roles.createRole(
+      SpaceId.guest(),
+      role_repo.ConversationRoleDraft(
+        name: '旧角色',
+        tagline: '仍然可用',
+        templateId: 'retired_template',
+        directorPrompt: '【角色】\n旧角色',
+        directorFields: const DirectorFields(identity: '旧角色'),
+      ),
+    );
+
+    await tester.pumpWidget(editorApp(roleId: role.id));
+    await tester.pumpAndSettle();
+
+    expect(find.text('原模板不可用'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('role-name')))
+          .initialValue,
+      '旧角色',
+    );
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('role-tagline')))
+          .controller!
+          .text,
+      '仍然可用',
+    );
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ConversationRoleEditorScreen), findsOneWidget);
+  });
   testWidgets('root editor recovery explicitly opens the role library', (
     tester,
   ) async {
@@ -1015,6 +1083,83 @@ void main() {
     );
   });
 
+  testWidgets('clean draft leaves without confirmation', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      launcherApp(
+        ConversationRoleEditorScreen(
+          space: SpaceId.guest(),
+          templateId: 'peer_roommate',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('尚未保存'), findsOneWidget);
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('离开编辑？'), findsNothing);
+    expect(find.text('打开'), findsOneWidget);
+  });
+
+  testWidgets('library-mode save returns without a role id', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      launcherApp(
+        ConversationRoleEditorScreen(
+          space: SpaceId.guest(),
+          templateId: 'peer_roommate',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开'), findsOneWidget);
+    expect(find.byType(ConversationRoleEditorScreen), findsNothing);
+  });
+
+  testWidgets('selection-mode save from audition returns the role id', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    String? returnedId;
+    await tester.pumpWidget(
+      selectionLauncher(onResult: (id) => returnedId = id),
+    );
+    await tester.tap(find.text('打开新建角色'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+    await tester.tap(find.text('试演'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    final saved = await roles.listRoles(SpaceId.guest());
+    expect(saved, hasLength(1));
+    expect(returnedId, saved.single.id);
+  });
+
+  testWidgets('existing role save stays in editor', (tester) async {
+    useTallSurface(tester);
+    final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
+    await tester.pumpWidget(editorApp(roleId: role.id));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-tagline')), '新的简介');
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ConversationRoleEditorScreen), findsOneWidget);
+    expect(find.text('已保存'), findsOneWidget);
+  });
+
   testWidgets('unsaved back shows a confirmation dialog', (tester) async {
     useTallSurface(tester);
 
@@ -1030,6 +1175,9 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
     await generateDraft(tester);
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+    await tester.pumpAndSettle();
+    expect(find.text('有未保存修改'), findsOneWidget);
 
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();

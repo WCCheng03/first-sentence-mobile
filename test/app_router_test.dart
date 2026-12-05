@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -21,6 +22,8 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
@@ -336,6 +339,16 @@ void main() {
     );
   }
 
+  Future<void> openEditorUriAndPump(WidgetTester tester, Uri uri) async {
+    await tester.pumpWidget(appWithLocalOverrides());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FirstSentenceApp)),
+    );
+    container.read(routerProvider).go(uri.toString());
+    await tester.pumpAndSettle();
+  }
+
   testWidgets(
     'startup trace finishes on the frame that can render ready home data',
     (tester) async {
@@ -645,40 +658,45 @@ void main() {
   });
 
   testWidgets(
-    'conversation role editor route forwards identity and style values',
+    'legacy route preserves brief, styleFields, tagline, and audition tab',
     (tester) async {
       useTallSurface(tester, size: const Size(1000, 2200));
-      await tester.pumpWidget(appWithLocalOverrides());
-      await tester.pumpAndSettle();
-
-      final container = ProviderScope.containerOf(
-        tester.element(find.byType(FirstSentenceApp)),
+      final styleFieldsJson = jsonEncode(
+        const DirectorFields(
+          identity: '',
+          stylePresetId: customStyleTemplateId,
+          expressionStyle: '像老朋友一样直接',
+        ).toJson(),
       );
-      final editorUri = Uri(
+      final uri = Uri(
         path: '/local-ai/conversation-role-editor',
         queryParameters: {
           'templateId': 'peer_roommate',
-          'styleId': 'humorous_banter',
+          'styleId': customStyleTemplateId,
+          'styleFields': styleFieldsJson,
           'name': 'Mia',
-          'tagline': '伦敦设计学生',
-          'brief': '在伦敦读设计',
           'customIdentity': '书店老板',
           'customStyle': '偶尔冷幽默',
+          'brief': '在伦敦读设计',
+          'tagline': '伦敦设计学生',
+          'tab': 'audition',
+          'returnRoleId': 'true',
         },
       );
-      container.read(routerProvider).go(editorUri.toString());
-      await tester.pumpAndSettle();
 
+      await openEditorUriAndPump(tester, uri);
       final screen = tester.widget<ConversationRoleEditorScreen>(
         find.byType(ConversationRoleEditorScreen),
       );
-      expect(screen.templateId, 'peer_roommate');
-      expect(screen.styleId, 'humorous_banter');
+      expect(screen.startInAudition, isTrue);
       expect(screen.name, 'Mia');
-      expect(screen.tagline, '伦敦设计学生');
       expect(screen.brief, '在伦敦读设计');
+      expect(screen.tagline, '伦敦设计学生');
+      expect(screen.styleId, customStyleTemplateId);
+      expect(screen.styleFieldsJson, styleFieldsJson);
       expect(screen.customIdentity, '书店老板');
       expect(screen.customStyle, '偶尔冷幽默');
+      expect(screen.returnRoleId, isTrue);
     },
   );
 

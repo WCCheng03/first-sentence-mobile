@@ -656,7 +656,7 @@ void main() {
       );
       expect(find.byKey(const Key('chat-fish-boundary')), findsNothing);
       expect(find.textContaining('Fish Audio 使用已保存的参考音频'), findsNothing);
-      expect(find.textContaining('默认语伴 · 学习搭子 · 轻松平常'), findsOneWidget);
+      expect(find.textContaining('默认语伴 · 陪你练表达，也把话题聊开'), findsOneWidget);
     },
   );
 

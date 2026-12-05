@@ -122,7 +122,7 @@ class _ConversationRoleEditorScreenState
   DirectorFields? _initialStyleFields;
 
   bool _draftCreated = false;
-  bool _dirty = false;
+  bool _leaveConfirmed = false;
   String? _loadError;
 
   @override
@@ -241,10 +241,7 @@ class _ConversationRoleEditorScreenState
           .read(conversationRoleEditorControllerProvider(_space))
           .draft
           .tagline;
-      setState(() {
-        _draftCreated = true;
-        _dirty = true;
-      });
+      setState(() => _draftCreated = true);
     } on ArgumentError catch (error) {
       if (mounted) {
         final message = error.message?.toString().trim();
@@ -277,14 +274,23 @@ class _ConversationRoleEditorScreenState
       }
       return; // Persistence errors stay in the banner on the current tab.
     }
-    setState(() => _dirty = false);
-    if (widget.returnRoleId && wasNew) {
-      Navigator.of(context).pop(role.id);
+    if (!wasNew) {
       return;
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(const SnackBar(content: Text('已保存')));
+
+    setState(() => _leaveConfirmed = true);
+    // Wait for the rebuilt PopScope before returning. New roles always leave
+    // the editor; selection entry points additionally receive the saved id.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      if (widget.returnRoleId) {
+        Navigator.of(context).pop(role.id);
+      } else {
+        Navigator.of(context).pop();
+      }
+    });
   }
 
   void _revealFirstValidationError(ConversationRoleEditorState state) {
@@ -399,9 +405,6 @@ class _ConversationRoleEditorScreenState
 
     _promptFocus.unfocus();
     _controller.regenerateDirectorPrompt();
-    if (mounted) {
-      setState(() => _dirty = true);
-    }
   }
 
   void _openSettings() {
@@ -431,9 +434,9 @@ class _ConversationRoleEditorScreenState
       ),
     );
     if (leave == true && mounted) {
-      setState(() => _dirty = false);
-      // Wait for the rebuilt PopScope (canPop=true) before popping, so the
-      // route's pop disposition no longer reports a blocked back gesture.
+      setState(() => _leaveConfirmed = true);
+      // Wait for the rebuilt PopScope before leaving so the confirmed discard
+      // is not intercepted a second time.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           Navigator.of(context).pop();
@@ -463,9 +466,9 @@ class _ConversationRoleEditorScreenState
         widget.roleId != null && !showDraft && _loadError == null;
 
     return PopScope(
-      canPop: !_dirty,
+      canPop: _leaveConfirmed || !state.isDirty,
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop || !_dirty) {
+        if (didPop || _leaveConfirmed || !state.isDirty) {
           return;
         }
         _confirmLeave();
@@ -562,6 +565,8 @@ class _ConversationRoleEditorScreenState
 
     final draft = state.draft;
     final template = conversationRoleTemplateById(draft.templateId);
+    final retiredTemplate =
+        template == null && draft.templateId != customIdentityTemplateId;
     final templateTitle =
         template?.title ??
         (draft.templateId == customIdentityTemplateId ? '自定义身份' : '自定义角色');
@@ -601,9 +606,11 @@ class _ConversationRoleEditorScreenState
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 Text(
-                  '基于「$templateTitle」创建',
+                  retiredTemplate ? '原模板不可用' : '基于「$templateTitle」创建',
                   key: const Key('role-template-origin'),
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
+                  style: AppType.caption.copyWith(
+                    color: retiredTemplate ? tokens.redText : tokens.inkSoft,
+                  ),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextFormField(
@@ -615,10 +622,7 @@ class _ConversationRoleEditorScreenState
                     labelText: '角色名称（必填）',
                     errorText: nameError,
                   ),
-                  onChanged: (value) {
-                    _controller.setName(value);
-                    setState(() => _dirty = true);
-                  },
+                  onChanged: _controller.setName,
                 ),
                 TextFormField(
                   key: const Key('role-tagline'),
@@ -628,10 +632,7 @@ class _ConversationRoleEditorScreenState
                     labelText: '一句话简介（选填）',
                     errorText: taglineError,
                   ),
-                  onChanged: (value) {
-                    _controller.setTagline(value);
-                    setState(() => _dirty = true);
-                  },
+                  onChanged: _controller.setTagline,
                 ),
               ],
             ),
@@ -653,10 +654,7 @@ class _ConversationRoleEditorScreenState
                 expressionFocusNode: _expressionFocus,
                 identityError: identityError,
                 expressionStyleError: expressionStyleError,
-                onChanged: (fields) {
-                  _controller.setDirectorFields(fields);
-                  setState(() => _dirty = true);
-                },
+                onChanged: _controller.setDirectorFields,
               ),
             ],
           ),
@@ -666,10 +664,7 @@ class _ConversationRoleEditorScreenState
             manuallyEdited: draft.isDirectorManuallyEdited,
             stale: draft.isDirectorPromptStale,
             error: promptError,
-            onChanged: (value) {
-              _controller.setDirectorPrompt(value);
-              setState(() => _dirty = true);
-            },
+            onChanged: _controller.setDirectorPrompt,
             onRegenerate: _regeneratePrompt,
             focusNode: _promptFocus,
             controller: _promptSectionController,
@@ -693,8 +688,11 @@ class _ConversationRoleEditorScreenState
     if (!showDraft) {
       return '尚未保存';
     }
-    if (_dirty || state.draft.roleId == null) {
+    if (state.isDirty) {
       return '有未保存修改';
+    }
+    if (state.draft.roleId == null) {
+      return '尚未保存';
     }
     return '已保存';
   }
