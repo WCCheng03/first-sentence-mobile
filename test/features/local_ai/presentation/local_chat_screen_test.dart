@@ -14,6 +14,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_pro
 import 'package:first_sentence_mobile/features/local_ai/application/local_chat_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
@@ -168,15 +169,25 @@ Future<LocalSession> _createSceneSession(StructuredChatScene scene) async {
   );
 }
 
-Future<LocalSession> _createFishGeneralSession() async {
+Future<LocalSession> _createFishGeneralSession({
+  String referenceId = 'fish-reference',
+  String? voiceName,
+}) async {
+  final space = SpaceId.guest();
+  final fishVoice = voiceName == null
+      ? null
+      : await FishVoiceRepository(
+          _fixture.db,
+        ).createVoice(space: space, name: voiceName, referenceId: referenceId);
   return _fixture.sessions.createSession(
-    space: SpaceId.guest(),
+    space: space,
     mode: LocalChatMode.general,
-    ttsContext: const TtsExecutionContext.fish(
+    ttsContext: TtsExecutionContext.fish(
       model: FishTtsModel.s3Pro,
-      referenceId: 'fish-reference',
+      referenceId: referenceId,
     ),
-    role: await _fixture.defaultRoleResolution(SpaceId.guest()),
+    role: await _fixture.defaultRoleResolution(space),
+    fishVoice: fishVoice,
     autoPlay: true,
   );
 }
@@ -1583,12 +1594,15 @@ void main() {
     testWidgets(
       'Fish chat shows its provider and role snapshot without feature prose',
       (tester) async {
-        await _pumpScreen(tester, await _createFishGeneralSession());
+        await _pumpScreen(
+          tester,
+          await _createFishGeneralSession(voiceName: '聊天测试声音'),
+        );
 
         expect(
           find.descendant(
             of: find.byKey(const Key('chat-provider-badge')),
-            matching: find.text('Fish Audio'),
+            matching: find.text('Fish Audio · 聊天测试声音'),
           ),
           findsOneWidget,
         );
@@ -1600,6 +1614,44 @@ void main() {
       },
     );
 
+    testWidgets('legacy Fish chat labels use the truncated reference ID', (
+      tester,
+    ) async {
+      await _pumpScreen(tester, await _createFishGeneralSession());
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('chat-provider-badge')),
+          matching: find.text('Fish Audio · fish-ref…'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('long Fish voice label stays bounded in narrow chat header', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final session = await _createFishGeneralSession(
+        referenceId: 'fish-reference-long-chat',
+        voiceName: List.filled(40, '声').join(),
+      );
+
+      await _pumpScreen(tester, session);
+
+      final badge = find.byKey(const Key('chat-provider-badge'));
+      final label = tester.widget<Text>(
+        find.descendant(of: badge, matching: find.byType(Text)),
+      );
+      expect(tester.getSize(badge).width, lessThanOrEqualTo(180));
+      expect(label.overflow, TextOverflow.ellipsis);
+      expect(tester.takeException(), isNull);
+    });
     testWidgets('old sessions without a role snapshot show 旧版音色', (
       tester,
     ) async {

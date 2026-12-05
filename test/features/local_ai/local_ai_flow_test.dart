@@ -602,7 +602,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(Key('history-provider-badge-${fish.id}')),
-          matching: find.text('Fish Audio'),
+          matching: find.text('Fish Audio · fish-ref…'),
         ),
         findsOneWidget,
       );
@@ -613,7 +613,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('chat-provider-badge')),
-          matching: find.text('Fish Audio'),
+          matching: find.text('Fish Audio · fish-ref…'),
         ),
         findsOneWidget,
       );

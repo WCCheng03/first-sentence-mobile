@@ -14,6 +14,7 @@ import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
 import 'widgets/conversation_type_tag.dart';
+import 'widgets/fish_voice_display.dart';
 
 enum _SessionMenuAction { rename, delete }
 
@@ -423,7 +424,7 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
           ),
           ConversationTypeTag(
             key: Key('history-provider-badge-${session.id}'),
-            label: _providerLabel(session),
+            label: fishProviderDisplayLabel(session),
             color: fish ? context.tokens.green : null,
           ),
           Text(roleLabel),
@@ -477,7 +478,7 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
           ),
           ConversationTypeTag(
             key: Key('history-provider-badge-${session.id}'),
-            label: _providerLabel(session),
+            label: fishProviderDisplayLabel(session),
             color: session.ttsContext.provider == TtsProviderKind.fish
                 ? context.tokens.green
                 : null,
@@ -487,12 +488,6 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
         ],
       ),
     );
-  }
-
-  String _providerLabel(LocalSession session) {
-    return session.ttsContext.provider == TtsProviderKind.fish
-        ? 'Fish Audio'
-        : 'MiMo';
   }
 
   String _roleInitial(ConversationRoleSnapshot? snapshot) {
