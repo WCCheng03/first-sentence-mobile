@@ -18,6 +18,7 @@ class DatabaseSnapshotPreview {
     required this.availableSections,
     this.encryptedApiKeyEnvelopeJson,
     this.excludedCloneVoiceCount = 0,
+    this.sourceLackedFishVoicesTable = false,
   });
 
   final String fileName;
@@ -26,6 +27,7 @@ class DatabaseSnapshotPreview {
   final Set<SnapshotSection> availableSections;
   final String? encryptedApiKeyEnvelopeJson;
   final int excludedCloneVoiceCount;
+  final bool sourceLackedFishVoicesTable;
 
   bool get hasEncryptedApiKeys => encryptedApiKeyEnvelopeJson != null;
   bool get isCompleteConfiguration =>
@@ -124,6 +126,7 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
           availableSections: preview.availableSections,
           encryptedApiKeyEnvelopeJson: preview.encryptedApiKeyEnvelopeJson,
           excludedCloneVoiceCount: preview.excludedCloneVoiceCount,
+          sourceLackedFishVoicesTable: preview.sourceLackedFishVoicesTable,
         ),
       );
       return true;

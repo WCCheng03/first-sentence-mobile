@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
+import 'package:uuid/uuid.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../features/local_learning/data/learning_language_repository.dart';
@@ -44,6 +45,7 @@ const String learningV3ResetNoticeKey = 'learning.v3.resetNotice';
     ConversationRoleSettings,
     VoiceSettings,
     TtsSettings,
+    FishVoices,
     VoicePresetSettings,
     VoiceAssets,
     ChatSessions,
@@ -137,7 +139,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 23;
+  int get schemaVersion => 24;
 
   @override
   MigrationStrategy get migration {
@@ -535,6 +537,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 22) {
           await _addFishTtsStorage(this, m);
         }
+        if (from < 24) {
+          await _addFishVoiceStorage(this, m);
+        }
       },
     );
   }
@@ -672,5 +677,70 @@ Future<void> _addFishTtsStorage(AppDatabase db, Migrator m) async {
   }
   if (!columnNames.contains('fish_model')) {
     await m.addColumn(db.chatSessions, db.chatSessions.fishModel);
+  }
+}
+
+Future<void> _addFishVoiceStorage(AppDatabase db, Migrator m) async {
+  final tableRows = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name IN ('fish_voices', 'tts_settings')",
+      )
+      .get();
+  final tableNames = tableRows.map((row) => row.read<String>('name')).toSet();
+
+  if (!tableNames.contains('fish_voices')) {
+    await m.createTable(db.fishVoices);
+  }
+
+  final indexRows = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'index' "
+        "AND name = 'fish_voices_space_updated'",
+      )
+      .get();
+  if (indexRows.isEmpty) {
+    await m.createIndex(db.fishVoicesSpaceUpdated);
+  }
+
+  if (!tableNames.contains('tts_settings')) {
+    return;
+  }
+
+  // Seed one named default voice per space from the single legacy
+  // Fish reference. Only spaces without any Fish voice yet are seeded,
+  // and INSERT OR IGNORE keeps a replayed migration from duplicating rows.
+  final legacyRows = await db
+      .customSelect(
+        "SELECT space_id, fish_reference_id FROM tts_settings "
+        "WHERE fish_reference_id IS NOT NULL "
+        "AND TRIM(fish_reference_id) != ''",
+      )
+      .get();
+  for (final row in legacyRows) {
+    final spaceId = row.read<String>('space_id');
+    final referenceId = row.read<String>('fish_reference_id').trim();
+    final existingCount = db.fishVoices.id.count();
+    final countQuery = db.selectOnly(db.fishVoices)
+      ..addColumns([existingCount])
+      ..where(db.fishVoices.spaceId.equals(spaceId));
+    final seeded = (await countQuery.getSingle()).read(existingCount) ?? 0;
+    if (seeded > 0) {
+      continue;
+    }
+    final now = DateTime.now().toUtc();
+    await db
+        .into(db.fishVoices)
+        .insert(
+          FishVoicesCompanion.insert(
+            id: Uuid().v4(),
+            spaceId: spaceId,
+            name: '默认 Fish 声音',
+            referenceId: referenceId,
+            createdAt: now,
+            updatedAt: now,
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
   }
 }

@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/db/app_database.dart' as app_db;
 import '../domain/conversation_role.dart';
+import '../domain/fish_voice.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/structured_chat.dart';
 import '../domain/space_id.dart';
@@ -49,6 +50,7 @@ class LocalSessionRepository {
     required TtsExecutionContext ttsContext,
     required ConversationRoleResolution role,
     VoiceSnapshot? voice,
+    FishVoice? fishVoice,
     StructuredChatScene? scene,
     String? languageCode,
     String? languageName,
@@ -61,6 +63,7 @@ class LocalSessionRepository {
     ttsContext: ttsContext,
     role: role,
     voice: voice,
+    fishVoice: fishVoice,
     scene: scene,
     languageCode: languageCode,
     languageName: languageName,

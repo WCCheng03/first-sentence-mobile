@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../local_learning/data/learning_library_repository.dart';
 import '../../local_learning/domain/learning_models.dart';
 import '../data/conversation_role_repository.dart';
+import '../data/fish_voice_repository.dart';
 import '../data/local_session_repository.dart';
 import '../data/local_voice_repository.dart';
 import '../data/voice_asset_repository.dart';
 import '../domain/conversation_role.dart';
+import '../domain/fish_voice.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
@@ -76,6 +78,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     required this._sessions,
     required this._roles,
     required this._voices,
+    required this._fishVoices,
     required this._assets,
     this._learning,
     this._sceneDesigner,
@@ -84,6 +87,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   static const _levels = {'A1', 'A2', 'B1', 'B2', 'C1'};
   static const _optionMismatch = '选项已更新，请重新选择';
   static const _roleVoiceMismatch = '所选角色或声音已更新，请重新选择';
+  static const _fishVoiceMismatch = '所选 Fish 声音已更新，请重新选择';
   static const _missingRole = '请选择一个对话角色';
   static const _missingTextModel = '请先在 AI 服务设置中选择并配置文本模型';
   static const _designFailed = '场景生成失败，请重试';
@@ -93,6 +97,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   final LocalSessionRepository _sessions;
   final ConversationRoleRepository _roles;
   final LocalVoiceRepository _voices;
+  final FishVoiceRepository _fishVoices;
   final VoiceAssetRepository _assets;
   final LearningLibraryRepository? _learning;
   final StructuredChatSceneDesigner? _sceneDesigner;
@@ -131,15 +136,18 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     required TtsExecutionContext ttsContext,
     required String roleId,
     VoiceSelection? voiceSelection,
+    String? fishVoiceId,
   }) async {
     final role = await _resolveRole(roleId);
     final voice = await _resolveVoice(ttsContext, voiceSelection);
+    final fishVoice = await _resolveFishVoice(ttsContext, fishVoiceId);
     final session = await _sessions.createSession(
       space: space,
       mode: LocalChatMode.general,
       ttsContext: ttsContext,
       role: role,
       voice: voice,
+      fishVoice: fishVoice,
       autoPlay: true,
     );
     await load();
@@ -154,6 +162,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     required TtsExecutionContext ttsContext,
     required String roleId,
     VoiceSelection? voiceSelection,
+    String? fishVoiceId,
   }) async {
     final learning = _learning;
     if (learning == null) {
@@ -181,6 +190,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     }
     final role = await _resolveRole(roleId);
     final voice = await _resolveVoice(ttsContext, voiceSelection);
+    final fishVoice = await _resolveFishVoice(ttsContext, fishVoiceId);
     final topic = draft.topic.trim();
     state = state.copyWith(designingScene: true);
     try {
@@ -216,6 +226,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
         ttsContext: ttsContext,
         role: role,
         voice: voice,
+        fishVoice: fishVoice,
         scene: scene,
         languageCode: language.code,
         languageName: language.name,
@@ -264,6 +275,27 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
         _roleVoiceMismatch,
       );
     }
+  }
+
+  Future<FishVoice?> _resolveFishVoice(
+    TtsExecutionContext ttsContext,
+    String? fishVoiceId,
+  ) async {
+    if (ttsContext.provider != TtsProviderKind.fish) {
+      return null;
+    }
+    final id = fishVoiceId?.trim();
+    if (id == null || id.isEmpty) {
+      throw ArgumentError(_fishVoiceMismatch);
+    }
+    final selected = await _fishVoices.getVoice(space, id);
+    final referenceId = ttsContext.fishReferenceId?.trim();
+    if (selected == null ||
+        referenceId == null ||
+        selected.referenceId != referenceId) {
+      throw ArgumentError(_fishVoiceMismatch);
+    }
+    return selected;
   }
 
   Future<void> renameSession(String sessionId, String title) async {

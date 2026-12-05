@@ -129,7 +129,7 @@ void main() {
     test('daily item stores two-phase progress', () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
-      expect(db.schemaVersion, 23);
+      expect(db.schemaVersion, 24);
       final now = DateTime.utc(2026, 10, 30);
       await db
           .into(db.learningPlans)

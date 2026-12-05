@@ -86,6 +86,25 @@ class TtsSettings extends Table {
   Set<Column<Object>> get primaryKey => {spaceId};
 }
 
+@TableIndex(name: 'fish_voices_space_updated', columns: {#spaceId, #updatedAt})
+@DataClassName('FishVoiceRow')
+class FishVoices extends Table {
+  TextColumn get id => text()();
+  TextColumn get spaceId => text()();
+  TextColumn get name => text()();
+  TextColumn get referenceId => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+
+  @override
+  List<Set<Column<Object>>> get uniqueKeys => [
+    {spaceId, referenceId},
+  ];
+}
+
 /// Per-space style customization the user applied directly to a system
 /// preset. A missing row means the preset is at its factory default; the row
 /// is deleted (never zeroed) when the user restores the default.

@@ -72,7 +72,10 @@ class FeatureGuideScreen extends StatelessWidget {
                 ),
                 _GuideItem(
                   title: '对话角色',
-                  body: '仅用于 MiMo，包含身份、导演设定和 MiMo 音色；Fish Audio 不使用角色。',
+                  body:
+                      '角色人设和上下文会用于对话；'
+                      'MiMo 会使用角色的 MiMo 音色配置，'
+                      'Fish Audio 不使用角色的 MiMo 音色配置。',
                 ),
                 _GuideItem(
                   title: '历史与翻译',
@@ -97,8 +100,10 @@ class FeatureGuideScreen extends StatelessWidget {
                 _GuideItem(
                   title: 'Fish Audio',
                   body:
-                      'Fish Audio 使用已保存的 reference_id 和模型；'
-                      '配置会复制到新对话，更换或清除 Key 会影响所有 Fish 对话。',
+                      'Fish 声音可命名并独立保存，支持试听；'
+                      '新建 Fish 对话时从声音库选择，'
+                      '选择后的 reference_id 和名称会固定在对话中。'
+                      '更换或清除 Key 会影响所有 Fish 对话。',
                 ),
                 _GuideItem(
                   title: '失败与 Key',

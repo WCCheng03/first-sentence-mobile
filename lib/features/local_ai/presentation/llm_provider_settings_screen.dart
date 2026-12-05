@@ -74,8 +74,6 @@ class _LlmProviderSettingsScreenState
   bool _voiceKeyRevealed = false;
   bool _revealingVoiceKey = false;
   final TextEditingController _fishKeyController = TextEditingController();
-  final TextEditingController _fishReferenceController =
-      TextEditingController();
   FishTtsModel _fishModel = FishTtsModel.s3Pro;
   bool _fishKeyUsingStored = false;
 
@@ -109,7 +107,6 @@ class _LlmProviderSettingsScreenState
   void dispose() {
     _voiceKeyController.dispose();
     _fishKeyController.dispose();
-    _fishReferenceController.dispose();
     super.dispose();
   }
 
@@ -345,10 +342,6 @@ class _LlmProviderSettingsScreenState
       return;
     }
     setState(() {
-      _fishReferenceController.text = state.referenceId;
-      _fishReferenceController.selection = TextSelection.collapsed(
-        offset: _fishReferenceController.text.length,
-      );
       _fishModel = state.model;
       if (state.keyConfigured && _fishKeyController.text.isEmpty) {
         _showFishStoredMask();
@@ -381,7 +374,7 @@ class _LlmProviderSettingsScreenState
 
   Future<void> _saveFishKey() async {
     final state = ref.read(fishTtsSettingsControllerProvider(_space));
-    if (state.loading || state.busy || state.previewing) {
+    if (state.loading || state.busy) {
       return;
     }
     FocusScope.of(context).unfocus();
@@ -397,12 +390,10 @@ class _LlmProviderSettingsScreenState
 
   Future<void> _saveFishConfig() async {
     final state = ref.read(fishTtsSettingsControllerProvider(_space));
-    if (state.loading || state.busy || state.previewing) {
+    if (state.loading || state.busy) {
       return;
     }
-    final referenceId = _fishReferenceController.text.trim();
-    final changed =
-        referenceId != state.referenceId || _fishModel != state.model;
+    final changed = _fishModel != state.model;
     if (state.fishSessionCount > 0 && changed) {
       final confirmed = await showDialog<bool>(
         context: context,
@@ -426,10 +417,7 @@ class _LlmProviderSettingsScreenState
       }
     }
     FocusScope.of(context).unfocus();
-    await _fishController.saveConfig(
-      referenceId: referenceId,
-      model: _fishModel,
-    );
+    await _fishController.saveConfig(model: _fishModel);
     if (!mounted) {
       return;
     }
@@ -439,16 +427,22 @@ class _LlmProviderSettingsScreenState
     }
   }
 
+  Future<void> _openFishVoiceLibrary() async {
+    await context.push('/local-ai/fish-voices');
+    if (mounted) {
+      await _fishController.load();
+    }
+  }
+
   Future<void> _clearFishKey() async {
-    final state = ref.read(fishTtsSettingsControllerProvider(_space));
-    final consequence = state.fishSessionCount > 0
-        ? '已有 Fish 对话会立即失去 Fish 语音合成能力。'
-        : '模型和 reference_id 配置会保留。';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('清除 Fish Key？'),
-        content: Text('将清除 Fish Audio API Key。$consequence'),
+        content: const Text(
+          '将清除 Fish Audio API Key。Fish 声音库会保留，'
+          '但试听和新建 Fish 对话会暂时不可用。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -492,8 +486,7 @@ class _LlmProviderSettingsScreenState
         state.testingConnection ||
         _revealingVoiceKey ||
         fishState.loading ||
-        fishState.busy ||
-        fishState.previewing;
+        fishState.busy;
     final status = _editorOpen ? null : llmStatusLine(state);
 
     return DefaultTabController(
@@ -763,23 +756,6 @@ class _LlmProviderSettingsScreenState
               const SizedBox(height: AppSpacing.lg),
               Divider(height: 1, color: tokens.line),
               const SizedBox(height: AppSpacing.lg),
-              TextField(
-                key: const Key('fish-reference-id'),
-                controller: _fishReferenceController,
-                enabled: !busy,
-                autocorrect: false,
-                enableSuggestions: false,
-                onChanged: (_) {
-                  _fishController.clearPreviewResult();
-                  setState(() {});
-                },
-                decoration: const InputDecoration(
-                  labelText: 'reference_id *',
-                  hintText: '输入 Fish Audio voice reference_id',
-                  helperText: '保存后会去除首尾空格',
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<FishTtsModel>(
                 key: const Key('fish-model'),
                 initialValue: _fishModel,
@@ -799,7 +775,6 @@ class _LlmProviderSettingsScreenState
                           return;
                         }
                         setState(() => _fishModel = model);
-                        _fishController.clearPreviewResult();
                       },
               ),
               const SizedBox(height: AppSpacing.md),
@@ -808,51 +783,32 @@ class _LlmProviderSettingsScreenState
                 onPressed: busy ? null : _saveFishConfig,
                 child: const Text('保存配置'),
               ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('fish-preview'),
-                      onPressed:
-                          busy ||
-                              !fishState.keyConfigured ||
-                              _fishReferenceController.text.trim().isEmpty
-                          ? null
-                          : () => _fishController.preview(
-                              modelDraft: _fishModel,
-                              referenceIdDraft: _fishReferenceController.text,
-                            ),
-                      icon: fishState.previewing
-                          ? const SizedBox.square(
-                              dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.play_arrow_outlined, size: 18),
-                      label: Text(fishState.previewing ? '正在试听…' : '试听'),
-                    ),
-                  ),
-                ],
-              ),
-              if (!fishState.keyConfigured ||
-                  _fishReferenceController.text.trim().isEmpty) ...[
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  '填写 Key 和 reference_id 后可试听',
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
-                ),
-              ],
-              if (fishState.previewSucceeded) ...[
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  '试听成功',
-                  style: AppType.caption.copyWith(color: tokens.greenText),
-                ),
-              ],
               if (fishState.errorMessage case final error?) ...[
                 const SizedBox(height: AppSpacing.md),
                 LlmStatusBanner(message: error, isError: true),
               ],
+              const SizedBox(height: AppSpacing.lg),
+              Divider(height: 1, color: tokens.line),
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                'Fish 声音库',
+                style: AppType.body.copyWith(
+                  color: tokens.ink,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '已保存 ${fishState.fishVoiceCount} 个声音',
+                style: AppType.body.copyWith(color: tokens.inkSoft),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              OutlinedButton.icon(
+                key: const Key('fish-voice-management'),
+                onPressed: busy ? null : _openFishVoiceLibrary,
+                icon: const Icon(Icons.library_music_outlined, size: 18),
+                label: const Text('管理 Fish 声音'),
+              ),
             ],
           ),
         ),

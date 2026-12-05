@@ -21,6 +21,7 @@ import 'chat_error_action.dart';
 import 'llm_provider_settings_screen.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/conversation_type_tag.dart';
+import 'widgets/fish_voice_display.dart';
 import 'widgets/local_message_bubble.dart';
 import 'widgets/voice_message_bubble.dart';
 import 'widgets/structured_scene_card.dart';
@@ -866,7 +867,9 @@ class _ChatHeaderTitle extends StatelessWidget {
             if (provider != null)
               ConversationTypeTag(
                 key: const Key('chat-provider-badge'),
-                label: provider == TtsProviderKind.fish ? 'Fish Audio' : 'MiMo',
+                label: session == null
+                    ? 'MiMo'
+                    : fishProviderDisplayLabel(session!),
                 color: provider == TtsProviderKind.fish ? tokens.green : null,
               ),
           ],

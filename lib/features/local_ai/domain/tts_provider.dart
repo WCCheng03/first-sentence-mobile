@@ -94,8 +94,7 @@ class TtsExecutionContext {
 }
 
 class FishTtsSettings {
-  const FishTtsSettings({required this.referenceId, required this.model});
+  const FishTtsSettings({required this.model});
 
-  final String referenceId;
   final FishTtsModel model;
 }

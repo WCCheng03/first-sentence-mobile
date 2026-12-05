@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 // sqlite3 is already a transitive runtime dependency of drift.
@@ -51,7 +52,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 23);
+      expect(db.schemaVersion, 24);
       expect(await db.select(db.learningPlanMaterials).get(), isEmpty);
       expect(
         await db
@@ -541,7 +542,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 23);
+      expect(db.schemaVersion, 24);
       final table = await db
           .customSelect(
             "SELECT name FROM sqlite_master "
@@ -596,7 +597,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 23);
+        expect(db.schemaVersion, 24);
         expect(await db.select(db.pronunciationAudio).get(), isEmpty);
         expect(await db.select(db.learningPacks).get(), hasLength(1));
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
@@ -672,7 +673,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 23);
+      expect(retry.schemaVersion, 24);
       expect(
         await retry
             .customSelect(
@@ -724,7 +725,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 23);
+      expect(db.schemaVersion, 24);
       final packs = await db.select(db.learningPacks).get();
       expect(packs, hasLength(1));
       expect(packs.single.id, 'ext.pack');
@@ -770,7 +771,7 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 23);
+      expect(db.schemaVersion, 24);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -790,7 +791,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 23);
+      expect(db.schemaVersion, 24);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -906,7 +907,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 23);
+        expect(db.schemaVersion, 24);
         final row = await db.select(db.dailyItems).getSingle();
         expect(row.learningDictationPassedAt, isNull);
         expect(row.learningCorrectCount, 2);
@@ -924,11 +925,118 @@ void main() {
     final row = await db.select(db.chatSessions).getSingle();
     final session = LocalSessionRowSupport(db).sessionFromRow(row);
 
-    expect(db.schemaVersion, 23);
+    expect(db.schemaVersion, 24);
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
     expect(session.ttsContext.fishReferenceId, isNull);
     expect(session.ttsContext.fishModel, isNull);
     expect(await db.select(db.ttsSettings).get(), isEmpty);
+  });
+  test(
+    'v23 to v24 fish voice migration seeds one default voice per space',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('langrage-v24-');
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      final file = p.join(directory.path, 'db.sqlite');
+
+      final first = AppDatabase.forTesting(NativeDatabase(File(file)));
+      await first.customSelect('SELECT 1').get();
+      Future<void> seedLegacy(String spaceId, String referenceId) {
+        return first
+            .into(first.ttsSettings)
+            .insert(
+              TtsSettingsCompanion.insert(
+                spaceId: spaceId,
+                fishReferenceId: Value(referenceId),
+                updatedAt: DateTime.utc(2026, 12, 4),
+              ),
+            );
+      }
+
+      await seedLegacy('guest', 'legacy-fish-ref');
+      await seedLegacy('user:7', 'user-legacy-ref');
+      // A space without a legacy Fish reference must stay empty.
+      await first
+          .into(first.ttsSettings)
+          .insert(
+            TtsSettingsCompanion.insert(
+              spaceId: 'user:8',
+              updatedAt: DateTime.utc(2026, 12, 4),
+            ),
+          );
+      await first.customStatement('DROP TABLE fish_voices');
+      await first.customStatement('PRAGMA user_version = 23');
+      await first.close();
+
+      final db = AppDatabase.forTesting(NativeDatabase(File(file)));
+      addTearDown(db.close);
+      await db.customSelect('SELECT 1').get();
+
+      expect(db.schemaVersion, 24);
+      final version = await db.customSelect('PRAGMA user_version').get();
+      expect(version.single.read<int>('user_version'), 24);
+
+      final voices = await db.select(db.fishVoices).get();
+      expect(voices, hasLength(2));
+      final bySpace = {for (final voice in voices) voice.spaceId: voice};
+      expect(bySpace['guest']!.name, '默认 Fish 声音');
+      expect(bySpace['guest']!.referenceId, 'legacy-fish-ref');
+      expect(bySpace['user:7']!.name, '默认 Fish 声音');
+      expect(bySpace['user:7']!.referenceId, 'user-legacy-ref');
+      expect(bySpace.containsKey('user:8'), isFalse);
+
+      final indexes = await db
+          .customSelect(
+            "SELECT name FROM sqlite_master WHERE type = 'index' "
+            "AND name = 'fish_voices_space_updated'",
+          )
+          .get();
+      expect(indexes, isNotEmpty);
+    },
+  );
+
+  test('fish voice migration is replay-safe', () async {
+    final directory = await Directory.systemTemp.createTemp('langrage-v24-');
+    addTearDown(() async {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    final file = p.join(directory.path, 'db.sqlite');
+
+    final first = AppDatabase.forTesting(NativeDatabase(File(file)));
+    await first.customSelect('SELECT 1').get();
+    await first
+        .into(first.ttsSettings)
+        .insert(
+          TtsSettingsCompanion.insert(
+            spaceId: 'guest',
+            fishReferenceId: const Value('legacy-fish-ref'),
+            updatedAt: DateTime.utc(2026, 12, 4),
+          ),
+        );
+    await first.close();
+
+    for (var round = 0; round < 2; round++) {
+      final db = AppDatabase.forTesting(NativeDatabase(File(file)));
+      await db.customSelect('SELECT 1').get();
+      // Simulate a lost version bump so the migration runs again.
+      await db.customStatement('PRAGMA user_version = 23');
+      await db.close();
+    }
+
+    final db = AppDatabase.forTesting(NativeDatabase(File(file)));
+    addTearDown(db.close);
+    await db.customSelect('SELECT 1').get();
+
+    expect(db.schemaVersion, 24);
+    expect(await db.select(db.fishVoices).get(), hasLength(1));
+    final voice = await db.select(db.fishVoices).getSingle();
+    expect(voice.name, '默认 Fish 声音');
+    expect(voice.referenceId, 'legacy-fish-ref');
   });
 }
 

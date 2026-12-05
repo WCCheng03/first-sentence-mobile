@@ -17,14 +17,17 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_hom
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/structured_chat_scene_designer.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/fish_voice.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -32,6 +35,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.d
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/new_conversation_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/structured_chat_form.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/fish_voice_preview_controller.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
@@ -112,6 +116,26 @@ final class _StubDesigner extends StructuredChatSceneDesigner {
   }
 }
 
+final class _RecordingFishVoicePreviewController
+    extends FishVoicePreviewController {
+  _RecordingFishVoicePreviewController({
+    required super.space,
+    required super.settings,
+    required super.keyStore,
+    required super.client,
+    required super.audioOutput,
+  });
+
+  String? lastReferenceId;
+
+  @override
+  Future<bool> preview(String referenceId) async {
+    lastReferenceId = referenceId;
+    state = FishVoicePreviewState(succeededReferenceId: referenceId);
+    return true;
+  }
+}
+
 const StructuredChatScene _scene = StructuredChatScene(
   situation: '你刚到一家咖啡店。',
   assistantRole: '咖啡店店员',
@@ -169,6 +193,7 @@ final class _Fixture {
     required this.sessions,
     required this.secure,
     required this.fishSettings,
+    required this.fishVoices,
     required this.fishKeys,
     required this.controller,
     required this.designer,
@@ -182,6 +207,7 @@ final class _Fixture {
   final LocalSessionRepository sessions;
   final MemorySecureValueStore secure;
   final FishTtsSettingsRepository fishSettings;
+  final FishVoiceRepository fishVoices;
   final FishTtsKeyStore fishKeys;
   final LocalAiHomeController controller;
   final _StubDesigner designer;
@@ -193,6 +219,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
   final files = LocalAiFileStore(root);
   final roles = ConversationRoleRepository(db);
   final voices = LocalVoiceRepository(db);
+  final fishVoices = FishVoiceRepository(db);
   final secure = MemorySecureValueStore();
   final assets = VoiceAssetRepository(db, files);
   final sessions = LocalSessionRepository(db, files, assets);
@@ -211,6 +238,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
     sceneDesigner: stub,
     roles: roles,
     voices: voices,
+    fishVoices: fishVoices,
     assets: assets,
     learning: LearningLibraryRepository(db),
   );
@@ -223,6 +251,7 @@ Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
     sessions: sessions,
     secure: secure,
     fishSettings: FishTtsSettingsRepository(db),
+    fishVoices: fishVoices,
     fishKeys: FishTtsKeyStore(secure),
     controller: controller,
     designer: stub,
@@ -244,15 +273,22 @@ ConversationRoleDraft _roleDraft(String name, String tagline) {
   );
 }
 
-Future<void> _configureFish(_Fixture fixture) async {
+Future<FishVoice> _configureFish(
+  _Fixture fixture, {
+  String name = 'Fish 测试声音',
+  String referenceId = 'fish-reference-1',
+}) async {
   await fixture.fishSettings.save(
     SpaceId.guest(),
-    const FishTtsSettings(
-      referenceId: 'fish-reference-1',
-      model: FishTtsModel.s3ProFree,
-    ),
+    const FishTtsSettings(model: FishTtsModel.s3ProFree),
+  );
+  final voice = await fixture.fishVoices.createVoice(
+    space: SpaceId.guest(),
+    name: name,
+    referenceId: referenceId,
   );
   await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+  return voice;
 }
 
 Future<VoiceProfile> _createVoice(_Fixture fixture, {String name = '低沉旁白'}) {
@@ -271,7 +307,9 @@ Future<ProviderContainer> _pumpScreen(
   LlmTextReadiness readiness = LlmTextReadiness.ready,
   ValueChanged<String>? onSessionOpened,
   ValueChanged<Uri>? onSettingsOpened,
+  ValueChanged<Uri>? onFishVoiceLibraryOpened,
   Future<String?> Function()? createRoleFromManager,
+  Future<String?> Function()? fishVoiceLibraryResult,
 }) async {
   tester.view.physicalSize = const Size(1000, 2200);
   tester.view.devicePixelRatio = 1;
@@ -303,6 +341,28 @@ Future<ProviderContainer> _pumpScreen(
         builder: (_, state) {
           onSettingsOpened?.call(state.uri);
           return const Scaffold(body: Center(child: Text('设置页')));
+        },
+      ),
+      GoRoute(
+        path: '/local-ai/fish-voices',
+        builder: (context, state) {
+          onFishVoiceLibraryOpened?.call(state.uri);
+          return Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const Key('stub-return-fish-voice-selection'),
+                onPressed: fishVoiceLibraryResult == null
+                    ? null
+                    : () async {
+                        final voiceId = await fishVoiceLibraryResult();
+                        if (context.mounted) {
+                          Navigator.of(context).pop<String?>(voiceId);
+                        }
+                      },
+                child: const Text('返回 Fish 声音选择'),
+              ),
+            ),
+          );
         },
       ),
       GoRoute(
@@ -338,6 +398,15 @@ Future<ProviderContainer> _pumpScreen(
           .overrideWith((ref) async => readiness),
       mimoTtsClientProvider.overrideWithValue(FakeTtsSynthesizer([])),
       audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
+      fishVoicePreviewControllerProvider(SpaceId.guest()).overrideWith(
+        (ref) => _RecordingFishVoicePreviewController(
+          space: SpaceId.guest(),
+          settings: fixture.fishSettings,
+          keyStore: fixture.fishKeys,
+          client: FishTtsClient(Dio()),
+          audioOutput: RecordingAudioOutput(),
+        ),
+      ),
       deviceFileGatewayProvider.overrideWithValue(_Gateway()),
       secureValueStoreProvider.overrideWithValue(fixture.secure),
       learningBootstrapProvider.overrideWith((ref) async {}),
@@ -389,6 +458,18 @@ Future<void> _openModeStep(
 }) async {
   await _selectRoleAndContinue(tester, roleName: roleName);
   await _selectProviderAndContinue(tester, provider: provider);
+  if (provider == TtsProviderKind.fish) {
+    await tester.tap(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'new-conversation-fish-voice-',
+            ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
   await _continueFromVoice(tester);
 }
 
@@ -686,7 +767,7 @@ void main() {
   testWidgets('Fish requires a role before provider and voice selection', (
     tester,
   ) async {
-    await _configureFish(fixture);
+    final fishVoice = await _configureFish(fixture);
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
 
@@ -698,10 +779,285 @@ void main() {
     expect(find.text('选择语音服务'), findsOneWidget);
     await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
 
-    expect(find.text('参考音频已配置'), findsOneWidget);
-    expect(find.textContaining('fish-reference-1'), findsOneWidget);
+    expect(find.text('Fish 测试声音'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
+    await tester.tap(
+      find.byKey(
+        ValueKey<String>('new-conversation-fish-voice-${fishVoice.id}'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNotNull,
+    );
     expect(find.text('选择聊天方式'), findsNothing);
     expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
+  });
+
+  testWidgets('configured Fish with an empty library blocks next', (
+    tester,
+  ) async {
+    await fixture.fishSettings.save(
+      SpaceId.guest(),
+      const FishTtsSettings(model: FishTtsModel.s3ProFree),
+    );
+    await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+
+    expect(
+      find.byKey(const Key('new-conversation-fish-not-configured')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('multiple Fish voices have no default selection', (tester) async {
+    final first = await _configureFish(
+      fixture,
+      name: '温柔旁白',
+      referenceId: 'fish-reference-1',
+    );
+    final second = await _configureFish(
+      fixture,
+      name: '低沉旁白',
+      referenceId: 'fish-reference-2',
+    );
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+
+    expect(
+      find.byKey(ValueKey<String>('new-conversation-fish-voice-${first.id}')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(ValueKey<String>('new-conversation-fish-voice-${second.id}')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<RadioGroup<FishVoice>>(find.byType(RadioGroup<FishVoice>))
+          .groupValue,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('Fish preview does not change the selected voice', (
+    tester,
+  ) async {
+    final voice = await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+    await tester.tap(
+      find.byKey(ValueKey<String>('new-conversation-fish-voice-${voice.id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(ValueKey<String>('new-conversation-fish-preview-${voice.id}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<RadioGroup<FishVoice>>(find.byType(RadioGroup<FishVoice>))
+          .groupValue
+          ?.id,
+      voice.id,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('switching providers clears the selected Fish voice', (
+    tester,
+  ) async {
+    final voice = await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+    await tester.tap(
+      find.byKey(ValueKey<String>('new-conversation-fish-voice-${voice.id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('上一步'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-next')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<RadioGroup<FishVoice>>(find.byType(RadioGroup<FishVoice>))
+          .groupValue,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('new voice returned from the library is auto-selected', (
+    tester,
+  ) async {
+    await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    late FishVoice created;
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      fishVoiceLibraryResult: () async {
+        created = await fixture.fishVoices.createVoice(
+          space: SpaceId.guest(),
+          name: '新添加的声音',
+          referenceId: 'fish-reference-new',
+        );
+        return created.id;
+      },
+    );
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+    await tester.tap(find.byKey(const Key('new-conversation-fish-manage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('stub-return-fish-voice-selection')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('新添加的声音'), findsOneWidget);
+    expect(
+      tester
+          .widget<RadioGroup<FishVoice>>(find.byType(RadioGroup<FishVoice>))
+          .groupValue
+          ?.id,
+      created.id,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('renaming the selected Fish voice preserves its selection', (
+    tester,
+  ) async {
+    final voice = await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      fishVoiceLibraryResult: () async {
+        await fixture.fishVoices.renameVoice(
+          space: SpaceId.guest(),
+          voiceId: voice.id,
+          name: '重命名后的声音',
+        );
+        return voice.id;
+      },
+    );
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+    await tester.tap(
+      find.byKey(ValueKey<String>('new-conversation-fish-voice-${voice.id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-fish-manage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('stub-return-fish-voice-selection')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('重命名后的声音'), findsOneWidget);
+    expect(
+      tester
+          .widget<RadioGroup<FishVoice>>(find.byType(RadioGroup<FishVoice>))
+          .groupValue
+          ?.id,
+      voice.id,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNotNull,
+    );
+  });
+
+  testWidgets('deleting the selected Fish voice clears it and blocks next', (
+    tester,
+  ) async {
+    final voice = await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      fishVoiceLibraryResult: () async {
+        await fixture.fishVoices.deleteVoice(
+          space: SpaceId.guest(),
+          voiceId: voice.id,
+        );
+        return null;
+      },
+    );
+
+    await _selectRoleAndContinue(tester);
+    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+    await tester.tap(
+      find.byKey(ValueKey<String>('new-conversation-fish-voice-${voice.id}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-fish-manage')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('stub-return-fish-voice-selection')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('还没有 Fish 声音'), findsOneWidget);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
   });
 
   testWidgets('Fish missing configuration blocks start after role selection', (
@@ -804,7 +1160,8 @@ void main() {
     expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
     expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
     expect(session.roleSnapshot!.name, 'Mia');
-    expect(session.voiceSnapshot.profileName, 'Fish Audio');
+    expect(session.voiceSnapshot.profileName, 'Fish 测试声音');
+    expect(session.voiceSnapshot.presetVoiceId, 'fish-reference-1');
   });
 
   testWidgets('MiMo structured mode expands its form and persists a role', (
@@ -858,6 +1215,8 @@ void main() {
     expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
     expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
     expect(session.roleSnapshot!.name, 'Mia');
+    expect(session.voiceSnapshot.profileName, 'Fish 测试声音');
+    expect(session.voiceSnapshot.presetVoiceId, 'fish-reference-1');
   });
 
   testWidgets(

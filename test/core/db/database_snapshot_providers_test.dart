@@ -111,6 +111,7 @@ void main() {
           ..preview = const SnapshotPreview(
             schemaVersion: 7,
             availableSections: {SnapshotSection.languageCatalog},
+            sourceLackedFishVoicesTable: true,
           );
     container = ProviderContainer(
       overrides: [
@@ -142,6 +143,7 @@ void main() {
     expect(state.preview?.byteLength, 32);
     expect(state.preview?.schemaVersion, 7);
     expect(state.preview?.availableSections, {SnapshotSection.languageCatalog});
+    expect(state.preview?.sourceLackedFishVoicesTable, isTrue);
   });
 
   test('exportSnapshot forwards the encrypted key envelope', () async {

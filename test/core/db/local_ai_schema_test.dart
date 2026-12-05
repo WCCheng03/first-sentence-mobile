@@ -39,7 +39,7 @@ void main() {
     () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
-      expect(db.schemaVersion, 23);
+      expect(db.schemaVersion, 24);
       expect(await db.select(db.voiceProfiles).get(), isEmpty);
       expect(await db.select(db.voiceSettings).get(), isEmpty);
       expect(await db.select(db.voicePresetSettings).get(), isEmpty);
@@ -88,7 +88,7 @@ void main() {
   test('schema v13 creates provider tables', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
-    expect(db.schemaVersion, 23);
+    expect(db.schemaVersion, 24);
     expect(await db.select(db.llmProfiles).get(), isEmpty);
     expect(await db.select(db.llmActiveProfiles).get(), isEmpty);
   });
@@ -254,7 +254,7 @@ void main() {
     // The provider tables are created by the upgrade itself, not only by a
     // fresh install, and they start empty so no profile is invented for an
     // existing user.
-    expect(db.schemaVersion, 23);
+    expect(db.schemaVersion, 24);
     expect(await db.select(db.llmProfiles).get(), isEmpty);
     expect(await db.select(db.llmActiveProfiles).get(), isEmpty);
   });
@@ -391,4 +391,55 @@ void main() {
       expect(preset.role, isEmpty);
     },
   );
+
+  test('schema v24 creates fish voices with uniqueness and index', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.customSelect('SELECT 1').get();
+
+    expect(db.schemaVersion, 24);
+    final columns = await db
+        .customSelect('PRAGMA table_info(fish_voices)')
+        .get();
+    expect(
+      columns.map((row) => row.read<String>('name')),
+      containsAll([
+        'id',
+        'space_id',
+        'name',
+        'reference_id',
+        'created_at',
+        'updated_at',
+      ]),
+    );
+
+    Future<void> insertVoice(String id, String spaceId, String referenceId) {
+      return db
+          .into(db.fishVoices)
+          .insert(
+            FishVoicesCompanion.insert(
+              id: id,
+              spaceId: spaceId,
+              name: '声音 $id',
+              referenceId: referenceId,
+              createdAt: DateTime.utc(2026, 12, 5),
+              updatedAt: DateTime.utc(2026, 12, 5),
+            ),
+          );
+    }
+
+    await insertVoice('v1', 'guest', 'ref-a');
+    // The same reference ID is unique per space.
+    await expectLater(insertVoice('v2', 'guest', 'ref-a'), throwsA(anything));
+    // The same reference ID is allowed in another space.
+    await insertVoice('v3', 'user:7', 'ref-a');
+
+    final indexes = await db
+        .customSelect(
+          "SELECT name FROM sqlite_master WHERE type = 'index' "
+          "AND name = 'fish_voices_space_updated'",
+        )
+        .get();
+    expect(indexes, isNotEmpty);
+  });
 }

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'app_database.dart';
@@ -64,12 +65,14 @@ class SnapshotPreview {
     required this.availableSections,
     this.encryptedApiKeyEnvelopeJson,
     this.excludedCloneVoiceCount = 0,
+    this.sourceLackedFishVoicesTable = false,
   });
 
   final int schemaVersion;
   final Set<SnapshotSection> availableSections;
   final String? encryptedApiKeyEnvelopeJson;
   final int excludedCloneVoiceCount;
+  final bool sourceLackedFishVoicesTable;
 
   bool get hasEncryptedApiKeys => encryptedApiKeyEnvelopeJson != null;
 }
@@ -78,6 +81,7 @@ const String apiKeyTableName = 'langrage_transfer_api_keys';
 const String apiKeyEnvelopeFormat = 'langrage.api-key-envelope.v1';
 const String _apiKeyRowId = 'api_keys';
 const String _conversationRolesTableName = 'conversation_roles';
+const String _fishVoicesTableName = 'fish_voices';
 const String _voiceProfilesTableName = 'voice_profiles';
 const String _voiceAssetsTableName = 'voice_assets';
 const String _conversationRoleSnapshotColumns = '''
@@ -320,9 +324,14 @@ class DatabaseSnapshotService {
     _checkHeader(bytes);
     final tempFile = await _writeTempCopy(bytes, 'validate-tmp');
     try {
-      final db = sqlite3.open(tempFile.path, mode: OpenMode.readOnly);
+      final sourceVersionProbe = sqlite3.open(
+        tempFile.path,
+        mode: OpenMode.readOnly,
+      );
+      final int sourceVersion;
+      final bool sourceLackedFishVoicesTable;
       try {
-        final integrity = db.select('PRAGMA integrity_check');
+        final integrity = sourceVersionProbe.select('PRAGMA integrity_check');
         final verdict = integrity.isEmpty ? '' : integrity.first.values.first;
         if (verdict != 'ok') {
           throw const SnapshotFormatException(
@@ -330,26 +339,68 @@ class DatabaseSnapshotService {
             '快照文件已损坏，无法导入。',
           );
         }
-        final version = db.select('PRAGMA user_version').first.values.first;
-        if (version is! int || version <= 0) {
+        final probedVersion = sourceVersionProbe
+            .select('PRAGMA user_version')
+            .first
+            .values
+            .first;
+        if (probedVersion is! int || probedVersion <= 0) {
           throw const SnapshotFormatException(
             SnapshotFormatException.notAppSnapshotCode,
             '所选文件不是本应用的数据快照。',
           );
         }
-        if (version > currentSchemaVersion) {
-          throw SnapshotFormatException(
-            SnapshotFormatException.newerSchemaCode,
-            '快照来自更新版本的应用（schema v$version），请先升级应用再导入。',
+        sourceVersion = probedVersion;
+        sourceLackedFishVoicesTable = sourceVersionProbe.select(
+          "SELECT 1 FROM sqlite_master "
+          "WHERE type = 'table' AND name = ?",
+          [_fishVoicesTableName],
+        ).isEmpty;
+      } finally {
+        sourceVersionProbe.close();
+      }
+      if (sourceVersion > currentSchemaVersion) {
+        throw SnapshotFormatException(
+          SnapshotFormatException.newerSchemaCode,
+          '快照来自更新版本的应用（schema v$sourceVersion），请先升级应用再导入。',
+        );
+      }
+      final canMigrateFrom23 =
+          sourceVersion == 23 && currentSchemaVersion == 24;
+      if (sourceVersion != currentSchemaVersion && !canMigrateFrom23) {
+        throw SnapshotFormatException(
+          SnapshotFormatException.notAppSnapshotCode,
+          '快照 schema v$sourceVersion 与当前 schema v$currentSchemaVersion 不兼容，'
+          '请重新导出配置。',
+        );
+      }
+      if (canMigrateFrom23) {
+        try {
+          final migrated = AppDatabase.forTesting(NativeDatabase(tempFile));
+          try {
+            await migrated.customSelect('SELECT 1').get();
+          } finally {
+            await migrated.close();
+          }
+        } on Object {
+          throw const SnapshotFormatException(
+            SnapshotFormatException.corruptCode,
+            '快照中的旧版数据无法迁移，请重新导出配置。',
           );
         }
-        if (version != currentSchemaVersion) {
+      }
+
+      final db = sqlite3.open(tempFile.path, mode: OpenMode.readOnly);
+      try {
+        final rawVersion = db.select('PRAGMA user_version').first.values.first;
+        if (rawVersion is! int || rawVersion != currentSchemaVersion) {
           throw SnapshotFormatException(
             SnapshotFormatException.notAppSnapshotCode,
-            '快照 schema v$version 与当前 schema v$currentSchemaVersion 不兼容，'
+            '快照 schema v$rawVersion 与当前 schema v$currentSchemaVersion 不兼容，'
             '请重新导出配置。',
           );
         }
+        final version = rawVersion;
         final unsupportedSchemaObjects = db
             .select(
               "SELECT type, name FROM sqlite_master "
@@ -423,6 +474,7 @@ class DatabaseSnapshotService {
           ),
           encryptedApiKeyEnvelopeJson: encryptedApiKeyEnvelopeJson,
           excludedCloneVoiceCount: cloneVoiceCount,
+          sourceLackedFishVoicesTable: sourceLackedFishVoicesTable,
         );
       } finally {
         db.close();
@@ -623,7 +675,12 @@ class DatabaseSnapshotService {
             final tables = _tablesFor(section).reversed.toList();
             for (final table in tables) {
               final name = table.actualTableName;
-              if (!await _snapshotHasTable(name)) {
+              // Schema v23 predates fish_voices. For an AI-services
+              // replacement, an absent table means an empty incoming library.
+              final missingV23FishLibrary =
+                  section == SnapshotSection.aiServices &&
+                  name == _fishVoicesTableName;
+              if (!await _snapshotHasTable(name) && !missingV23FishLibrary) {
                 continue;
               }
               if (name == _voiceAssetsTableName) {
@@ -776,6 +833,55 @@ class DatabaseSnapshotService {
   }
 
   void _validateCurrentSnapshotData(Database snapshot) {
+    final fishVoiceIds = <String>{};
+    final fishReferencesBySpace = <String, Set<String>>{};
+    final fishNamesBySpace = <String, Set<String>>{};
+    final controlCharacters = RegExp(r'[\u0000-\u001F\u007F-\u009F]');
+    for (final row in snapshot.select(
+      'SELECT id, space_id, name, reference_id FROM fish_voices',
+    )) {
+      final id = row['id'];
+      final spaceId = row['space_id'];
+      final name = row['name'];
+      final referenceId = row['reference_id'];
+      if (id is! String ||
+          id.trim().isEmpty ||
+          controlCharacters.hasMatch(id) ||
+          spaceId is! String ||
+          spaceId.trim().isEmpty ||
+          name is! String ||
+          name.trim().isEmpty ||
+          name.trim().length > 40 ||
+          controlCharacters.hasMatch(name) ||
+          referenceId is! String ||
+          referenceId.trim().isEmpty ||
+          controlCharacters.hasMatch(referenceId)) {
+        _throwCorruptFishVoiceData();
+      }
+
+      final normalizedId = id.trim();
+      final normalizedSpaceId = spaceId.trim();
+      final normalizedName = name.trim().toLowerCase();
+      final normalizedReferenceId = referenceId.trim();
+      if (!fishVoiceIds.add(normalizedId)) {
+        _throwCorruptFishVoiceData();
+      }
+      final names = fishNamesBySpace.putIfAbsent(
+        normalizedSpaceId,
+        () => <String>{},
+      );
+      if (!names.add(normalizedName)) {
+        _throwCorruptFishVoiceData();
+      }
+      final references = fishReferencesBySpace.putIfAbsent(
+        normalizedSpaceId,
+        () => <String>{},
+      );
+      if (!references.add(normalizedReferenceId)) {
+        _throwCorruptFishVoiceData();
+      }
+    }
+
     const roleStringFields = {
       'identity',
       'stylePresetId',
@@ -966,6 +1072,13 @@ class DatabaseSnapshotService {
     );
   }
 
+  Never _throwCorruptFishVoiceData() {
+    throw const SnapshotFormatException(
+      SnapshotFormatException.corruptCode,
+      '快照中的 Fish 声音数据已损坏，无法导入。',
+    );
+  }
+
   Iterable<TableInfo<Table, dynamic>> _allSnapshotTables() sync* {
     yield _database.syncState;
     for (final section in SnapshotSection.values) {
@@ -996,6 +1109,7 @@ class DatabaseSnapshotService {
       SnapshotSection.aiServices => [
         db.llmProfiles,
         db.llmActiveProfiles,
+        db.fishVoices,
         db.ttsSettings,
       ],
       SnapshotSection.conversationRoles => [

@@ -16,6 +16,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_hom
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
@@ -24,7 +25,9 @@ import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.d
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/fish_voice_library_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provider_settings_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/voice_library_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/voice_profile_editor_screen.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_stats_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
@@ -188,6 +191,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: FishVoiceRepository(db),
       assets: assets,
     );
   });
@@ -431,6 +435,7 @@ void main() {
           '/local-ai',
           '/local-ai/conversation',
           '/local-ai/conversation-roles',
+          '/local-ai/fish-voices',
           '/local-ai/voices',
           '/local-ai/voice-editor',
           '/local-ai/voice',
@@ -446,6 +451,34 @@ void main() {
       expect(paths, isNot(contains('/legacy-ai')));
       expect(paths, isNot(contains('/legacy-ai/conversation')));
       expect(paths, isNot(contains('/legacy-ai/voice')));
+    },
+  );
+
+  testWidgets(
+    'fish voice library route parses returnSelection without changing MiMo voices',
+    (tester) async {
+      useTallSurface(tester, size: const Size(1000, 2200));
+      await tester.pumpWidget(appWithLocalOverrides());
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(FirstSentenceApp)),
+      );
+
+      container
+          .read(routerProvider)
+          .go('/local-ai/fish-voices?returnSelection=true');
+      await tester.pumpAndSettle();
+
+      final fishScreen = tester.widget<FishVoiceLibraryScreen>(
+        find.byType(FishVoiceLibraryScreen),
+      );
+      expect(fishScreen.returnSelection, isTrue);
+
+      container.read(routerProvider).go(VoiceLibraryScreen.route);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VoiceLibraryScreen), findsOneWidget);
+      expect(find.byType(FishVoiceLibraryScreen), findsNothing);
     },
   );
 

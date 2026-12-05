@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' as drift;
 
 import '../../../core/db/app_database.dart' as app_db;
 import '../domain/conversation_role.dart';
+import '../domain/fish_voice.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/structured_chat.dart';
 import '../domain/space_id.dart';
@@ -29,6 +30,7 @@ class LocalChatSessionStore {
     required TtsExecutionContext ttsContext,
     required ConversationRoleResolution role,
     VoiceSnapshot? voice,
+    FishVoice? fishVoice,
     StructuredChatScene? scene,
     String? languageCode,
     String? languageName,
@@ -37,9 +39,11 @@ class LocalChatSessionStore {
     required bool autoPlay,
   }) async {
     final snapshot = _resolveSnapshot(
+      space: space,
       ttsContext: ttsContext,
       role: role,
       voice: voice,
+      fishVoice: fishVoice,
     );
     return _database.transaction(() async {
       final now = _support.clock();
@@ -106,9 +110,11 @@ class LocalChatSessionStore {
   }
 
   _SessionTtsSnapshot _resolveSnapshot({
+    required SpaceId space,
     required TtsExecutionContext ttsContext,
     required ConversationRoleResolution role,
     required VoiceSnapshot? voice,
+    required FishVoice? fishVoice,
   }) {
     switch (ttsContext.provider) {
       case TtsProviderKind.mimo:
@@ -141,13 +147,35 @@ class LocalChatSessionStore {
             'Fish sessions require a reference ID',
           );
         }
+        if (fishVoice != null) {
+          if (fishVoice.spaceId != space) {
+            throw ArgumentError.value(
+              fishVoice,
+              'fishVoice',
+              'Fish voice belongs to another space',
+            );
+          }
+          if (fishVoice.referenceId != referenceId) {
+            throw ArgumentError.value(
+              fishVoice,
+              'fishVoice',
+              'Fish voice reference ID does not match the session context',
+            );
+          }
+        }
         return _SessionTtsSnapshot(
           ttsContext: TtsExecutionContext.fish(
             model: model,
             referenceId: referenceId,
           ),
           roleSnapshot: role.snapshot,
-          voiceSnapshot: VoiceSnapshot.fishAudioCompatibility(referenceId),
+          voiceSnapshot: VoiceSnapshot.fishAudioCompatibility(
+            referenceId,
+            profileName: fishVoice?.name ?? 'Fish Audio',
+            fishVoiceNameSource: fishVoice == null
+                ? FishVoiceNameSource.legacyPlaceholder
+                : FishVoiceNameSource.userSelected,
+          ),
           fishModel: model,
           fishReferenceId: referenceId,
         );

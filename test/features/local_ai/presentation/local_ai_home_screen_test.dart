@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,6 +18,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_hom
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/structured_chat_scene_designer.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
@@ -455,6 +457,7 @@ void main() {
   late VoiceAssetRepository assets;
   late LocalSessionRepository sessions;
   late LocalVoiceRepository voices;
+  late FishVoiceRepository fishVoices;
   late _StubDesigner designer;
   late LocalAiHomeController controller;
   late ConversationRole defaultRole;
@@ -467,6 +470,7 @@ void main() {
     assets = VoiceAssetRepository(db, files);
     sessions = LocalSessionRepository(db, files, assets);
     voices = LocalVoiceRepository(db);
+    fishVoices = FishVoiceRepository(db);
     await _seedLibrary(db);
     defaultRole = await roles.ensureDefaultRole(SpaceId.guest());
     designer = _StubDesigner();
@@ -475,6 +479,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: fishVoices,
       assets: assets,
       learning: LearningLibraryRepository(db),
       sceneDesigner: designer,
@@ -839,12 +844,18 @@ void main() {
       ttsContext: _mimo,
       roleId: defaultRole.id,
     );
+    final fishVoice = await fishVoices.createVoice(
+      space: SpaceId.guest(),
+      name: '历史测试声音',
+      referenceId: 'fish-reference',
+    );
     final fishId = await controller.createGeneralChat(
       ttsContext: const TtsExecutionContext.fish(
         model: FishTtsModel.s3ProFree,
         referenceId: 'fish-reference',
       ),
       roleId: defaultRole.id,
+      fishVoiceId: fishVoice.id,
     );
     await _pumpHome(tester, db: db, files: files);
 
@@ -858,7 +869,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(Key('history-provider-badge-$fishId')),
-        matching: find.text('Fish Audio'),
+        matching: find.text('Fish Audio · 历史测试声音'),
       ),
       findsOneWidget,
     );
@@ -867,6 +878,85 @@ void main() {
     expect(find.text('旧版音色'), findsNothing);
   });
 
+  testWidgets('legacy Fish history labels use the truncated reference ID', (
+    tester,
+  ) async {
+    final fishSession = await sessions.createSession(
+      space: SpaceId.guest(),
+      mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'ref_ab12_34567890',
+      ),
+      role: (await roles.resolveRole(SpaceId.guest(), defaultRole.id))!,
+      autoPlay: true,
+    );
+    final fishId = fishSession.id;
+    await _pumpHome(tester, db: db, files: files);
+
+    expect(
+      find.descendant(
+        of: find.byKey(Key('history-provider-badge-$fishId')),
+        matching: find.text('Fish Audio · ref_ab12…'),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('malformed legacy Fish snapshots fall back to the reference ID', (
+    tester,
+  ) async {
+    final fishSession = await sessions.createSession(
+      space: SpaceId.guest(),
+      mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'ref_ab12_34567890',
+      ),
+      role: (await roles.resolveRole(SpaceId.guest(), defaultRole.id))!,
+      autoPlay: true,
+    );
+    await (db.update(
+      db.chatSessions,
+    )..where((table) => table.id.equals(fishSession.id))).write(
+      const app_db.ChatSessionsCompanion(voiceSnapshotJson: drift.Value('{}')),
+    );
+
+    await _pumpHome(tester, db: db, files: files);
+
+    expect(
+      find.descendant(
+        of: find.byKey(Key('history-provider-badge-${fishSession.id}')),
+        matching: find.text('Fish Audio · ref_ab12…'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Fish Audio · 旧版音色'), findsNothing);
+  });
+  testWidgets('long Fish voice names stay bounded in history', (tester) async {
+    final fishVoice = await fishVoices.createVoice(
+      space: SpaceId.guest(),
+      name: List.filled(40, '声').join(),
+      referenceId: 'fish-reference-long-home',
+    );
+    final fishId = await controller.createGeneralChat(
+      ttsContext: const TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'fish-reference-long-home',
+      ),
+      roleId: defaultRole.id,
+      fishVoiceId: fishVoice.id,
+    );
+    await _pumpHome(tester, db: db, files: files);
+
+    final badge = find.byKey(Key('history-provider-badge-$fishId'));
+    final label = tester.widget<Text>(
+      find.descendant(of: badge, matching: find.byType(Text)),
+    );
+    expect(tester.getSize(badge).width, lessThanOrEqualTo(180));
+    expect(label.overflow, TextOverflow.ellipsis);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets('history supports selecting and deleting multiple sessions', (
     tester,
   ) async {

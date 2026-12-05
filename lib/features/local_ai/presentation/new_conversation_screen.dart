@@ -8,11 +8,14 @@ import '../../../core/ui/state_views.dart';
 import '../../../core/theme.dart';
 import '../application/conversation_role_library_controller.dart';
 import '../application/fish_tts_settings_controller.dart';
+import '../application/fish_voice_library_controller.dart';
+import '../application/fish_voice_preview_controller.dart';
 import '../application/local_ai_home_controller.dart';
 import '../application/local_ai_providers.dart';
 import '../application/voice_library_controller.dart';
 import '../data/local_voice_repository.dart';
 import '../domain/conversation_role.dart';
+import '../domain/fish_voice.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
@@ -38,7 +41,7 @@ class NewConversationScreen extends ConsumerStatefulWidget {
 
 class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   static const String _fishConfigurationMessage =
-      '请先保存 Fish Audio API Key、reference_id 和模型';
+      '请先保存 Fish Audio API Key，并选择一个 Fish 声音';
 
   late final SpaceId _space;
   late final StructuredChatFormController _structuredFormController;
@@ -46,6 +49,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   TtsProviderKind? _selectedProvider;
   String? _selectedRoleId;
   VoiceSelection? _selectedVoice;
+  String? _selectedFishVoiceId;
   _ChatModeChoice? _mode;
   bool _creatingGeneral = false;
   bool _startingStructured = false;
@@ -64,6 +68,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             .load();
         ref.read(voiceLibraryControllerProvider(_space).notifier).load();
         ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
+        ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load();
       }
     });
   }
@@ -77,11 +82,31 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   FishTtsSettingsState get _fishState =>
       ref.watch(fishTtsSettingsControllerProvider(_space));
 
+  FishVoiceLibraryState get _fishVoiceState =>
+      ref.watch(fishVoiceLibraryControllerProvider(_space));
+
+  FishVoicePreviewState get _fishPreviewState =>
+      ref.watch(fishVoicePreviewControllerProvider(_space));
+
+  FishVoice? get _selectedFishVoice {
+    final selectedId = _selectedFishVoiceId;
+    if (selectedId == null) {
+      return null;
+    }
+    for (final voice in _fishVoiceState.voices) {
+      if (voice.id == selectedId) {
+        return voice;
+      }
+    }
+    return null;
+  }
+
   bool get _fishConfigured =>
       !_fishState.loading &&
       !_fishState.busy &&
+      !_fishVoiceState.loading &&
       _fishState.keyConfigured &&
-      _fishState.referenceId.trim().isNotEmpty;
+      _selectedFishVoice != null;
 
   void _onStructuredFormChanged() {
     if (mounted) {
@@ -112,7 +137,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       TtsProviderKind.mimo => const TtsExecutionContext.mimo(),
       TtsProviderKind.fish when _fishConfigured => TtsExecutionContext.fish(
         model: _fishState.model,
-        referenceId: _fishState.referenceId.trim(),
+        referenceId: _selectedFishVoice!.referenceId,
       ),
       TtsProviderKind.fish || null => null,
     };
@@ -154,6 +179,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             ttsContext: executionContext,
             roleId: roleId,
             voiceSelection: voiceSelection,
+            fishVoiceId: _selectedProvider == TtsProviderKind.fish
+                ? _selectedFishVoiceId
+                : null,
           );
       if (!mounted) {
         return;
@@ -236,6 +264,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             ttsContext: ttsContext,
             roleId: roleId,
             voiceSelection: voiceSelection,
+            fishVoiceId: _selectedProvider == TtsProviderKind.fish
+                ? _selectedFishVoiceId
+                : null,
           );
       if (!mounted) {
         return;
@@ -271,9 +302,25 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     setState(() {
       _selectedProvider = provider;
       _selectedVoice = null;
+      _selectedFishVoiceId = null;
       _mode = null;
       _providerError = null;
     });
+  }
+
+  Future<void> _previewFishVoice(FishVoice voice) async {
+    await ref
+        .read(fishVoicePreviewControllerProvider(_space).notifier)
+        .preview(voice.referenceId);
+    if (!mounted) {
+      return;
+    }
+    final error = ref
+        .read(fishVoicePreviewControllerProvider(_space))
+        .errorMessage;
+    if (error != null) {
+      _showError(error);
+    }
   }
 
   void _advanceFromRole() {
@@ -337,12 +384,39 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     await ref.read(voiceLibraryControllerProvider(_space).notifier).load();
   }
 
+  Future<void> _openFishVoiceLibrary() async {
+    final selectedId = await context.push<String>(
+      '/local-ai/fish-voices?returnSelection=true',
+    );
+    if (!mounted) {
+      return;
+    }
+    await ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load();
+    if (!mounted) {
+      return;
+    }
+    final voices = ref.read(fishVoiceLibraryControllerProvider(_space)).voices;
+    final nextId =
+        selectedId != null && voices.any((voice) => voice.id == selectedId)
+        ? selectedId
+        : _selectedFishVoiceId;
+    final stillExists =
+        nextId != null && voices.any((voice) => voice.id == nextId);
+    setState(() {
+      _selectedFishVoiceId = stillExists ? nextId : null;
+      _providerError = null;
+    });
+  }
+
   Future<void> _openFishSettings() async {
     await context.push(LlmProviderSettingsScreen.voiceRoute);
     if (!mounted) {
       return;
     }
-    await ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
+    await Future.wait([
+      ref.read(fishTtsSettingsControllerProvider(_space).notifier).load(),
+      ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load(),
+    ]);
     if (mounted) {
       setState(() => _providerError = null);
     }
@@ -356,6 +430,8 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     // Keep auto-dispose flow controllers alive when moving between steps.
     ref.watch(localAiHomeControllerProvider(_space));
     ref.watch(fishTtsSettingsControllerProvider(_space));
+    ref.watch(fishVoiceLibraryControllerProvider(_space));
+    ref.watch(fishVoicePreviewControllerProvider(_space));
     ref.watch(voiceLibraryControllerProvider(_space));
     ref.listen<int>(appDataRevisionProvider, (previous, next) {
       if (previous == null || previous == next) {
@@ -370,6 +446,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             .load();
         ref.read(voiceLibraryControllerProvider(_space).notifier).load();
         ref.read(fishTtsSettingsControllerProvider(_space).notifier).load();
+        ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load();
       });
     });
 
@@ -507,7 +584,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
   }
 
   Widget _buildFishConfiguration(AppTokens tokens) {
-    if (_fishState.loading) {
+    if (_fishState.loading || _fishVoiceState.loading) {
       return AppCard(
         key: const Key('new-conversation-fish-loading'),
         child: Text(
@@ -516,15 +593,46 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
         ),
       );
     }
-    if (_fishConfigured) {
+
+    final error = _fishState.errorMessage ?? _fishVoiceState.errorMessage;
+    if (error != null) {
       return AppCard(
-        key: const Key('new-conversation-fish-configured'),
-        borderColor: tokens.green,
+        key: const Key('new-conversation-fish-error'),
+        borderColor: tokens.red,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(error, style: AppType.body.copyWith(color: tokens.redText)),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              key: const Key('new-conversation-fish-retry'),
+              onPressed: () async {
+                await Future.wait([
+                  ref
+                      .read(fishTtsSettingsControllerProvider(_space).notifier)
+                      .load(),
+                  ref
+                      .read(fishVoiceLibraryControllerProvider(_space).notifier)
+                      .load(),
+                ]);
+              },
+              icon: const Icon(Icons.refresh),
+              label: const Text('重试'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (!_fishState.keyConfigured) {
+      return AppCard(
+        key: const Key('new-conversation-fish-not-configured'),
+        borderColor: tokens.amber,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '参考音频已配置',
+              'Fish 尚未配置完整',
               style: AppType.body.copyWith(
                 color: tokens.ink,
                 fontWeight: FontWeight.w600,
@@ -532,7 +640,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '${_fishState.model.label} · ${_fishState.referenceId}',
+              _fishConfigurationMessage,
               style: AppType.body.copyWith(color: tokens.inkSoft),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -540,20 +648,54 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
               key: const Key('new-conversation-fish-settings'),
               onPressed: _openFishSettings,
               icon: const Icon(Icons.tune_outlined),
-              label: const Text('修改 Fish 配置'),
+              label: const Text('去配置 Fish'),
             ),
           ],
         ),
       );
     }
+
+    final voices = _fishVoiceState.voices;
+    final previewState = _fishPreviewState;
+    if (voices.isEmpty) {
+      return AppCard(
+        key: const Key('new-conversation-fish-not-configured'),
+        borderColor: tokens.amber,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '还没有 Fish 声音',
+              style: AppType.body.copyWith(
+                color: tokens.ink,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '先在 Fish 声音库添加并命名一个声音，再开始对话。',
+              style: AppType.body.copyWith(color: tokens.inkSoft),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              key: const Key('new-conversation-fish-manage'),
+              onPressed: _openFishVoiceLibrary,
+              icon: const Icon(Icons.add),
+              label: const Text('添加 Fish 声音'),
+            ),
+          ],
+        ),
+      );
+    }
+
     return AppCard(
-      key: const Key('new-conversation-fish-not-configured'),
-      borderColor: tokens.amber,
+      key: const Key('new-conversation-fish-configured'),
+      borderColor: _selectedFishVoice == null ? tokens.amber : tokens.green,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Fish 尚未配置完整',
+            '选择 Fish 声音',
             style: AppType.body.copyWith(
               color: tokens.ink,
               fontWeight: FontWeight.w600,
@@ -561,15 +703,73 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            _fishConfigurationMessage,
-            style: AppType.body.copyWith(color: tokens.inkSoft),
+            '全局模型：${_fishState.model.label}',
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.sm),
-          OutlinedButton.icon(
-            key: const Key('new-conversation-fish-settings'),
-            onPressed: _openFishSettings,
-            icon: const Icon(Icons.tune_outlined),
-            label: const Text('去配置 Fish'),
+          RadioGroup<FishVoice>(
+            groupValue: _selectedFishVoice,
+            onChanged: (voice) {
+              if (voice != null) {
+                setState(() {
+                  _selectedFishVoiceId = voice.id;
+                  _providerError = null;
+                });
+              }
+            },
+            child: Column(
+              children: [
+                for (final voice in voices)
+                  RadioListTile<FishVoice>(
+                    key: ValueKey('new-conversation-fish-voice-${voice.id}'),
+                    value: voice,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(voice.name),
+                    subtitle: Text(
+                      voice.referenceId,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    secondary: IconButton(
+                      key: ValueKey(
+                        'new-conversation-fish-preview-${voice.id}',
+                      ),
+                      onPressed:
+                          !_fishState.keyConfigured || previewState.previewing
+                          ? null
+                          : () => _previewFishVoice(voice),
+                      tooltip: '试听',
+                      icon:
+                          previewState.previewingReferenceId ==
+                              voice.referenceId
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.play_arrow_rounded),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('new-conversation-fish-manage'),
+                onPressed: _openFishVoiceLibrary,
+                icon: const Icon(Icons.library_music_outlined, size: 18),
+                label: const Text('管理 Fish 声音'),
+              ),
+              TextButton.icon(
+                key: const Key('new-conversation-fish-settings'),
+                onPressed: _openFishSettings,
+                icon: const Icon(Icons.tune_outlined, size: 18),
+                label: const Text('Fish 设置'),
+              ),
+            ],
           ),
         ],
       ),

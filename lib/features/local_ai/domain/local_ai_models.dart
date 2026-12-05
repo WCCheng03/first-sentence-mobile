@@ -7,6 +7,8 @@ import 'tts_provider.dart';
 
 enum VoiceSourceKind { presetCopy, design, clone }
 
+enum FishVoiceNameSource { legacyPlaceholder, userSelected }
+
 enum VoiceSelectionKind { preset, custom }
 
 enum LocalChatMode { general, structured }
@@ -142,16 +144,23 @@ class VoiceSnapshot {
     this.sampleSha256,
     this.style = const VoiceStyle(),
     this.instructionVersion = 1,
+    this.fishVoiceNameSource,
   });
 
   /// Database compatibility only. Fish runtime uses [TtsExecutionContext]
   /// and must not send this placeholder as a MiMo voice identifier.
-  factory VoiceSnapshot.fishAudioCompatibility(String referenceId) {
+  factory VoiceSnapshot.fishAudioCompatibility(
+    String referenceId, {
+    String profileName = 'Fish Audio',
+    FishVoiceNameSource fishVoiceNameSource =
+        FishVoiceNameSource.legacyPlaceholder,
+  }) {
     final normalizedReferenceId = referenceId.trim();
     return VoiceSnapshot(
-      profileName: 'Fish Audio',
+      profileName: profileName,
       sourceKind: VoiceSourceKind.presetCopy,
       presetVoiceId: normalizedReferenceId,
+      fishVoiceNameSource: fishVoiceNameSource,
     );
   }
 
@@ -164,6 +173,7 @@ class VoiceSnapshot {
     String? sampleSha256,
     VoiceStyle style = const VoiceStyle(),
     int instructionVersion = 1,
+    FishVoiceNameSource? fishVoiceNameSource,
   }) {
     return VoiceSnapshot(
       profileName: profileName,
@@ -182,6 +192,7 @@ class VoiceSnapshot {
           (sourceKind == VoiceSourceKind.clone ? 'test-sha256' : null),
       style: style,
       instructionVersion: instructionVersion,
+      fishVoiceNameSource: fishVoiceNameSource,
     );
   }
 
@@ -202,6 +213,11 @@ class VoiceSnapshot {
           ? VoiceStyle.fromJson(json['style'] as Map<String, dynamic>)
           : const VoiceStyle(),
       instructionVersion: (json['instructionVersion'] as num?)?.toInt() ?? 1,
+      fishVoiceNameSource: switch (json['fishVoiceNameSource']) {
+        'legacyPlaceholder' => FishVoiceNameSource.legacyPlaceholder,
+        'userSelected' => FishVoiceNameSource.userSelected,
+        _ => null,
+      },
     );
   }
 
@@ -213,6 +229,7 @@ class VoiceSnapshot {
   final String? sampleSha256;
   final VoiceStyle style;
   final int instructionVersion;
+  final FishVoiceNameSource? fishVoiceNameSource;
 
   Map<String, dynamic> toJson() => {
     'profileName': profileName,
@@ -223,6 +240,8 @@ class VoiceSnapshot {
     'sampleSha256': sampleSha256,
     'style': style.toJson(),
     'instructionVersion': instructionVersion,
+    if (fishVoiceNameSource != null)
+      'fishVoiceNameSource': fishVoiceNameSource!.name,
   };
 }
 
