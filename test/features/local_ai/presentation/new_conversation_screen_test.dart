@@ -26,6 +26,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_voice_reposit
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/fish_voice.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -248,17 +249,18 @@ ConversationRoleDraft _roleDraft(String name, String tagline) {
   );
 }
 
-Future<void> _configureFish(_Fixture fixture) async {
+Future<FishVoice> _configureFish(_Fixture fixture) async {
   await fixture.fishSettings.save(
     SpaceId.guest(),
     const FishTtsSettings(model: FishTtsModel.s3ProFree),
   );
-  await fixture.fishVoices.createVoice(
+  final voice = await fixture.fishVoices.createVoice(
     space: SpaceId.guest(),
     name: 'Fish 测试声音',
     referenceId: 'fish-reference-1',
   );
   await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+  return voice;
 }
 
 Future<VoiceProfile> _createVoice(_Fixture fixture, {String name = '低沉旁白'}) {
@@ -704,7 +706,7 @@ void main() {
   testWidgets('Fish requires a role before provider and voice selection', (
     tester,
   ) async {
-    await _configureFish(fixture);
+    final fishVoice = await _configureFish(fixture);
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(tester, fixture: fixture);
 
@@ -725,7 +727,7 @@ void main() {
     );
     await tester.tap(
       find.byKey(
-        const ValueKey<String>('new-conversation-fish-voice-fish-reference-1'),
+        ValueKey<String>('new-conversation-fish-voice-${fishVoice.id}'),
       ),
     );
     await tester.pumpAndSettle();

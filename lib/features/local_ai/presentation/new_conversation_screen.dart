@@ -694,9 +694,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
               children: [
                 for (final voice in voices)
                   RadioListTile<FishVoice>(
-                    key: ValueKey(
-                      'new-conversation-fish-voice-${voice.referenceId}',
-                    ),
+                    key: ValueKey('new-conversation-fish-voice-${voice.id}'),
                     value: voice,
                     contentPadding: EdgeInsets.zero,
                     title: Text(voice.name),
