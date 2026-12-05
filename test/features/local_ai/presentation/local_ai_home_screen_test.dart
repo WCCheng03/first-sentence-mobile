@@ -17,6 +17,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_hom
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/structured_chat_scene_designer.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
@@ -455,6 +456,7 @@ void main() {
   late VoiceAssetRepository assets;
   late LocalSessionRepository sessions;
   late LocalVoiceRepository voices;
+  late FishVoiceRepository fishVoices;
   late _StubDesigner designer;
   late LocalAiHomeController controller;
   late ConversationRole defaultRole;
@@ -467,6 +469,7 @@ void main() {
     assets = VoiceAssetRepository(db, files);
     sessions = LocalSessionRepository(db, files, assets);
     voices = LocalVoiceRepository(db);
+    fishVoices = FishVoiceRepository(db);
     await _seedLibrary(db);
     defaultRole = await roles.ensureDefaultRole(SpaceId.guest());
     designer = _StubDesigner();
@@ -475,6 +478,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: fishVoices,
       assets: assets,
       learning: LearningLibraryRepository(db),
       sceneDesigner: designer,
@@ -839,12 +843,18 @@ void main() {
       ttsContext: _mimo,
       roleId: defaultRole.id,
     );
+    final fishVoice = await fishVoices.createVoice(
+      space: SpaceId.guest(),
+      name: '历史测试声音',
+      referenceId: 'fish-reference',
+    );
     final fishId = await controller.createGeneralChat(
       ttsContext: const TtsExecutionContext.fish(
         model: FishTtsModel.s3ProFree,
         referenceId: 'fish-reference',
       ),
       roleId: defaultRole.id,
+      fishVoiceId: fishVoice.id,
     );
     await _pumpHome(tester, db: db, files: files);
 

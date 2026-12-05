@@ -25,6 +25,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_r
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_voice_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_migration.dart';
@@ -628,6 +629,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: FishVoiceRepository(db),
       assets: assets,
     );
     addTearDown(home.dispose);
@@ -689,6 +691,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: FishVoiceRepository(db),
       assets: assets,
     );
     addTearDown(reopened.dispose);
@@ -709,6 +712,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: FishVoiceRepository(db),
       assets: assets,
     );
     addTearDown(home.dispose);
@@ -757,6 +761,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: FishVoiceRepository(db),
       assets: assets,
     );
     addTearDown(home.dispose);
@@ -969,6 +974,7 @@ void main() {
         sessions: sessions,
         roles: roles,
         voices: voices,
+        fishVoices: FishVoiceRepository(db),
         assets: assets,
       );
       addTearDown(home.dispose);

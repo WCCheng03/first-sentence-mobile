@@ -445,6 +445,7 @@ final localAiHomeControllerProvider = StateNotifierProvider.autoDispose
         sessions: ref.watch(localSessionRepositoryProvider),
         roles: ref.watch(conversationRoleRepositoryProvider),
         voices: ref.watch(localVoiceRepositoryProvider),
+        fishVoices: ref.watch(fishVoiceRepositoryProvider),
         assets: ref.watch(voiceAssetRepositoryProvider),
         learning: ref.watch(libraryRepositoryProvider),
         sceneDesigner: StructuredChatSceneDesigner(

@@ -16,6 +16,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_hom
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_migration_service.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
@@ -190,6 +191,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: FishVoiceRepository(db),
       assets: assets,
     );
   });

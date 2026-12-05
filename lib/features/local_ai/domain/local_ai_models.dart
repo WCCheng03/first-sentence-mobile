@@ -146,10 +146,13 @@ class VoiceSnapshot {
 
   /// Database compatibility only. Fish runtime uses [TtsExecutionContext]
   /// and must not send this placeholder as a MiMo voice identifier.
-  factory VoiceSnapshot.fishAudioCompatibility(String referenceId) {
+  factory VoiceSnapshot.fishAudioCompatibility(
+    String referenceId, {
+    String profileName = 'Fish Audio',
+  }) {
     final normalizedReferenceId = referenceId.trim();
     return VoiceSnapshot(
-      profileName: 'Fish Audio',
+      profileName: profileName,
       sourceKind: VoiceSourceKind.presetCopy,
       presetVoiceId: normalizedReferenceId,
     );

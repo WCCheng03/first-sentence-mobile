@@ -9,6 +9,7 @@ import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_home_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/structured_chat_scene_designer.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
@@ -189,6 +190,7 @@ void main() {
   late LocalSessionRepository sessions;
   late ConversationRoleRepository roles;
   late LocalVoiceRepository voices;
+  late FishVoiceRepository fishVoices;
   late _StubDesigner designer;
   late LocalAiHomeController controller;
 
@@ -198,6 +200,7 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: fishVoices,
       assets: VoiceAssetRepository(db, files),
       learning: LearningLibraryRepository(db),
       sceneDesigner: stubDesigner,
@@ -211,6 +214,7 @@ void main() {
     final assets = VoiceAssetRepository(db, files);
     roles = ConversationRoleRepository(db);
     voices = LocalVoiceRepository(db);
+    fishVoices = FishVoiceRepository(db);
     sessions = LocalSessionRepository(db, files, assets);
     final learning = LearningLibraryRepository(db);
     await learning.applyContentImport(
@@ -344,9 +348,19 @@ void main() {
   );
 
   test(
-    'Fish creation persists a role and ignores MiMo voice selection',
+    'Fish creation re-reads the selected voice and freezes its latest name',
     () async {
       final role = await roles.ensureDefaultRole(SpaceId.guest());
+      final created = await fishVoices.createVoice(
+        space: SpaceId.guest(),
+        name: '小明的声音',
+        referenceId: 'fish-reference-1',
+      );
+      final renamed = await fishVoices.renameVoice(
+        space: SpaceId.guest(),
+        voiceId: created.id,
+        name: '小明的新声音',
+      );
       const context = TtsExecutionContext.fish(
         model: FishTtsModel.s3ProFree,
         referenceId: 'fish-reference-1',
@@ -356,6 +370,7 @@ void main() {
         ttsContext: context,
         roleId: role.id,
         voiceSelection: const VoiceSelection.custom('missing-mimo-profile'),
+        fishVoiceId: created.id,
       );
       final session = controller.state.sessions.single;
 
@@ -364,9 +379,96 @@ void main() {
       expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
       expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
       expect(session.roleSnapshot!.roleId, role.id);
-      expect(session.voiceSnapshot.profileName, 'Fish Audio');
+      expect(session.voiceSnapshot.profileName, renamed.name);
+      expect(session.voiceSnapshot.presetVoiceId, 'fish-reference-1');
     },
   );
+
+  test(
+    'Fish creation rejects a missing selected voice with reselect guidance',
+    () async {
+      final role = await roles.ensureDefaultRole(SpaceId.guest());
+      const context = TtsExecutionContext.fish(
+        model: FishTtsModel.s3ProFree,
+        referenceId: 'fish-reference-1',
+      );
+
+      await expectLater(
+        controller.createGeneralChat(ttsContext: context, roleId: role.id),
+        throwsA(
+          isA<ArgumentError>().having(
+            (error) => error.message,
+            'message',
+            '所选 Fish 声音已更新，请重新选择',
+          ),
+        ),
+      );
+
+      expect(controller.state.sessions, isEmpty);
+      expect(await sessions.listSessions(SpaceId.guest()), isEmpty);
+    },
+  );
+
+  test('Fish creation rejects a deleted selected voice', () async {
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
+    final voice = await fishVoices.createVoice(
+      space: SpaceId.guest(),
+      name: '将删除的声音',
+      referenceId: 'fish-reference-1',
+    );
+    await fishVoices.deleteVoice(space: SpaceId.guest(), voiceId: voice.id);
+    const context = TtsExecutionContext.fish(
+      model: FishTtsModel.s3ProFree,
+      referenceId: 'fish-reference-1',
+    );
+
+    await expectLater(
+      controller.createGeneralChat(
+        ttsContext: context,
+        roleId: role.id,
+        fishVoiceId: voice.id,
+      ),
+      throwsA(
+        isA<ArgumentError>().having(
+          (error) => error.message,
+          'message',
+          '所选 Fish 声音已更新，请重新选择',
+        ),
+      ),
+    );
+
+    expect(await sessions.listSessions(SpaceId.guest()), isEmpty);
+  });
+
+  test('Fish creation rejects a reference mismatch selected voice', () async {
+    final role = await roles.ensureDefaultRole(SpaceId.guest());
+    final voice = await fishVoices.createVoice(
+      space: SpaceId.guest(),
+      name: '旧 reference 声音',
+      referenceId: 'fish-reference-1',
+    );
+    const context = TtsExecutionContext.fish(
+      model: FishTtsModel.s3ProFree,
+      referenceId: 'fish-reference-2',
+    );
+
+    await expectLater(
+      controller.createGeneralChat(
+        ttsContext: context,
+        roleId: role.id,
+        fishVoiceId: voice.id,
+      ),
+      throwsA(
+        isA<ArgumentError>().having(
+          (error) => error.message,
+          'message',
+          '所选 Fish 声音已更新，请重新选择',
+        ),
+      ),
+    );
+
+    expect(await sessions.listSessions(SpaceId.guest()), isEmpty);
+  });
 
   test('load reads sessions without creating a role library', () async {
     await controller.load();
@@ -459,9 +561,14 @@ void main() {
   });
 
   test(
-    'Fish structured chat designs with a role and persists context',
+    'Fish structured chat designs with a role and freezes selected voice',
     () async {
       final role = await roles.ensureDefaultRole(SpaceId.guest());
+      final voice = await fishVoices.createVoice(
+        space: SpaceId.guest(),
+        name: '结构化声音',
+        referenceId: 'fish-reference-1',
+      );
       const context = TtsExecutionContext.fish(
         model: FishTtsModel.s3ProFree,
         referenceId: 'fish-reference-1',
@@ -471,6 +578,7 @@ void main() {
         _draft(),
         ttsContext: context,
         roleId: role.id,
+        fishVoiceId: voice.id,
       );
       final session = controller.state.sessions.single;
 
@@ -481,7 +589,8 @@ void main() {
       expect(session.ttsContext.fishModel, FishTtsModel.s3ProFree);
       expect(session.ttsContext.fishReferenceId, 'fish-reference-1');
       expect(session.roleSnapshot!.roleId, role.id);
-      expect(session.voiceSnapshot.profileName, 'Fish Audio');
+      expect(session.voiceSnapshot.profileName, '结构化声音');
+      expect(session.voiceSnapshot.presetVoiceId, 'fish-reference-1');
     },
   );
 
@@ -493,11 +602,17 @@ void main() {
       sessions: sessions,
       roles: roles,
       voices: voices,
+      fishVoices: fishVoices,
       assets: VoiceAssetRepository(db, files),
       learning: LearningLibraryRepository(db),
       sceneDesigner: StructuredChatSceneDesigner(llm: llm),
     );
     final role = await roles.ensureDefaultRole(SpaceId.guest());
+    final voice = await fishVoices.createVoice(
+      space: SpaceId.guest(),
+      name: '场景角色声音',
+      referenceId: 'fish-reference-1',
+    );
     const context = TtsExecutionContext.fish(
       model: FishTtsModel.s3ProFree,
       referenceId: 'fish-reference-1',
@@ -507,6 +622,7 @@ void main() {
       _draft(),
       ttsContext: context,
       roleId: role.id,
+      fishVoiceId: voice.id,
     );
 
     expect(llm.lastMessages, hasLength(2));

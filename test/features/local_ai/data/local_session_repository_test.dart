@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
@@ -358,6 +359,107 @@ void main() {
         final roleJson =
             jsonDecode(row.roleSnapshotJson!) as Map<String, dynamic>;
         expect(roleJson['roleId'], role.id);
+      },
+    );
+
+    test(
+      'freezes the selected Fish voice name in the session snapshot',
+      () async {
+        final space = SpaceId.guest();
+        final role = await fixture.roles.createRole(
+          space,
+          _roleDraft(name: 'Fish partner'),
+        );
+        final resolution = (await fixture.roles.resolveRole(space, role.id))!;
+        final fishVoice = await FishVoiceRepository(
+          fixture.db,
+        ).createVoice(space: space, name: '小明的声音', referenceId: 'fish-voice');
+
+        final session = await fixture.sessions.createSession(
+          space: space,
+          mode: LocalChatMode.general,
+          ttsContext: const TtsExecutionContext.fish(
+            model: FishTtsModel.s3ProFree,
+            referenceId: 'fish-voice',
+          ),
+          role: resolution,
+          fishVoice: fishVoice,
+          autoPlay: true,
+        );
+
+        expect(session.ttsContext.fishReferenceId, 'fish-voice');
+        expect(session.voiceSnapshot.profileName, '小明的声音');
+        expect(session.voiceSnapshot.sourceKind, VoiceSourceKind.presetCopy);
+        expect(session.voiceSnapshot.presetVoiceId, 'fish-voice');
+
+        final reloaded = await fixture.sessions.getSession(space, session.id);
+        expect(reloaded!.voiceSnapshot.profileName, '小明的声音');
+        expect(reloaded.voiceSnapshot.presetVoiceId, 'fish-voice');
+      },
+    );
+
+    test('rejects a Fish voice that belongs to another space', () async {
+      final space = SpaceId.guest();
+      final role = await fixture.roles.createRole(
+        space,
+        _roleDraft(name: 'Fish partner'),
+      );
+      final resolution = (await fixture.roles.resolveRole(space, role.id))!;
+      final otherSpaceVoice = await FishVoiceRepository(fixture.db).createVoice(
+        space: SpaceId.forUser(7),
+        name: '其他空间的声音',
+        referenceId: 'fish-voice',
+      );
+
+      await expectLater(
+        fixture.sessions.createSession(
+          space: space,
+          mode: LocalChatMode.general,
+          ttsContext: const TtsExecutionContext.fish(
+            model: FishTtsModel.s3ProFree,
+            referenceId: 'fish-voice',
+          ),
+          role: resolution,
+          fishVoice: otherSpaceVoice,
+          autoPlay: true,
+        ),
+        throwsArgumentError,
+      );
+
+      expect(await fixture.sessions.listSessions(space), isEmpty);
+    });
+
+    test(
+      'rejects a Fish voice whose reference ID differs from context',
+      () async {
+        final space = SpaceId.guest();
+        final role = await fixture.roles.createRole(
+          space,
+          _roleDraft(name: 'Fish partner'),
+        );
+        final resolution = (await fixture.roles.resolveRole(space, role.id))!;
+        final fishVoice = await FishVoiceRepository(fixture.db).createVoice(
+          space: space,
+          name: '旧 reference 声音',
+          referenceId: 'fish-voice-old',
+        );
+
+        await expectLater(
+          fixture.sessions.createSession(
+            space: space,
+            mode: LocalChatMode.general,
+            ttsContext: const TtsExecutionContext.fish(
+              model: FishTtsModel.s3ProFree,
+              referenceId: 'fish-voice-new',
+            ),
+            role: resolution,
+            fishVoice: fishVoice,
+            autoPlay: true,
+          ),
+          throwsArgumentError,
+        );
+
+        expect(await fixture.sessions.listSessions(space), isEmpty);
       },
     );
 

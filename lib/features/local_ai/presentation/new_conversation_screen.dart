@@ -9,6 +9,7 @@ import '../../../core/theme.dart';
 import '../application/conversation_role_library_controller.dart';
 import '../application/fish_tts_settings_controller.dart';
 import '../application/fish_voice_library_controller.dart';
+import '../application/fish_voice_preview_controller.dart';
 import '../application/local_ai_home_controller.dart';
 import '../application/local_ai_providers.dart';
 import '../application/voice_library_controller.dart';
@@ -83,6 +84,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
 
   FishVoiceLibraryState get _fishVoiceState =>
       ref.watch(fishVoiceLibraryControllerProvider(_space));
+
+  FishVoicePreviewState get _fishPreviewState =>
+      ref.watch(fishVoicePreviewControllerProvider(_space));
 
   FishVoice? get _selectedFishVoice {
     final selectedId = _selectedFishVoiceId;
@@ -175,6 +179,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             ttsContext: executionContext,
             roleId: roleId,
             voiceSelection: voiceSelection,
+            fishVoiceId: _selectedProvider == TtsProviderKind.fish
+                ? _selectedFishVoiceId
+                : null,
           );
       if (!mounted) {
         return;
@@ -257,6 +264,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
             ttsContext: ttsContext,
             roleId: roleId,
             voiceSelection: voiceSelection,
+            fishVoiceId: _selectedProvider == TtsProviderKind.fish
+                ? _selectedFishVoiceId
+                : null,
           );
       if (!mounted) {
         return;
@@ -296,6 +306,21 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
       _mode = null;
       _providerError = null;
     });
+  }
+
+  Future<void> _previewFishVoice(FishVoice voice) async {
+    await ref
+        .read(fishVoicePreviewControllerProvider(_space).notifier)
+        .preview(voice.referenceId);
+    if (!mounted) {
+      return;
+    }
+    final error = ref
+        .read(fishVoicePreviewControllerProvider(_space))
+        .errorMessage;
+    if (error != null) {
+      _showError(error);
+    }
   }
 
   void _advanceFromRole() {
@@ -406,6 +431,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     ref.watch(localAiHomeControllerProvider(_space));
     ref.watch(fishTtsSettingsControllerProvider(_space));
     ref.watch(fishVoiceLibraryControllerProvider(_space));
+    ref.watch(fishVoicePreviewControllerProvider(_space));
     ref.watch(voiceLibraryControllerProvider(_space));
     ref.listen<int>(appDataRevisionProvider, (previous, next) {
       if (previous == null || previous == next) {
@@ -630,6 +656,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
     }
 
     final voices = _fishVoiceState.voices;
+    final previewState = _fishPreviewState;
     if (voices.isEmpty) {
       return AppCard(
         key: const Key('new-conversation-fish-not-configured'),
@@ -702,6 +729,24 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen> {
                       voice.referenceId,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                    ),
+                    secondary: IconButton(
+                      key: ValueKey(
+                        'new-conversation-fish-preview-${voice.id}',
+                      ),
+                      onPressed:
+                          !_fishState.keyConfigured || previewState.previewing
+                          ? null
+                          : () => _previewFishVoice(voice),
+                      tooltip: '试听',
+                      icon:
+                          previewState.previewingReferenceId ==
+                              voice.referenceId
+                          ? const SizedBox.square(
+                              dimension: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.play_arrow_rounded),
                     ),
                   ),
               ],
