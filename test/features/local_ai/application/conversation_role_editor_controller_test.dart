@@ -305,6 +305,83 @@ void main() {
     expect(await fixture.roles.listRoles(SpaceId.guest()), isEmpty);
   });
 
+  test('validation reports fields in page order', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+    await controller.startCreate(templateId: customIdentityTemplateId);
+
+    expect(await controller.save(), isNull);
+    expect(
+      controller.state.saveFailure,
+      ConversationRoleSaveFailure.validation,
+    );
+    expect(controller.state.validationIssues.map((issue) => issue.field), [
+      ConversationRoleField.name,
+      ConversationRoleField.identity,
+    ]);
+  });
+
+  test('custom style requires expression text', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+    controller.setDirectorFields(
+      const DirectorFields(
+        identity: '同龄室友',
+        stylePresetId: customStyleTemplateId,
+      ),
+    );
+    expect(await controller.save(), isNull);
+    expect(
+      controller.state.errorFor(ConversationRoleField.expressionStyle),
+      isNotNull,
+    );
+  });
+
+  test('legacy styleFields satisfy custom style validation', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+    await controller.startCreate(
+      templateId: 'peer_roommate',
+      name: 'Mia',
+      styleId: customStyleTemplateId,
+      styleFields: const DirectorFields(
+        identity: '',
+        stylePresetId: customStyleTemplateId,
+        expressionStyle: '像老朋友一样直接',
+      ),
+    );
+    expect(controller.state.draft.directorFields.expressionStyle, '像老朋友一样直接');
+    expect(await controller.save(), isNotNull);
+  });
+
+  test('dirty state follows net content changes', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+    await controller.startCreate(templateId: 'peer_roommate');
+    expect(controller.state.isDirty, isFalse);
+
+    controller.setName('Mia');
+    expect(controller.state.isDirty, isTrue);
+    controller.setName('');
+    expect(controller.state.isDirty, isFalse);
+  });
+
+  test('invalid draft does not call the audition model', () async {
+    final llm = RecordingLlmClient('不应调用');
+    final controller = fixture.controller(llm);
+    await controller.startCreate(templateId: customIdentityTemplateId);
+    await controller.runAudition('hello');
+    expect(llm.calls, 0);
+  });
+
+  test('prompt length is a directorPrompt validation issue', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+    controller.setDirectorPrompt('提' * 1201);
+    expect(await controller.save(), isNull);
+    expect(
+      controller.state.errorFor(ConversationRoleField.directorPrompt),
+      isNotNull,
+    );
+  });
+
   test('update leaves existing session snapshots untouched', () async {
     final controller = fixture.controller(RecordingLlmClient(''));
     await controller.startCreate(

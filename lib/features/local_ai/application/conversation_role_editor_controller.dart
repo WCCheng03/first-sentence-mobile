@@ -8,6 +8,29 @@ import '../domain/llm_provider_models.dart';
 import '../domain/space_id.dart';
 import 'conversation_role_audition_service.dart';
 
+/// Editable fields in their visual and validation order.
+enum ConversationRoleField {
+  name,
+  tagline,
+  identity,
+  expressionStyle,
+  directorPrompt,
+}
+
+/// One blocking validation message attached to an editable field.
+class ConversationRoleValidationIssue {
+  const ConversationRoleValidationIssue({
+    required this.field,
+    required this.message,
+  });
+
+  final ConversationRoleField field;
+  final String message;
+}
+
+/// Whether a failed save was blocked locally or by persistence.
+enum ConversationRoleSaveFailure { validation, persistence }
+
 /// One editable conversation-role draft containing only text-role state.
 class ConversationRoleDraft {
   const ConversationRoleDraft({
@@ -34,6 +57,15 @@ class ConversationRoleDraft {
 
   /// True when guided fields changed after the compiled prompt was built.
   final bool isDirectorPromptStale;
+
+  /// Compares persisted content while ignoring derived prompt-state flags.
+  bool hasSameContentAs(ConversationRoleDraft other) {
+    return templateId == other.templateId &&
+        name == other.name &&
+        tagline == other.tagline &&
+        directorPrompt == other.directorPrompt &&
+        directorFields == other.directorFields;
+  }
 
   ConversationRoleDraft copyWith({
     String? roleId,
@@ -69,6 +101,10 @@ class ConversationRoleEditorState {
     this.saveError,
     this.auditionError,
     this.auditionFailureKind,
+    this.validationIssues = const [],
+    this.showValidationErrors = false,
+    this.saveFailure,
+    this.isDirty = false,
   });
 
   final ConversationRoleDraft draft;
@@ -78,10 +114,23 @@ class ConversationRoleEditorState {
   final String? saveError;
   final String? auditionError;
   final LlmFailureKind? auditionFailureKind;
+  final List<ConversationRoleValidationIssue> validationIssues;
+  final bool showValidationErrors;
+  final ConversationRoleSaveFailure? saveFailure;
+  final bool isDirty;
 
   bool get auditionNeedsSettings =>
       auditionFailureKind == LlmFailureKind.configuration ||
       auditionFailureKind == LlmFailureKind.unauthorized;
+
+  String? errorFor(ConversationRoleField field) {
+    for (final issue in validationIssues) {
+      if (issue.field == field) {
+        return issue.message;
+      }
+    }
+    return null;
+  }
 
   ConversationRoleEditorState copyWith({
     ConversationRoleDraft? draft,
@@ -92,6 +141,10 @@ class ConversationRoleEditorState {
     String? saveError,
     String? auditionError,
     LlmFailureKind? auditionFailureKind,
+    List<ConversationRoleValidationIssue>? validationIssues,
+    bool? showValidationErrors,
+    ConversationRoleSaveFailure? saveFailure,
+    bool? isDirty,
   }) {
     return ConversationRoleEditorState(
       draft: draft ?? this.draft,
@@ -103,6 +156,10 @@ class ConversationRoleEditorState {
       saveError: saveError,
       auditionError: auditionError,
       auditionFailureKind: auditionFailureKind,
+      validationIssues: validationIssues ?? this.validationIssues,
+      showValidationErrors: showValidationErrors ?? this.showValidationErrors,
+      saveFailure: saveFailure,
+      isDirty: isDirty ?? this.isDirty,
     );
   }
 }
@@ -125,6 +182,7 @@ class ConversationRoleEditorController
 
   bool _disposed = false;
   int _generation = 0;
+  ConversationRoleDraft? _baselineDraft;
 
   Future<void> startCreate({
     required String templateId,
@@ -151,18 +209,18 @@ class ConversationRoleEditorController
       initial: styleFields,
       styleId: composed.directorFields.stylePresetId,
     );
+    final draft = ConversationRoleDraft(
+      templateId: templateId,
+      name: trimmedName,
+      tagline: composed.tagline,
+      directorPrompt: _composeDirectorPrompt(name: trimmedName, fields: fields),
+      directorFields: fields,
+    );
     _generation++;
+    _baselineDraft = draft;
     state = ConversationRoleEditorState(
-      draft: ConversationRoleDraft(
-        templateId: templateId,
-        name: trimmedName,
-        tagline: composed.tagline,
-        directorPrompt: _composeDirectorPrompt(
-          name: trimmedName,
-          fields: fields,
-        ),
-        directorFields: fields,
-      ),
+      draft: draft,
+      validationIssues: _validationIssues(draft),
     );
   }
 
@@ -230,16 +288,19 @@ class ConversationRoleEditorController
       name: role.name,
       fields: role.directorFields,
     );
+    final draft = ConversationRoleDraft(
+      roleId: role.id,
+      templateId: role.templateId,
+      name: role.name,
+      tagline: role.tagline,
+      directorPrompt: role.directorPrompt,
+      directorFields: role.directorFields,
+      isDirectorManuallyEdited: generatedPrompt != role.directorPrompt,
+    );
+    _baselineDraft = draft;
     state = ConversationRoleEditorState(
-      draft: ConversationRoleDraft(
-        roleId: role.id,
-        templateId: role.templateId,
-        name: role.name,
-        tagline: role.tagline,
-        directorPrompt: role.directorPrompt,
-        directorFields: role.directorFields,
-        isDirectorManuallyEdited: generatedPrompt != role.directorPrompt,
-      ),
+      draft: draft,
+      validationIssues: _validationIssues(draft),
     );
   }
 
@@ -250,8 +311,8 @@ class ConversationRoleEditorController
       name: trimmedName,
       fields: draft.directorFields,
     );
-    state = state.copyWith(
-      draft: draft.copyWith(
+    _applyDraft(
+      draft.copyWith(
         name: trimmedName,
         directorPrompt: draft.isDirectorManuallyEdited
             ? draft.directorPrompt
@@ -264,9 +325,7 @@ class ConversationRoleEditorController
   }
 
   void setTagline(String tagline) {
-    state = state.copyWith(
-      draft: state.draft.copyWith(tagline: tagline.trim()),
-    );
+    _applyDraft(state.draft.copyWith(tagline: tagline.trim()));
   }
 
   void setDirectorFields(DirectorFields fields) {
@@ -275,8 +334,8 @@ class ConversationRoleEditorController
       name: draft.name,
       fields: fields,
     );
-    state = state.copyWith(
-      draft: draft.copyWith(
+    _applyDraft(
+      draft.copyWith(
         directorFields: fields,
         directorPrompt: draft.isDirectorManuallyEdited
             ? draft.directorPrompt
@@ -294,8 +353,8 @@ class ConversationRoleEditorController
       name: draft.name,
       fields: draft.directorFields,
     );
-    state = state.copyWith(
-      draft: draft.copyWith(
+    _applyDraft(
+      draft.copyWith(
         directorPrompt: prompt,
         isDirectorManuallyEdited: true,
         isDirectorPromptStale: prompt != generatedPrompt,
@@ -304,8 +363,8 @@ class ConversationRoleEditorController
   }
 
   void regenerateDirectorPrompt() {
-    state = state.copyWith(
-      draft: state.draft.copyWith(
+    _applyDraft(
+      state.draft.copyWith(
         directorPrompt: _composeDirectorPrompt(
           name: state.draft.name,
           fields: state.draft.directorFields,
@@ -316,9 +375,38 @@ class ConversationRoleEditorController
     );
   }
 
+  void _applyDraft(ConversationRoleDraft draft) {
+    state = state.copyWith(
+      draft: draft,
+      validationIssues: _validationIssues(draft),
+      isDirty: _isDirty(draft),
+      saveError: null,
+    );
+  }
+
+  bool _isDirty(ConversationRoleDraft draft) {
+    final baseline = _baselineDraft;
+    return baseline != null && !draft.hasSameContentAs(baseline);
+  }
+
+  ConversationRoleDraft _refreshAutomaticPrompt(ConversationRoleDraft draft) {
+    if (draft.isDirectorManuallyEdited) {
+      return draft;
+    }
+    return draft.copyWith(
+      directorPrompt: _composeDirectorPrompt(
+        name: draft.name,
+        fields: draft.directorFields,
+      ),
+      isDirectorPromptStale: false,
+    );
+  }
+
   /// Runs a text-only audition for the current draft snapshot.
   Future<void> runAudition(String userText) async {
-    if (_disposed || state.auditionRunning) {
+    if (_disposed ||
+        state.auditionRunning ||
+        state.validationIssues.isNotEmpty) {
       return;
     }
     final draft = state.draft;
@@ -386,28 +474,68 @@ class ConversationRoleEditorController
     if (state.saving) {
       return null;
     }
-    final draft = state.draft;
-    final validationError = _validationError(draft);
-    if (validationError != null) {
-      state = state.copyWith(saveError: validationError);
+    final draft = _refreshAutomaticPrompt(state.draft);
+    final issues = _validationIssues(draft);
+    if (issues.isNotEmpty) {
+      state = state.copyWith(
+        draft: draft,
+        validationIssues: issues,
+        showValidationErrors: true,
+        saveError: issues.first.message,
+        saveFailure: ConversationRoleSaveFailure.validation,
+        isDirty: _isDirty(draft),
+      );
       return null;
     }
-    state = state.copyWith(saving: true, saveError: null);
+    state = state.copyWith(
+      draft: draft,
+      saving: true,
+      validationIssues: const [],
+      showValidationErrors: false,
+      saveError: null,
+      saveFailure: null,
+      isDirty: _isDirty(draft),
+    );
     try {
       final role = await _persistDraft(draft);
+      final savedDraft = draft.copyWith(
+        roleId: role.id,
+        templateId: role.templateId,
+        name: role.name,
+        tagline: role.tagline,
+        directorPrompt: role.directorPrompt,
+        directorFields: role.directorFields,
+      );
+      _baselineDraft = savedDraft;
       state = state.copyWith(
         saving: false,
-        draft: state.draft.copyWith(roleId: role.id),
+        draft: savedDraft,
+        validationIssues: const [],
+        showValidationErrors: false,
+        saveError: null,
+        saveFailure: null,
+        isDirty: false,
       );
       return role;
     } on ArgumentError catch (error) {
       state = state.copyWith(
         saving: false,
         saveError: error.message?.toString() ?? '保存失败，请检查输入',
+        validationIssues: const [],
+        showValidationErrors: false,
+        saveFailure: ConversationRoleSaveFailure.persistence,
+        isDirty: _isDirty(draft),
       );
       return null;
     } catch (_) {
-      state = state.copyWith(saving: false, saveError: '保存失败，请稍后重试');
+      state = state.copyWith(
+        saving: false,
+        saveError: '保存失败，请稍后重试',
+        validationIssues: const [],
+        showValidationErrors: false,
+        saveFailure: ConversationRoleSaveFailure.persistence,
+        isDirty: _isDirty(draft),
+      );
       return null;
     }
   }
@@ -419,18 +547,77 @@ class ConversationRoleEditorController
     super.dispose();
   }
 
-  String? _validationError(ConversationRoleDraft draft) {
-    if (draft.templateId.trim().isEmpty) {
-      return '请选择角色模板';
+  List<ConversationRoleValidationIssue> _validationIssues(
+    ConversationRoleDraft draft,
+  ) {
+    final issues = <ConversationRoleValidationIssue>[];
+    final name = draft.name.trim();
+    final tagline = draft.tagline.trim();
+    final identity = draft.directorFields.identity.trim();
+    final expressionStyle = draft.directorFields.expressionStyle.trim();
+    final directorPrompt = draft.directorPrompt.trim();
+
+    if (name.isEmpty) {
+      issues.add(
+        const ConversationRoleValidationIssue(
+          field: ConversationRoleField.name,
+          message: '请填写角色名称',
+        ),
+      );
+    } else if (name.runes.length > 40) {
+      issues.add(
+        const ConversationRoleValidationIssue(
+          field: ConversationRoleField.name,
+          message: '角色名称不能超过 40 个字符',
+        ),
+      );
     }
-    if (draft.directorFields.identity.trim().isEmpty) {
-      return '请填写角色身份';
+
+    if (tagline.runes.length > 80) {
+      issues.add(
+        const ConversationRoleValidationIssue(
+          field: ConversationRoleField.tagline,
+          message: '一句话简介不能超过 80 个字符',
+        ),
+      );
     }
-    return _composer.validateRoleDraft(
-      name: draft.name.trim(),
-      tagline: draft.tagline.trim(),
-      directorPrompt: draft.directorPrompt.trim(),
-    );
+
+    if (identity.isEmpty) {
+      issues.add(
+        const ConversationRoleValidationIssue(
+          field: ConversationRoleField.identity,
+          message: '请填写角色身份',
+        ),
+      );
+    }
+
+    if (draft.directorFields.stylePresetId.trim() == customStyleTemplateId &&
+        expressionStyle.isEmpty) {
+      issues.add(
+        const ConversationRoleValidationIssue(
+          field: ConversationRoleField.expressionStyle,
+          message: '自定义风格的表达方式不能为空',
+        ),
+      );
+    }
+
+    if (directorPrompt.isEmpty) {
+      issues.add(
+        const ConversationRoleValidationIssue(
+          field: ConversationRoleField.directorPrompt,
+          message: '完整提示词不能为空',
+        ),
+      );
+    } else if (directorPrompt.runes.length > 1200) {
+      issues.add(
+        const ConversationRoleValidationIssue(
+          field: ConversationRoleField.directorPrompt,
+          message: '完整提示词不能超过 1200 个字符',
+        ),
+      );
+    }
+
+    return issues;
   }
 
   Future<ConversationRole> _persistDraft(ConversationRoleDraft draft) {
