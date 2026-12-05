@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme.dart';
 import '../../../core/ui/app_card.dart';
@@ -557,7 +558,7 @@ class _EditorError extends StatelessWidget {
             if (showReturnToLibrary) ...[
               const SizedBox(height: AppSpacing.md),
               OutlinedButton(
-                onPressed: () => Navigator.of(context).maybePop(),
+                onPressed: () => context.go('/local-ai/conversation-roles'),
                 child: const Text('返回角色库'),
               ),
             ],

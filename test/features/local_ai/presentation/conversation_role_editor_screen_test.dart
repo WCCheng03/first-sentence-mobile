@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
@@ -18,6 +19,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/conversation_styl
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_library_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/conversation_role_audition_view.dart';
 
 import '../../../support/harness.dart';
@@ -133,6 +135,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('模板不可用'), findsOneWidget);
     expect(find.text('返回角色库'), findsOneWidget);
+  });
+
+  testWidgets('root editor recovery explicitly opens the role library', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final router = GoRouter(
+      initialLocation: '/local-ai/conversation-role-editor',
+      routes: [
+        GoRoute(
+          path: '/local-ai/conversation-role-editor',
+          builder: (_, __) =>
+              ConversationRoleEditorScreen(space: SpaceId.guest()),
+        ),
+        GoRoute(
+          path: '/local-ai/conversation-roles',
+          builder: (_, __) =>
+              ConversationRoleLibraryScreen(space: SpaceId.guest()),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: baseOverrides(),
+        child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('模板不可用'), findsOneWidget);
+
+    await tester.tap(find.text('返回角色库'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('对话角色'), findsOneWidget);
+    expect(find.text('模板不可用'), findsNothing);
   });
 
   testWidgets('built-in template auto composes the default draft on edit', (
