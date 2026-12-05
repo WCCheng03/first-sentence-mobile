@@ -15,6 +15,7 @@ import 'conversation_role_library_controller.dart';
 import 'fish_tts_settings_controller.dart';
 import 'fish_voice_library_controller.dart';
 import 'fish_voice_preview_controller.dart';
+import 'mimo_voice_audition_controller.dart';
 import '../data/conversation_role_repository.dart';
 import '../data/fish_tts_client.dart';
 import '../data/fish_tts_key_store.dart';
@@ -222,6 +223,19 @@ final voiceProfileEditorControllerProvider = StateNotifierProvider.autoDispose
         tts: ref.watch(ttsGatewayProvider(space)),
         audioOutput: ref.watch(audioOutputProvider),
         bus: ref.watch(appDataChangeBusProvider),
+      );
+    });
+final mimoVoiceAuditionControllerProvider = StateNotifierProvider.autoDispose
+    .family<MimoVoiceAuditionController, MimoVoiceAuditionState, SpaceId>((
+      ref,
+      space,
+    ) {
+      return MimoVoiceAuditionController(
+        space: space,
+        repository: ref.watch(localVoiceRepositoryProvider),
+        assets: ref.watch(voiceAssetRepositoryProvider),
+        tts: ref.watch(ttsGatewayProvider(space)),
+        audioOutput: ref.watch(audioOutputProvider),
       );
     });
 final conversationRoleRepositoryProvider = Provider<ConversationRoleRepository>(
