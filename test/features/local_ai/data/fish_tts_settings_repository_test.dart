@@ -116,6 +116,31 @@ void main() {
     expect(settings, isNotNull);
     expect(settings!.referenceId, 'fish-voice');
     expect(settings.model, FishTtsModel.s3Pro);
+    expect(await repository.readModel(SpaceId.guest()), FishTtsModel.s3Pro);
+  });
+
+  test(
+    'readModel returns the persisted model without a legacy reference',
+    () async {
+      await db
+          .into(db.ttsSettings)
+          .insert(
+            TtsSettingsCompanion.insert(
+              spaceId: SpaceId.guest().value,
+              fishModel: const Value('s3-pro-free'),
+              updatedAt: DateTime.utc(2026, 12, 3),
+            ),
+          );
+
+      expect(
+        await repository.readModel(SpaceId.guest()),
+        FishTtsModel.s3ProFree,
+      );
+    },
+  );
+
+  test('readModel falls back to s3-pro when settings are absent', () async {
+    expect(await repository.readModel(SpaceId.guest()), FishTtsModel.s3Pro);
   });
 }
 

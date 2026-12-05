@@ -11,6 +11,15 @@ class FishTtsSettingsRepository {
   final app_db.AppDatabase _database;
   final DateTime Function() _clock;
 
+  /// Reads only the per-space Fish model, independent of the legacy
+  /// reference ID stored in the same row.
+  Future<FishTtsModel> readModel(SpaceId space) async {
+    final row = await (_database.select(
+      _database.ttsSettings,
+    )..where((table) => table.spaceId.equals(space.value))).getSingleOrNull();
+    return FishTtsModel.tryParse(row?.fishModel) ?? FishTtsModel.s3Pro;
+  }
+
   Future<FishTtsSettings?> read(SpaceId space) async {
     final row = await (_database.select(
       _database.ttsSettings,
