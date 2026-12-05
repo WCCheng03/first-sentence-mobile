@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -44,6 +46,19 @@ final class _FixedFishTtsSettingsController extends FishTtsSettingsController {
   Future<void> load() async {}
 }
 
+final class _GatedReadSecureStore extends MemorySecureValueStore {
+  bool gateReads = false;
+  Completer<void>? gate;
+
+  @override
+  Future<String?> read(String key) async {
+    if (gateReads) {
+      await (gate ??= Completer<void>()).future;
+    }
+    return super.read(key);
+  }
+}
+
 late app_db.AppDatabase db;
 late LlmProviderRepository repo;
 late LlmProviderKeyStore keyStore;
@@ -67,6 +82,7 @@ Future<void> pumpSettings(
   bool seedFishSession = false,
   bool failFishKeyDelete = false,
   bool fishBusy = false,
+  MemorySecureValueStore? secureOverride,
 }) async {
   // The editor sheet is taller than a phone screen, so the tests run on a tall
   // surface and keep every field hit-testable.
@@ -79,7 +95,7 @@ Future<void> pumpSettings(
 
   db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
   addTearDown(db.close);
-  secure = MemorySecureValueStore();
+  secure = secureOverride ?? MemorySecureValueStore();
   repo = LlmProviderRepository(db, now: () => DateTime.utc(2026, 10, 24, 12));
   keyStore = LlmProviderKeyStore(secure);
   voiceKeyStore = MimoKeyStore(secure);
@@ -321,6 +337,28 @@ void main() {
 
     final add = find.widgetWithText(TextButton, '添加模型');
     expect(tester.widget<TextButton>(add).onPressed, isNotNull);
+  });
+
+  testWidgets('revealing MiMo key does not disable text controls', (
+    tester,
+  ) async {
+    final gated = _GatedReadSecureStore();
+    await pumpSettings(tester, secureOverride: gated, voiceKey: 'voice-secret');
+    await _openVoiceTab(tester);
+    gated.gateReads = true;
+    gated.gate = Completer<void>();
+
+    await tester.tap(find.byTooltip('显示 Key'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('settings-tab-text')));
+    await tester.pumpAndSettle();
+
+    final add = find.byKey(const Key('settings-text-add'), skipOffstage: false);
+    expect(tester.widget<TextButton>(add).onPressed, isNotNull);
+
+    gated.gateReads = false;
+    gated.gate!.complete();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('voice tab shows MiMo key controls', (tester) async {

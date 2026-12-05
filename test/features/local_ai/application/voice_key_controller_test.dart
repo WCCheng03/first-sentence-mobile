@@ -71,4 +71,67 @@ void main() {
     expect(await controller.readForReveal(), 'visible-secret');
     expect(controller.state, same(beforeReveal));
   });
+
+  test('clear verification failure becomes unreadable', () async {
+    var checks = 0;
+    final controller = _controller(
+      hasKey: () async {
+        checks++;
+        if (checks == 1) {
+          return true;
+        }
+        throw StateError('verification failed');
+      },
+    );
+    await controller.load();
+    expect(controller.state.availability, VoiceKeyAvailability.ready);
+
+    expect(await controller.clear(), isFalse);
+
+    expect(controller.state.availability, VoiceKeyAvailability.unreadable);
+    expect(controller.state.usable, isFalse);
+  });
+
+  test('save verification failure becomes unreadable', () async {
+    var checks = 0;
+    final controller = _controller(
+      hasKey: () async {
+        checks++;
+        if (checks == 1) {
+          return false;
+        }
+        throw StateError('verification failed');
+      },
+    );
+    await controller.load();
+
+    expect(await controller.save('secret'), isFalse);
+
+    expect(controller.state.availability, VoiceKeyAvailability.unreadable);
+    expect(controller.state.usable, isFalse);
+  });
+
+  test('mutations are ignored while initial key load is pending', () async {
+    final gate = Completer<bool>();
+    var checks = 0;
+    var writes = 0;
+    final controller = _controller(
+      hasKey: () async {
+        checks++;
+        if (checks == 1) {
+          return gate.future;
+        }
+        return true;
+      },
+      writeKey: (_) async => writes++,
+    );
+
+    final loading = controller.load();
+    expect(controller.state.availability, VoiceKeyAvailability.loading);
+    expect(await controller.save('secret'), isFalse);
+    expect(writes, 0);
+
+    gate.complete(true);
+    await loading;
+  });
 }

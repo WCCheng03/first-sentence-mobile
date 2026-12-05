@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -65,6 +67,17 @@ class _FishVoiceEditorSheetState extends ConsumerState<FishVoiceEditorSheet> {
     _name.dispose();
     _referenceId.dispose();
     super.dispose();
+  }
+
+  @override
+  void deactivate() {
+    final preview = ref.read(
+      fishVoicePreviewControllerProvider(widget.space).notifier,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(preview.stop());
+    });
+    super.deactivate();
   }
 
   Future<void> _preview() async {

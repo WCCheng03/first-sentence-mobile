@@ -19,6 +19,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/fish_voice.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/fish_voice_library_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/voice_cards.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/fish_voice_editor_sheet.dart';
 
 import '../../../support/harness.dart';
 import '../../../support/local_ai_fakes.dart';
@@ -50,6 +51,24 @@ class _PreviewingFishVoicePreviewController extends FishVoicePreviewController {
     required String previewingReferenceId,
   }) {
     state = FishVoicePreviewState(previewingReferenceId: previewingReferenceId);
+  }
+}
+
+class _StoppingFishVoicePreviewController extends FishVoicePreviewController {
+  _StoppingFishVoicePreviewController({
+    required super.space,
+    required super.settings,
+    required super.keyStore,
+    required super.client,
+    required super.audioOutput,
+  });
+
+  int stopCalls = 0;
+
+  @override
+  Future<void> stop() async {
+    stopCalls++;
+    state = const FishVoicePreviewState();
   }
 }
 
@@ -337,6 +356,82 @@ void main() {
       isNull,
     );
     expect(find.text('试听中…'), findsOneWidget);
+  });
+
+  testWidgets('deactivating the page stops externally-owned preview', (
+    tester,
+  ) async {
+    final voice = await seedVoice();
+    final previewController = _StoppingFishVoicePreviewController(
+      space: SpaceId.guest(),
+      settings: FishTtsSettingsRepository(db),
+      keyStore: keyStore,
+      client: client,
+      audioOutput: RecordingAudioOutput(),
+    );
+    previewController.state = FishVoicePreviewState(
+      previewingReferenceId: voice.referenceId,
+    );
+    await pumpLibrary(tester, previewController: previewController);
+    final subscription = container!.listen(
+      fishVoicePreviewControllerProvider(SpaceId.guest()),
+      (_, __) {},
+      fireImmediately: true,
+    );
+    addTearDown(subscription.close);
+    final before = previewController.stopCalls;
+
+    await tester.pumpWidget(
+      MaterialApp(theme: buildAppTheme(), home: const SizedBox.shrink()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(previewController.stopCalls, greaterThan(before));
+  });
+
+  testWidgets('closing the Fish editor stops its preview', (tester) async {
+    final previewController = _StoppingFishVoicePreviewController(
+      space: SpaceId.guest(),
+      settings: FishTtsSettingsRepository(db),
+      keyStore: keyStore,
+      client: client,
+      audioOutput: RecordingAudioOutput(),
+    );
+    previewController.state = const FishVoicePreviewState(
+      previewingReferenceId: 'ref-editor',
+    );
+    container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        fishVoiceRepositoryProvider.overrideWithValue(repository),
+        fishTtsKeyStoreProvider.overrideWithValue(keyStore),
+        fishTtsSettingsRepositoryProvider.overrideWithValue(
+          FishTtsSettingsRepository(db),
+        ),
+        fishTtsClientProvider.overrideWithValue(client),
+        audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
+        appDataChangeBusProvider.overrideWithValue(bus),
+        fishVoicePreviewControllerProvider(SpaceId.guest())
+            .overrideWith((ref) => previewController),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container!,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: FishVoiceEditorSheet(space: SpaceId.guest()),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+
+    expect(previewController.stopCalls, greaterThan(0));
   });
 
   testWidgets('copy writes the full immutable reference id', (tester) async {

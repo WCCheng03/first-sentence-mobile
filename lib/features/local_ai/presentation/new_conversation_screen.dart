@@ -392,7 +392,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     setState(() {
       _providerError = null;
       _selectedVoice =
-          provider == TtsProviderKind.mimo && _voiceState.errorMessage == null
+          provider == TtsProviderKind.mimo &&
+              !_voiceState.loading &&
+              _voiceState.errorMessage == null
           ? _selectedVoice ?? _voiceState.selection
           : null;
       _step = _NewConversationStep.voice;
@@ -512,6 +514,24 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     ref.watch(fishVoiceKeyControllerProvider(_space));
     ref.watch(mimoVoiceAuditionControllerProvider(_space));
     ref.watch(voiceLibraryControllerProvider(_space));
+    ref.listen<VoiceLibraryState>(voiceLibraryControllerProvider(_space), (
+      previous,
+      next,
+    ) {
+      if (!mounted ||
+          _selectedProvider != TtsProviderKind.mimo ||
+          _step != _NewConversationStep.voice ||
+          next.loading ||
+          next.errorMessage != null ||
+          _selectedVoice != null) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _selectedVoice == null) {
+          setState(() => _selectedVoice = next.selection);
+        }
+      });
+    });
     ref.listen<int>(appDataRevisionProvider, (previous, next) {
       if (previous == null || previous == next) {
         return;

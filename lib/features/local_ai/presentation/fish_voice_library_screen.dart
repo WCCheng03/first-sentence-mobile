@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,6 +61,17 @@ class _FishVoiceLibraryScreenState extends ConsumerState<FishVoiceLibraryScreen>
   }
 
   @override
+  void deactivate() {
+    final preview = ref.read(
+      fishVoicePreviewControllerProvider(_space).notifier,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(preview.stop());
+    });
+    super.deactivate();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
       _stopPreview();
@@ -76,7 +89,9 @@ class _FishVoiceLibraryScreenState extends ConsumerState<FishVoiceLibraryScreen>
   }
 
   void _stopPreview() {
-    ref.invalidate(fishVoicePreviewControllerProvider(_space));
+    unawaited(
+      ref.read(fishVoicePreviewControllerProvider(_space).notifier).stop(),
+    );
   }
 
   Future<void> _openEditor({FishVoice? voice}) async {

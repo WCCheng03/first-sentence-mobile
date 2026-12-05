@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/fish_tts_client.dart';
@@ -75,43 +76,39 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
 
   bool _operationInFlight = false;
   bool _disposed = false;
+  int _generation = 0;
   int _fileSequence = 0;
   File? _currentFile;
+  CancelToken? _cancelToken;
 
   Future<bool> preview(String referenceId) async {
     if (_disposed || _operationInFlight) {
       return false;
     }
-    final normalizedReferenceId = referenceId.trim();
-    if (normalizedReferenceId.isEmpty) {
-      _operationInFlight = true;
-      try {
-        await _deleteCurrentFile();
-        if (_disposed) {
-          return false;
-        }
-        _setError(_invalidReferenceMessage);
-        return false;
-      } finally {
-        _operationInFlight = false;
-      }
-    }
-
     _operationInFlight = true;
-    state = state.copyWith(
-      previewingReferenceId: normalizedReferenceId,
-      succeededReferenceId: null,
-      errorMessage: null,
-    );
-    await _deleteCurrentFile();
-    if (_disposed) {
-      _operationInFlight = false;
-      return false;
-    }
+    final generation = ++_generation;
+    final normalizedReferenceId = referenceId.trim();
+    final cancelToken = CancelToken();
+    _cancelToken = cancelToken;
 
     try {
+      await _deleteCurrentFile();
+      if (_isStale(generation)) {
+        return false;
+      }
+      if (normalizedReferenceId.isEmpty) {
+        _setError(_invalidReferenceMessage);
+        return false;
+      }
+
+      state = state.copyWith(
+        previewingReferenceId: normalizedReferenceId,
+        succeededReferenceId: null,
+        errorMessage: null,
+      );
+
       final apiKey = await _keyStore.read(_space);
-      if (_disposed) {
+      if (_isStale(generation)) {
         return false;
       }
       if (apiKey == null || apiKey.trim().isEmpty) {
@@ -120,7 +117,7 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
       }
 
       final model = await _settings.readModel(_space);
-      if (_disposed) {
+      if (_isStale(generation)) {
         return false;
       }
       final bytes = await _client.synthesize(
@@ -128,19 +125,20 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
         model: model,
         referenceId: normalizedReferenceId,
         text: previewText,
+        cancelToken: cancelToken,
       );
-      if (_disposed) {
+      if (_isStale(generation)) {
         return false;
       }
 
       final file = await _writeTempFile(bytes);
-      if (_disposed) {
+      if (_isStale(generation)) {
         await _deleteFile(file);
         return false;
       }
       _currentFile = file;
       await _audioOutput.playFile(file.path, speed: 1);
-      if (_disposed) {
+      if (_isStale(generation)) {
         return false;
       }
 
@@ -152,20 +150,50 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
       return true;
     } on FishTtsKeyStorageException {
       await _deleteCurrentFile();
-      _setError(_keyReadFailedMessage);
+      if (!_isStale(generation)) {
+        _setError(_keyReadFailedMessage);
+      }
       return false;
     } on TtsException catch (error) {
       await _deleteCurrentFile();
-      _setError(error.message);
+      if (!_isStale(generation)) {
+        _setError(error.message);
+      }
       return false;
     } catch (_) {
       await _deleteCurrentFile();
-      _setError(_previewFailedMessage);
+      if (!_isStale(generation)) {
+        _setError(_previewFailedMessage);
+      }
       return false;
     } finally {
-      _operationInFlight = false;
+      if (identical(_cancelToken, cancelToken)) {
+        _cancelToken = null;
+      }
+      if (generation == _generation) {
+        _operationInFlight = false;
+      }
     }
   }
+
+  Future<void> stop() async {
+    if (_disposed) {
+      return;
+    }
+    _generation++;
+    _operationInFlight = false;
+    _cancelToken?.cancel();
+    _cancelToken = null;
+    state = const FishVoicePreviewState();
+    await _deleteCurrentFile();
+    try {
+      await _audioOutput.stop();
+    } catch (_) {
+      // The player may already be unavailable.
+    }
+  }
+
+  bool _isStale(int generation) => _disposed || generation != _generation;
 
   void clear() {
     if (_disposed || state.previewing) {
@@ -219,22 +247,17 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
   @override
   void dispose() {
     _disposed = true;
+    _generation++;
+    _cancelToken?.cancel();
+    _cancelToken = null;
     final file = _currentFile;
     _currentFile = null;
+    unawaited(_audioOutput.stop().catchError((_) {}));
     if (file != null) {
-      unawaited(_stopPlaybackAndDelete(_audioOutput, file));
+      unawaited(_deleteFile(file));
     }
     super.dispose();
   }
-}
-
-Future<void> _stopPlaybackAndDelete(AudioOutput output, File file) async {
-  try {
-    await output.stop();
-  } catch (_) {
-    // Cleanup still proceeds if the player is already unavailable.
-  }
-  await _deleteFile(file);
 }
 
 Future<void> _deleteFile(File file) async {

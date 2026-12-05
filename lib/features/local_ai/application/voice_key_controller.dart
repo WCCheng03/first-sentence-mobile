@@ -64,12 +64,16 @@ class VoiceKeyController extends StateNotifier<VoiceKeyState> {
   final VoiceKeyWriter _writeKey;
   final VoiceKeyClearer _clearKey;
 
+  bool _operationInFlight = false;
+
   Future<void> load() async {
-    if (state.busy) {
+    if (_operationInFlight) {
       return;
     }
+    _operationInFlight = true;
     state = state.copyWith(
       availability: VoiceKeyAvailability.loading,
+      busy: false,
       errorMessage: null,
     );
     try {
@@ -84,11 +88,13 @@ class VoiceKeyController extends StateNotifier<VoiceKeyState> {
         availability: VoiceKeyAvailability.unreadable,
         errorMessage: readableFailedMessage,
       );
+    } finally {
+      _operationInFlight = false;
     }
   }
 
   Future<bool> save(String key) async {
-    if (state.busy) {
+    if (_operationInFlight || state.busy) {
       return false;
     }
     final normalized = key.trim();
@@ -97,9 +103,17 @@ class VoiceKeyController extends StateNotifier<VoiceKeyState> {
       return false;
     }
 
+    _operationInFlight = true;
     state = state.copyWith(busy: true, errorMessage: null);
     try {
       await _writeKey(normalized);
+    } catch (_) {
+      state = state.copyWith(busy: false, errorMessage: saveFailedMessage);
+      _operationInFlight = false;
+      return false;
+    }
+
+    try {
       final hasKey = await _hasKey();
       state = VoiceKeyState(
         availability: hasKey
@@ -108,18 +122,31 @@ class VoiceKeyController extends StateNotifier<VoiceKeyState> {
       );
       return hasKey;
     } catch (_) {
-      state = state.copyWith(busy: false, errorMessage: saveFailedMessage);
+      state = const VoiceKeyState(
+        availability: VoiceKeyAvailability.unreadable,
+        errorMessage: readableFailedMessage,
+      );
       return false;
+    } finally {
+      _operationInFlight = false;
     }
   }
 
   Future<bool> clear() async {
-    if (state.busy) {
+    if (_operationInFlight || state.busy) {
       return false;
     }
+    _operationInFlight = true;
     state = state.copyWith(busy: true, errorMessage: null);
     try {
       await _clearKey();
+    } catch (_) {
+      state = state.copyWith(busy: false, errorMessage: clearFailedMessage);
+      _operationInFlight = false;
+      return false;
+    }
+
+    try {
       final hasKey = await _hasKey();
       state = VoiceKeyState(
         availability: hasKey
@@ -128,8 +155,13 @@ class VoiceKeyController extends StateNotifier<VoiceKeyState> {
       );
       return !hasKey;
     } catch (_) {
-      state = state.copyWith(busy: false, errorMessage: clearFailedMessage);
+      state = const VoiceKeyState(
+        availability: VoiceKeyAvailability.unreadable,
+        errorMessage: readableFailedMessage,
+      );
       return false;
+    } finally {
+      _operationInFlight = false;
     }
   }
 

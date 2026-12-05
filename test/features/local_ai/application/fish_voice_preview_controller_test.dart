@@ -276,6 +276,30 @@ void main() {
         expect(audio.stopCount, 1);
       },
     );
+
+    test(
+      'stop drops a late playback result and clears preview state',
+      () async {
+        final audio = RecordingAudioOutput(gateFirst: true);
+        final fixture = await _Fixture.create(audio: audio);
+        addTearDown(fixture.close);
+        await fixture.configure();
+
+        final pending = fixture.controller.preview('ref-alpha');
+        await audio.firstStarted.future;
+        final path = audio.paths.single;
+
+        await fixture.controller.stop();
+        audio.releaseFirst();
+
+        expect(await pending, isFalse);
+        expect(fixture.controller.state.previewing, isFalse);
+        expect(fixture.controller.state.succeededReferenceId, isNull);
+        expect(audio.stopCount, greaterThanOrEqualTo(1));
+        await _waitUntil(() async => !await File(path).exists());
+      },
+    );
+
     test('dispose removes the latest temp MP3 file', () async {
       final fixture = await _Fixture.create();
       addTearDown(() => fixture.close(disposeController: false));

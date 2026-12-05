@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -52,6 +54,15 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void deactivate() {
+    final audition = _audition;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(audition.stop());
+    });
+    super.deactivate();
   }
 
   @override
@@ -138,9 +149,17 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen>
     if (!mounted) {
       return;
     }
+    final selection = ref
+        .read(voiceLibraryControllerProvider(_space))
+        .selection;
+    final isDefault =
+        selection.kind == VoiceSelectionKind.custom &&
+        selection.profileId == profile.id;
     final confirmed = await showVoiceDeleteConfirmation(
       context,
-      body: '将删除“${profile.name}”及其未被使用的克隆样本。',
+      body:
+          '将删除“${profile.name}”及其未被使用的克隆样本。'
+          '${isDefault ? '删除后当前默认声音会回退到系统默认声音。' : ''}',
       busy: _mutating,
     );
     if (!confirmed || !mounted) {

@@ -278,6 +278,21 @@ void main() {
     expect(find.text(profile.name), findsNothing);
   });
 
+  testWidgets('deleting the current default explains system fallback', (
+    tester,
+  ) async {
+    final profile = await seedDesignVoice();
+    await repository.enableProfile(SpaceId.guest(), profile.id);
+    await pumpVoiceLibrary(tester);
+
+    await tester.tap(find.byKey(Key('voice-profile-more-${profile.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('系统默认声音'), findsOneWidget);
+  });
+
   testWidgets('voice library previews a saved profile', (tester) async {
     final profile = await seedDesignVoice();
     await pumpVoiceLibrary(
@@ -311,6 +326,41 @@ void main() {
     expect(previewState.errorMessage, isNull);
     expect(previewState.succeededSelection, VoiceSelection.custom(profile.id));
     expect(find.text('再次试听'), findsOneWidget);
+  });
+
+  testWidgets('deactivating the page stops externally-owned audition', (
+    tester,
+  ) async {
+    final output = RecordingAudioOutput();
+    await pumpVoiceLibrary(
+      tester,
+      audioOutput: output,
+      ttsResponses: [
+        Uint8List.fromList(const [1, 2, 3]),
+      ],
+    );
+    final subscription = container!.listen(
+      mimoVoiceAuditionControllerProvider(SpaceId.guest()),
+      (_, __) {},
+      fireImmediately: true,
+    );
+    addTearDown(subscription.close);
+    final controller = container!.read(
+      mimoVoiceAuditionControllerProvider(SpaceId.guest()).notifier,
+    );
+    final previewed = await tester.runAsync(
+      () =>
+          controller.preview(const VoiceSelection.preset(defaultSystemVoiceId)),
+    );
+    expect(previewed, isTrue);
+    final before = output.stopCount;
+
+    await tester.pumpWidget(
+      MaterialApp(theme: buildAppTheme(), home: const SizedBox.shrink()),
+    );
+    await tester.pump();
+
+    expect(output.stopCount, greaterThan(before));
   });
 
   testWidgets('one pending preview disables every preview control', (

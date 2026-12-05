@@ -81,6 +81,20 @@ final class _FailingVoiceLibraryController extends VoiceLibraryController {
   }
 }
 
+final class _LoadingVoiceLibraryController extends VoiceLibraryController {
+  _LoadingVoiceLibraryController({
+    required super.space,
+    required super.repository,
+    super.assets,
+    super.bus,
+  });
+
+  @override
+  Future<void> load() async {
+    state = const VoiceLibraryState();
+  }
+}
+
 final class _Gateway implements DeviceFileGateway {
   @override
   Future<PickedDeviceFile?> pickAudioFile() async => null;
@@ -348,6 +362,7 @@ Future<ProviderContainer> _pumpScreen(
   VoiceKeyAvailability fishKeyState = VoiceKeyAvailability.ready,
   RecordingAudioOutput? audioOutput,
   bool failMimoVoiceLibrary = false,
+  bool keepMimoVoiceLibraryLoading = false,
   List<Object> auditionTtsResponses = const [
     <int>[1, 2, 3],
   ],
@@ -466,6 +481,15 @@ Future<ProviderContainer> _pumpScreen(
       if (failMimoVoiceLibrary)
         voiceLibraryControllerProvider(SpaceId.guest()).overrideWith(
           (ref) => _FailingVoiceLibraryController(
+            space: SpaceId.guest(),
+            repository: fixture.voices,
+            assets: VoiceAssetRepository(fixture.db, fixture.files),
+            bus: AppDataChangeBus.instance,
+          ),
+        ),
+      if (keepMimoVoiceLibraryLoading)
+        voiceLibraryControllerProvider(SpaceId.guest()).overrideWith(
+          (ref) => _LoadingVoiceLibraryController(
             space: SpaceId.guest(),
             repository: fixture.voices,
             assets: VoiceAssetRepository(fixture.db, fixture.files),
@@ -1004,6 +1028,31 @@ void main() {
       tester
           .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
           .onPressed,
+      isNull,
+    );
+  });
+
+  testWidgets('MiMo does not preselect the fallback while library is loading', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      keepMimoVoiceLibraryLoading: true,
+    );
+    await _selectRoleAndContinue(tester);
+    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-conversation-next')));
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<RadioGroup<VoiceSelection>>(
+            find.byType(RadioGroup<VoiceSelection>),
+          )
+          .groupValue,
       isNull,
     );
   });

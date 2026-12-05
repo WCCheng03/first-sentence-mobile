@@ -494,14 +494,15 @@ class _LlmProviderSettingsScreenState
     final fishState = ref.watch(fishProvider);
     final mimoKeyState = ref.watch(mimoVoiceKeyControllerProvider(_space));
     final fishKeyState = ref.watch(fishVoiceKeyControllerProvider(_space));
-    final textBusy =
-        state.loading ||
-        state.busy ||
-        state.testingConnection ||
-        _revealingVoiceKey;
-    final mimoKeyBusy = mimoKeyState.busy || _revealingVoiceKey;
+    final textBusy = state.loading || state.busy || state.testingConnection;
+    final mimoKeyBusy =
+        mimoKeyState.busy ||
+        _revealingVoiceKey ||
+        mimoKeyState.availability == VoiceKeyAvailability.loading;
     final fishBusy = fishState.loading || fishState.busy;
-    final fishKeyBusy = fishKeyState.busy;
+    final fishKeyBusy =
+        fishKeyState.busy ||
+        fishKeyState.availability == VoiceKeyAvailability.loading;
     final status = _editorOpen ? null : llmStatusLine(state);
 
     return DefaultTabController(
