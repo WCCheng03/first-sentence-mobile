@@ -114,6 +114,26 @@ final class _GatedRoleRepository extends role_repo.ConversationRoleRepository {
   _GatedRoleRepository(super.db);
 
   final Map<String, Completer<void>> gates = {};
+  Completer<void>? createGate;
+  Completer<void>? createStarted;
+  Object? createError;
+
+  @override
+  Future<ConversationRole> createRole(
+    SpaceId space,
+    role_repo.ConversationRoleDraft draft,
+  ) async {
+    createStarted?.complete();
+    final gate = createGate;
+    if (gate != null) {
+      await gate.future;
+    }
+    final error = createError;
+    if (error != null) {
+      throw error;
+    }
+    return super.createRole(space, draft);
+  }
 
   @override
   Future<ConversationRole?> getRole(SpaceId space, String roleId) async {
@@ -362,6 +382,61 @@ void main() {
     controller.setName('');
     expect(controller.state.isDirty, isFalse);
   });
+
+  test('save preserves edits made while persistence is in flight', () async {
+    final gate = Completer<void>();
+    final repository = _GatedRoleRepository(fixture.db)
+      ..createGate = gate
+      ..createStarted = Completer<void>();
+    final controller = fixture.controller(
+      RecordingLlmClient(''),
+      repository: repository,
+    );
+    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+
+    final saving = controller.save();
+    await repository.createStarted!.future;
+    controller.setName('Mia Later');
+    gate.complete();
+
+    final saved = await saving;
+    expect(saved, isNotNull);
+    expect(controller.state.draft.name, 'Mia Later');
+    expect(controller.state.draft.roleId, saved!.id);
+    expect(controller.state.isDirty, isTrue);
+    final stored = await fixture.roles.getRole(SpaceId.guest(), saved.id);
+    expect(stored!.name, 'Mia');
+  });
+
+  test(
+    'save failure preserves edits and dirty state during persistence',
+    () async {
+      final gate = Completer<void>();
+      final repository = _GatedRoleRepository(fixture.db)
+        ..createGate = gate
+        ..createStarted = Completer<void>()
+        ..createError = StateError('offline');
+      final controller = fixture.controller(
+        RecordingLlmClient(''),
+        repository: repository,
+      );
+      await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+
+      final saving = controller.save();
+      await repository.createStarted!.future;
+      controller.setName('Mia Later');
+      gate.complete();
+
+      expect(await saving, isNull);
+      expect(controller.state.draft.name, 'Mia Later');
+      expect(controller.state.draft.roleId, isNull);
+      expect(controller.state.isDirty, isTrue);
+      expect(
+        controller.state.saveFailure,
+        ConversationRoleSaveFailure.persistence,
+      );
+    },
+  );
 
   test('invalid draft does not call the audition model', () async {
     final llm = RecordingLlmClient('不应调用');

@@ -507,34 +507,37 @@ class ConversationRoleEditorController
         directorFields: role.directorFields,
       );
       _baselineDraft = savedDraft;
+      final currentDraft = state.draft;
+      final nextDraft = currentDraft.hasSameContentAs(draft)
+          ? savedDraft
+          : currentDraft.copyWith(roleId: role.id);
       state = state.copyWith(
         saving: false,
-        draft: savedDraft,
-        validationIssues: const [],
-        showValidationErrors: false,
+        draft: nextDraft,
+        validationIssues: _validationIssues(nextDraft),
         saveError: null,
         saveFailure: null,
-        isDirty: false,
+        isDirty: !nextDraft.hasSameContentAs(savedDraft),
       );
       return role;
     } on ArgumentError catch (error) {
+      final currentDraft = state.draft;
       state = state.copyWith(
         saving: false,
         saveError: error.message?.toString() ?? '保存失败，请检查输入',
-        validationIssues: const [],
-        showValidationErrors: false,
+        validationIssues: _validationIssues(currentDraft),
         saveFailure: ConversationRoleSaveFailure.persistence,
-        isDirty: _isDirty(draft),
+        isDirty: _isDirty(currentDraft),
       );
       return null;
     } catch (_) {
+      final currentDraft = state.draft;
       state = state.copyWith(
         saving: false,
         saveError: '保存失败，请稍后重试',
-        validationIssues: const [],
-        showValidationErrors: false,
+        validationIssues: _validationIssues(currentDraft),
         saveFailure: ConversationRoleSaveFailure.persistence,
-        isDirty: _isDirty(draft),
+        isDirty: _isDirty(currentDraft),
       );
       return null;
     }
