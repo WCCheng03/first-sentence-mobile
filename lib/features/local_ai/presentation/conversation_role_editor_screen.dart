@@ -16,6 +16,7 @@ import '../domain/space_id.dart';
 import 'llm_provider_settings_screen.dart';
 import 'widgets/conversation_role_audition_view.dart';
 import 'widgets/conversation_role_progressive_section.dart';
+import 'widgets/conversation_role_prompt_section.dart';
 import 'widgets/conversation_role_settings_section.dart';
 
 /// Whether the advanced role settings still match the selected built-in
@@ -104,10 +105,15 @@ class _ConversationRoleEditorScreenState
   late final SpaceId _space;
   late final TabController _tabController;
   late final TextEditingController _taglineController = TextEditingController();
-  late final TextEditingController _promptController = TextEditingController();
   final FocusNode _identityFocus = FocusNode();
   final FocusNode _expressionFocus = FocusNode();
   final FocusNode _promptFocus = FocusNode();
+
+  // The task interface requires the legacy controller name.
+  // ignore: deprecated_member_use
+  final ExpansionTileController _promptSectionController =
+      // ignore: deprecated_member_use
+      ExpansionTileController();
   DirectorFields? _initialStyleFields;
 
   bool _draftCreated = false;
@@ -258,7 +264,14 @@ class _ConversationRoleEditorScreenState
       return;
     }
     if (role == null) {
-      return; // saveError is rendered inline below the form.
+      final failedState = ref.read(
+        conversationRoleEditorControllerProvider(_space),
+      );
+      if (failedState.saveFailure == ConversationRoleSaveFailure.validation &&
+          failedState.errorFor(ConversationRoleField.directorPrompt) != null) {
+        _promptSectionController.expand();
+      }
+      return; // Validation is rendered inline below each field.
     }
     setState(() => _dirty = false);
     if (widget.returnRoleId && wasNew) {
@@ -268,6 +281,41 @@ class _ConversationRoleEditorScreenState
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('已保存')));
+  }
+
+  Future<void> _regeneratePrompt() async {
+    final draft = ref
+        .read(conversationRoleEditorControllerProvider(_space))
+        .draft;
+    if (draft.isDirectorManuallyEdited) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('重新生成完整提示词？'),
+          content: const Text('这会覆盖当前手动修改，且无法撤销。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('prompt-regenerate-confirm'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('确认重新生成'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) {
+        return;
+      }
+    }
+
+    _promptFocus.unfocus();
+    _controller.regenerateDirectorPrompt();
+    if (mounted) {
+      setState(() => _dirty = true);
+    }
   }
 
   void _openSettings() {
@@ -312,7 +360,6 @@ class _ConversationRoleEditorScreenState
   void dispose() {
     _tabController.dispose();
     _taglineController.dispose();
-    _promptController.dispose();
     _identityFocus.dispose();
     _expressionFocus.dispose();
     _promptFocus.dispose();
@@ -327,14 +374,6 @@ class _ConversationRoleEditorScreenState
     final showDraft = _draftCreated || draft.roleId != null;
     final loadingRole =
         widget.roleId != null && !showDraft && _loadError == null;
-
-    // Keep the compiled-prompt field in sync when the controller rebuilds it
-    // (根据上方重新生成), without fighting the user's cursor.
-    if (showDraft &&
-        !_promptFocus.hasFocus &&
-        _promptController.text != draft.directorPrompt) {
-      _promptController.text = draft.directorPrompt;
-    }
 
     return PopScope(
       canPop: !_dirty,
@@ -391,7 +430,10 @@ class _ConversationRoleEditorScreenState
                 )
               : Column(
                   children: [
-                    if (state.saveError != null) _ErrorBanner(state.saveError!),
+                    if (state.saveError != null &&
+                        state.saveFailure !=
+                            ConversationRoleSaveFailure.validation)
+                      _ErrorBanner(state.saveError!),
                     Expanded(
                       child: TabBarView(
                         controller: _tabController,
@@ -522,56 +564,18 @@ class _ConversationRoleEditorScreenState
           ],
         ),
         const SizedBox(height: AppSpacing.md),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '完整提示词',
-                style: AppType.headline.copyWith(color: tokens.ink),
-              ),
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '可直接编辑；根据角色设定重新生成会覆盖这里的修改。',
-                style: AppType.caption.copyWith(color: tokens.inkSoft),
-              ),
-              if (draft.isDirectorPromptStale) ...[
-                const SizedBox(height: AppSpacing.sm),
-                Text(
-                  '导演字段已修改，可重新生成完整提示词',
-                  style: AppType.caption.copyWith(color: tokens.amberText),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              OutlinedButton.icon(
-                key: const Key('director-regenerate'),
-                onPressed: () {
-                  _controller.regenerateDirectorPrompt();
-                  setState(() => _dirty = true);
-                },
-                icon: const Icon(Icons.refresh),
-                label: const Text('根据上方重新生成'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const Key('director-prompt'),
-                controller: _promptController,
-                focusNode: _promptFocus,
-                minLines: 6,
-                maxLines: 12,
-                maxLength: 1200,
-                decoration: InputDecoration(
-                  alignLabelWithHint: true,
-                  hintText: '导演提示词',
-                  errorText: promptError,
-                ),
-                onChanged: (value) {
-                  _controller.setDirectorPrompt(value);
-                  setState(() => _dirty = true);
-                },
-              ),
-            ],
-          ),
+        ConversationRolePromptSection(
+          prompt: draft.directorPrompt,
+          manuallyEdited: draft.isDirectorManuallyEdited,
+          stale: draft.isDirectorPromptStale,
+          error: promptError,
+          onChanged: (value) {
+            _controller.setDirectorPrompt(value);
+            setState(() => _dirty = true);
+          },
+          onRegenerate: _regeneratePrompt,
+          focusNode: _promptFocus,
+          controller: _promptSectionController,
         ),
         const SizedBox(height: AppSpacing.xl),
         FilledButton(

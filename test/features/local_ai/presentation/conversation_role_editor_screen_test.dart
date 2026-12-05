@@ -123,6 +123,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> openPrompt(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('role-prompt-tile')));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('role settings starts collapsed and becomes customized', (
     tester,
   ) async {
@@ -422,6 +427,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await openEditTab(tester);
+    await openPrompt(tester);
 
     final prompt = tester
         .widget<TextField>(find.byKey(const Key('director-prompt')))
@@ -462,6 +468,7 @@ void main() {
 
     expect(find.text('试演'), findsOneWidget);
     await openEditTab(tester);
+    await openPrompt(tester);
 
     final prompt = tester
         .widget<TextField>(find.byKey(const Key('director-prompt')))
@@ -638,6 +645,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await openEditTab(tester);
+    await openPrompt(tester);
 
     final prompt = tester
         .widget<TextField>(find.byKey(const Key('director-prompt')))
@@ -768,6 +776,7 @@ void main() {
     await tester.pumpAndSettle();
     await generateDraft(tester);
     await openRoleSettings(tester);
+    await openPrompt(tester);
 
     final promptField = tester.widget<TextField>(
       find.byKey(const Key('director-prompt')),
@@ -792,6 +801,136 @@ void main() {
     expect(afterEdit.controller!.text, contains('认识多年的朋友'));
     expect(afterEdit.controller!.text, contains('像朋友一样直接，偶尔冷幽默。'));
     expect(find.text('导演字段已修改，可重新生成完整提示词'), findsNothing);
+  });
+
+  testWidgets('prompt sync waits until the field loses focus', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+    await openPrompt(tester);
+    await tester.tap(find.byKey(const Key('director-prompt')));
+    await tester.pump();
+
+    final promptField = tester.widget<TextField>(
+      find.byKey(const Key('director-prompt')),
+    );
+    final before = promptField.controller!.text;
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConversationRoleEditorScreen)),
+    );
+    final controller = container.read(
+      conversationRoleEditorControllerProvider(SpaceId.guest()).notifier,
+    );
+    controller.setName('Mia2');
+    await tester.pump();
+
+    expect(promptField.controller!.text, before);
+
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pumpAndSettle();
+    expect(promptField.controller!.text, contains('Mia2'));
+  });
+
+  testWidgets('manual prompt is preserved and stale state is summarized', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('role-prompt-tile')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('director-prompt')), '手动提示词');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('role-settings-tile')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('role-relationship')),
+      '认识多年的朋友',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('手动提示词'), findsOneWidget);
+    expect(find.text('与上方设定不同步'), findsOneWidget);
+  });
+
+  testWidgets('regenerate asks before replacing manual prompt', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('role-prompt-tile')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('director-prompt')), '手动提示词');
+    await tester.tap(find.text('根据上方重新生成'));
+    await tester.pumpAndSettle();
+    expect(find.text('重新生成完整提示词？'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('手动提示词'), findsOneWidget);
+
+    await tester.tap(find.text('根据上方重新生成'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('prompt-regenerate-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('手动提示词'), findsNothing);
+    expect(find.text('自动生成'), findsOneWidget);
+  });
+
+  testWidgets('empty prompt shows validation and restore action', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('role-prompt-tile')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('director-prompt')), '');
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('完整提示词不能为空'), findsOneWidget);
+    expect(find.text('恢复自动生成'), findsOneWidget);
+  });
+
+  testWidgets('over-limit prompt is kept and rejected', (tester) async {
+    useTallSurface(tester);
+    final tooLong = List.filled(1201, '提').join();
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('role-prompt-tile')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('director-prompt')), tooLong);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('director-prompt')))
+          .controller!
+          .text,
+      tooLong,
+    );
+
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('完整提示词不能超过 1200 个字符'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('director-prompt')))
+          .controller!
+          .text,
+      tooLong,
+    );
   });
 
   testWidgets('editing a preset style shows the customized state', (
