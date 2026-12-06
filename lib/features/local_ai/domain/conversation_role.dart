@@ -218,7 +218,7 @@ String? firstOversizedDirectorFieldsTextLabel(
     ('身份补充', fields.userBrief),
   ];
   for (final (label, value) in texts) {
-    if (value.trim().runes.length > maxRunes) {
+    if (value.runes.length > maxRunes) {
       return label;
     }
   }

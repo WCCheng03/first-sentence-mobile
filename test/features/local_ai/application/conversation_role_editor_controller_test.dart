@@ -584,6 +584,23 @@ void main() {
     },
   );
 
+  test('rejects whitespace padding beyond the raw rune limit', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+    await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+    final paddedIdentity = ' ${List.filled(300, '😀').join()} ';
+    controller.setDirectorFields(
+      _directorFieldsForTest(identity: paddedIdentity),
+    );
+
+    expect(await controller.save(), isNull);
+    expect(
+      controller.state.validationIssues.any(
+        (issue) => issue.message.contains('300'),
+      ),
+      isTrue,
+    );
+  });
+
   test('update leaves existing session snapshots untouched', () async {
     final controller = fixture.controller(RecordingLlmClient(''));
     await controller.startCreate(

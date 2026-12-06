@@ -451,6 +451,21 @@ void main() {
       },
     );
 
+    test('rejects whitespace padding beyond the raw rune limit', () async {
+      final paddedIdentity = ' ${_repeat('😀', 300)} ';
+      await expectLater(
+        repo.createRole(
+          space,
+          _draft(
+            name: 'Padded overflow',
+            directorFields: _directorFieldsForTest(identity: paddedIdentity),
+          ),
+        ),
+        throwsArgumentError,
+        reason: 'raw rune limits must include surrounding whitespace',
+      );
+    });
+
     test('rejects every oversized DirectorFields text value', () async {
       const fieldNames = [
         'identity',
