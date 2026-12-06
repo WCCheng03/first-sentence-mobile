@@ -19,6 +19,11 @@ import 'widgets/conversation_role_progressive_section.dart';
 import 'widgets/conversation_role_prompt_section.dart';
 import 'widgets/conversation_role_settings_section.dart';
 
+/// Route notifications used to resume a pending editor pop after a covering
+/// dialog or page closes.
+final RouteObserver<ModalRoute<dynamic>> conversationRoleEditorRouteObserver =
+    RouteObserver<ModalRoute<dynamic>>();
+
 /// Whether the advanced role settings still match the selected built-in
 /// identity and style templates.
 extension ConversationRoleEditorStateRoleSettings
@@ -28,16 +33,21 @@ extension ConversationRoleEditorStateRoleSettings
     final templateId = draft.templateId.trim();
     final fields = draft.directorFields;
     final styleId = fields.stylePresetId.trim();
+    final template = conversationRoleTemplateById(templateId);
     if (templateId == customIdentityTemplateId ||
-        conversationRoleTemplateById(templateId) == null ||
+        template == null ||
         styleId == customStyleTemplateId ||
-        conversationStyleTemplateById(styleId) == null) {
+        styleId != template.defaultStyleId) {
       return false;
     }
 
     try {
       final inheritedFields = const RolePromptComposer()
-          .composeDraft(templateId: templateId, styleId: styleId, brief: '')
+          .composeDraft(
+            templateId: templateId,
+            styleId: template.defaultStyleId,
+            brief: '',
+          )
           .directorFields;
       return fields == inheritedFields;
     } on ArgumentError {
@@ -46,11 +56,17 @@ extension ConversationRoleEditorStateRoleSettings
   }
 
   String get roleSettingsSummary {
+    final draft = this.draft;
+    final templateId = draft.templateId.trim();
+    if (templateId != customIdentityTemplateId &&
+        templateId.isNotEmpty &&
+        conversationRoleTemplateById(templateId) == null) {
+      return '原模板不可用';
+    }
     if (!roleSettingsInherited) {
       return '已自定义';
     }
-    final draft = this.draft;
-    final template = conversationRoleTemplateById(draft.templateId)!;
+    final template = conversationRoleTemplateById(templateId)!;
     final style = conversationStyleTemplateById(
       draft.directorFields.stylePresetId,
     )!;
@@ -101,11 +117,12 @@ class ConversationRoleEditorScreen extends ConsumerStatefulWidget {
 
 class _ConversationRoleEditorScreenState
     extends ConsumerState<ConversationRoleEditorScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, RouteAware {
   late final SpaceId _space;
   late final TabController _tabController;
   late final TextEditingController _taglineController = TextEditingController();
   final FocusNode _nameFocus = FocusNode();
+  final FocusNode _taglineFocus = FocusNode();
   final FocusNode _identityFocus = FocusNode();
   final FocusNode _expressionFocus = FocusNode();
   final FocusNode _promptFocus = FocusNode();
@@ -123,6 +140,11 @@ class _ConversationRoleEditorScreenState
 
   bool _draftCreated = false;
   bool _allowDiscardPop = false;
+  bool _hasPendingPop = false;
+  bool _pendingPopAllowDirty = false;
+  bool _popAttemptScheduled = false;
+  String? _pendingPopResult;
+  ModalRoute<dynamic>? _subscribedRoute;
   String? _loadError;
 
   @override
@@ -147,6 +169,25 @@ class _ConversationRoleEditorScreenState
         _startCreate();
       }
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (identical(route, _subscribedRoute)) {
+      return;
+    }
+    conversationRoleEditorRouteObserver.unsubscribe(this);
+    _subscribedRoute = route;
+    if (route != null) {
+      conversationRoleEditorRouteObserver.subscribe(this, route);
+    }
+  }
+
+  @override
+  void didPopNext() {
+    _schedulePendingPopAttempt();
   }
 
   DirectorFields? _decodeStyleFields(String? value) {
@@ -177,13 +218,7 @@ class _ConversationRoleEditorScreenState
   }
 
   String get _newDraftName {
-    final passedName = widget.name?.trim() ?? '';
-    if (passedName.isNotEmpty) {
-      return passedName;
-    }
-    return conversationRoleTemplateById(widget.templateId?.trim() ?? '')
-            ?.title ??
-        '';
+    return widget.name?.trim() ?? '';
   }
 
   String? get _creationStyleId {
@@ -242,6 +277,7 @@ class _ConversationRoleEditorScreenState
           .draft
           .tagline;
       setState(() => _draftCreated = true);
+      _focusNewCustomIdentityIfNeeded();
     } on ArgumentError catch (error) {
       if (mounted) {
         final message = error.message?.toString().trim();
@@ -252,6 +288,32 @@ class _ConversationRoleEditorScreenState
         );
       }
     }
+  }
+
+  void _focusNewCustomIdentityIfNeeded() {
+    if (widget.roleId != null ||
+        !_isCustomIdentity ||
+        _tabController.index != 0) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        return;
+      }
+      final targetContext = _identityFocus.context;
+      if (targetContext == null || !targetContext.mounted) {
+        return;
+      }
+      await Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+        alignment: 0.12,
+      );
+      if (mounted && targetContext.mounted) {
+        _identityFocus.requestFocus();
+      }
+    });
   }
 
   Future<void> _save() async {
@@ -286,45 +348,59 @@ class _ConversationRoleEditorScreenState
   }
 
   void _popEditorRouteIfCurrent({String? result, bool allowDirty = false}) {
-    final editorRoute = ModalRoute.of(context);
-    if (editorRoute == null) {
+    if (ModalRoute.of(context) == null) {
       return;
     }
+    _hasPendingPop = true;
+    _pendingPopResult = result;
+    _pendingPopAllowDirty = allowDirty;
     if (allowDirty) {
       setState(() => _allowDiscardPop = true);
     }
+    _schedulePendingPopAttempt();
+  }
+
+  void _schedulePendingPopAttempt() {
+    if (!_hasPendingPop || _popAttemptScheduled) {
+      return;
+    }
+    _popAttemptScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _popAttemptScheduled = false;
+      _tryPopEditorRoute();
+    });
+  }
+
+  void _tryPopEditorRoute() {
+    if (!mounted || !_hasPendingPop) {
+      return;
+    }
+    final editorRoute = ModalRoute.of(context);
+    if (editorRoute == null || !editorRoute.isCurrent) {
+      return;
+    }
+    if (!_pendingPopAllowDirty) {
+      final editorState = ref.read(
+        conversationRoleEditorControllerProvider(_space),
+      );
+      if (editorState.saving || editorState.isDirty) {
+        return;
+      }
+    }
+
+    _hasPendingPop = false;
+    final result = _pendingPopResult;
+    _pendingPopResult = null;
+    if (result == null) {
+      Navigator.of(context).pop();
+    } else {
+      Navigator.of(context).pop(result);
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
+      if (mounted && _allowDiscardPop) {
+        setState(() => _allowDiscardPop = false);
       }
-      final currentRoute = ModalRoute.of(context);
-      if (!identical(currentRoute, editorRoute) || !editorRoute.isCurrent) {
-        if (_allowDiscardPop) {
-          setState(() => _allowDiscardPop = false);
-        }
-        return;
-      }
-      if (!allowDirty) {
-        final editorState = ref.read(
-          conversationRoleEditorControllerProvider(_space),
-        );
-        if (editorState.saving || editorState.isDirty) {
-          return;
-        }
-      }
-
-      if (result == null) {
-        Navigator.of(context).pop();
-      } else {
-        Navigator.of(context).pop(result);
-      }
-
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _allowDiscardPop) {
-          setState(() => _allowDiscardPop = false);
-        }
-      });
     });
   }
 
@@ -335,11 +411,15 @@ class _ConversationRoleEditorScreenState
 
     if (state.errorFor(ConversationRoleField.name) != null) {
       target = _nameFocus;
+    } else if (state.errorFor(ConversationRoleField.tagline) != null) {
+      target = _taglineFocus;
     } else if (state.errorFor(ConversationRoleField.identity) != null) {
       target = _identityFocus;
       expandSettings = true;
     } else if (state.errorFor(ConversationRoleField.expressionStyle) != null) {
       target = _expressionFocus;
+      expandSettings = true;
+    } else if (state.errorFor(ConversationRoleField.advancedSettings) != null) {
       expandSettings = true;
     } else if (state.errorFor(ConversationRoleField.directorPrompt) != null) {
       target = _promptFocus;
@@ -347,7 +427,7 @@ class _ConversationRoleEditorScreenState
     }
 
     _tabController.index = 0;
-    if (target == null) {
+    if (target == null && !expandSettings && !expandPrompt) {
       return;
     }
     final focusTarget = target;
@@ -361,6 +441,10 @@ class _ConversationRoleEditorScreenState
       }
       if (expandPrompt) {
         _promptSectionController.expand();
+      }
+
+      if (focusTarget == null) {
+        return;
       }
 
       WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -475,9 +559,11 @@ class _ConversationRoleEditorScreenState
 
   @override
   void dispose() {
+    conversationRoleEditorRouteObserver.unsubscribe(this);
     _tabController.dispose();
     _taglineController.dispose();
     _nameFocus.dispose();
+    _taglineFocus.dispose();
     _identityFocus.dispose();
     _expressionFocus.dispose();
     _promptFocus.dispose();
@@ -621,6 +707,9 @@ class _ConversationRoleEditorScreenState
     final expressionStyleError = state.showValidationErrors
         ? state.errorFor(ConversationRoleField.expressionStyle)
         : null;
+    final settingsError = state.showValidationErrors
+        ? state.errorFor(ConversationRoleField.advancedSettings)
+        : null;
     final promptError = state.showValidationErrors
         ? state.errorFor(ConversationRoleField.directorPrompt)
         : null;
@@ -652,7 +741,7 @@ class _ConversationRoleEditorScreenState
                   key: const Key('role-name'),
                   initialValue: draft.name,
                   focusNode: _nameFocus,
-                  maxLength: 40,
+                  maxLength: ConversationRoleLimits.nameRunes,
                   decoration: InputDecoration(
                     labelText: '角色名称（必填）',
                     errorText: nameError,
@@ -662,7 +751,8 @@ class _ConversationRoleEditorScreenState
                 TextFormField(
                   key: const Key('role-tagline'),
                   controller: _taglineController,
-                  maxLength: 80,
+                  focusNode: _taglineFocus,
+                  maxLength: ConversationRoleLimits.taglineRunes,
                   decoration: InputDecoration(
                     labelText: '一句话简介（选填）',
                     errorText: taglineError,
@@ -678,7 +768,7 @@ class _ConversationRoleEditorScreenState
             title: '角色设定',
             summary: state.roleSettingsSummary,
             controller: _settingsSectionController,
-            initiallyExpanded: !state.roleSettingsInherited,
+            initiallyExpanded: widget.roleId == null && _isCustomIdentity,
             children: [
               ConversationRoleSettingsSection(
                 fields: draft.directorFields,
@@ -689,6 +779,7 @@ class _ConversationRoleEditorScreenState
                 expressionFocusNode: _expressionFocus,
                 identityError: identityError,
                 expressionStyleError: expressionStyleError,
+                settingsError: settingsError,
                 onChanged: _controller.setDirectorFields,
               ),
             ],

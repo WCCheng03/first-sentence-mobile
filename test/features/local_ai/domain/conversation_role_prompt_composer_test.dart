@@ -262,19 +262,18 @@ void main() {
       },
     );
 
-    test('does not append an identity brief for a custom identity', () {
+    test('maps a legacy brief to userBrief for a custom identity', () {
       final custom = RolePromptComposer().compose(
         templateId: customIdentityTemplateId,
         styleId: 'calm_analytical',
         name: 'Mia',
-        brief: '这段补充不应进入自定义身份',
+        brief: '在伦敦读设计',
         customIdentity: '一位独立书店老板。',
       );
 
       expect(custom.directorFields.identity, '一位独立书店老板。');
-      expect(custom.directorFields.userBrief, isEmpty);
-      expect(custom.directorPrompt, isNot(contains('用户补充：')));
-      expect(custom.directorPrompt, isNot(contains('这段补充不应进入自定义身份')));
+      expect(custom.directorFields.userBrief, '在伦敦读设计');
+      expect(custom.directorPrompt, contains('用户补充：在伦敦读设计'));
     });
   });
 
@@ -343,6 +342,18 @@ void main() {
         composer.validateCreationInput(
           templateId: 'peer_roommate',
           styleId: 'humorous_banter',
+          brief: List.filled(301, '补').join(),
+        ),
+        isNotNull,
+      );
+    });
+
+    test('rejects an overlong legacy brief for a custom identity', () {
+      expect(
+        composer.validateCreationInput(
+          templateId: customIdentityTemplateId,
+          styleId: relaxedCasualStyleId,
+          customIdentity: '独立书店老板',
           brief: List.filled(301, '补').join(),
         ),
         isNotNull,

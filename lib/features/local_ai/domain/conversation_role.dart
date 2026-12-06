@@ -50,6 +50,14 @@ enum RoleCorrection {
   final String label;
 }
 
+/// Shared persistence and editor limits for conversation-role text.
+abstract final class ConversationRoleLimits {
+  static const int nameRunes = 40;
+  static const int taglineRunes = 80;
+  static const int advancedTextRunes = 300;
+  static const int directorPromptRunes = 1200;
+}
+
 /// The guided sections that compose a role's director prompt.
 class DirectorFields {
   const DirectorFields({
@@ -187,6 +195,34 @@ class DirectorFields {
     'conversationStyle': conversationStyle,
     'userBrief': userBrief,
   };
+}
+
+/// Returns the first editable role-setting label whose rune count exceeds
+/// [maxRunes], in visual field order.
+String? firstOversizedDirectorFieldsTextLabel(
+  DirectorFields fields, {
+  int maxRunes = ConversationRoleLimits.advancedTextRunes,
+}) {
+  final texts = <(String, String)>[
+    ('角色身份', fields.identity),
+    ('表达方式', fields.expressionStyle),
+    ('与用户的关系', fields.relationship),
+    ('性格', fields.personality),
+    ('整体语气', fields.tone),
+    ('纠错补充', fields.correctionNote),
+    ('表达边界', fields.boundaries),
+    ('表达习惯', fields.speechHabits),
+    ('对话表现', fields.performance),
+    ('语言练习', fields.languagePractice),
+    ('旧版对话风格', fields.conversationStyle),
+    ('身份补充', fields.userBrief),
+  ];
+  for (final (label, value) in texts) {
+    if (value.trim().runes.length > maxRunes) {
+      return label;
+    }
+  }
+  return null;
 }
 
 RoleResponseLength _roleResponseLengthFromJson(Object? value) {

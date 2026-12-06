@@ -18,6 +18,7 @@ class ConversationRoleSettingsSection extends StatelessWidget {
     required this.expressionFocusNode,
     this.identityError,
     this.expressionStyleError,
+    this.settingsError,
   });
 
   final DirectorFields fields;
@@ -29,6 +30,7 @@ class ConversationRoleSettingsSection extends StatelessWidget {
   final FocusNode expressionFocusNode;
   final String? identityError;
   final String? expressionStyleError;
+  final String? settingsError;
 
   DirectorFields _with({
     String? identity,
@@ -71,6 +73,14 @@ class ConversationRoleSettingsSection extends StatelessWidget {
               : '当前使用自定义设置，修改会直接写入这个角色。',
           style: AppType.caption.copyWith(color: tokens.inkSoft),
         ),
+        if (settingsError != null) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            settingsError!,
+            key: const Key('role-settings-error'),
+            style: AppType.caption.copyWith(color: tokens.redText),
+          ),
+        ],
         const SizedBox(height: AppSpacing.lg),
         const _GroupTitle('身份'),
         const SizedBox(height: AppSpacing.sm),
@@ -80,7 +90,7 @@ class ConversationRoleSettingsSection extends StatelessWidget {
           focusNode: identityFocusNode,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: InputDecoration(
             labelText: '角色身份',
             alignLabelWithHint: true,
@@ -103,13 +113,19 @@ class ConversationRoleSettingsSection extends StatelessWidget {
           '以下内容均为选填，每项最多 300 字。',
           style: AppType.caption.copyWith(color: tokens.inkSoft),
         ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '“表达习惯”和“对话表现”只影响文字回复，不代表声音表演。',
+          key: const Key('role-text-only-settings-note'),
+          style: AppType.caption.copyWith(color: tokens.inkSoft),
+        ),
         const SizedBox(height: AppSpacing.sm),
         TextFormField(
           key: const Key('role-speech-habits'),
           initialValue: fields.speechHabits,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '表达习惯',
             alignLabelWithHint: true,
@@ -122,7 +138,7 @@ class ConversationRoleSettingsSection extends StatelessWidget {
           initialValue: fields.performance,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '对话表现',
             alignLabelWithHint: true,
@@ -135,7 +151,7 @@ class ConversationRoleSettingsSection extends StatelessWidget {
           initialValue: fields.languagePractice,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '语言练习',
             alignLabelWithHint: true,
@@ -148,7 +164,7 @@ class ConversationRoleSettingsSection extends StatelessWidget {
           initialValue: fields.userBrief,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '身份补充',
             alignLabelWithHint: true,

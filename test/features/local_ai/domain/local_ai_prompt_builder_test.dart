@@ -108,7 +108,8 @@ void main() {
       expect(messages[1].content, contains('<identity_consistency>'));
       expect(messages[1].content, contains('历史中已确立的姓名不得更改'));
       expect(messages[1].content, contains('不要自行发明姓名'));
-      expect(messages[1].content, contains(role.tagline));
+      expect(messages[1].content, isNot(contains(role.tagline)));
+      expect(messages[1].content, isNot(contains('【角色简介】')));
       expect(messages[1].content, contains(role.directorPrompt));
       expect(
         messages.first.content,

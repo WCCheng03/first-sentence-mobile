@@ -173,7 +173,6 @@ class StructuredChatSceneDesigner {
       buffer
         ..writeln('<selected_role>')
         ..writeln('角色名：${_escapeRoleText(role.name)}')
-        ..writeln('角色简介：${_escapeRoleText(role.tagline)}')
         ..writeln('导演提示词：')
         ..writeln(_escapeRoleText(role.directorPrompt))
         ..writeln('</selected_role>');

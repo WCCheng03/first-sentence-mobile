@@ -68,6 +68,56 @@ class _Fixture {
   }
 }
 
+DirectorFields _overflowingDirectorFields(String fieldName) {
+  final overflow = List.filled(301, '长').join();
+  return _directorFieldsForTest(
+    identity: fieldName == 'identity' ? overflow : '同龄室友',
+    expressionStyle: fieldName == 'expressionStyle' ? overflow : '自然直接',
+    relationship: fieldName == 'relationship' ? overflow : '',
+    personality: fieldName == 'personality' ? overflow : '',
+    tone: fieldName == 'tone' ? overflow : '',
+    correctionNote: fieldName == 'correctionNote' ? overflow : '',
+    boundaries: fieldName == 'boundaries' ? overflow : '',
+    speechHabits: fieldName == 'speechHabits' ? overflow : '',
+    performance: fieldName == 'performance' ? overflow : '',
+    languagePractice: fieldName == 'languagePractice' ? overflow : '',
+    conversationStyle: fieldName == 'conversationStyle' ? overflow : '',
+    userBrief: fieldName == 'userBrief' ? overflow : '',
+  );
+}
+
+DirectorFields _directorFieldsForTest({
+  String identity = '同龄室友',
+  String stylePresetId = relaxedCasualStyleId,
+  String expressionStyle = '自然直接',
+  String relationship = '',
+  String personality = '',
+  String tone = '',
+  String correctionNote = '',
+  String boundaries = '',
+  String speechHabits = '',
+  String performance = '',
+  String languagePractice = '',
+  String conversationStyle = '',
+  String userBrief = '',
+}) {
+  return DirectorFields(
+    identity: identity,
+    stylePresetId: stylePresetId,
+    expressionStyle: expressionStyle,
+    relationship: relationship,
+    personality: personality,
+    tone: tone,
+    correctionNote: correctionNote,
+    boundaries: boundaries,
+    speechHabits: speechHabits,
+    performance: performance,
+    languagePractice: languagePractice,
+    conversationStyle: conversationStyle,
+    userBrief: userBrief,
+  );
+}
+
 class _GatedFailureLlm implements LlmClient {
   _GatedFailureLlm(this.gate, this.reply);
 
@@ -204,6 +254,39 @@ void main() {
     );
     expect(controller.state.draft.directorPrompt, contains('认识多年的朋友'));
     expect(controller.state.draft.isDirectorManuallyEdited, isFalse);
+  });
+
+  test(
+    'restoring the generated prompt switches back to automatic mode',
+    () async {
+      final controller = fixture.controller(RecordingLlmClient(''));
+      await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+      final generatedPrompt = controller.state.draft.directorPrompt;
+
+      controller.setDirectorPrompt('$generatedPrompt\n手动补充');
+      expect(controller.state.draft.isDirectorManuallyEdited, isTrue);
+
+      controller.setDirectorPrompt(generatedPrompt);
+      expect(controller.state.draft.isDirectorManuallyEdited, isFalse);
+      expect(controller.state.draft.isDirectorPromptStale, isFalse);
+
+      controller.setName('Mia Later');
+      expect(controller.state.draft.directorPrompt, contains('Mia Later'));
+    },
+  );
+
+  test('custom identity keeps a legacy brief in userBrief', () async {
+    final controller = fixture.controller(RecordingLlmClient(''));
+
+    await controller.startCreate(
+      templateId: customIdentityTemplateId,
+      name: 'Mia',
+      customIdentity: '独立书店老板',
+      brief: '在伦敦读设计',
+    );
+
+    expect(controller.state.draft.directorFields.userBrief, '在伦敦读设计');
+    expect(controller.state.draft.directorPrompt, contains('用户补充：在伦敦读设计'));
   });
 
   test('manual prompt survives reload and field edits', () async {
@@ -456,6 +539,50 @@ void main() {
       isNotNull,
     );
   });
+
+  test(
+    'controller rejects oversized text in every DirectorFields text field',
+    () async {
+      const fieldNames = [
+        'identity',
+        'expressionStyle',
+        'relationship',
+        'personality',
+        'tone',
+        'correctionNote',
+        'boundaries',
+        'speechHabits',
+        'performance',
+        'languagePractice',
+        'conversationStyle',
+        'userBrief',
+      ];
+
+      for (final fieldName in fieldNames) {
+        final controller = fixture.controller(RecordingLlmClient(''));
+        await controller.startCreate(templateId: 'peer_roommate', name: 'Mia');
+        controller.setDirectorFields(_overflowingDirectorFields(fieldName));
+
+        expect(
+          await controller.save(),
+          isNull,
+          reason: '$fieldName must be rejected by controller validation',
+        );
+        expect(
+          controller.state.saveFailure,
+          ConversationRoleSaveFailure.validation,
+          reason: fieldName,
+        );
+        expect(
+          controller.state.validationIssues.any(
+            (issue) => issue.message.contains('300'),
+          ),
+          isTrue,
+          reason: fieldName,
+        );
+      }
+    },
+  );
 
   test('update leaves existing session snapshots untouched', () async {
     final controller = fixture.controller(RecordingLlmClient(''));

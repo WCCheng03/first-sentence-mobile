@@ -43,6 +43,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   );
   final reminderInitialRoute = ref.watch(learningReminderInitialRouteProvider);
   final router = GoRouter(
+    observers: [conversationRoleEditorRouteObserver],
     initialLocation: initialAppLocation(
       defaultRouteName:
           WidgetsBinding.instance.platformDispatcher.defaultRouteName,

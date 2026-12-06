@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -70,6 +71,7 @@ void main() {
       overrides: [...baseOverrides(), ...extraOverrides],
       child: MaterialApp(
         theme: buildAppTheme(),
+        navigatorObservers: [conversationRoleEditorRouteObserver],
         home: ConversationRoleEditorScreen(
           space: SpaceId.guest(),
           roleId: roleId,
@@ -95,6 +97,7 @@ void main() {
       overrides: [...baseOverrides(), ...extraOverrides],
       child: MaterialApp(
         theme: buildAppTheme(),
+        navigatorObservers: [conversationRoleEditorRouteObserver],
         home: Scaffold(
           body: Center(
             child: Builder(
@@ -111,11 +114,15 @@ void main() {
     );
   }
 
-  Widget selectionLauncher({required ValueChanged<String?> onResult}) {
+  Widget selectionLauncher({
+    required ValueChanged<String?> onResult,
+    List<Override> extraOverrides = const [],
+  }) {
     return ProviderScope(
-      overrides: baseOverrides(),
+      overrides: [...baseOverrides(), ...extraOverrides],
       child: MaterialApp(
         theme: buildAppTheme(),
+        navigatorObservers: [conversationRoleEditorRouteObserver],
         home: Scaffold(
           body: Center(
             child: Builder(
@@ -190,12 +197,30 @@ void main() {
     expect(find.byKey(const Key('role-identity')), findsOneWidget);
     expect(find.text('表达习惯'), findsOneWidget);
     expect(find.text('对话表现'), findsOneWidget);
+    expect(find.text('“表达习惯”和“对话表现”只影响文字回复，不代表声音表演。'), findsOneWidget);
+    expect(find.text('表达方式只影响文字回复，不代表声音表演。'), findsOneWidget);
     expect(find.text('语言练习'), findsOneWidget);
     expect(find.text('身份补充'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('role-user-brief')), '在伦敦读设计');
     await tester.pumpAndSettle();
     expect(find.text('已自定义'), findsOneWidget);
+  });
+
+  testWidgets('a different style preset is not reported as inherited', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'peer_roommate',
+        styleId: 'pressure_strict',
+        name: 'Mia',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('已自定义'), findsOneWidget);
+    expect(find.textContaining('已继承'), findsNothing);
   });
 
   testWidgets('custom identity auto-opens role settings with blank intro', (
@@ -209,6 +234,30 @@ void main() {
     );
     expect(tagline.controller!.text, isEmpty);
   });
+
+  testWidgets(
+    'new custom identity is visible and focused on a short viewport',
+    (tester) async {
+      tester.view.physicalSize = const Size(400, 420);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(editorApp(templateId: customIdentityTemplateId));
+      await tester.pumpAndSettle();
+
+      final identityEditor = find.descendant(
+        of: find.byKey(const Key('role-identity')),
+        matching: find.byType(EditableText),
+      );
+      expect(
+        tester.widget<EditableText>(identityEditor).focusNode.hasFocus,
+        isTrue,
+      );
+      final rect = tester.getRect(find.byKey(const Key('role-identity')));
+      expect(rect.top, lessThan(420));
+      expect(rect.bottom, greaterThan(0));
+    },
+  );
 
   testWidgets(
     'custom style preserves current fields and preset change confirms',
@@ -276,7 +325,8 @@ void main() {
     await tester.pumpWidget(editorApp(roleId: role.id));
     await tester.pumpAndSettle();
 
-    expect(find.text('原模板不可用'), findsOneWidget);
+    expect(find.text('原模板不可用'), findsNWidgets(2));
+    expect(find.text('已自定义'), findsNothing);
     expect(
       tester
           .widget<TextFormField>(find.byKey(const Key('role-name')))
@@ -293,6 +343,19 @@ void main() {
     await tester.tap(find.byKey(const Key('editor-save')));
     await tester.pumpAndSettle();
     expect(find.byType(ConversationRoleEditorScreen), findsOneWidget);
+  });
+
+  testWidgets('existing customized role keeps role settings collapsed', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final role = await roles.createRole(SpaceId.guest(), _savedDraft('Mia'));
+
+    await tester.pumpWidget(editorApp(roleId: role.id));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已自定义'), findsOneWidget);
+    expect(find.byKey(const Key('role-identity')), findsNothing);
   });
   testWidgets('root editor recovery explicitly opens the role library', (
     tester,
@@ -345,7 +408,7 @@ void main() {
       tester
           .widget<TextFormField>(find.byKey(const Key('role-name')))
           .initialValue,
-      '同龄室友',
+      isEmpty,
     );
     expect(
       tester
@@ -928,6 +991,55 @@ void main() {
     expect(find.text('与上方设定不同步'), findsOneWidget);
   });
 
+  testWidgets('restoring the generated prompt resumes automatic updates', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia'),
+    );
+    await tester.pumpAndSettle();
+    await openPrompt(tester);
+
+    final promptField = tester.widget<TextField>(
+      find.byKey(const Key('director-prompt')),
+    );
+    final generatedPrompt = promptField.controller!.text;
+
+    await tester.enterText(
+      find.byKey(const Key('director-prompt')),
+      '$generatedPrompt\n手动补充',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('与上方设定不同步'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('director-prompt')),
+      generatedPrompt,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('自动生成'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(ConversationRoleEditorScreen)),
+    );
+    final controller = container.read(
+      conversationRoleEditorControllerProvider(SpaceId.guest()).notifier,
+    );
+    await tester.ensureVisible(find.byKey(const Key('role-settings-tile')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('role-settings-tile')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('role-relationship')),
+      '认识多年的朋友',
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.state.draft.directorPrompt, contains('认识多年的朋友'));
+    expect(controller.state.draft.isDirectorManuallyEdited, isFalse);
+  });
+
   testWidgets('regenerate asks before replacing manual prompt', (tester) async {
     useTallSurface(tester);
     await tester.pumpWidget(
@@ -1000,6 +1112,35 @@ void main() {
           .text,
       tooLong,
     );
+  });
+
+  testWidgets('collapsed advanced text limit expands with a visible error', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final tooLong = List.filled(301, '长').join();
+    final styleFields = DirectorFields(
+      identity: '同龄室友',
+      stylePresetId: relaxedCasualStyleId,
+      expressionStyle: '自然直接',
+      relationship: tooLong,
+    );
+
+    await tester.pumpWidget(
+      editorApp(
+        templateId: 'peer_roommate',
+        name: 'Mia',
+        styleFieldsJson: jsonEncode(styleFields.toJson()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('role-relationship')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('role-relationship')), findsOneWidget);
+    expect(find.text('“与用户的关系”不能超过 300 个字符'), findsOneWidget);
   });
 
   testWidgets('editing a preset style shows the customized state', (
@@ -1207,73 +1348,124 @@ void main() {
     expect(saved.single.name, 'Mia');
   });
 
-  testWidgets(
-    'save completion does not pop a covering dialog or latch exit bypass',
-    (tester) async {
-      useTallSurface(tester);
-      final gatedRoles = _GatedSaveRolesRepository(db);
-      final controller = ConversationRoleEditorController(
-        space: SpaceId.guest(),
-        repository: gatedRoles,
-        auditionService: ConversationRoleAuditionService(
-          llm: RecordingLlmClient(''),
-        ),
-      );
+  testWidgets('save completion waits for a covering dialog before leaving', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final gatedRoles = _GatedSaveRolesRepository(db);
+    final controller = ConversationRoleEditorController(
+      space: SpaceId.guest(),
+      repository: gatedRoles,
+      auditionService: ConversationRoleAuditionService(
+        llm: RecordingLlmClient(''),
+      ),
+    );
 
-      await tester.pumpWidget(
-        launcherApp(
-          ConversationRoleEditorScreen(
-            space: SpaceId.guest(),
-            templateId: 'peer_roommate',
+    await tester.pumpWidget(
+      launcherApp(
+        ConversationRoleEditorScreen(
+          space: SpaceId.guest(),
+          templateId: 'peer_roommate',
+        ),
+        extraOverrides: [
+          conversationRoleEditorControllerProvider(SpaceId.guest())
+              .overrideWith((ref) => controller),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pump();
+    expect(gatedRoles.createStarted.isCompleted, isTrue);
+
+    final editorContext = tester.element(
+      find.byType(ConversationRoleEditorScreen),
+    );
+    unawaited(
+      Navigator.of(editorContext).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const AlertDialog(
+            title: Text('上层对话框'),
+            content: Text('保存完成只能作用于编辑器路由'),
           ),
-          extraOverrides: [
-            conversationRoleEditorControllerProvider(SpaceId.guest())
-                .overrideWith((ref) => controller),
-          ],
         ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('打开'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('editor-save')));
-      await tester.pump();
-      expect(gatedRoles.createStarted.isCompleted, isTrue);
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('上层对话框'), findsOneWidget);
 
-      final editorContext = tester.element(
-        find.byType(ConversationRoleEditorScreen),
-      );
-      unawaited(
-        Navigator.of(editorContext).push<void>(
-          MaterialPageRoute<void>(
-            builder: (_) => const AlertDialog(
-              title: Text('上层对话框'),
-              content: Text('保存完成只能作用于编辑器路由'),
-            ),
+    gatedRoles.releaseCreate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.text('上层对话框'), findsOneWidget);
+    Navigator.of(tester.element(find.text('上层对话框'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byType(ConversationRoleEditorScreen), findsNothing);
+    expect(find.text('打开'), findsOneWidget);
+  });
+
+  testWidgets('selection result survives until a covering route is dismissed', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    String? returnedId;
+    final gatedRoles = _GatedSaveRolesRepository(db);
+    final controller = ConversationRoleEditorController(
+      space: SpaceId.guest(),
+      repository: gatedRoles,
+      auditionService: ConversationRoleAuditionService(
+        llm: RecordingLlmClient(''),
+      ),
+    );
+
+    await tester.pumpWidget(
+      selectionLauncher(
+        onResult: (id) => returnedId = id,
+        extraOverrides: [
+          conversationRoleEditorControllerProvider(SpaceId.guest())
+              .overrideWith((ref) => controller),
+        ],
+      ),
+    );
+    await tester.tap(find.text('打开新建角色'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pump();
+    expect(gatedRoles.createStarted.isCompleted, isTrue);
+
+    final editorContext = tester.element(
+      find.byType(ConversationRoleEditorScreen),
+    );
+    unawaited(
+      Navigator.of(editorContext).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => const AlertDialog(
+            title: Text('覆盖选择页'),
+            content: Text('关闭后应返回新角色 ID'),
           ),
         ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('上层对话框'), findsOneWidget);
+      ),
+    );
+    await tester.pumpAndSettle();
 
-      gatedRoles.releaseCreate.complete();
-      await tester.pumpAndSettle();
+    gatedRoles.releaseCreate.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('覆盖选择页'), findsOneWidget);
+    expect(returnedId, isNull);
 
-      expect(find.text('上层对话框'), findsOneWidget);
-      Navigator.of(tester.element(find.text('上层对话框'))).pop();
-      await tester.pumpAndSettle();
-      expect(find.byType(ConversationRoleEditorScreen), findsOneWidget);
+    Navigator.of(tester.element(find.text('覆盖选择页'))).pop();
+    await tester.pumpAndSettle();
 
-      await tester.enterText(find.byKey(const Key('role-tagline')), '新的简介');
-      await tester.pumpAndSettle();
-      expect(find.text('有未保存修改'), findsOneWidget);
-      await tester.tap(find.byTooltip('Back'));
-      await tester.pumpAndSettle();
-
-      expect(find.text('离开编辑？'), findsOneWidget);
-    },
-  );
+    final saved = await roles.listRoles(SpaceId.guest());
+    expect(find.byType(ConversationRoleEditorScreen), findsNothing);
+    expect(returnedId, saved.single.id);
+  });
 
   testWidgets('existing role save stays in editor', (tester) async {
     useTallSurface(tester);
@@ -1348,6 +1540,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     await generateDraft(tester);
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
 
     // Save stays available on the audition tab and its failure is visible there.
     await tester.tap(find.text('试演'));
@@ -1431,6 +1624,29 @@ void main() {
     expect(tester.widget<EditableText>(nameEditor).focusNode.hasFocus, isTrue);
   });
 
+  testWidgets('over-limit tagline focuses the tagline field', (tester) async {
+    useTallSurface(tester);
+    final tooLong = List.filled(81, '简').join();
+    await tester.pumpWidget(
+      editorApp(templateId: 'peer_roommate', name: 'Mia', tagline: tooLong),
+    );
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('editor-save')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('一句话简介不能超过 80 个字符'), findsOneWidget);
+    final editable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('role-tagline')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editable.focusNode.hasFocus, isTrue);
+  });
+
   testWidgets(
     'validation on audition tab returns to edit and opens role settings',
     (tester) async {
@@ -1467,6 +1683,7 @@ void main() {
     useTallSurface(tester);
     await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
     await openRoleSettings(tester);
     await tester.enterText(find.byKey(const Key('role-identity')), '');
     await tester.pumpAndSettle();
@@ -1527,6 +1744,7 @@ void main() {
     useTallSurface(tester);
     await tester.pumpWidget(editorApp(templateId: 'peer_roommate'));
     await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('role-name')), 'Mia');
     await openRoleSettings(tester);
     await tester.tap(find.byKey(const Key('role-style-preset')));
     await tester.pumpAndSettle();

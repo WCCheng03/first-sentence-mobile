@@ -333,6 +333,7 @@ class ConversationRoleRepository {
       name: name,
       tagline: tagline,
       directorPrompt: directorPrompt,
+      directorFields: draft.directorFields,
     );
     if (validationError != null) {
       throw ArgumentError(validationError);

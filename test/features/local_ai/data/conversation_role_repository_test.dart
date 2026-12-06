@@ -450,6 +450,59 @@ void main() {
         );
       },
     );
+
+    test('rejects every oversized DirectorFields text value', () async {
+      const fieldNames = [
+        'identity',
+        'expressionStyle',
+        'relationship',
+        'personality',
+        'tone',
+        'correctionNote',
+        'boundaries',
+        'speechHabits',
+        'performance',
+        'languagePractice',
+        'conversationStyle',
+        'userBrief',
+      ];
+
+      for (final fieldName in fieldNames) {
+        await expectLater(
+          repo.createRole(
+            space,
+            _draft(
+              name: 'Overflow $fieldName',
+              directorFields: _overflowingFields(fieldName),
+            ),
+          ),
+          throwsArgumentError,
+          reason: '$fieldName must be rejected by repository validation',
+        );
+      }
+
+      final valid = await repo.createRole(
+        space,
+        _draft(
+          name: 'All limits',
+          directorFields: _directorFieldsForTest(
+            identity: _repeat('😀', 300),
+            expressionStyle: _repeat('😀', 300),
+            relationship: _repeat('😀', 300),
+            personality: _repeat('😀', 300),
+            tone: _repeat('😀', 300),
+            correctionNote: _repeat('😀', 300),
+            boundaries: _repeat('😀', 300),
+            speechHabits: _repeat('😀', 300),
+            performance: _repeat('😀', 300),
+            languagePractice: _repeat('😀', 300),
+            conversationStyle: _repeat('😀', 300),
+            userBrief: _repeat('😀', 300),
+          ),
+        ),
+      );
+      expect(valid.directorFields.identity.runes.length, 300);
+    });
   });
 
   group('change notifications', () {
@@ -540,4 +593,54 @@ void main() {
       );
     });
   });
+}
+
+DirectorFields _overflowingFields(String fieldName) {
+  final overflow = _repeat('😀', 301);
+  return _directorFieldsForTest(
+    identity: fieldName == 'identity' ? overflow : '同龄室友',
+    expressionStyle: fieldName == 'expressionStyle' ? overflow : '自然直接',
+    relationship: fieldName == 'relationship' ? overflow : '',
+    personality: fieldName == 'personality' ? overflow : '',
+    tone: fieldName == 'tone' ? overflow : '',
+    correctionNote: fieldName == 'correctionNote' ? overflow : '',
+    boundaries: fieldName == 'boundaries' ? overflow : '',
+    speechHabits: fieldName == 'speechHabits' ? overflow : '',
+    performance: fieldName == 'performance' ? overflow : '',
+    languagePractice: fieldName == 'languagePractice' ? overflow : '',
+    conversationStyle: fieldName == 'conversationStyle' ? overflow : '',
+    userBrief: fieldName == 'userBrief' ? overflow : '',
+  );
+}
+
+DirectorFields _directorFieldsForTest({
+  String identity = '同龄室友',
+  String stylePresetId = 'relaxed_casual',
+  String expressionStyle = '自然直接',
+  String relationship = '',
+  String personality = '',
+  String tone = '',
+  String correctionNote = '',
+  String boundaries = '',
+  String speechHabits = '',
+  String performance = '',
+  String languagePractice = '',
+  String conversationStyle = '',
+  String userBrief = '',
+}) {
+  return DirectorFields(
+    identity: identity,
+    stylePresetId: stylePresetId,
+    expressionStyle: expressionStyle,
+    relationship: relationship,
+    personality: personality,
+    tone: tone,
+    correctionNote: correctionNote,
+    boundaries: boundaries,
+    speechHabits: speechHabits,
+    performance: performance,
+    languagePractice: languagePractice,
+    conversationStyle: conversationStyle,
+    userBrief: userBrief,
+  );
 }

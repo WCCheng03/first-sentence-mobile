@@ -14,6 +14,7 @@ enum ConversationRoleField {
   tagline,
   identity,
   expressionStyle,
+  advancedSettings,
   directorPrompt,
 }
 
@@ -353,11 +354,12 @@ class ConversationRoleEditorController
       name: draft.name,
       fields: draft.directorFields,
     );
+    final manuallyEdited = prompt != generatedPrompt;
     _applyDraft(
       draft.copyWith(
         directorPrompt: prompt,
-        isDirectorManuallyEdited: true,
-        isDirectorPromptStale: prompt != generatedPrompt,
+        isDirectorManuallyEdited: manuallyEdited,
+        isDirectorPromptStale: manuallyEdited,
       ),
     );
   }
@@ -567,7 +569,7 @@ class ConversationRoleEditorController
           message: '请填写角色名称',
         ),
       );
-    } else if (name.runes.length > 40) {
+    } else if (name.runes.length > ConversationRoleLimits.nameRunes) {
       issues.add(
         const ConversationRoleValidationIssue(
           field: ConversationRoleField.name,
@@ -576,7 +578,7 @@ class ConversationRoleEditorController
       );
     }
 
-    if (tagline.runes.length > 80) {
+    if (tagline.runes.length > ConversationRoleLimits.taglineRunes) {
       issues.add(
         const ConversationRoleValidationIssue(
           field: ConversationRoleField.tagline,
@@ -604,6 +606,23 @@ class ConversationRoleEditorController
       );
     }
 
+    final oversizedSettingsLabel = firstOversizedDirectorFieldsTextLabel(
+      draft.directorFields,
+    );
+    if (oversizedSettingsLabel != null) {
+      final field = switch (oversizedSettingsLabel) {
+        '角色身份' => ConversationRoleField.identity,
+        '表达方式' => ConversationRoleField.expressionStyle,
+        _ => ConversationRoleField.advancedSettings,
+      };
+      issues.add(
+        ConversationRoleValidationIssue(
+          field: field,
+          message: '“$oversizedSettingsLabel”不能超过 300 个字符',
+        ),
+      );
+    }
+
     if (directorPrompt.isEmpty) {
       issues.add(
         const ConversationRoleValidationIssue(
@@ -611,7 +630,8 @@ class ConversationRoleEditorController
           message: '完整提示词不能为空',
         ),
       );
-    } else if (directorPrompt.runes.length > 1200) {
+    } else if (directorPrompt.runes.length >
+        ConversationRoleLimits.directorPromptRunes) {
       issues.add(
         const ConversationRoleValidationIssue(
           field: ConversationRoleField.directorPrompt,

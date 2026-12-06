@@ -18,11 +18,6 @@ class ComposedRolePrompts {
 class RolePromptComposer {
   const RolePromptComposer();
 
-  static const int _maxNameRunes = 40;
-  static const int _maxTaglineRunes = 80;
-  static const int _maxDirectorPromptRunes = 1200;
-  static const int _maxCreationTextRunes = 300;
-
   ComposedRolePrompts compose({
     required String templateId,
     required String styleId,
@@ -106,7 +101,7 @@ class RolePromptComposer {
         ? customIdentity.trim()
         : template!.identity;
     final stylePrompt = isCustomStyle ? customStyle.trim() : style!.prompt;
-    final userBrief = isCustomIdentity ? '' : brief;
+    final userBrief = brief.trim();
 
     final baseFields = DirectorFields(
       identity: identity,
@@ -203,10 +198,12 @@ class RolePromptComposer {
       if (customIdentity.trim().isEmpty) {
         return '自定义身份不能为空';
       }
-      if (customIdentity.runes.length > _maxCreationTextRunes) {
+      if (customIdentity.trim().runes.length >
+          ConversationRoleLimits.advancedTextRunes) {
         return '自定义身份不能超过 300 个字符';
       }
-    } else if (brief.runes.length > _maxCreationTextRunes) {
+    }
+    if (brief.trim().runes.length > ConversationRoleLimits.advancedTextRunes) {
       return '身份补充不能超过 300 个字符';
     }
 
@@ -215,7 +212,8 @@ class RolePromptComposer {
       return '对话风格模板不存在';
     }
     if (isCustomStyle) {
-      if (customStyle.runes.length > _maxCreationTextRunes) {
+      if (customStyle.trim().runes.length >
+          ConversationRoleLimits.advancedTextRunes) {
         return '自定义风格不能超过 300 个字符';
       }
     }
@@ -227,20 +225,32 @@ class RolePromptComposer {
     required String name,
     required String tagline,
     required String directorPrompt,
+    DirectorFields? directorFields,
   }) {
     final trimmedName = name.trim();
-    if (trimmedName.isEmpty || trimmedName.runes.length > _maxNameRunes) {
+    if (trimmedName.isEmpty ||
+        trimmedName.runes.length > ConversationRoleLimits.nameRunes) {
       return '角色名不能为空且不能超过 40 个字符';
     }
 
     final trimmedTagline = tagline.trim();
-    if (trimmedTagline.runes.length > _maxTaglineRunes) {
+    if (trimmedTagline.runes.length > ConversationRoleLimits.taglineRunes) {
       return '一句话介绍不能超过 80 个字符';
+    }
+
+    if (directorFields != null) {
+      final oversizedLabel = firstOversizedDirectorFieldsTextLabel(
+        directorFields,
+      );
+      if (oversizedLabel != null) {
+        return '“$oversizedLabel”不能超过 300 个字符';
+      }
     }
 
     final trimmedDirectorPrompt = directorPrompt.trim();
     if (trimmedDirectorPrompt.isEmpty ||
-        trimmedDirectorPrompt.runes.length > _maxDirectorPromptRunes) {
+        trimmedDirectorPrompt.runes.length >
+            ConversationRoleLimits.directorPromptRunes) {
       return '导演提示词不能为空且不能超过 1200 个字符';
     }
 

@@ -127,6 +127,8 @@ void main() {
       expect(user, contains('点单'));
       expect(user, contains(role.name));
       expect(user, contains(role.directorPrompt));
+      expect(user, isNot(contains(role.tagline)));
+      expect(user, isNot(contains('角色简介')));
       expect(system, contains('不得把角色改写成另一个身份'));
       expect(system, contains('assistantRole 必须以所选角色名开头'));
     },

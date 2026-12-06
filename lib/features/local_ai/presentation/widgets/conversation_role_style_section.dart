@@ -261,6 +261,12 @@ class _ConversationRoleStyleSectionState
         ],
         const SizedBox(height: AppSpacing.lg),
         _GroupTitle('表达方式'),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '表达方式只影响文字回复，不代表声音表演。',
+          key: const Key('role-text-only-style-note'),
+          style: AppType.caption.copyWith(color: tokens.inkSoft),
+        ),
         const SizedBox(height: AppSpacing.sm),
         TextFormField(
           key: const Key('role-expression-style'),
@@ -268,7 +274,7 @@ class _ConversationRoleStyleSectionState
           focusNode: widget.expressionFocusNode,
           minLines: 3,
           maxLines: 6,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: InputDecoration(
             labelText: '表达方式',
             alignLabelWithHint: true,
@@ -282,7 +288,7 @@ class _ConversationRoleStyleSectionState
           controller: _relationship,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '与用户的关系',
             alignLabelWithHint: true,
@@ -295,7 +301,7 @@ class _ConversationRoleStyleSectionState
           controller: _personality,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '性格',
             alignLabelWithHint: true,
@@ -308,7 +314,7 @@ class _ConversationRoleStyleSectionState
           controller: _tone,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '整体语气',
             alignLabelWithHint: true,
@@ -401,7 +407,7 @@ class _ConversationRoleStyleSectionState
           controller: _correctionNote,
           minLines: 2,
           maxLines: 4,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '纠错补充',
             alignLabelWithHint: true,
@@ -414,7 +420,7 @@ class _ConversationRoleStyleSectionState
           controller: _boundaries,
           minLines: 2,
           maxLines: 5,
-          maxLength: 300,
+          maxLength: ConversationRoleLimits.advancedTextRunes,
           decoration: const InputDecoration(
             labelText: '表达边界',
             alignLabelWithHint: true,

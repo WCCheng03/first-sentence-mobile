@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/theme.dart';
+import '../../domain/conversation_role.dart';
 import 'conversation_role_progressive_section.dart';
 
 /// Editable compiled prompt kept in a collapsed disclosure with live state.
@@ -133,7 +134,7 @@ class _ConversationRolePromptSectionState
           focusNode: widget.focusNode,
           minLines: 6,
           maxLines: 12,
-          maxLength: 1200,
+          maxLength: ConversationRoleLimits.directorPromptRunes,
           maxLengthEnforcement: MaxLengthEnforcement.none,
           decoration: InputDecoration(
             alignLabelWithHint: true,
