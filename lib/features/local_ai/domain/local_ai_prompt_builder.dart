@@ -33,6 +33,11 @@ class LocalAiPromptBuilder {
             '</conversation_summary>',
           )
         : null;
+    final visibleRecent = summary == null
+        ? recent
+        : recent
+              .where((message) => message.seq > summary.throughSeq)
+              .toList(growable: false);
     final baseChars =
         systemText.length +
         (roleContext?.length ?? 0) +
@@ -44,7 +49,7 @@ class LocalAiPromptBuilder {
           baseChars -
           LocalAiContextPolicy.stateReserveChars,
     );
-    var history = _selectHistory(recent, historyBudget, provider);
+    var history = _selectHistory(visibleRecent, historyBudget, provider);
     var state = _stateBar(
       session: session,
       summary: summary,

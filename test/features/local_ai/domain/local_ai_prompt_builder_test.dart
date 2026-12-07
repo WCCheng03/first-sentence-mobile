@@ -87,7 +87,7 @@ void main() {
         summary: LocalContextSummary(
           spaceId: SpaceId.guest(),
           sessionId: 's',
-          throughSeq: 1,
+          throughSeq: 0,
           summary: '之前聊过问候。',
           updatedAt: DateTime.utc(2026, 10, 20),
         ),
@@ -325,6 +325,34 @@ void main() {
     expect(general.first.content, isNot(contains('旅行')));
   });
 
+  test('summary cursor excludes already summarized messages from history', () {
+    final summary = LocalContextSummary(
+      spaceId: SpaceId.guest(),
+      sessionId: 's',
+      throughSeq: 2,
+      summary: '旧摘要',
+      updatedAt: DateTime.utc(2026, 10, 20),
+    );
+    final messages = LocalAiPromptBuilder().build(
+      session: _session(mode: LocalChatMode.general),
+      recent: [
+        _message('user', 'already summarized', seq: 1),
+        _message('assistant', 'also summarized', seq: 2),
+        _message('user', 'still raw', seq: 3),
+      ],
+      currentUserText: 'current',
+      summary: summary,
+    );
+    final history = messages
+        .where(
+          (message) =>
+              message.role == LlmRole.user || message.role == LlmRole.assistant,
+        )
+        .map((message) => message.content)
+        .toList();
+
+    expect(history, ['still raw', 'current']);
+  });
   test('context order is system, summary, recent, state, current user', () {
     final summary = LocalContextSummary(
       spaceId: SpaceId.guest(),
@@ -347,15 +375,13 @@ void main() {
     expect(messages[0].role, LlmRole.system);
     expect(messages[1].content, contains('<conversation_summary'));
     expect(messages[1].content, contains('用户想练习旅行英语。'));
-    expect(messages[2].content, 'old question');
-    expect(messages[3].content, 'old answer');
-    expect(messages[4].content, 'recent question');
-    expect(messages[5].content, contains('<chat_state>'));
-    expect(messages[5].content, contains('目标语言：英语'));
-    expect(messages[5].content, contains('水平：B1'));
-    expect(messages[5].content, isNot(contains('场景：')));
-    expect(messages[5].content, isNot(contains('领域')));
-    expect(messages[5].content, contains('话题：订酒店'));
+    expect(messages[2].content, 'recent question');
+    expect(messages[3].content, contains('<chat_state>'));
+    expect(messages[3].content, contains('目标语言：英语'));
+    expect(messages[3].content, contains('水平：B1'));
+    expect(messages[3].content, isNot(contains('场景：')));
+    expect(messages[3].content, isNot(contains('领域')));
+    expect(messages[3].content, contains('话题：订酒店'));
     expect(messages.last.role, LlmRole.user);
     expect(messages.last.content, 'current question');
     expect(
