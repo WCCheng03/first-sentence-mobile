@@ -235,6 +235,21 @@ void main() {
     },
   );
 
+  test('summary diagnostics never include summary text', () async {
+    final events = <Map<String, Object?>>[];
+    final service = LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: _StaticLlm('用户偏好旅行英语。'),
+      onTrace: (event, context) => events.add({'event': event, ...context}),
+    );
+    final session = await sessionWithMessages(8);
+
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+
+    expect(events, isNotEmpty);
+    expect(events.toString(), isNot(contains('用户偏好旅行英语')));
+  });
   test('summary output is bounded to 200 Unicode code points', () async {
     final session = await sessionWithMessages(8);
     final llm = _StaticLlm('a' * 201);

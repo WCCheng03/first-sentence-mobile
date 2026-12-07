@@ -13,6 +13,7 @@ class LocalAiContextSummaryService {
     required this._sessions,
     required this._summaries,
     required this._llm,
+    this._onTrace,
   });
 
   static const String summaryPrompt = '''
@@ -31,6 +32,7 @@ class LocalAiContextSummaryService {
   final LocalSessionRepository _sessions;
   final ContextSummaryRepository _summaries;
   final LlmClient _llm;
+  final void Function(String event, Map<String, Object?> context)? _onTrace;
   final Set<String> _running = <String>{};
 
   Future<void> maybeSummarize({
@@ -41,6 +43,8 @@ class LocalAiContextSummaryService {
       return;
     }
     _running.add(session.id);
+    final stopwatch = Stopwatch()..start();
+    _onTrace?.call('contextSummaryStarted', const {});
     try {
       final existing = await _summaries.get(space, session.id);
       final source = await _sessions.loadSummarySource(
@@ -62,10 +66,24 @@ class LocalAiContextSummaryService {
       if (source.pendingCount < LocalAiContextPolicy.summaryTriggerMessages &&
           source.pendingCharacters < LocalAiContextPolicy.summaryTriggerChars &&
           pendingTokens < LocalAiContextPolicy.summaryTriggerTokenBudget) {
+        _onTrace?.call('contextSummarySkipped', {
+          'reason': 'below_trigger',
+          'pendingCount': source.pendingCount,
+          'pendingCharacters': source.pendingCharacters,
+          'candidateCount': source.candidates.length,
+          'elapsedMs': stopwatch.elapsedMilliseconds,
+        });
         return;
       }
       final candidates = source.candidates;
       if (candidates.isEmpty) {
+        _onTrace?.call('contextSummarySkipped', {
+          'reason': 'no_candidates',
+          'pendingCount': source.pendingCount,
+          'pendingCharacters': source.pendingCharacters,
+          'candidateCount': 0,
+          'elapsedMs': stopwatch.elapsedMilliseconds,
+        });
         return;
       }
       final summary = await _generateSummary(
@@ -80,15 +98,35 @@ class LocalAiContextSummaryService {
       if (bounded == null) {
         return;
       }
-      await _summaries.upsertIfCurrent(
+      final wrote = await _summaries.upsertIfCurrent(
         space: space,
         sessionId: session.id,
         throughSeq: candidates.last.seq,
         summary: bounded,
         expectedFingerprint: source.fingerprint,
       );
+      if (!wrote) {
+        _onTrace?.call('contextSummarySkipped', {
+          'reason': 'stale',
+          'pendingCount': source.pendingCount,
+          'pendingCharacters': source.pendingCharacters,
+          'candidateCount': candidates.length,
+          'elapsedMs': stopwatch.elapsedMilliseconds,
+        });
+        return;
+      }
+      _onTrace?.call('contextSummarySucceeded', {
+        'throughSeq': candidates.last.seq,
+        'summaryCodePoints': bounded.runes.length,
+        'candidateCount': candidates.length,
+        'elapsedMs': stopwatch.elapsedMilliseconds,
+      });
     } catch (_) {
       // Summary is an optimization. A failure must not block the chat.
+      _onTrace?.call('contextSummaryFailed', {
+        'reason': 'exception',
+        'elapsedMs': stopwatch.elapsedMilliseconds,
+      });
     } finally {
       _running.remove(session.id);
     }

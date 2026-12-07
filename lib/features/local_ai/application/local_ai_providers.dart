@@ -362,6 +362,12 @@ final contextSummaryServiceProvider = Provider<LocalAiContextSummaryService>(
     sessions: ref.watch(localSessionRepositoryProvider),
     summaries: ref.watch(contextSummaryRepositoryProvider),
     llm: ref.watch(llmClientProvider),
+    onTrace: (event, context) {
+      ref
+          .read(performanceTrackerProvider)
+          .startTrace(event, context: context)
+          .finish();
+    },
   ),
 );
 
