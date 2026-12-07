@@ -31,6 +31,10 @@ import 'features/local_learning/presentation/learning_settlement_screen.dart';
 import 'features/local_learning/presentation/learning_stats_screen.dart';
 import 'features/local_learning/presentation/learning_word_detail_screen.dart';
 import 'features/local_learning/application/learning_reminder_providers.dart';
+import 'features/sentence_practice/presentation/sentence_practice_history_screen.dart';
+import 'features/sentence_practice/presentation/sentence_practice_screen.dart';
+import 'features/sentence_practice/presentation/sentence_practice_setup_screen.dart';
+import 'features/sentence_practice/presentation/sentence_practice_summary_screen.dart';
 
 /// Login-free app routes.
 ///
@@ -65,6 +69,31 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/learning/reminder',
         builder: (_, __) => const LearningReminderSettingsScreen(),
+      ),
+      GoRoute(
+        path: SentencePracticeSetupScreen.route,
+        builder: (_, __) => const SentencePracticeSetupScreen(),
+      ),
+      GoRoute(
+        path: SentencePracticeScreen.route,
+        redirect: (_, state) => _queryValue(state, 'sessionId') == null
+            ? SentencePracticeSetupScreen.route
+            : null,
+        builder: (_, state) =>
+            SentencePracticeScreen(sessionId: _queryValue(state, 'sessionId')!),
+      ),
+      GoRoute(
+        path: SentencePracticeSummaryScreen.route,
+        redirect: (_, state) => _queryValue(state, 'sessionId') == null
+            ? SentencePracticeHistoryScreen.route
+            : null,
+        builder: (_, state) => SentencePracticeSummaryScreen(
+          sessionId: _queryValue(state, 'sessionId')!,
+        ),
+      ),
+      GoRoute(
+        path: SentencePracticeHistoryScreen.route,
+        builder: (_, __) => const SentencePracticeHistoryScreen(),
       ),
       GoRoute(
         path: '/session',

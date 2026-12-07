@@ -48,6 +48,10 @@ import 'package:first_sentence_mobile/features/local_learning/presentation/resou
 import 'package:first_sentence_mobile/features/local_learning/presentation/learning_word_detail_screen.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/learning_reminder_providers.dart';
 import 'package:first_sentence_mobile/features/home/presentation/feature_guide_screen.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/presentation/sentence_practice_history_screen.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/presentation/sentence_practice_screen.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/presentation/sentence_practice_setup_screen.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/presentation/sentence_practice_summary_screen.dart';
 
 import 'support/harness.dart';
 import 'support/learning_reminder_fakes.dart';
@@ -466,6 +470,63 @@ void main() {
       expect(paths, isNot(contains('/legacy-ai/voice')));
     },
   );
+
+  test('router mounts setup, session, summary and history routes', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final router = container.read(routerProvider);
+    final paths = router.configuration.routes.whereType<GoRoute>().map(
+      (route) => route.path,
+    );
+
+    expect(
+      paths,
+      containsAll(const <String>[
+        '/learning/sentence-practice',
+        '/learning/sentence-practice/session',
+        '/learning/sentence-practice/summary',
+        '/learning/sentence-practice/history',
+      ]),
+    );
+  });
+
+  testWidgets('session route without sessionId redirects to setup', (
+    tester,
+  ) async {
+    await tester.pumpWidget(appWithLocalOverrides());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FirstSentenceApp)),
+    );
+
+    container.read(routerProvider).go(SentencePracticeScreen.route);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SentencePracticeSetupScreen), findsOneWidget);
+    expect(
+      container.read(routerProvider).routeInformationProvider.value.uri.path,
+      SentencePracticeSetupScreen.route,
+    );
+  });
+
+  testWidgets('summary route without sessionId redirects to history', (
+    tester,
+  ) async {
+    await tester.pumpWidget(appWithLocalOverrides());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FirstSentenceApp)),
+    );
+
+    container.read(routerProvider).go(SentencePracticeSummaryScreen.route);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SentencePracticeHistoryScreen), findsOneWidget);
+    expect(
+      container.read(routerProvider).routeInformationProvider.value.uri.path,
+      SentencePracticeHistoryScreen.route,
+    );
+  });
 
   testWidgets(
     'fish voice library route parses returnSelection without changing MiMo voices',

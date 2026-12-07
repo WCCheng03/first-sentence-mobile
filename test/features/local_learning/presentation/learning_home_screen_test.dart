@@ -16,6 +16,7 @@ import 'package:first_sentence_mobile/features/local_learning/domain/config_tran
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/study_schedule.dart';
 import 'package:first_sentence_mobile/features/local_learning/presentation/learning_home_screen.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/application/sentence_practice_providers.dart';
 
 import 'package:drift/native.dart';
 
@@ -160,6 +161,7 @@ LearningHomeData _sampleHomeData({
 Widget _screenWithHome(
   LearningHomeData? data, {
   LearningSetupStatus? setupStatus,
+  int inProgressCount = 0,
 }) {
   final router = GoRouter(
     initialLocation: '/home',
@@ -175,6 +177,8 @@ Widget _screenWithHome(
         '/learning/data/materials/import',
         '/learning/transfer/import',
         '/learning/generate',
+        '/learning/sentence-practice',
+        '/learning/sentence-practice/history',
         '/stats',
         '/plan',
       ])
@@ -199,6 +203,9 @@ Widget _screenWithHome(
                 hasPlan: false,
               ),
         ),
+      ),
+      sentencePracticeInProgressCountProvider.overrideWith(
+        (ref) => Stream<int>.value(inProgressCount),
       ),
     ],
     child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
@@ -263,6 +270,53 @@ class _SpyStudyRepository extends StudyRepository {
 }
 
 void main() {
+  testWidgets('learning home shows independent practice entry without a plan', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(null));
+    await tester.pumpAndSettle();
+
+    expect(find.text('专项练习'), findsOneWidget);
+    expect(find.text('AI 造句'), findsOneWidget);
+    expect(find.text('开始练习'), findsOneWidget);
+    expect(find.text('练习记录'), findsOneWidget);
+  });
+
+  testWidgets('practice entry never changes today task copy or progress', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('开始今日任务'), findsOneWidget);
+    expect(find.byKey(const Key('today-task-progress')), findsOneWidget);
+    expect(find.text('开始练习'), findsOneWidget);
+  });
+
+  testWidgets('in-progress count stays in practice card only', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(null, inProgressCount: 2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('2 个进行中'), findsOneWidget);
+    expect(find.textContaining('角标'), findsNothing);
+  });
+
+  testWidgets('practice entry opens setup without a learning plan', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(null));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('开始练习'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('/learning/sentence-practice'), findsOneWidget);
+  });
+
   testWidgets('first launch shows sample plan and start button', (
     tester,
   ) async {

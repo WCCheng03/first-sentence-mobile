@@ -7,6 +7,8 @@ import '../../../core/ui/app_card.dart';
 import '../../../core/ui/pills.dart';
 import '../../../core/ui/stat_tile.dart';
 import '../../../core/ui/state_views.dart';
+import '../../sentence_practice/application/sentence_practice_providers.dart';
+import '../../sentence_practice/presentation/widgets/sentence_practice_home_card.dart';
 import 'widgets/learning_setup_card.dart';
 import '../application/local_learning_providers.dart';
 import '../data/learning_stats_repository.dart';
@@ -35,6 +37,7 @@ class LearningHomeScreen extends ConsumerWidget {
     ref.invalidate(learningStudyDayProvider);
     ref.invalidate(learningOverviewProvider);
     ref.invalidate(learningHomeReadyProvider);
+    ref.invalidate(sentencePracticeInProgressCountProvider);
   }
 
   @override
@@ -106,6 +109,7 @@ class LearningHomeScreen extends ConsumerWidget {
                     ),
                   ],
           ),
+          const SentencePracticeHomeCard(),
         ],
       ),
     );

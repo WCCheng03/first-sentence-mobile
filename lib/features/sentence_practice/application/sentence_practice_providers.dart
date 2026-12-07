@@ -98,6 +98,23 @@ final sentencePracticeHistoryProvider =
       );
     });
 
+/// Counts unfinished sessions without affecting daily learning state.
+final sentencePracticeInProgressCountProvider = StreamProvider.autoDispose<int>(
+  (ref) {
+    return ref
+        .watch(sentencePracticeRepositoryProvider)
+        .watchSummaries()
+        .map(
+          (summaries) => summaries
+              .where(
+                (summary) =>
+                    summary.status == SentencePracticeSessionStatus.inProgress,
+              )
+              .length,
+        );
+  },
+);
+
 /// One complete snapshot used by the read-only summary screen.
 final sentencePracticeSessionSummaryProvider = FutureProvider.autoDispose
     .family<SentencePracticeSessionSnapshot?, String>((ref, sessionId) {
