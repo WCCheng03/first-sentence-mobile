@@ -1,0 +1,499 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/application/sentence_practice_session_controller.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_practice_evaluator.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_practice_generator.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_practice_repository.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_errors.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+final DateTime _now = DateTime.utc(2026, 12, 7, 9);
+
+void main() {
+  late AppDatabase db;
+  late SentencePracticeRepository repository;
+  late _ScriptedLlmClient llm;
+  late SentencePracticeGenerator generator;
+  late SentencePracticeEvaluator evaluator;
+  late SentencePracticeSessionSnapshot session;
+
+  setUp(() async {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+    repository = SentencePracticeRepository(db, clock: () => _now);
+    llm = _ScriptedLlmClient();
+    generator = SentencePracticeGenerator(llm: llm);
+    evaluator = SentencePracticeEvaluator(llm: llm);
+    session = await _createSession(repository, count: 1);
+  });
+
+  tearDown(() async {
+    await db.close();
+  });
+
+  test(
+    'submit persists attempt before grading and marks item completed',
+    () async {
+      final statusesSeenByModel = <SentencePracticeAttemptStatus>[];
+      llm.onBeforeFeedback = () async {
+        final persisted = await repository.loadSession(session.session.id);
+        statusesSeenByModel.add(persisted!.attempts.single.status);
+      };
+      final controller = _controller(
+        repository: repository,
+        generator: generator,
+        evaluator: evaluator,
+      );
+
+      await controller.load(session.session.id);
+      await controller.submit('  I was supposed to arrive earlier.  ');
+
+      expect(statusesSeenByModel, [SentencePracticeAttemptStatus.pending]);
+      expect(llm.feedbackCalls, 1);
+      expect(controller.state.draftText, 'I was supposed to arrive earlier.');
+      expect(
+        controller.state.snapshot!.items.single.status,
+        SentencePracticeItemStatus.completed,
+      );
+
+      final persisted = await repository.loadSession(session.session.id);
+      expect(persisted!.attempts, hasLength(1));
+      expect(
+        persisted.attempts.single.answerText,
+        'I was supposed to arrive earlier.',
+      );
+      expect(
+        persisted.attempts.single.status,
+        SentencePracticeAttemptStatus.graded,
+      );
+    },
+  );
+
+  test(
+    'identical latest answer is blocked before persistence and model call',
+    () async {
+      final controller = _controller(
+        repository: repository,
+        generator: generator,
+        evaluator: evaluator,
+      );
+      await controller.load(session.session.id);
+      await controller.submit('I was late.');
+      await controller.retryAnswer();
+
+      expect(controller.state.draftText, isEmpty);
+      await controller.submit('  I was late.  ');
+
+      final persisted = await repository.loadSession(session.session.id);
+      expect(persisted!.attempts, hasLength(1));
+      expect(llm.feedbackCalls, 1);
+      expect(controller.state.errorMessage, contains('答案和上一次相同'));
+    },
+  );
+
+  test('grading failure keeps answer and retries the same attempt', () async {
+    llm.failNextFeedback = true;
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+    await controller.load(session.session.id);
+
+    await controller.submit('I was late.');
+
+    var persisted = await repository.loadSession(session.session.id);
+    final attemptId = persisted!.attempts.single.id;
+    expect(
+      persisted.attempts.single.status,
+      SentencePracticeAttemptStatus.failed,
+    );
+    expect(persisted.attempts.single.answerText, 'I was late.');
+    expect(controller.state.draftText, 'I was late.');
+    expect(
+      controller.state.snapshot!.attempts.single.status,
+      SentencePracticeAttemptStatus.failed,
+    );
+
+    llm.failNextFeedback = false;
+    await controller.retryEvaluation();
+
+    persisted = await repository.loadSession(session.session.id);
+    expect(persisted!.attempts, hasLength(1));
+    expect(persisted.attempts.single.id, attemptId);
+    expect(
+      persisted.attempts.single.status,
+      SentencePracticeAttemptStatus.graded,
+    );
+    expect(llm.feedbackCalls, 2);
+    expect(
+      controller.state.snapshot!.attempts.single.status,
+      SentencePracticeAttemptStatus.graded,
+    );
+  });
+
+  test('skip can be promoted and retry answer starts blank', () async {
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+    await controller.load(session.session.id);
+
+    await controller.skip();
+    expect(
+      controller.state.snapshot!.items.single.status,
+      SentencePracticeItemStatus.skipped,
+    );
+
+    await controller.submit('I was late.');
+    expect(
+      controller.state.snapshot!.items.single.status,
+      SentencePracticeItemStatus.completed,
+    );
+
+    await controller.retryAnswer();
+    expect(controller.state.draftText, isEmpty);
+    await controller.submit('I arrived later than expected.');
+
+    final persisted = await repository.loadSession(session.session.id);
+    expect(persisted!.attempts, hasLength(2));
+    expect(persisted.items.single.status, SentencePracticeItemStatus.completed);
+  });
+
+  test(
+    'complete rejects pending items and completed sessions are read-only',
+    () async {
+      final controller = _controller(
+        repository: repository,
+        generator: generator,
+        evaluator: evaluator,
+      );
+      await controller.load(session.session.id);
+
+      await expectLater(
+        controller.complete(),
+        throwsA(isA<SentencePracticeStateException>()),
+      );
+
+      await controller.skip();
+      await controller.complete();
+
+      expect(
+        controller.state.snapshot!.session.status,
+        SentencePracticeSessionStatus.completed,
+      );
+      await expectLater(
+        controller.submit('new answer'),
+        throwsA(isA<SentencePracticeStateException>()),
+      );
+      await expectLater(
+        controller.submit(''),
+        throwsA(isA<SentencePracticeStateException>()),
+      );
+      await expectLater(
+        controller.complete(),
+        throwsA(isA<SentencePracticeStateException>()),
+      );
+    },
+  );
+
+  test(
+    'completed item rejects completion while a later attempt is pending',
+    () async {
+      final controller = _controller(
+        repository: repository,
+        generator: generator,
+        evaluator: evaluator,
+      );
+      await controller.load(session.session.id);
+      await controller.submit('first');
+      await repository.createAttempt(
+        itemId: session.items.single.id,
+        answerText: 'pending retry',
+        inputMode: SentencePracticeInputMode.text,
+      );
+      await controller.load(session.session.id);
+
+      await expectLater(
+        controller.complete(),
+        throwsA(isA<SentencePracticeStateException>()),
+      );
+    },
+  );
+
+  test('reference viewed belongs only to the immediate next attempt', () async {
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+    await controller.load(session.session.id);
+    await controller.submit('first');
+
+    controller.markReferenceViewed();
+    expect(controller.state.referenceViewedForNextAttempt, isTrue);
+    await controller.retryAnswer();
+    expect(controller.state.referenceViewedForNextAttempt, isTrue);
+    await controller.submit('second');
+
+    var persisted = await repository.loadSession(session.session.id);
+    expect(persisted!.attempts.last.referenceViewedBeforeAttempt, isTrue);
+    expect(controller.state.referenceViewedForNextAttempt, isFalse);
+
+    await controller.retryAnswer();
+    await controller.submit('third');
+    persisted = await repository.loadSession(session.session.id);
+    expect(persisted!.attempts.last.referenceViewedBeforeAttempt, isFalse);
+  });
+
+  test('next is gated until graded or skipped and advances one item', () async {
+    final twoItemSession = await _createSession(repository, count: 2);
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+    await controller.load(twoItemSession.session.id);
+
+    await expectLater(
+      controller.next(),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+
+    await controller.submit('first answer');
+    await controller.next();
+    expect(controller.state.currentItemId, twoItemSession.items.last.id);
+    expect(controller.state.draftText, isEmpty);
+
+    await expectLater(
+      controller.next(),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+    await controller.skip();
+    await expectLater(
+      controller.next(),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+  });
+
+  test(
+    'replace question clears draft and is rejected after an attempt',
+    () async {
+      final controller = _controller(
+        repository: repository,
+        generator: generator,
+        evaluator: evaluator,
+      );
+      await controller.load(session.session.id);
+      final originalPrompt = controller.state.currentItem!.prompt;
+      controller.updateDraft('draft to discard');
+
+      await controller.replaceQuestion();
+
+      expect(llm.questionCalls, 1);
+      expect(controller.state.draftText, isEmpty);
+      expect(controller.state.currentItem!.prompt, isNot(originalPrompt));
+
+      await controller.submit('first answer');
+      await expectLater(
+        controller.replaceQuestion(),
+        throwsA(isA<SentencePracticeStateException>()),
+      );
+    },
+  );
+
+  test('busy guard prevents overlapping submissions', () async {
+    llm.feedbackGate = Completer<void>();
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+    await controller.load(session.session.id);
+
+    final first = controller.submit('first answer');
+    await llm.feedbackStarted.future;
+
+    await expectLater(
+      controller.submit('second answer'),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+    expect(controller.state.busy, isTrue);
+
+    llm.feedbackGate!.complete();
+    await first;
+
+    final persisted = await repository.loadSession(session.session.id);
+    expect(persisted!.attempts, hasLength(1));
+    expect(llm.feedbackCalls, 1);
+    expect(controller.state.busy, isFalse);
+  });
+
+  test('missing session is reported without throwing from load', () async {
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+
+    await controller.load('missing.session');
+
+    expect(controller.state.snapshot, isNull);
+    expect(controller.state.loading, isFalse);
+    expect(controller.state.errorMessage, contains('不存在'));
+  });
+
+  test('repository failure prevents the model call', () async {
+    final failingRepository = _FailingAttemptRepository(db);
+    final controller = _controller(
+      repository: failingRepository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+    await controller.load(session.session.id);
+
+    await expectLater(
+      controller.submit('I was late.'),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+
+    expect(llm.feedbackCalls, 0);
+    expect(await db.select(db.sentencePracticeAttempts).get(), isEmpty);
+    expect(controller.state.errorMessage, contains('保存作答失败'));
+  });
+}
+
+SentencePracticeSessionController _controller({
+  required SentencePracticeRepository repository,
+  required SentencePracticeGenerator generator,
+  required SentencePracticeEvaluator evaluator,
+}) {
+  return SentencePracticeSessionController(
+    repository: repository,
+    generator: generator,
+    evaluator: evaluator,
+    space: SpaceId.guest(),
+  );
+}
+
+Future<SentencePracticeSessionSnapshot> _createSession(
+  SentencePracticeRepository repository, {
+  required int count,
+}) {
+  return repository.createSession(
+    config: SentencePracticeConfig(
+      languageCode: 'en',
+      languageName: 'English',
+      exerciseMode: SentencePracticeExerciseMode.sentence,
+      topic: '旅行',
+      difficulty: SentencePracticeDifficulty.b1,
+      questionCount: count,
+    ),
+    contentSource: SentencePracticeContentSource.topic,
+    prompts: [for (var index = 0; index < count; index++) _prompt(index + 1)],
+  );
+}
+
+SentencePracticeQuestionPrompt _prompt(int index) {
+  return SentencePracticeQuestionPrompt.sentence(
+    targetExpression: index == 1 ? 'be supposed to' : 'would rather',
+    targetExpressionGloss: index == 1 ? '本应该' : '宁愿',
+    situation: '情境 $index',
+    instruction: '请用该表达写一句英文。',
+    suggestedSentenceCount: 1,
+  );
+}
+
+class _FailingAttemptRepository extends SentencePracticeRepository {
+  _FailingAttemptRepository(super.database);
+
+  @override
+  Future<SentencePracticeAttempt> createAttempt({
+    required String itemId,
+    required String answerText,
+    required SentencePracticeInputMode inputMode,
+    bool referenceViewedBeforeAttempt = false,
+  }) {
+    throw const SentencePracticeStateException('仓储写入失败');
+  }
+}
+
+class _ScriptedLlmClient implements StructuredLlmClient {
+  bool failNextFeedback = false;
+  Completer<void>? feedbackGate;
+  Future<void> Function()? onBeforeFeedback;
+  final Completer<void> feedbackStarted = Completer<void>();
+
+  int feedbackCalls = 0;
+  int questionCalls = 0;
+
+  @override
+  Future<StructuredLlmResult> completeStructured({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    required LlmJsonSchema schema,
+    CancelToken? cancelToken,
+    StructuredLlmCallObserver? onCall,
+    StructuredOutputModeCache? modeCache,
+  }) async {
+    onCall?.call(StructuredLlmCallKind.primary);
+    if (schema.name == 'sentence_practice_feedback') {
+      feedbackCalls++;
+      if (!feedbackStarted.isCompleted) {
+        feedbackStarted.complete();
+      }
+      await onBeforeFeedback?.call();
+      final gate = feedbackGate;
+      if (gate != null) {
+        await gate.future;
+      }
+      if (failNextFeedback) {
+        failNextFeedback = false;
+        throw const SentencePracticeEvaluationException();
+      }
+      return _result(_feedbackPayload());
+    }
+    if (schema.name == 'sentence_practice_questions') {
+      questionCalls++;
+      return _result(_questionPayload(index: questionCalls + 10));
+    }
+    throw StateError('Unexpected schema ${schema.name}.');
+  }
+}
+
+StructuredLlmResult _result(Map<String, Object?> value) {
+  return StructuredLlmResult(value: value, rawText: jsonEncode(value));
+}
+
+Map<String, Object?> _feedbackPayload() {
+  return <String, Object?>{
+    'taskFit': '切题。',
+    'grammar': '语法正确。',
+    'naturalness': '表达自然。',
+    'referenceAnswer': 'I was supposed to arrive earlier.',
+  };
+}
+
+Map<String, Object?> _questionPayload({required int index}) {
+  return <String, Object?>{
+    'questions': <Map<String, Object?>>[
+      <String, Object?>{
+        'type': 'sentence',
+        'targetExpression': 'replacement expression $index',
+        'targetExpressionGloss': '替换释义 $index',
+        'situation': '替换情境 $index',
+        'sourceText': null,
+        'instruction': '请用替换表达写一句英文。',
+        'suggestedSentenceCount': 1,
+      },
+    ],
+  };
+}

@@ -8,11 +8,13 @@ import '../../local_learning/application/local_learning_providers.dart';
 import '../../local_learning/domain/learning_models.dart';
 import '../data/sentence_practice_content_repository.dart';
 import '../data/sentence_practice_device_preferences.dart';
+import '../data/sentence_practice_evaluator.dart';
 import '../data/sentence_practice_generator.dart';
 import '../data/sentence_practice_repository.dart';
 import '../data/sentence_practice_settings_store.dart';
 import '../domain/sentence_practice_content_resolver.dart';
 import 'sentence_practice_config_controller.dart';
+import 'sentence_practice_session_controller.dart';
 import 'sentence_practice_start_service.dart';
 
 /// Persists only the reusable practice shape, never the per-visit language.
@@ -62,6 +64,12 @@ final sentencePracticeGeneratorProvider = Provider<SentencePracticeGenerator>((
   return SentencePracticeGenerator(llm: ref.watch(structuredLlmClientProvider));
 });
 
+final sentencePracticeEvaluatorProvider = Provider<SentencePracticeEvaluator>((
+  ref,
+) {
+  return SentencePracticeEvaluator(llm: ref.watch(structuredLlmClientProvider));
+});
+
 final sentencePracticeRepositoryProvider = Provider<SentencePracticeRepository>(
   (ref) {
     final clock = ref.watch(learningClockProvider);
@@ -71,6 +79,23 @@ final sentencePracticeRepositoryProvider = Provider<SentencePracticeRepository>(
     );
   },
 );
+
+final sentencePracticeSessionControllerProvider = StateNotifierProvider
+    .autoDispose
+    .family<
+      SentencePracticeSessionController,
+      SentencePracticeSessionState,
+      String
+    >((ref, sessionId) {
+      final controller = SentencePracticeSessionController(
+        repository: ref.watch(sentencePracticeRepositoryProvider),
+        generator: ref.watch(sentencePracticeGeneratorProvider),
+        evaluator: ref.watch(sentencePracticeEvaluatorProvider),
+        space: ref.watch(spaceIdProvider),
+      );
+      unawaited(controller.load(sessionId));
+      return controller;
+    });
 
 /// The production orchestrator shared by setup, repeat-practice and history.
 final sentencePracticeStartServiceProvider =
