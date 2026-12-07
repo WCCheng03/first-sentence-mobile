@@ -186,6 +186,18 @@ void main() {
     expect(llm.calls, 0);
   });
 
+  test('token budget triggers summary before message count', () async {
+    final session = await sessionWithMessages(7);
+    await sessions.appendUserMessage(SpaceId.guest(), session.id, '你' * 6500);
+    final llm = _StaticLlm('summary');
+    await LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: llm,
+    ).maybeSummarize(space: SpaceId.guest(), session: session);
+
+    expect(llm.calls, 1);
+  });
   test('sixteen pending messages summarize only four candidates', () async {
     final session = await sessionWithMessages(8);
     final llm = _StaticLlm('summary');

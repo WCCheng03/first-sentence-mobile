@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'conversation_role.dart';
 import 'llm_provider_models.dart';
 import 'local_ai_context_policy.dart';
+import 'local_context_budget.dart';
 import 'local_ai_models.dart';
 import 'performance_sentence_splitter.dart';
 import 'speech_performance_protocol.dart';
@@ -50,6 +51,7 @@ class LocalAiPromptBuilder {
           LocalAiContextPolicy.stateReserveChars,
     );
     var history = _selectHistory(visibleRecent, historyBudget, provider);
+    history = _trimHistoryToTokenBudget(history, session, provider);
     var state = _stateBar(
       session: session,
       summary: summary,
@@ -77,6 +79,28 @@ class LocalAiPromptBuilder {
       LlmMessage(LlmRole.system, state),
       LlmMessage(LlmRole.user, currentUserText),
     ];
+  }
+
+  List<LocalMessage> _trimHistoryToTokenBudget(
+    List<LocalMessage> history,
+    LocalSession session,
+    TtsProviderKind provider,
+  ) {
+    final selected = <LocalMessage>[];
+    var tokens = 0;
+    for (final message in history.reversed) {
+      final messageTokens = estimateContextTokens(
+        _historyText(message, provider),
+        languageCode: session.languageCode,
+      );
+      if (selected.isNotEmpty &&
+          tokens + messageTokens > LocalAiContextPolicy.shortTermTokenBudget) {
+        break;
+      }
+      selected.add(message);
+      tokens += messageTokens;
+    }
+    return selected.reversed.toList(growable: false);
   }
 
   List<LocalMessage> _selectHistory(

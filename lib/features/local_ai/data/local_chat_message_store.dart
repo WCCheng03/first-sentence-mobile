@@ -447,8 +447,11 @@ class LocalChatMessageStore {
     required int throughSeq,
     required int keepRecentMessages,
     required int maxCandidates,
+    int maxPendingMessages = 16,
   }) async {
-    if (keepRecentMessages < 0 || maxCandidates <= 0) {
+    if (keepRecentMessages < 0 ||
+        maxCandidates <= 0 ||
+        maxPendingMessages <= 0) {
       throw ArgumentError('summary window budgets must be positive');
     }
     final table = _database.chatMessages;
@@ -484,28 +487,25 @@ class LocalChatMessageStore {
           fingerprintRow.read(maxUpdatedAtExpr)?.microsecondsSinceEpoch ?? 0,
     );
 
+    final pendingRows = pendingCount == 0
+        ? <app_db.ChatMessage>[]
+        : await (_database.select(table)
+                ..where((row) => pending)
+                ..orderBy([(row) => drift.OrderingTerm(expression: row.seq)])
+                ..limit(maxPendingMessages))
+              .get();
+    final pendingWindow = pendingRows
+        .map(_support.messageFromRow)
+        .toList(growable: false);
     final candidateCount = math.min(
       maxCandidates,
       math.max(0, pendingCount - keepRecentMessages),
     );
-    if (candidateCount == 0) {
-      return LocalContextSummarySource(
-        pendingCount: pendingCount,
-        pendingCharacters: pendingCharacters,
-        candidates: const [],
-        fingerprint: fingerprint,
-      );
-    }
-    final rows =
-        await (_database.select(table)
-              ..where((row) => pending)
-              ..orderBy([(row) => drift.OrderingTerm(expression: row.seq)])
-              ..limit(candidateCount))
-            .get();
     return LocalContextSummarySource(
       pendingCount: pendingCount,
       pendingCharacters: pendingCharacters,
-      candidates: rows.map(_support.messageFromRow).toList(growable: false),
+      candidates: pendingWindow.take(candidateCount).toList(growable: false),
+      pendingWindow: pendingWindow,
       fingerprint: fingerprint,
     );
   }

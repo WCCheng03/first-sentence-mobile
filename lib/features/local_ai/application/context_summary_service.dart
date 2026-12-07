@@ -4,6 +4,7 @@ import '../data/llm_client.dart';
 import '../domain/context_summary_text.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/local_ai_context_policy.dart';
+import '../domain/local_context_budget.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 
@@ -49,8 +50,18 @@ class LocalAiContextSummaryService {
         keepRecentMessages: LocalAiContextPolicy.keepRecentMessages,
         maxCandidates: LocalAiContextPolicy.summaryBatchMaxMessages,
       );
+      final pendingTokens = source.pendingWindow.fold<int>(
+        0,
+        (sum, message) =>
+            sum +
+            estimateContextTokens(
+              message.text,
+              languageCode: session.languageCode,
+            ),
+      );
       if (source.pendingCount < LocalAiContextPolicy.summaryTriggerMessages &&
-          source.pendingCharacters < LocalAiContextPolicy.summaryTriggerChars) {
+          source.pendingCharacters < LocalAiContextPolicy.summaryTriggerChars &&
+          pendingTokens < LocalAiContextPolicy.summaryTriggerTokenBudget) {
         return;
       }
       final candidates = source.candidates;

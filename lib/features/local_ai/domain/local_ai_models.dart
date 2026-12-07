@@ -510,12 +510,14 @@ class LocalContextSummarySource {
     required this.pendingCount,
     required this.pendingCharacters,
     required this.candidates,
+    required this.pendingWindow,
     required this.fingerprint,
   });
 
   final int pendingCount;
   final int pendingCharacters;
   final List<LocalMessage> candidates;
+  final List<LocalMessage> pendingWindow;
   final LocalContextSummaryFingerprint fingerprint;
 }
 

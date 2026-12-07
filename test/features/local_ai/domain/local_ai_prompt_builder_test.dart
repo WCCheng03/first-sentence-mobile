@@ -390,6 +390,25 @@ void main() {
     );
   });
 
+  test('token budget trims older history before character budget', () {
+    final messages = LocalAiPromptBuilder().build(
+      session: _session(mode: LocalChatMode.general),
+      recent: [
+        for (var i = 1; i <= 20; i++) _message('user', 'x' * 400, seq: i),
+      ],
+      currentUserText: 'current',
+    );
+    final history = messages
+        .sublist(0, messages.length - 1)
+        .where(
+          (message) =>
+              message.role == LlmRole.user || message.role == LlmRole.assistant,
+        )
+        .toList();
+
+    expect(history.length, lessThanOrEqualTo(11));
+    expect(messages.last.content, 'current');
+  });
   test('history is bounded by message and character budgets', () {
     final recent = [
       for (var i = 1; i <= 30; i++) _message('user', 'x' * 1000, seq: i),
