@@ -593,7 +593,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('这次和谁聊？'), findsOneWidget);
     expect(find.text('选择语音服务'), findsNothing);
-    await tester.tap(find.text('Mia · 留学生室友'));
+    await tester.tap(find.text('Mia'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pumpAndSettle();

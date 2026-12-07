@@ -686,7 +686,9 @@ void main() {
       await _pumpScreen(tester, fixture: fixture);
 
       expect(find.text('这次和谁聊？'), findsOneWidget);
-      expect(find.text('Mia · 留学生室友'), findsOneWidget);
+      expect(find.text('Mia'), findsOneWidget);
+      expect(find.text('留学生室友'), findsNothing);
+      expect(find.byType(CircleAvatar), findsNothing);
       expect(find.text('选择语音服务'), findsNothing);
       expect(
         tester
@@ -739,7 +741,8 @@ void main() {
     await tester.tap(find.byKey(const Key('stub-create-role-and-return')));
     await tester.pumpAndSettle();
 
-    expect(find.text('新角色 · 刚创建的角色'), findsOneWidget);
+    expect(find.text('新角色'), findsOneWidget);
+    expect(find.text('刚创建的角色'), findsNothing);
     expect(
       tester
           .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))
@@ -758,7 +761,7 @@ void main() {
     );
     await _pumpScreen(tester, fixture: fixture);
 
-    await tester.tap(find.text('Mia · 留学生室友'));
+    await tester.tap(find.text('Mia'));
     await tester.pumpAndSettle();
     expect(
       tester
@@ -896,7 +899,9 @@ void main() {
     await _pumpScreen(tester, fixture: fixture);
 
     expect(find.text('这次和谁聊？'), findsOneWidget);
-    expect(find.text('Mia · 留学生室友'), findsOneWidget);
+    expect(find.text('Mia'), findsOneWidget);
+    expect(find.text('留学生室友'), findsNothing);
+    expect(find.byType(CircleAvatar), findsNothing);
     expect(find.text('选择语音服务'), findsNothing);
 
     await _selectRoleAndContinue(tester);
@@ -1459,7 +1464,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('上一步'));
     await tester.pumpAndSettle();
-    expect(find.text('Mia · 留学生室友'), findsOneWidget);
+    expect(find.text('Mia'), findsOneWidget);
+    expect(find.text('留学生室友'), findsNothing);
+    expect(find.byType(CircleAvatar), findsNothing);
     expect(
       tester
           .widget<RadioGroup<String>>(find.byType(RadioGroup<String>))

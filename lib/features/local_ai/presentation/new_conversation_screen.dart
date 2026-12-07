@@ -619,7 +619,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
                   key: const Key('new-conversation-provider-mimo'),
                   provider: TtsProviderKind.mimo,
                   title: 'MiMo',
-                  subtitle: 'MiMo 语音',
                   selected: _selectedProvider == TtsProviderKind.mimo,
                   onSelect: () => _selectProvider(TtsProviderKind.mimo),
                 ),
@@ -628,7 +627,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
                   key: const Key('new-conversation-provider-fish'),
                   provider: TtsProviderKind.fish,
                   title: 'Fish Audio',
-                  subtitle: 'Fish 参考音频',
                   selected: _selectedProvider == TtsProviderKind.fish,
                   onSelect: () => _selectProvider(TtsProviderKind.fish),
                 ),
@@ -1178,14 +1176,12 @@ class _ProviderOptionCard extends StatelessWidget {
     super.key,
     required this.provider,
     required this.title,
-    required this.subtitle,
     required this.selected,
     required this.onSelect,
   });
 
   final TtsProviderKind provider;
   final String title;
-  final String subtitle;
   final bool selected;
   final VoidCallback onSelect;
 
@@ -1208,7 +1204,6 @@ class _ProviderOptionCard extends StatelessWidget {
           color: selected ? tokens.primary : tokens.inkSoft,
         ),
         title: Text(title),
-        subtitle: Text(subtitle),
         trailing: Radio<TtsProviderKind>(
           key: Key('new-conversation-provider-radio-${provider.name}'),
           value: provider,
@@ -1242,22 +1237,13 @@ class _RoleOptionCard extends StatelessWidget {
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
         ),
-        leading: CircleAvatar(child: Text(_initial(role.name))),
-        title: Text('${role.name} · ${role.tagline}'),
+        title: Text(role.name),
         trailing: Radio<String>(
           key: Key('new-conversation-role-radio-${role.id}'),
           value: role.id,
         ),
       ),
     );
-  }
-
-  String _initial(String name) {
-    final trimmed = name.trim();
-    if (trimmed.isEmpty) {
-      return '角';
-    }
-    return String.fromCharCode(trimmed.runes.first);
   }
 }
 
