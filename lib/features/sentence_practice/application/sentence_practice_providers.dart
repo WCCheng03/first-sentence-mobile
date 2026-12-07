@@ -13,6 +13,7 @@ import '../data/sentence_practice_generator.dart';
 import '../data/sentence_practice_repository.dart';
 import '../data/sentence_practice_settings_store.dart';
 import '../domain/sentence_practice_content_resolver.dart';
+import '../domain/sentence_practice_models.dart';
 import 'sentence_practice_config_controller.dart';
 import 'sentence_practice_session_controller.dart';
 import 'sentence_practice_start_service.dart';
@@ -79,6 +80,31 @@ final sentencePracticeRepositoryProvider = Provider<SentencePracticeRepository>(
     );
   },
 );
+
+/// Newest-first factual session list for the history screen.
+final sentencePracticeHistoryProvider =
+    StreamProvider.autoDispose<List<SentencePracticeSessionSummary>>((ref) {
+      return ref.watch(sentencePracticeRepositoryProvider).watchSummaries().map(
+        (summaries) {
+          final sorted = List<SentencePracticeSessionSummary>.of(summaries)
+            ..sort((left, right) {
+              final compared = right.createdAt.compareTo(left.createdAt);
+              return compared != 0
+                  ? compared
+                  : right.sessionId.compareTo(left.sessionId);
+            });
+          return List<SentencePracticeSessionSummary>.unmodifiable(sorted);
+        },
+      );
+    });
+
+/// One complete snapshot used by the read-only summary screen.
+final sentencePracticeSessionSummaryProvider = FutureProvider.autoDispose
+    .family<SentencePracticeSessionSnapshot?, String>((ref, sessionId) {
+      return ref
+          .watch(sentencePracticeRepositoryProvider)
+          .loadSession(sessionId);
+    });
 
 final sentencePracticeSessionControllerProvider = StateNotifierProvider
     .autoDispose
