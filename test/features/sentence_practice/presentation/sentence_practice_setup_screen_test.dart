@@ -1,0 +1,306 @@
+import 'dart:async';
+
+import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provider_settings_screen.dart';
+import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/application/sentence_practice_config_controller.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/application/sentence_practice_providers.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_models.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/presentation/sentence_practice_setup_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../support/harness.dart';
+
+const _english = LearningLanguage(code: 'en', name: '英语');
+const _french = LearningLanguage(code: 'fr', name: '法语');
+const _chinese = LearningLanguage(code: 'zh', name: '中文');
+
+void main() {
+  testWidgets('setup defaults to plan language and installed languages only', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _setupScreen(
+        planLanguage: 'fr',
+        installedLanguages: const [_english, _french],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('法语'), findsOneWidget);
+    expect(find.text('日语'), findsNothing);
+    expect(find.textContaining('发送给'), findsOneWidget);
+  });
+
+  testWidgets('Chinese disables translation and mixed', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _setupScreen(
+        planLanguage: 'en',
+        installedLanguages: const [_english, _chinese],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('中文'));
+    await tester.pumpAndSettle();
+
+    final translation = tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, '中译'),
+    );
+    final mixed = tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, '混合'),
+    );
+    expect(translation.onSelected, isNull);
+    expect(mixed.onSelected, isNull);
+    expect(find.textContaining('中文目标语言'), findsOneWidget);
+  });
+
+  testWidgets('missing model opens AI settings', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _setupScreen(readiness: LlmTextReadiness.missingProfile),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('配置文本模型'));
+    await tester.tap(find.text('配置文本模型'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('/local-ai/settings'), findsOneWidget);
+  });
+
+  testWidgets('topic suggestion stays editable and start opens session', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final starter = _RecordingStart();
+    await tester.pumpWidget(_setupScreen(start: starter));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('旅行'));
+    await tester.pump();
+    await tester.enterText(
+      find.byKey(const Key('sentence-practice-topic')),
+      '旅行住宿',
+    );
+    await tester.ensureVisible(find.text('生成练习'));
+    await tester.tap(find.text('生成练习'));
+    await tester.pumpAndSettle();
+
+    expect(starter.lastConfig?.topic, '旅行住宿');
+    expect(
+      find.textContaining('/learning/sentence-practice/session?sessionId='),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('language management link opens installed-language management', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_setupScreen());
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('管理学习语言'));
+    await tester.tap(find.text('管理学习语言'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('/learning/data/languages'), findsOneWidget);
+  });
+
+  testWidgets(
+    'acknowledged privacy notice is hidden and does not block start',
+    (tester) async {
+      useTallSurface(tester);
+      final persistence = _FakePersistence();
+      await tester.pumpWidget(_setupScreen(persistence: persistence));
+      await tester.pumpAndSettle();
+
+      final startButton = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, '生成练习'),
+      );
+      expect(startButton.onPressed, isNotNull);
+      await tester.ensureVisible(find.text('我知道了'));
+      await tester.tap(find.text('我知道了'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('发送给'), findsNothing);
+      expect(persistence.acknowledgements, 1);
+    },
+  );
+
+  testWidgets('privacy already acknowledged on device never appears', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(
+      _setupScreen(persistence: _FakePersistence(privacyAcknowledged: true)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('发送给'), findsNothing);
+  });
+
+  testWidgets('generation button is disabled during duplicate submission', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final gate = Completer<SentencePracticeSessionSnapshot>();
+    final starter = _RecordingStart(gate: gate);
+    await tester.pumpWidget(_setupScreen(start: starter));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('生成练习'));
+    await tester.tap(find.text('生成练习'));
+    await tester.pump();
+
+    expect(starter.calls, 1);
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '生成练习'),
+    );
+    expect(button.onPressed, isNull);
+
+    gate.complete(_snapshot(starter.lastConfig!, id: 'session.busy'));
+    await tester.pumpAndSettle();
+  });
+}
+
+Widget _setupScreen({
+  String? planLanguage = 'en',
+  List<LearningLanguage> installedLanguages = const [_english, _french],
+  LlmTextReadiness readiness = LlmTextReadiness.ready,
+  _FakePersistence? persistence,
+  _RecordingStart? start,
+}) {
+  final controller = SentencePracticeConfigController(
+    installedLanguages: installedLanguages,
+    planLanguageCode: planLanguage,
+    persistence: persistence ?? _FakePersistence(),
+    startSession: (start ?? _RecordingStart()).call,
+  );
+  final plan = planLanguage == null
+      ? null
+      : LearningPlan(
+          id: 'plan.current',
+          languageCode: planLanguage,
+          dailyNewCount: 10,
+          createdAt: DateTime.utc(2026, 12, 1),
+          updatedAt: DateTime.utc(2026, 12, 7),
+        );
+  final router = GoRouter(
+    initialLocation: SentencePracticeSetupScreen.route,
+    routes: [
+      GoRoute(
+        path: SentencePracticeSetupScreen.route,
+        builder: (_, __) => const SentencePracticeSetupScreen(),
+      ),
+      GoRoute(
+        path: LlmProviderSettingsScreen.route,
+        builder: (_, __) => const Scaffold(
+          body: Center(child: Text(LlmProviderSettingsScreen.route)),
+        ),
+      ),
+      GoRoute(
+        path: '/learning/data/languages',
+        builder: (_, __) => const Scaffold(
+          body: Center(child: Text('/learning/data/languages')),
+        ),
+      ),
+      GoRoute(
+        path: '/learning/sentence-practice/session',
+        builder: (_, state) =>
+            Scaffold(body: Center(child: Text(state.uri.toString()))),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+
+  return ProviderScope(
+    overrides: [
+      learningCatalogLanguagesProvider.overrideWith(
+        (ref) => Stream<List<LearningLanguage>>.value(installedLanguages),
+      ),
+      learningCurrentPlanProvider.overrideWith(
+        (ref) => Stream<LearningPlan?>.value(plan),
+      ),
+      llmTextReadinessProvider(SpaceId.guest())
+          .overrideWith((ref) async => readiness),
+      sentencePracticeConfigControllerProvider.overrideWith(
+        (ref) => controller,
+      ),
+    ],
+    child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+  );
+}
+
+class _FakePersistence implements SentencePracticeConfigPersistence {
+  _FakePersistence({this.privacyAcknowledged = false});
+
+  final bool privacyAcknowledged;
+  int acknowledgements = 0;
+
+  @override
+  Future<void> acknowledgePrivacyNotice() async {
+    acknowledgements++;
+  }
+
+  @override
+  Future<bool> hasAcknowledgedPrivacyNotice() async => privacyAcknowledged;
+
+  @override
+  Future<SentencePracticeSettings> readSettings() async =>
+      SentencePracticeSettings.defaults;
+}
+
+class _RecordingStart {
+  _RecordingStart({this.gate});
+
+  final Completer<SentencePracticeSessionSnapshot>? gate;
+  SentencePracticeConfig? lastConfig;
+  int calls = 0;
+
+  Future<SentencePracticeSessionSnapshot> call({
+    required SentencePracticeConfig config,
+  }) async {
+    calls++;
+    lastConfig = config;
+    final pending = gate;
+    if (pending != null) {
+      return pending.future;
+    }
+    return _snapshot(config, id: 'session.new');
+  }
+}
+
+SentencePracticeSessionSnapshot _snapshot(
+  SentencePracticeConfig config, {
+  required String id,
+}) {
+  final now = DateTime.utc(2026, 12, 7, 9);
+  return SentencePracticeSessionSnapshot(
+    session: SentencePracticeSession(
+      id: id,
+      languageCode: config.languageCode,
+      languageName: config.languageName,
+      exerciseMode: config.exerciseMode,
+      difficulty: config.difficulty,
+      topic: config.topic,
+      contentSource: SentencePracticeContentSource.topic,
+      sourcePlanId: null,
+      questionCount: config.questionCount,
+      status: SentencePracticeSessionStatus.inProgress,
+      createdAt: now,
+      updatedAt: now,
+    ),
+    items: const [],
+    attempts: const [],
+  );
+}
