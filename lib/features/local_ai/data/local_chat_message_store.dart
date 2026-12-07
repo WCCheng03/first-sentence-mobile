@@ -35,6 +35,11 @@ class LocalChatMessageStore {
     return rows.map(_support.messageFromRow).toList(growable: false);
   }
 
+  Future<LocalMessage?> getMessage(SpaceId space, String messageId) async {
+    final row = await _support.findMessageRow(space, messageId);
+    return row == null ? null : _support.messageFromRow(row);
+  }
+
   Future<LocalMessage> appendUserMessage(
     SpaceId space,
     String sessionId,

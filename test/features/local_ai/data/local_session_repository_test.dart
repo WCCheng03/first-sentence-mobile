@@ -11,6 +11,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_r
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/context_summary_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
@@ -2059,5 +2060,59 @@ void main() {
       translation: '不存在',
     );
     expect(missing, isNull);
+  });
+  test('deleting a summarized message clears the summary cursor', () async {
+    final space = SpaceId.guest();
+    final summaries = ContextSummaryRepository(fixture.db);
+    final session = await fixture.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      autoPlay: true,
+    );
+    final summarized = await fixture.sessions.appendUserMessage(
+      space,
+      session.id,
+      'summarized',
+    );
+    await summaries.upsert(
+      space: space,
+      sessionId: session.id,
+      throughSeq: summarized.seq,
+      summary: 'old summary',
+    );
+
+    await fixture.sessions.deleteMessage(space, summarized.id);
+
+    expect(await summaries.get(space, session.id), isNull);
+  });
+
+  test('deleting an unsummarized message keeps the summary', () async {
+    final space = SpaceId.guest();
+    final summaries = ContextSummaryRepository(fixture.db);
+    final session = await fixture.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      autoPlay: true,
+    );
+    final summarized = await fixture.sessions.appendUserMessage(
+      space,
+      session.id,
+      'summarized',
+    );
+    final pending = await fixture.sessions.appendUserMessage(
+      space,
+      session.id,
+      'pending',
+    );
+    await summaries.upsert(
+      space: space,
+      sessionId: session.id,
+      throughSeq: summarized.seq,
+      summary: 'old summary',
+    );
+
+    await fixture.sessions.deleteMessage(space, pending.id);
+
+    expect(await summaries.get(space, session.id), isNotNull);
   });
 }

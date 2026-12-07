@@ -9,6 +9,7 @@ import '../domain/local_ai_models.dart';
 import '../domain/structured_chat.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
+import 'context_summary_repository.dart';
 import 'local_ai_file_store.dart';
 import 'local_audio_segment_store.dart';
 import 'local_chat_message_store.dart';
@@ -43,6 +44,7 @@ class LocalSessionRepository {
   late final _sessions = LocalChatSessionStore(_support, _files, _assets);
   late final _messages = LocalChatMessageStore(_support, _files);
   late final _audio = LocalAudioSegmentStore(_support, _files);
+  late final _summaries = ContextSummaryRepository(_support.database);
 
   Future<LocalSession> createSession({
     required SpaceId space,
@@ -176,11 +178,19 @@ class LocalSessionRepository {
       _messages.deleteEmptyAssistantMessage(space, messageId);
 
   Future<void> deleteMessage(SpaceId space, String messageId) async {
+    final message = await _messages.getMessage(space, messageId);
+    if (message == null) {
+      return;
+    }
     // Managed audio files (TTS segments and user recordings) are removed
     // together with the message rows so a deleted message never leaves an
     // orphan file behind.
     await _audio.deleteMessageAudio(space: space, messageId: messageId);
     await _messages.deleteMessageRow(space, messageId);
+    final summary = await _summaries.get(space, message.sessionId);
+    if (summary != null && summary.throughSeq >= message.seq) {
+      await _summaries.delete(space, message.sessionId);
+    }
   }
 
   /// Removes every audio segment of one message together with its cached

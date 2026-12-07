@@ -37,6 +37,15 @@ class ContextSummaryRepository {
     );
   }
 
+  Future<void> delete(SpaceId space, String sessionId) async {
+    await (_database.delete(_database.contextSummaries)..where(
+          (table) =>
+              table.spaceId.equals(space.value) &
+              table.sessionId.equals(sessionId),
+        ))
+        .go();
+  }
+
   Future<void> upsert({
     required SpaceId space,
     required String sessionId,

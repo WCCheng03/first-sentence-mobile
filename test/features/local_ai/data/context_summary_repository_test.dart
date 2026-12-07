@@ -34,6 +34,30 @@ void main() {
     }
   });
 
+  test('delete removes only the matching session summary', () async {
+    final space = SpaceId.guest();
+    final roles = ConversationRoleRepository(db);
+    final role = await roles.ensureDefaultRole(space);
+    final resolution = await roles.resolveRole(space, role.id);
+    final session = await sessions.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
+      role: resolution!,
+      voice: VoiceSnapshot.forTest(),
+      autoPlay: true,
+    );
+    await summaries.upsert(
+      space: space,
+      sessionId: session.id,
+      throughSeq: 4,
+      summary: 'old',
+    );
+
+    await summaries.delete(space, session.id);
+
+    expect(await summaries.get(space, session.id), isNull);
+  });
   test('summary is isolated by space and upsert keeps one row', () async {
     final guest = SpaceId.guest();
     final user = SpaceId.forUser(7);
