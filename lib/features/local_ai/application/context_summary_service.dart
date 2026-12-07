@@ -69,11 +69,12 @@ class LocalAiContextSummaryService {
       if (bounded == null) {
         return;
       }
-      await _summaries.upsert(
+      await _summaries.upsertIfCurrent(
         space: space,
         sessionId: session.id,
         throughSeq: candidates.last.seq,
         summary: bounded,
+        expectedFingerprint: source.fingerprint,
       );
     } catch (_) {
       // Summary is an optimization. A failure must not block the chat.

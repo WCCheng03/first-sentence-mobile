@@ -51,6 +51,40 @@ class ContextSummaryRepository {
     required String sessionId,
     required int throughSeq,
     required String summary,
+  }) => _writeSummary(
+    space: space,
+    sessionId: sessionId,
+    throughSeq: throughSeq,
+    summary: summary,
+  );
+
+  Future<bool> upsertIfCurrent({
+    required SpaceId space,
+    required String sessionId,
+    required int throughSeq,
+    required String summary,
+    required LocalContextSummaryFingerprint expectedFingerprint,
+  }) async {
+    return _database.transaction(() async {
+      final current = await _currentFingerprint(space, sessionId);
+      if (current != expectedFingerprint) {
+        return false;
+      }
+      await _writeSummary(
+        space: space,
+        sessionId: sessionId,
+        throughSeq: throughSeq,
+        summary: summary,
+      );
+      return true;
+    });
+  }
+
+  Future<void> _writeSummary({
+    required SpaceId space,
+    required String sessionId,
+    required int throughSeq,
+    required String summary,
   }) async {
     final existing =
         await (_database.select(_database.contextSummaries)..where(
@@ -84,6 +118,33 @@ class ContextSummaryRepository {
         summary: Value(summary),
         updatedAt: Value(now),
       ),
+    );
+  }
+
+  Future<LocalContextSummaryFingerprint> _currentFingerprint(
+    SpaceId space,
+    String sessionId,
+  ) async {
+    final table = _database.chatMessages;
+    final base =
+        table.spaceId.equals(space.value) &
+        table.sessionId.equals(sessionId) &
+        table.status.isIn([
+          LocalMessageStatus.complete.name,
+          LocalMessageStatus.interrupted.name,
+        ]) &
+        table.role.isIn(['user', 'assistant']);
+    final maxSeq = table.seq.max();
+    final messageCount = table.id.count();
+    final maxUpdatedAt = table.updatedAt.max();
+    final query = _database.selectOnly(table)
+      ..addColumns([maxSeq, messageCount, maxUpdatedAt])
+      ..where(base);
+    final row = await query.getSingle();
+    return LocalContextSummaryFingerprint(
+      maxSeq: row.read(maxSeq) ?? 0,
+      messageCount: row.read(messageCount) ?? 0,
+      lastUpdatedAtMicros: row.read(maxUpdatedAt)?.microsecondsSinceEpoch ?? 0,
     );
   }
 }

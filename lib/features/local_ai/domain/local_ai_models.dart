@@ -482,17 +482,41 @@ class LocalContextSummary {
   final DateTime updatedAt;
 }
 
+class LocalContextSummaryFingerprint {
+  const LocalContextSummaryFingerprint({
+    required this.maxSeq,
+    required this.messageCount,
+    required this.lastUpdatedAtMicros,
+  });
+
+  final int maxSeq;
+  final int messageCount;
+  final int lastUpdatedAtMicros;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LocalContextSummaryFingerprint &&
+      other.maxSeq == maxSeq &&
+      other.messageCount == messageCount &&
+      other.lastUpdatedAtMicros == lastUpdatedAtMicros;
+
+  @override
+  int get hashCode => Object.hash(maxSeq, messageCount, lastUpdatedAtMicros);
+}
+
 /// Bounded source data used to update a rolling context summary.
 class LocalContextSummarySource {
   const LocalContextSummarySource({
     required this.pendingCount,
     required this.pendingCharacters,
     required this.candidates,
+    required this.fingerprint,
   });
 
   final int pendingCount;
   final int pendingCharacters;
   final List<LocalMessage> candidates;
+  final LocalContextSummaryFingerprint fingerprint;
 }
 
 class LocalMessage {

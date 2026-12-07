@@ -25,6 +25,37 @@ class _NoFullListSessions extends LocalSessionRepository {
   }
 }
 
+class _MutatingLlm implements LlmClient {
+  _MutatingLlm({
+    required this.sessions,
+    required this.space,
+    required this.sessionId,
+  });
+
+  final LocalSessionRepository sessions;
+  final SpaceId space;
+  final String sessionId;
+
+  @override
+  Stream<String> streamReply({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async* {
+    await sessions.appendUserMessage(this.space, sessionId, 'raced message');
+    yield 'new summary';
+  }
+
+  @override
+  Future<String> completeReply({
+    required SpaceId space,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async {
+    throw StateError('completeReply is unused');
+  }
+}
+
 class _StaticLlm implements LlmClient {
   _StaticLlm(this.reply, {this.failure});
 
@@ -207,6 +238,33 @@ void main() {
     expect(stored, isNotNull);
     expect(stored!.summary.runes.length, 200);
   });
+  test(
+    'message changes during summary generation keep the old summary',
+    () async {
+      final session = await sessionWithMessages(8);
+      await summaries.upsert(
+        space: SpaceId.guest(),
+        sessionId: session.id,
+        throughSeq: 0,
+        summary: 'old summary',
+      );
+      final service = LocalAiContextSummaryService(
+        sessions: sessions,
+        summaries: summaries,
+        llm: _MutatingLlm(
+          sessions: sessions,
+          space: SpaceId.guest(),
+          sessionId: session.id,
+        ),
+      );
+
+      await service.maybeSummarize(space: SpaceId.guest(), session: session);
+
+      final stored = await summaries.get(SpaceId.guest(), session.id);
+      expect(stored!.summary, 'old summary');
+      expect(stored.throughSeq, 0);
+    },
+  );
   test('summary failure leaves the old summary intact', () async {
     final session = await sessionWithMessages(8);
     await summaries.upsert(

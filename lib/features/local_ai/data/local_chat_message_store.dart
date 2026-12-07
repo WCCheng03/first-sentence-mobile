@@ -469,6 +469,21 @@ class LocalChatMessageStore {
     final aggregateRow = await aggregate.getSingle();
     final pendingCount = aggregateRow.read(pendingCountExpr) ?? 0;
     final pendingCharacters = aggregateRow.read(pendingCharactersExpr) ?? 0;
+
+    final maxSeqExpr = table.seq.max();
+    final messageCountExpr = table.id.count();
+    final maxUpdatedAtExpr = table.updatedAt.max();
+    final fingerprintQuery = _database.selectOnly(table)
+      ..addColumns([maxSeqExpr, messageCountExpr, maxUpdatedAtExpr])
+      ..where(base);
+    final fingerprintRow = await fingerprintQuery.getSingle();
+    final fingerprint = LocalContextSummaryFingerprint(
+      maxSeq: fingerprintRow.read(maxSeqExpr) ?? 0,
+      messageCount: fingerprintRow.read(messageCountExpr) ?? 0,
+      lastUpdatedAtMicros:
+          fingerprintRow.read(maxUpdatedAtExpr)?.microsecondsSinceEpoch ?? 0,
+    );
+
     final candidateCount = math.min(
       maxCandidates,
       math.max(0, pendingCount - keepRecentMessages),
@@ -478,6 +493,7 @@ class LocalChatMessageStore {
         pendingCount: pendingCount,
         pendingCharacters: pendingCharacters,
         candidates: const [],
+        fingerprint: fingerprint,
       );
     }
     final rows =
@@ -490,6 +506,7 @@ class LocalChatMessageStore {
       pendingCount: pendingCount,
       pendingCharacters: pendingCharacters,
       candidates: rows.map(_support.messageFromRow).toList(growable: false),
+      fingerprint: fingerprint,
     );
   }
 

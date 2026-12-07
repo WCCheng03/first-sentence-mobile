@@ -58,6 +58,46 @@ void main() {
 
     expect(await summaries.get(space, session.id), isNull);
   });
+  test('stale fingerprint keeps the old summary', () async {
+    final space = SpaceId.guest();
+    final roles = ConversationRoleRepository(db);
+    final role = await roles.ensureDefaultRole(space);
+    final resolution = await roles.resolveRole(space, role.id);
+    final session = await sessions.createSession(
+      space: space,
+      mode: LocalChatMode.general,
+      ttsContext: const TtsExecutionContext.mimo(),
+      role: resolution!,
+      voice: VoiceSnapshot.forTest(),
+      autoPlay: true,
+    );
+    await sessions.appendUserMessage(space, session.id, 'first');
+    final source = await sessions.loadSummarySource(
+      space,
+      session.id,
+      throughSeq: 0,
+      keepRecentMessages: 0,
+      maxCandidates: 1,
+    );
+    await summaries.upsert(
+      space: space,
+      sessionId: session.id,
+      throughSeq: 0,
+      summary: 'old summary',
+    );
+    await sessions.appendUserMessage(space, session.id, 'second');
+
+    final wrote = await summaries.upsertIfCurrent(
+      space: space,
+      sessionId: session.id,
+      throughSeq: 1,
+      summary: 'stale summary',
+      expectedFingerprint: source.fingerprint,
+    );
+
+    expect(wrote, isFalse);
+    expect((await summaries.get(space, session.id))!.summary, 'old summary');
+  });
   test('summary is isolated by space and upsert keeps one row', () async {
     final guest = SpaceId.guest();
     final user = SpaceId.forUser(7);
