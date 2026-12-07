@@ -84,6 +84,11 @@ const String _conversationRolesTableName = 'conversation_roles';
 const String _fishVoicesTableName = 'fish_voices';
 const String _voiceProfilesTableName = 'voice_profiles';
 const String _voiceAssetsTableName = 'voice_assets';
+const Set<String> _sentencePracticeTableNames = {
+  'sentence_practice_sessions',
+  'sentence_practice_items',
+  'sentence_practice_attempts',
+};
 const String _conversationRoleSnapshotColumns = '''
 id,
 space_id,
@@ -365,16 +370,17 @@ class DatabaseSnapshotService {
           '快照来自更新版本的应用（schema v$sourceVersion），请先升级应用再导入。',
         );
       }
-      final canMigrateFrom23 =
-          sourceVersion == 23 && currentSchemaVersion == 24;
-      if (sourceVersion != currentSchemaVersion && !canMigrateFrom23) {
+      final canMigrateLegacy =
+          currentSchemaVersion == 25 &&
+          (sourceVersion == 23 || sourceVersion == 24);
+      if (sourceVersion != currentSchemaVersion && !canMigrateLegacy) {
         throw SnapshotFormatException(
           SnapshotFormatException.notAppSnapshotCode,
           '快照 schema v$sourceVersion 与当前 schema v$currentSchemaVersion 不兼容，'
           '请重新导出配置。',
         );
       }
-      if (canMigrateFrom23) {
+      if (canMigrateLegacy) {
         try {
           final migrated = AppDatabase.forTesting(NativeDatabase(tempFile));
           try {
@@ -400,7 +406,7 @@ class DatabaseSnapshotService {
             '请重新导出配置。',
           );
         }
-        final version = rawVersion;
+        final version = sourceVersion;
         final unsupportedSchemaObjects = db
             .select(
               "SELECT type, name FROM sqlite_master "
@@ -680,7 +686,12 @@ class DatabaseSnapshotService {
               final missingV23FishLibrary =
                   section == SnapshotSection.aiServices &&
                   name == _fishVoicesTableName;
-              if (!await _snapshotHasTable(name) && !missingV23FishLibrary) {
+              final missingLegacyPracticeTable =
+                  section == SnapshotSection.learningMaterials &&
+                  _sentencePracticeTableNames.contains(name);
+              if (!await _snapshotHasTable(name) &&
+                  !missingV23FishLibrary &&
+                  !missingLegacyPracticeTable) {
                 continue;
               }
               if (name == _voiceAssetsTableName) {
@@ -1104,6 +1115,9 @@ class DatabaseSnapshotService {
         db.attempts,
         db.dailyItems,
         db.questionProgress,
+        db.sentencePracticeSessions,
+        db.sentencePracticeItems,
+        db.sentencePracticeAttempts,
       ],
       SnapshotSection.languageCatalog => [db.learningLanguages],
       SnapshotSection.aiServices => [

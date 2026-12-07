@@ -80,6 +80,100 @@ Future<Uint8List> _mutateSnapshot(
   }
 }
 
+Future<void> _seedSentencePracticeGraph(AppDatabase db) async {
+  await db
+      .into(db.sentencePracticeSessions)
+      .insert(
+        SentencePracticeSessionsCompanion.insert(
+          id: 'practice-session',
+          languageCode: 'en',
+          languageName: 'English',
+          exerciseMode: 'sentence',
+          difficulty: 'B1',
+          topic: const Value('旅行'),
+          contentSource: 'learningPlan',
+          sourcePlanId: const Value('plan.en'),
+          questionCount: 2,
+          status: const Value('completed'),
+          createdAt: _now,
+          updatedAt: _now,
+          completedAt: Value(_now),
+        ),
+      );
+  await db.batch((batch) {
+    batch.insertAll(db.sentencePracticeItems, [
+      SentencePracticeItemsCompanion.insert(
+        id: 'practice-item-1',
+        sessionId: 'practice-session',
+        sortIndex: 0,
+        exerciseType: 'translate',
+        promptJson: '{"prompt":"第一题"}',
+        status: const Value('completed'),
+        createdAt: _now,
+        completedAt: Value(_now),
+      ),
+      SentencePracticeItemsCompanion.insert(
+        id: 'practice-item-2',
+        sessionId: 'practice-session',
+        sortIndex: 1,
+        exerciseType: 'complete',
+        promptJson: '{"prompt":"第二题"}',
+        status: const Value('completed'),
+        createdAt: _now,
+        completedAt: Value(_now),
+      ),
+    ]);
+    batch.insertAll(db.sentencePracticeAttempts, [
+      SentencePracticeAttemptsCompanion.insert(
+        id: 'practice-attempt-1',
+        itemId: 'practice-item-1',
+        attemptNumber: 1,
+        answerText: 'I would rather stay home.',
+        status: const Value('graded'),
+        feedbackJson: const Value('{"grammar":"ok"}'),
+        createdAt: _now,
+        gradedAt: Value(_now),
+      ),
+      SentencePracticeAttemptsCompanion.insert(
+        id: 'practice-attempt-2',
+        itemId: 'practice-item-1',
+        attemptNumber: 2,
+        answerText: 'I would rather stay at home.',
+        status: const Value('graded'),
+        feedbackJson: const Value('{"grammar":"better"}'),
+        createdAt: _now,
+        gradedAt: Value(_now),
+      ),
+      SentencePracticeAttemptsCompanion.insert(
+        id: 'practice-attempt-3',
+        itemId: 'practice-item-2',
+        attemptNumber: 1,
+        answerText: 'Travel broadens the mind.',
+        status: const Value('graded'),
+        feedbackJson: const Value('{"grammar":"ok"}'),
+        createdAt: _now,
+        gradedAt: Value(_now),
+      ),
+    ]);
+  });
+}
+
+Future<Uint8List> _v24LearningMaterialsSnapshotBytes(
+  AppDatabase db,
+  _CapturingGateway gateway,
+) async {
+  await DatabaseSnapshotService(
+    database: db,
+    gateway: gateway,
+  ).exportPartialSnapshot({SnapshotSection.learningMaterials});
+  return _mutateSnapshot(gateway.sharedBytes!, (snapshot) {
+    snapshot.execute('DROP TABLE sentence_practice_attempts');
+    snapshot.execute('DROP TABLE sentence_practice_items');
+    snapshot.execute('DROP TABLE sentence_practice_sessions');
+    snapshot.execute('PRAGMA user_version = 24');
+  });
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -328,7 +422,7 @@ void main() {
         v23,
         currentSchemaVersion: db.schemaVersion,
       );
-      expect(preview.schemaVersion, db.schemaVersion);
+      expect(preview.schemaVersion, 23);
       expect(preview.sourceLackedFishVoicesTable, isTrue);
       expect(preview.availableSections, {SnapshotSection.aiServices});
 
@@ -697,6 +791,41 @@ void main() {
       );
     },
   );
+
+  test('learningMaterials snapshot round-trips practice graph', () async {
+    await _seedSentencePracticeGraph(db);
+    final gateway = _CapturingGateway();
+    final service = DatabaseSnapshotService(database: db, gateway: gateway);
+    await service.exportPartialSnapshot({SnapshotSection.learningMaterials});
+    final bytes = gateway.sharedBytes!;
+
+    await db.delete(db.sentencePracticeSessions).go();
+    await DatabaseSnapshotService(
+      database: db,
+      gateway: gateway,
+    ).importPartialSnapshot(bytes, {SnapshotSection.learningMaterials});
+
+    expect(await db.select(db.sentencePracticeSessions).get(), hasLength(1));
+    expect(await db.select(db.sentencePracticeItems).get(), hasLength(2));
+    expect(await db.select(db.sentencePracticeAttempts).get(), hasLength(3));
+  });
+
+  test('v24 snapshot migrates to v25 with empty practice tables', () async {
+    await _seedSentencePracticeGraph(db);
+    final gateway = _CapturingGateway();
+    final service = DatabaseSnapshotService(database: db, gateway: gateway);
+    final bytes = await _v24LearningMaterialsSnapshotBytes(db, gateway);
+    final preview = await service.inspectSnapshot(
+      bytes,
+      currentSchemaVersion: db.schemaVersion,
+    );
+    expect(preview.schemaVersion, 24);
+
+    await service.importPartialSnapshot(bytes, {
+      SnapshotSection.learningMaterials,
+    });
+    expect(await db.select(db.sentencePracticeSessions).get(), isEmpty);
+  });
 }
 
 Future<void> seedPackChain(AppDatabase database, String packId) async {
