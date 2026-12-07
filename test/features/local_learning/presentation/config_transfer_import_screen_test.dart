@@ -411,7 +411,25 @@ void main() {
     });
   });
 
-  testWidgets('full confirmation says local chats and audio are preserved', (
+  testWidgets(
+    'partial confirmation names practice history when learning materials selected',
+    (tester) async {
+      await _pumpScreen(
+        tester,
+        pickedFile: _sqliteFile(),
+        preview: _snapshotPreview(),
+      );
+
+      await _pickFile(tester);
+      await _selectPartial(tester);
+      await _tapVisible(tester, _key('import-snapshot-submit'));
+
+      expect(find.textContaining('造句练习记录'), findsOneWidget);
+      expect(find.textContaining('会话、题目和尝试'), findsOneWidget);
+    },
+  );
+
+  testWidgets('full confirmation names practice history and preserved data', (
     tester,
   ) async {
     await _pumpScreen(
@@ -423,7 +441,9 @@ void main() {
     await _pickFile(tester);
     await _tapVisible(tester, _key('import-snapshot-submit'));
 
-    expect(find.text('将覆盖五项非聊天配置；本机聊天记录和语音音频会保留。操作无法撤销。'), findsOneWidget);
+    expect(find.textContaining('造句练习记录'), findsOneWidget);
+    expect(find.textContaining('会话、题目和尝试'), findsOneWidget);
+    expect(find.textContaining('本机聊天记录和语音音频会保留'), findsOneWidget);
   });
 
   testWidgets('snapshot password is validated before confirmation', (

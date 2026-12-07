@@ -13,6 +13,8 @@ import '../application/config_transfer_providers.dart';
 import '../domain/config_transfer.dart';
 import 'widgets/config_transfer_ui.dart';
 
+const String _practiceRestoreCopy = '造句练习记录（会话、题目和尝试）';
+
 /// Selects, previews, and restores a database snapshot.
 class ConfigTransferImportScreen extends ConsumerStatefulWidget {
   const ConfigTransferImportScreen({super.key});
@@ -326,11 +328,19 @@ class _ConfigTransferImportScreenState
       }
     }
 
+    final restoreLabels = sections
+        .map(
+          (section) => section == SnapshotSection.learningMaterials
+              ? '${section.label}，并同时替换$_practiceRestoreCopy'
+              : section.label,
+        )
+        .join('、');
     final confirmed = await _confirm(
       title: _importPartial ? '确认恢复所选类别' : '确认恢复完整配置',
       message: _importPartial
-          ? '将完全替换 ${sections.map((section) => section.label).join('、')}，操作无法撤销。'
-          : '将覆盖五项非聊天配置；本机聊天记录和语音音频会保留。操作无法撤销。',
+          ? '将完全替换 $restoreLabels，操作无法撤销。'
+          : '将覆盖五项非聊天配置；“学习资料与进度”会同时替换'
+                '$_practiceRestoreCopy；本机聊天记录和语音音频会保留。操作无法撤销。',
       confirmLabel: _importPartial ? '确认恢复类别' : '确认覆盖配置',
       key: 'import-snapshot-confirm',
     );
