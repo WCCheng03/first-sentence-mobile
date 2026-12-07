@@ -482,6 +482,19 @@ class LocalContextSummary {
   final DateTime updatedAt;
 }
 
+/// Bounded source data used to update a rolling context summary.
+class LocalContextSummarySource {
+  const LocalContextSummarySource({
+    required this.pendingCount,
+    required this.pendingCharacters,
+    required this.candidates,
+  });
+
+  final int pendingCount;
+  final int pendingCharacters;
+  final List<LocalMessage> candidates;
+}
+
 class LocalMessage {
   const LocalMessage({
     required this.id,

@@ -37,41 +37,18 @@ class LocalAiContextSummaryService {
     _running.add(session.id);
     try {
       final existing = await _summaries.get(space, session.id);
-      final messages = await _sessions.listMessages(space, session.id);
-      final eligible = messages
-          .where(
-            (message) =>
-                (message.role == 'user' || message.role == 'assistant') &&
-                (message.status == LocalMessageStatus.complete ||
-                    message.status == LocalMessageStatus.interrupted),
-          )
-          .toList(growable: false);
-      final throughSeq = existing?.throughSeq ?? 0;
-      final pending = eligible
-          .where((message) => message.seq > throughSeq)
-          .toList();
-      final pendingChars = pending.fold<int>(
-        0,
-        (sum, message) => sum + message.text.length,
+      final source = await _sessions.loadSummarySource(
+        space,
+        session.id,
+        throughSeq: existing?.throughSeq ?? 0,
+        keepRecentMessages: LocalAiContextPolicy.keepRecentMessages,
+        maxCandidates: LocalAiContextPolicy.summaryBatchMaxMessages,
       );
-      final totalChars = eligible.fold<int>(
-        0,
-        (sum, message) => sum + message.text.length,
-      );
-      if (pending.length < LocalAiContextPolicy.summaryTriggerMessages &&
-          pendingChars < LocalAiContextPolicy.summaryTriggerChars &&
-          totalChars < 10000) {
+      if (source.pendingCount < LocalAiContextPolicy.summaryTriggerMessages &&
+          source.pendingCharacters < LocalAiContextPolicy.summaryTriggerChars) {
         return;
       }
-      final keepFrom =
-          eligible.length - LocalAiContextPolicy.keepRecentMessages;
-      if (keepFrom <= 0) {
-        return;
-      }
-      final candidates = eligible
-          .take(keepFrom)
-          .where((message) => message.seq > throughSeq)
-          .toList(growable: false);
+      final candidates = source.candidates;
       if (candidates.isEmpty) {
         return;
       }

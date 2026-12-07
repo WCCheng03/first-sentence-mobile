@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:drift/drift.dart' as drift;
@@ -428,6 +429,63 @@ class LocalChatMessageStore {
               table.id.equals(messageId) & table.spaceId.equals(space.value),
         ))
         .go();
+  }
+
+  /// Loads only the bounded pending window needed by the summary service.
+  ///
+  /// Aggregate queries avoid materializing the full conversation. Candidate
+  /// rows are capped to [maxCandidates], keeping summary updates constant-size
+  /// even when a session contains thousands of messages.
+  Future<LocalContextSummarySource> loadSummarySource(
+    SpaceId space,
+    String sessionId, {
+    required int throughSeq,
+    required int keepRecentMessages,
+    required int maxCandidates,
+  }) async {
+    if (keepRecentMessages < 0 || maxCandidates <= 0) {
+      throw ArgumentError('summary window budgets must be positive');
+    }
+    final table = _database.chatMessages;
+    final base =
+        table.spaceId.equals(space.value) &
+        table.sessionId.equals(sessionId) &
+        table.status.isIn([
+          LocalMessageStatus.complete.name,
+          LocalMessageStatus.interrupted.name,
+        ]) &
+        table.role.isIn(['user', 'assistant']);
+    final pending = base & table.seq.isBiggerThanValue(throughSeq);
+    final pendingCountExpr = table.id.count();
+    final pendingCharactersExpr = table.textValue.length.sum();
+    final aggregate = _database.selectOnly(table)
+      ..addColumns([pendingCountExpr, pendingCharactersExpr])
+      ..where(pending);
+    final aggregateRow = await aggregate.getSingle();
+    final pendingCount = aggregateRow.read(pendingCountExpr) ?? 0;
+    final pendingCharacters = aggregateRow.read(pendingCharactersExpr) ?? 0;
+    final candidateCount = math.min(
+      maxCandidates,
+      math.max(0, pendingCount - keepRecentMessages),
+    );
+    if (candidateCount == 0) {
+      return LocalContextSummarySource(
+        pendingCount: pendingCount,
+        pendingCharacters: pendingCharacters,
+        candidates: const [],
+      );
+    }
+    final rows =
+        await (_database.select(table)
+              ..where((row) => pending)
+              ..orderBy([(row) => drift.OrderingTerm(expression: row.seq)])
+              ..limit(candidateCount))
+            .get();
+    return LocalContextSummarySource(
+      pendingCount: pendingCount,
+      pendingCharacters: pendingCharacters,
+      candidates: rows.map(_support.messageFromRow).toList(growable: false),
+    );
   }
 
   Future<List<LocalMessage>> loadContext(

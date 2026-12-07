@@ -16,6 +16,15 @@ import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.d
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
+class _NoFullListSessions extends LocalSessionRepository {
+  _NoFullListSessions(super.database, super.files, super.assets);
+
+  @override
+  Future<List<LocalMessage>> listMessages(SpaceId space, String sessionId) {
+    throw StateError('summary must not load the full message list');
+  }
+}
+
 class _StaticLlm implements LlmClient {
   _StaticLlm(this.reply, {this.failure});
 
@@ -54,12 +63,14 @@ void main() {
   late LocalSessionRepository sessions;
   late ConversationRoleRepository roles;
   late ContextSummaryRepository summaries;
+  late LocalAiFileStore files;
+  late VoiceAssetRepository assets;
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('context-summary-service-');
     db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
-    final files = LocalAiFileStore(root);
-    final assets = VoiceAssetRepository(db, files);
+    files = LocalAiFileStore(root);
+    assets = VoiceAssetRepository(db, files);
     roles = ConversationRoleRepository(db);
     sessions = LocalSessionRepository(db, files, assets);
     summaries = ContextSummaryRepository(db);
@@ -130,6 +141,30 @@ void main() {
     expect(llm.lastMessages.first.role, LlmRole.system);
     expect(llm.lastMessages.first.content, contains('上下文压缩器'));
   });
+
+  test(
+    'summary reads a bounded pending window instead of full history',
+    () async {
+      final session = await sessionWithMessages(50);
+      final boundedSessions = _NoFullListSessions(db, files, assets);
+      final llm = _StaticLlm('用户想继续练习旅行英语。');
+      final service = LocalAiContextSummaryService(
+        sessions: boundedSessions,
+        summaries: summaries,
+        llm: llm,
+      );
+
+      await service.maybeSummarize(space: SpaceId.guest(), session: session);
+
+      expect(llm.calls, 1);
+      final payload = llm.lastMessages[1].content;
+      expect(payload, contains('用户：user 0'));
+      expect(payload, contains('助手：assistant 1'));
+      expect(payload, isNot(contains('用户：user 2')));
+      final stored = await summaries.get(SpaceId.guest(), session.id);
+      expect(stored!.throughSeq, 4);
+    },
+  );
 
   test('summary failure leaves the old summary intact', () async {
     final session = await sessionWithMessages(7);

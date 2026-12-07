@@ -248,6 +248,20 @@ class LocalSessionRepository {
     Iterable<String> messageIds,
   ) => _audio.listAudioSegmentsByMessage(space, messageIds);
 
+  Future<LocalContextSummarySource> loadSummarySource(
+    SpaceId space,
+    String sessionId, {
+    required int throughSeq,
+    required int keepRecentMessages,
+    required int maxCandidates,
+  }) => _messages.loadSummarySource(
+    space,
+    sessionId,
+    throughSeq: throughSeq,
+    keepRecentMessages: keepRecentMessages,
+    maxCandidates: maxCandidates,
+  );
+
   Future<List<LocalMessage>> loadContext(
     SpaceId space,
     String sessionId, {
