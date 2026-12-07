@@ -175,6 +175,26 @@ void main() {
     );
   });
 
+  test('large plan avoids the SQLite bind-variable limit', () async {
+    await db.close();
+    db = AppDatabase.forTesting(
+      NativeDatabase.memory().interceptWith(_VariableLimitInterceptor(999)),
+    );
+    closed = false;
+    reader = DatabaseSentencePracticeCandidateReader(
+      db,
+      clock: FixedLearningClock(_now),
+    );
+    resolver = SentencePracticeContentResolver(reader);
+    await _insertPack(db);
+    await _insertPlan(db);
+    await _seedManyPlanWords(db, count: 1100);
+
+    final selection = await resolver.resolve(_config());
+
+    expect(selection.contentSource, SentencePracticeContentSource.currentPlan);
+    expect(selection.targetWords, hasLength(24));
+  });
   test('database read failure returns AI fallback', () async {
     await db.close();
     closed = true;
@@ -219,6 +239,46 @@ Future<void> _insertPlan(AppDatabase db) async {
       .insert(
         LearningPlanMaterialsCompanion.insert(planId: _planId, packId: _packId),
       );
+}
+
+Future<void> _seedManyPlanWords(AppDatabase db, {required int count}) async {
+  await db.batch((batch) {
+    for (var index = 0; index < count; index++) {
+      final headword = 'word-$index';
+      final key = _key(headword);
+      final definitions = ['释义-$index'];
+      final sourceId = '$key.source';
+      batch.insert(
+        db.canonicalWords,
+        CanonicalWordsCompanion.insert(
+          key: key,
+          languageCode: 'en',
+          headword: headword,
+          senseKey: 'base',
+          definitionsJson: jsonEncode(definitions),
+        ),
+      );
+      batch.insert(
+        db.sourceWords,
+        SourceWordsCompanion.insert(
+          packId: _packId,
+          id: sourceId,
+          sortIndex: index,
+          headword: headword,
+          senseKey: 'base',
+          definitionsJson: jsonEncode(definitions),
+        ),
+      );
+      batch.insert(
+        db.canonicalWordSources,
+        CanonicalWordSourcesCompanion.insert(
+          canonicalWordKey: key,
+          packId: _packId,
+          sourceWordId: sourceId,
+        ),
+      );
+    }
+  });
 }
 
 Future<void> _seedPlanWord(
@@ -345,4 +405,24 @@ SentencePracticeConfig _config({String languageCode = 'en'}) {
     difficulty: SentencePracticeDifficulty.a1,
     questionCount: 5,
   );
+}
+
+class _VariableLimitInterceptor extends QueryInterceptor {
+  _VariableLimitInterceptor(this.maxVariables);
+
+  final int maxVariables;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (args.length > maxVariables) {
+      throw StateError(
+        'Query bound ${args.length} variables, above $maxVariables.',
+      );
+    }
+    return executor.runSelect(statement, args);
+  }
 }

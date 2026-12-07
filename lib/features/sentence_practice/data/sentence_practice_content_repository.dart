@@ -55,20 +55,18 @@ class DatabaseSentencePracticeCandidateReader
       return const [];
     }
 
-    final materialIds = plan.materialIds.toSet();
-    final joins = await (_database.select(
-      _database.canonicalWordSources,
-    )..where((row) => row.packId.isIn(materialIds))).get();
-    final keys = joins.map((row) => row.canonicalWordKey).toSet();
-    if (keys.isEmpty) {
-      return const [];
-    }
+    final planMaterials = _database.selectOnly(_database.learningPlanMaterials)
+      ..addColumns([_database.learningPlanMaterials.packId])
+      ..where(_database.learningPlanMaterials.planId.equals(plan.id));
+    final planWordKeys = _database.selectOnly(_database.canonicalWordSources)
+      ..addColumns([_database.canonicalWordSources.canonicalWordKey])
+      ..where(_database.canonicalWordSources.packId.isInQuery(planMaterials));
 
     final rows =
         await (_database.select(_database.canonicalWords)
               ..where(
                 (row) =>
-                    row.key.isIn(keys) &
+                    row.key.isInQuery(planWordKeys) &
                     row.languageCode.equals(
                       normalizeLanguageCode(plan.languageCode),
                     ),
