@@ -1,0 +1,648 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../../core/async/watch_latest_snapshot.dart';
+import '../../../core/db/app_database.dart';
+import '../domain/sentence_practice_errors.dart';
+import '../domain/sentence_practice_models.dart';
+
+const Set<String> _practiceTables = <String>{
+  'sentence_practice_sessions',
+  'sentence_practice_items',
+  'sentence_practice_attempts',
+};
+
+/// Persists sentence-practice sessions, items and attempts.
+///
+/// Every mutation that can touch more than one row runs inside one Drift
+/// transaction. The session's [SentencePracticeSession.sourcePlanId] remains a
+/// provenance snapshot only and is never used as a foreign key.
+class SentencePracticeRepository {
+  SentencePracticeRepository(
+    this._database, {
+    Uuid? uuid,
+    DateTime Function()? clock,
+  }) : _uuid = uuid ?? const Uuid(),
+       _clock = clock ?? DateTime.now;
+
+  final AppDatabase _database;
+  final Uuid _uuid;
+  final DateTime Function() _clock;
+
+  Future<SentencePracticeSessionSnapshot> createSession({
+    required SentencePracticeConfig config,
+    required SentencePracticeContentSource contentSource,
+    String? sourcePlanId,
+    required List<SentencePracticeQuestionPrompt> prompts,
+  }) async {
+    validateSentencePracticeConfig(config);
+    if (prompts.length != config.questionCount) {
+      throw const SentencePracticeValidationException('题目数必须与配置一致');
+    }
+    for (final prompt in prompts) {
+      _validatePrompt(prompt);
+    }
+
+    final sessionId = _uuid.v4();
+    final now = _clock().toUtc();
+    final normalizedTopic = config.topic.trim();
+    final normalizedSourcePlanId = sourcePlanId?.trim();
+
+    await _database.transaction(() async {
+      await _database
+          .into(_database.sentencePracticeSessions)
+          .insert(
+            SentencePracticeSessionsCompanion.insert(
+              id: sessionId,
+              languageCode: config.languageCode,
+              languageName: config.languageName,
+              exerciseMode: config.exerciseMode.wireValue,
+              difficulty: config.difficulty.wireValue,
+              topic: Value(normalizedTopic.isEmpty ? null : normalizedTopic),
+              contentSource: contentSource.wireValue,
+              sourcePlanId: Value(
+                normalizedSourcePlanId == null || normalizedSourcePlanId.isEmpty
+                    ? null
+                    : normalizedSourcePlanId,
+              ),
+              questionCount: config.questionCount,
+              status: Value(SentencePracticeSessionStatus.inProgress.wireValue),
+              createdAt: now,
+              updatedAt: now,
+              completedAt: const Value(null),
+            ),
+          );
+
+      for (final (index, prompt) in prompts.indexed) {
+        await _database
+            .into(_database.sentencePracticeItems)
+            .insert(
+              SentencePracticeItemsCompanion.insert(
+                id: _uuid.v4(),
+                sessionId: sessionId,
+                sortIndex: index,
+                exerciseType: prompt.type.wireValue,
+                promptJson: jsonEncode(prompt.toJson()),
+                status: Value(SentencePracticeItemStatus.pending.wireValue),
+                createdAt: now,
+                completedAt: const Value(null),
+              ),
+            );
+      }
+    });
+
+    final snapshot = await loadSession(sessionId);
+    if (snapshot == null) {
+      throw StateError('Created sentence-practice session is missing.');
+    }
+    return snapshot;
+  }
+
+  Future<SentencePracticeSessionSnapshot?> loadSession(String sessionId) async {
+    final session = await (_database.select(
+      _database.sentencePracticeSessions,
+    )..where((row) => row.id.equals(sessionId))).getSingleOrNull();
+    if (session == null) {
+      return null;
+    }
+
+    final itemRows =
+        await (_database.select(_database.sentencePracticeItems)
+              ..where((row) => row.sessionId.equals(sessionId))
+              ..orderBy([
+                (row) => OrderingTerm(expression: row.sortIndex),
+                (row) => OrderingTerm(expression: row.id),
+              ]))
+            .get();
+    final items = itemRows.map(_mapItem).toList(growable: false);
+
+    final attempts = <SentencePracticeAttempt>[];
+    if (itemRows.isNotEmpty) {
+      final itemOrder = <String, int>{
+        for (final row in itemRows) row.id: row.sortIndex,
+      };
+      final attemptRows =
+          await (_database.select(_database.sentencePracticeAttempts)..where(
+                (row) => row.itemId.isIn(itemRows.map((item) => item.id)),
+              ))
+              .get();
+      attemptRows.sort((left, right) {
+        final byItem = (itemOrder[left.itemId] ?? 0).compareTo(
+          itemOrder[right.itemId] ?? 0,
+        );
+        if (byItem != 0) return byItem;
+        final byAttempt = left.attemptNumber.compareTo(right.attemptNumber);
+        return byAttempt != 0 ? byAttempt : left.id.compareTo(right.id);
+      });
+      attempts.addAll(attemptRows.map(_mapAttempt));
+    }
+
+    return SentencePracticeSessionSnapshot(
+      session: _mapSession(session),
+      items: items,
+      attempts: attempts,
+    );
+  }
+
+  Stream<SentencePracticeSessionSnapshot?> watchSession(String sessionId) {
+    return watchLatestSnapshot(
+      changes: _database.tableChanges(_practiceTables),
+      load: () => loadSession(sessionId),
+    );
+  }
+
+  Stream<List<SentencePracticeSessionSummary>> watchSummaries() {
+    return watchLatestSnapshot(
+      changes: _database.tableChanges(_practiceTables),
+      load: _loadSummaries,
+    );
+  }
+
+  Future<SentencePracticeItem> replacePendingItem({
+    required String itemId,
+    required SentencePracticeQuestionPrompt prompt,
+  }) {
+    _validatePrompt(prompt);
+    return _database.transaction(() async {
+      final item = await _findItem(itemId);
+      final session = await _findSession(item.sessionId);
+      _requireInProgress(session);
+
+      final attempt =
+          await (_database.select(_database.sentencePracticeAttempts)
+                ..where((row) => row.itemId.equals(itemId))
+                ..limit(1))
+              .getSingleOrNull();
+      if (attempt != null) {
+        throw const SentencePracticeStateException('已有作答记录的题目不能换题');
+      }
+
+      final currentType = SentencePracticeQuestionType.fromWireValue(
+        item.exerciseType,
+      );
+      if (prompt.type != currentType) {
+        throw const SentencePracticeValidationException('换题必须保持原题型');
+      }
+
+      final now = _clock().toUtc();
+      await (_database.update(
+        _database.sentencePracticeItems,
+      )..where((row) => row.id.equals(itemId))).write(
+        SentencePracticeItemsCompanion(
+          exerciseType: Value(prompt.type.wireValue),
+          promptJson: Value(jsonEncode(prompt.toJson())),
+          status: Value(SentencePracticeItemStatus.pending.wireValue),
+          completedAt: const Value(null),
+        ),
+      );
+      await _touchSession(session.id, now);
+
+      return SentencePracticeItem(
+        id: item.id,
+        sessionId: item.sessionId,
+        sortIndex: item.sortIndex,
+        type: prompt.type,
+        prompt: prompt,
+        status: SentencePracticeItemStatus.pending,
+        createdAt: item.createdAt.toUtc(),
+        completedAt: null,
+      );
+    });
+  }
+
+  Future<SentencePracticeAttempt> createAttempt({
+    required String itemId,
+    required String answerText,
+    required SentencePracticeInputMode inputMode,
+    bool referenceViewedBeforeAttempt = false,
+  }) {
+    final normalizedAnswer = answerText.trim();
+    if (normalizedAnswer.isEmpty) {
+      throw const SentencePracticeValidationException('答案不能为空');
+    }
+
+    return _database.transaction(() async {
+      final item = await _findItem(itemId);
+      final session = await _findSession(item.sessionId);
+      _requireInProgress(session);
+
+      final maximum = _database.sentencePracticeAttempts.attemptNumber.max();
+      final maximumRow =
+          await (_database.selectOnly(_database.sentencePracticeAttempts)
+                ..addColumns([maximum])
+                ..where(
+                  _database.sentencePracticeAttempts.itemId.equals(itemId),
+                ))
+              .getSingle();
+      final now = _clock().toUtc();
+      final attemptNumber = (maximumRow.read(maximum) ?? 0) + 1;
+      final attemptId = _uuid.v4();
+
+      await _database
+          .into(_database.sentencePracticeAttempts)
+          .insert(
+            SentencePracticeAttemptsCompanion.insert(
+              id: attemptId,
+              itemId: itemId,
+              attemptNumber: attemptNumber,
+              inputMode: Value(inputMode.wireValue),
+              answerText: normalizedAnswer,
+              referenceViewedBeforeAttempt: Value(referenceViewedBeforeAttempt),
+              status: Value(SentencePracticeAttemptStatus.pending.wireValue),
+              feedbackJson: const Value(null),
+              createdAt: now,
+              gradedAt: const Value(null),
+            ),
+          );
+
+      if (item.status == SentencePracticeItemStatus.skipped.wireValue) {
+        await (_database.update(
+          _database.sentencePracticeItems,
+        )..where((row) => row.id.equals(itemId))).write(
+          SentencePracticeItemsCompanion(
+            status: Value(SentencePracticeItemStatus.pending.wireValue),
+            completedAt: const Value(null),
+          ),
+        );
+      }
+      await _touchSession(session.id, now);
+
+      return SentencePracticeAttempt(
+        id: attemptId,
+        itemId: itemId,
+        attemptNumber: attemptNumber,
+        inputMode: inputMode,
+        answerText: normalizedAnswer,
+        referenceViewedBeforeAttempt: referenceViewedBeforeAttempt,
+        status: SentencePracticeAttemptStatus.pending,
+        createdAt: now,
+      );
+    });
+  }
+
+  Future<SentencePracticeAttempt> completeAttempt({
+    required String attemptId,
+    required SentencePracticeFeedback feedback,
+  }) {
+    return _database.transaction(() async {
+      final attempt = await _findAttempt(attemptId);
+      final item = await _findItem(attempt.itemId);
+      final session = await _findSession(item.sessionId);
+      _requireInProgress(session);
+      if (attempt.status != SentencePracticeAttemptStatus.pending.wireValue &&
+          attempt.status != SentencePracticeAttemptStatus.failed.wireValue) {
+        throw const SentencePracticeStateException('只能完成待评价的尝试');
+      }
+
+      final now = _clock().toUtc();
+      await (_database.update(
+        _database.sentencePracticeAttempts,
+      )..where((row) => row.id.equals(attemptId))).write(
+        SentencePracticeAttemptsCompanion(
+          status: Value(SentencePracticeAttemptStatus.graded.wireValue),
+          feedbackJson: Value(jsonEncode(feedback.toJson())),
+          gradedAt: Value(now),
+        ),
+      );
+      await (_database.update(
+        _database.sentencePracticeItems,
+      )..where((row) => row.id.equals(item.id))).write(
+        SentencePracticeItemsCompanion(
+          status: Value(SentencePracticeItemStatus.completed.wireValue),
+          completedAt: Value(now),
+        ),
+      );
+      await _touchSession(session.id, now);
+
+      return SentencePracticeAttempt(
+        id: attempt.id,
+        itemId: attempt.itemId,
+        attemptNumber: attempt.attemptNumber,
+        inputMode: SentencePracticeInputMode.fromWireValue(attempt.inputMode),
+        answerText: attempt.answerText,
+        referenceViewedBeforeAttempt: attempt.referenceViewedBeforeAttempt,
+        status: SentencePracticeAttemptStatus.graded,
+        feedback: feedback,
+        createdAt: attempt.createdAt.toUtc(),
+        gradedAt: now,
+      );
+    });
+  }
+
+  Future<SentencePracticeAttempt> failAttempt(String attemptId) {
+    return _database.transaction(() async {
+      final attempt = await _findAttempt(attemptId);
+      final item = await _findItem(attempt.itemId);
+      final session = await _findSession(item.sessionId);
+      _requireInProgress(session);
+      if (attempt.status != SentencePracticeAttemptStatus.pending.wireValue &&
+          attempt.status != SentencePracticeAttemptStatus.failed.wireValue) {
+        throw const SentencePracticeStateException('只能标记待评价尝试为失败');
+      }
+
+      final now = _clock().toUtc();
+      await (_database.update(
+        _database.sentencePracticeAttempts,
+      )..where((row) => row.id.equals(attemptId))).write(
+        SentencePracticeAttemptsCompanion(
+          status: Value(SentencePracticeAttemptStatus.failed.wireValue),
+          feedbackJson: const Value(null),
+          gradedAt: const Value(null),
+        ),
+      );
+      await _touchSession(session.id, now);
+
+      return SentencePracticeAttempt(
+        id: attempt.id,
+        itemId: attempt.itemId,
+        attemptNumber: attempt.attemptNumber,
+        inputMode: SentencePracticeInputMode.fromWireValue(attempt.inputMode),
+        answerText: attempt.answerText,
+        referenceViewedBeforeAttempt: attempt.referenceViewedBeforeAttempt,
+        status: SentencePracticeAttemptStatus.failed,
+        createdAt: attempt.createdAt.toUtc(),
+      );
+    });
+  }
+
+  Future<SentencePracticeItem> skipItem(String itemId) {
+    return _database.transaction(() async {
+      final item = await _findItem(itemId);
+      final session = await _findSession(item.sessionId);
+      _requireInProgress(session);
+
+      if (item.status == SentencePracticeItemStatus.skipped.wireValue) {
+        return _mapItem(item);
+      }
+      if (item.status == SentencePracticeItemStatus.completed.wireValue) {
+        throw const SentencePracticeStateException('已作答的题目不能跳过');
+      }
+
+      final now = _clock().toUtc();
+      await (_database.update(
+        _database.sentencePracticeItems,
+      )..where((row) => row.id.equals(itemId))).write(
+        SentencePracticeItemsCompanion(
+          status: Value(SentencePracticeItemStatus.skipped.wireValue),
+          completedAt: Value(now),
+        ),
+      );
+      await _touchSession(session.id, now);
+
+      return SentencePracticeItem(
+        id: item.id,
+        sessionId: item.sessionId,
+        sortIndex: item.sortIndex,
+        type: SentencePracticeQuestionType.fromWireValue(item.exerciseType),
+        prompt: _decodePrompt(item.promptJson),
+        status: SentencePracticeItemStatus.skipped,
+        createdAt: item.createdAt.toUtc(),
+        completedAt: now,
+      );
+    });
+  }
+
+  Future<SentencePracticeSession> completeSession(String sessionId) {
+    return _database.transaction(() async {
+      final session = await _findSession(sessionId);
+      if (session.status == SentencePracticeSessionStatus.completed.wireValue) {
+        return _mapSession(session);
+      }
+
+      final items = await (_database.select(
+        _database.sentencePracticeItems,
+      )..where((row) => row.sessionId.equals(sessionId))).get();
+      if (items.length != session.questionCount ||
+          items.any(
+            (item) =>
+                item.status == SentencePracticeItemStatus.pending.wireValue,
+          )) {
+        throw const SentencePracticeStateException('仍有未完成题目');
+      }
+
+      final now = _clock().toUtc();
+      await (_database.update(
+        _database.sentencePracticeSessions,
+      )..where((row) => row.id.equals(sessionId))).write(
+        SentencePracticeSessionsCompanion(
+          status: Value(SentencePracticeSessionStatus.completed.wireValue),
+          updatedAt: Value(now),
+          completedAt: Value(now),
+        ),
+      );
+
+      return _mapSession(session).copyWith(
+        status: SentencePracticeSessionStatus.completed,
+        updatedAt: now,
+        completedAt: now,
+      );
+    });
+  }
+
+  Future<void> deleteSession(String sessionId) {
+    return _database.transaction(() async {
+      await (_database.delete(
+        _database.sentencePracticeSessions,
+      )..where((row) => row.id.equals(sessionId))).go();
+    });
+  }
+
+  Future<void> clearAll() {
+    return _database.transaction(() async {
+      await _database.delete(_database.sentencePracticeSessions).go();
+    });
+  }
+
+  Future<List<SentencePracticeSessionSummary>> _loadSummaries() async {
+    final sessions =
+        await (_database.select(_database.sentencePracticeSessions)..orderBy([
+              (row) => OrderingTerm(
+                expression: row.createdAt,
+                mode: OrderingMode.desc,
+              ),
+              (row) => OrderingTerm(expression: row.id),
+            ]))
+            .get();
+
+    final summaries = <SentencePracticeSessionSummary>[];
+    for (final session in sessions) {
+      final items = await (_database.select(
+        _database.sentencePracticeItems,
+      )..where((row) => row.sessionId.equals(session.id))).get();
+      final itemIds = items.map((item) => item.id).toList(growable: false);
+      final attempts = itemIds.isEmpty
+          ? const <SentencePracticeAttemptRow>[]
+          : await (_database.select(
+              _database.sentencePracticeAttempts,
+            )..where((row) => row.itemId.isIn(itemIds))).get();
+      final attemptsPerItem = <String, int>{};
+      for (final attempt in attempts) {
+        attemptsPerItem.update(
+          attempt.itemId,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+      }
+      final retryCount = attemptsPerItem.values.fold<int>(
+        0,
+        (total, count) => total + (count > 1 ? count - 1 : 0),
+      );
+
+      summaries.add(
+        SentencePracticeSessionSummary(
+          sessionId: session.id,
+          languageCode: session.languageCode,
+          languageName: session.languageName,
+          exerciseMode: SentencePracticeExerciseMode.fromWireValue(
+            session.exerciseMode,
+          ),
+          difficulty: SentencePracticeDifficulty.fromWireValue(
+            session.difficulty,
+          ),
+          topic: session.topic,
+          questionCount: session.questionCount,
+          status: SentencePracticeSessionStatus.fromWireValue(session.status),
+          createdAt: session.createdAt.toUtc(),
+          updatedAt: session.updatedAt.toUtc(),
+          answeredItemCount: items
+              .where(
+                (item) =>
+                    item.status ==
+                    SentencePracticeItemStatus.completed.wireValue,
+              )
+              .length,
+          skippedItemCount: items
+              .where(
+                (item) =>
+                    item.status == SentencePracticeItemStatus.skipped.wireValue,
+              )
+              .length,
+          attemptCount: attempts.length,
+          retryCount: retryCount,
+        ),
+      );
+    }
+    return List<SentencePracticeSessionSummary>.unmodifiable(summaries);
+  }
+
+  Future<SentencePracticeSessionRow> _findSession(String sessionId) async {
+    final row = await (_database.select(
+      _database.sentencePracticeSessions,
+    )..where((row) => row.id.equals(sessionId))).getSingleOrNull();
+    if (row == null) {
+      throw const SentencePracticeStateException('练习会话不存在');
+    }
+    return row;
+  }
+
+  Future<SentencePracticeItemRow> _findItem(String itemId) async {
+    final row = await (_database.select(
+      _database.sentencePracticeItems,
+    )..where((row) => row.id.equals(itemId))).getSingleOrNull();
+    if (row == null) {
+      throw const SentencePracticeStateException('练习题目不存在');
+    }
+    return row;
+  }
+
+  Future<SentencePracticeAttemptRow> _findAttempt(String attemptId) async {
+    final row = await (_database.select(
+      _database.sentencePracticeAttempts,
+    )..where((row) => row.id.equals(attemptId))).getSingleOrNull();
+    if (row == null) {
+      throw const SentencePracticeStateException('作答尝试不存在');
+    }
+    return row;
+  }
+
+  void _requireInProgress(SentencePracticeSessionRow session) {
+    if (session.status != SentencePracticeSessionStatus.inProgress.wireValue) {
+      throw const SentencePracticeStateException('已结束的练习只读');
+    }
+  }
+
+  Future<void> _touchSession(String sessionId, DateTime now) async {
+    await (_database.update(_database.sentencePracticeSessions)
+          ..where((row) => row.id.equals(sessionId)))
+        .write(SentencePracticeSessionsCompanion(updatedAt: Value(now)));
+  }
+
+  void _validatePrompt(SentencePracticeQuestionPrompt prompt) {
+    SentencePracticeQuestionPrompt.fromJson(prompt.toJson());
+  }
+
+  SentencePracticeSession _mapSession(SentencePracticeSessionRow row) {
+    return SentencePracticeSession(
+      id: row.id,
+      languageCode: row.languageCode,
+      languageName: row.languageName,
+      exerciseMode: SentencePracticeExerciseMode.fromWireValue(
+        row.exerciseMode,
+      ),
+      difficulty: SentencePracticeDifficulty.fromWireValue(row.difficulty),
+      topic: row.topic,
+      contentSource: SentencePracticeContentSource.fromWireValue(
+        row.contentSource,
+      ),
+      sourcePlanId: row.sourcePlanId,
+      questionCount: row.questionCount,
+      status: SentencePracticeSessionStatus.fromWireValue(row.status),
+      createdAt: row.createdAt.toUtc(),
+      updatedAt: row.updatedAt.toUtc(),
+      completedAt: row.completedAt?.toUtc(),
+    );
+  }
+
+  SentencePracticeItem _mapItem(SentencePracticeItemRow row) {
+    final type = SentencePracticeQuestionType.fromWireValue(row.exerciseType);
+    final prompt = _decodePrompt(row.promptJson);
+    if (prompt.type != type) {
+      throw const FormatException('Item type must match the prompt type.');
+    }
+    return SentencePracticeItem(
+      id: row.id,
+      sessionId: row.sessionId,
+      sortIndex: row.sortIndex,
+      type: type,
+      prompt: prompt,
+      status: SentencePracticeItemStatus.fromWireValue(row.status),
+      createdAt: row.createdAt.toUtc(),
+      completedAt: row.completedAt?.toUtc(),
+    );
+  }
+
+  SentencePracticeAttempt _mapAttempt(SentencePracticeAttemptRow row) {
+    return SentencePracticeAttempt(
+      id: row.id,
+      itemId: row.itemId,
+      attemptNumber: row.attemptNumber,
+      inputMode: SentencePracticeInputMode.fromWireValue(row.inputMode),
+      answerText: row.answerText,
+      referenceViewedBeforeAttempt: row.referenceViewedBeforeAttempt,
+      status: SentencePracticeAttemptStatus.fromWireValue(row.status),
+      feedback: row.feedbackJson == null
+          ? null
+          : SentencePracticeFeedback.fromJson(
+              _decodeObject(row.feedbackJson!, 'feedback'),
+            ),
+      createdAt: row.createdAt.toUtc(),
+      gradedAt: row.gradedAt?.toUtc(),
+    );
+  }
+
+  SentencePracticeQuestionPrompt _decodePrompt(String source) {
+    return SentencePracticeQuestionPrompt.fromJson(
+      _decodeObject(source, 'prompt'),
+    );
+  }
+
+  Map<String, Object?> _decodeObject(String source, String field) {
+    final decoded = jsonDecode(source);
+    if (decoded is! Map) {
+      throw FormatException('Expected "$field" to be an object.');
+    }
+    return decoded.cast<String, Object?>();
+  }
+}
