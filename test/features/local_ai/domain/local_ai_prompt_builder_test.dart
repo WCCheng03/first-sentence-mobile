@@ -180,9 +180,9 @@ void main() {
     expect(systemText, contains('纠错方式：遵循角色导演提示词'));
     expect(systemText, contains('当前目标：继续语言练习；回复长度、纠错和是否追问遵循角色导演提示词'));
     expect(historyText, isNot(contains('[soft tone]')));
-    expect(historyText, isNot(contains('[smile]')));
+    expect(historyText, contains('[smile]'));
     expect(historyText, contains('old text'));
-    expect(historyText, contains('keep hidden'));
+    expect(historyText, contains('keep [smile]hidden'));
   });
 
   test('hostile director prompt cannot outrank the core rules', () {

@@ -1,11 +1,11 @@
 import 'dart:math' as math;
 
 import 'conversation_role.dart';
+import 'history_text_normalizer.dart';
 import 'llm_provider_models.dart';
 import 'local_ai_context_policy.dart';
 import 'local_context_budget.dart';
 import 'local_ai_models.dart';
-import 'performance_sentence_splitter.dart';
 import 'speech_performance_protocol.dart';
 import 'structured_chat.dart';
 import 'tts_provider.dart';
@@ -136,13 +136,8 @@ class LocalAiPromptBuilder {
   /// Message rows store display text, but strip hidden performance syntax so
   /// it can never be fed back to the LLM as conversation data. MiMo preserves
   /// unrelated bracketed text; Fish removes all bracket directives.
-  String _historyText(LocalMessage message, TtsProviderKind provider) {
-    final text = message.text;
-    if (provider == TtsProviderKind.fish && text.contains('[')) {
-      return stripPerformanceTags(text);
-    }
-    return text.contains('[表演:') ? stripPerformanceTags(text) : text;
-  }
+  String _historyText(LocalMessage message, TtsProviderKind provider) =>
+      normalizeHistoryText(message.text, provider);
 
   String _stateBar({
     required LocalSession session,
