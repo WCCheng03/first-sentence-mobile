@@ -11,6 +11,7 @@ import 'package:first_sentence_mobile/features/sentence_practice/application/sen
 import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_practice_evaluator.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_practice_generator.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_practice_repository.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_content_resolver.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_errors.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -310,6 +311,71 @@ void main() {
     },
   );
 
+  test('replace question resolves current-plan target words', () async {
+    final planSession = await _createSession(
+      repository,
+      count: 1,
+      topic: '',
+      contentSource: SentencePracticeContentSource.currentPlan,
+      sourcePlanId: 'plan.en',
+    );
+    const planCandidate = SentencePracticeCandidateWord(
+      headword: 'plan candidate',
+      gloss: '计划词',
+      hasLearningActivity: true,
+      isDue: true,
+    );
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+      resolver: SentencePracticeContentResolver(
+        const _ScriptedCandidateReader(
+          planId: 'plan.en',
+          planWords: [planCandidate],
+        ),
+      ),
+    );
+    await controller.load(planSession.session.id);
+
+    await controller.replaceQuestion();
+
+    final request = llm.questionMessages.single.last.content;
+    expect(request, contains('"contentSource":"currentPlan"'));
+    expect(request, contains('"sourcePlanId":"plan.en"'));
+    expect(request, contains('"headword":"plan candidate"'));
+    expect(request, contains('"gloss":"计划词"'));
+  });
+
+  test('replace question resolves language-library target words', () async {
+    final librarySession = await _createSession(
+      repository,
+      count: 1,
+      topic: '',
+      contentSource: SentencePracticeContentSource.languageLibrary,
+    );
+    const libraryCandidate = SentencePracticeCandidateWord(
+      headword: 'library candidate',
+      gloss: '词库词',
+    );
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+      resolver: SentencePracticeContentResolver(
+        const _ScriptedCandidateReader(languageWords: [libraryCandidate]),
+      ),
+    );
+    await controller.load(librarySession.session.id);
+
+    await controller.replaceQuestion();
+
+    final request = llm.questionMessages.single.last.content;
+    expect(request, contains('"contentSource":"languageLibrary"'));
+    expect(request, contains('"headword":"library candidate"'));
+    expect(request, contains('"gloss":"词库词"'));
+  });
+
   test('busy guard prevents overlapping submissions', () async {
     llm.feedbackGate = Completer<void>();
     final controller = _controller(
@@ -375,11 +441,15 @@ SentencePracticeSessionController _controller({
   required SentencePracticeRepository repository,
   required SentencePracticeGenerator generator,
   required SentencePracticeEvaluator evaluator,
+  SentencePracticeContentResolver? resolver,
 }) {
   return SentencePracticeSessionController(
     repository: repository,
     generator: generator,
     evaluator: evaluator,
+    resolver:
+        resolver ??
+        SentencePracticeContentResolver(const _EmptyCandidateReader()),
     space: SpaceId.guest(),
   );
 }
@@ -387,17 +457,22 @@ SentencePracticeSessionController _controller({
 Future<SentencePracticeSessionSnapshot> _createSession(
   SentencePracticeRepository repository, {
   required int count,
+  String topic = '旅行',
+  SentencePracticeContentSource contentSource =
+      SentencePracticeContentSource.topic,
+  String? sourcePlanId,
 }) {
   return repository.createSession(
     config: SentencePracticeConfig(
       languageCode: 'en',
       languageName: 'English',
       exerciseMode: SentencePracticeExerciseMode.sentence,
-      topic: '旅行',
+      topic: topic,
       difficulty: SentencePracticeDifficulty.b1,
       questionCount: count,
     ),
-    contentSource: SentencePracticeContentSource.topic,
+    contentSource: contentSource,
+    sourcePlanId: sourcePlanId,
     prompts: [for (var index = 0; index < count; index++) _prompt(index + 1)],
   );
 }
@@ -410,6 +485,48 @@ SentencePracticeQuestionPrompt _prompt(int index) {
     instruction: '请用该表达写一句英文。',
     suggestedSentenceCount: 1,
   );
+}
+
+class _EmptyCandidateReader implements SentencePracticeCandidateReader {
+  const _EmptyCandidateReader();
+
+  @override
+  Future<List<SentencePracticeCandidateWord>> readLanguageWords(
+    String languageCode,
+  ) async => const [];
+
+  @override
+  Future<String?> readPlanId(String languageCode) async => null;
+
+  @override
+  Future<List<SentencePracticeCandidateWord>> readPlanWords(
+    String languageCode,
+  ) async => const [];
+}
+
+class _ScriptedCandidateReader implements SentencePracticeCandidateReader {
+  const _ScriptedCandidateReader({
+    this.planId,
+    this.planWords = const [],
+    this.languageWords = const [],
+  });
+
+  final String? planId;
+  final List<SentencePracticeCandidateWord> planWords;
+  final List<SentencePracticeCandidateWord> languageWords;
+
+  @override
+  Future<List<SentencePracticeCandidateWord>> readLanguageWords(
+    String languageCode,
+  ) async => languageWords;
+
+  @override
+  Future<String?> readPlanId(String languageCode) async => planId;
+
+  @override
+  Future<List<SentencePracticeCandidateWord>> readPlanWords(
+    String languageCode,
+  ) async => planWords;
 }
 
 class _FailingAttemptRepository extends SentencePracticeRepository {
@@ -434,6 +551,7 @@ class _ScriptedLlmClient implements StructuredLlmClient {
 
   int feedbackCalls = 0;
   int questionCalls = 0;
+  final List<List<LlmMessage>> questionMessages = [];
 
   @override
   Future<StructuredLlmResult> completeStructured({
@@ -463,6 +581,7 @@ class _ScriptedLlmClient implements StructuredLlmClient {
     }
     if (schema.name == 'sentence_practice_questions') {
       questionCalls++;
+      questionMessages.add(List<LlmMessage>.unmodifiable(messages));
       return _result(_questionPayload(index: questionCalls + 10));
     }
     throw StateError('Unexpected schema ${schema.name}.');

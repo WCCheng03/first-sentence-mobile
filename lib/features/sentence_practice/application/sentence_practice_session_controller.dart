@@ -138,12 +138,14 @@ class SentencePracticeSessionController
     required this.repository,
     required this.generator,
     required this.evaluator,
+    required this.resolver,
     required this.space,
   }) : super(const SentencePracticeSessionState());
 
   final SentencePracticeRepository repository;
   final SentencePracticeGenerator generator;
   final SentencePracticeEvaluator evaluator;
+  final SentencePracticeContentResolver resolver;
   final SpaceId space;
 
   String? _sessionId;
@@ -349,13 +351,9 @@ class SentencePracticeSessionController
         difficulty: session.difficulty,
         questionCount: session.questionCount,
       );
-      final source = SentencePracticeSourceSelection(
-        contentSource: session.contentSource,
-        sourcePlanId: session.sourcePlanId,
-      );
-
       SentencePracticeQuestionPrompt prompt;
       try {
+        final source = await resolver.resolve(config);
         prompt = await generator.replaceOne(
           space: space,
           config: config,

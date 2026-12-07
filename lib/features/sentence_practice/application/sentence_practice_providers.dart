@@ -91,6 +91,7 @@ final sentencePracticeSessionControllerProvider = StateNotifierProvider
         repository: ref.watch(sentencePracticeRepositoryProvider),
         generator: ref.watch(sentencePracticeGeneratorProvider),
         evaluator: ref.watch(sentencePracticeEvaluatorProvider),
+        resolver: ref.watch(sentencePracticeContentResolverProvider),
         space: ref.watch(spaceIdProvider),
       );
       unawaited(controller.load(sessionId));
