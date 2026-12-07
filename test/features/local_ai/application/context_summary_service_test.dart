@@ -124,7 +124,7 @@ void main() {
   });
 
   test('summarizes older messages and stores the through cursor', () async {
-    final session = await sessionWithMessages(7);
+    final session = await sessionWithMessages(8);
     final llm = _StaticLlm('用户想继续练习旅行英语。');
     final service = LocalAiContextSummaryService(
       sessions: sessions,
@@ -136,12 +136,38 @@ void main() {
 
     final stored = await summaries.get(SpaceId.guest(), session.id);
     expect(llm.calls, 1);
-    expect(stored!.throughSeq, 2);
+    expect(stored!.throughSeq, 4);
     expect(stored.summary, '用户想继续练习旅行英语。');
     expect(llm.lastMessages.first.role, LlmRole.system);
     expect(llm.lastMessages.first.content, contains('对话记忆压缩器'));
   });
 
+  test('fifteen pending messages do not trigger summary', () async {
+    final session = await sessionWithMessages(7);
+    await sessions.appendUserMessage(SpaceId.guest(), session.id, 'user 14');
+    final llm = _StaticLlm('summary');
+    await LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: llm,
+    ).maybeSummarize(space: SpaceId.guest(), session: session);
+
+    expect(llm.calls, 0);
+  });
+
+  test('sixteen pending messages summarize only four candidates', () async {
+    final session = await sessionWithMessages(8);
+    final llm = _StaticLlm('summary');
+    await LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: llm,
+    ).maybeSummarize(space: SpaceId.guest(), session: session);
+    final stored = await summaries.get(SpaceId.guest(), session.id);
+
+    expect(llm.calls, 1);
+    expect(stored!.throughSeq, 4);
+  });
   test(
     'summary reads a bounded pending window instead of full history',
     () async {
@@ -182,7 +208,7 @@ void main() {
     expect(stored!.summary.runes.length, 200);
   });
   test('summary failure leaves the old summary intact', () async {
-    final session = await sessionWithMessages(7);
+    final session = await sessionWithMessages(8);
     await summaries.upsert(
       space: SpaceId.guest(),
       sessionId: session.id,
