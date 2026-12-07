@@ -2,11 +2,13 @@ import '../data/context_summary_repository.dart';
 import '../data/local_session_repository.dart';
 import '../data/llm_client.dart';
 import '../domain/context_summary_text.dart';
+import '../domain/history_text_normalizer.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/local_ai_context_policy.dart';
 import '../domain/local_context_budget.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_provider.dart';
 
 class LocalAiContextSummaryService {
   LocalAiContextSummaryService({
@@ -14,7 +16,8 @@ class LocalAiContextSummaryService {
     required this._summaries,
     required this._llm,
     this._onTrace,
-  });
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   static const String summaryPrompt = '''
 你是对话记忆压缩器。将已有摘要与新增对话合并成一份新的滚动摘要。
@@ -33,13 +36,25 @@ class LocalAiContextSummaryService {
   final ContextSummaryRepository _summaries;
   final LlmClient _llm;
   final void Function(String event, Map<String, Object?> context)? _onTrace;
+  final DateTime Function() _clock;
   final Set<String> _running = <String>{};
+  final Map<String, int> _failureCounts = <String, int>{};
+  final Map<String, DateTime> _nextAttemptAt = <String, DateTime>{};
 
   Future<void> maybeSummarize({
     required SpaceId space,
     required LocalSession session,
   }) async {
     if (_running.contains(session.id)) {
+      return;
+    }
+    final startedAt = _clock();
+    final nextAttemptAt = _nextAttemptAt[session.id];
+    if (nextAttemptAt != null && startedAt.isBefore(nextAttemptAt)) {
+      _onTrace?.call('contextSummarySkipped', {
+        'reason': 'backoff',
+        'retryAfterMs': nextAttemptAt.difference(startedAt).inMilliseconds,
+      });
       return;
     }
     _running.add(session.id);
@@ -90,6 +105,7 @@ class LocalAiContextSummaryService {
         space: space,
         previousSummary: existing?.summary,
         messages: candidates,
+        provider: session.ttsContext.provider,
       );
       final bounded = normalizeContextSummaryText(
         summary,
@@ -115,16 +131,29 @@ class LocalAiContextSummaryService {
         });
         return;
       }
-      _onTrace?.call('contextSummarySucceeded', {
-        'throughSeq': candidates.last.seq,
-        'summaryCodePoints': bounded.runes.length,
-        'candidateCount': candidates.length,
-        'elapsedMs': stopwatch.elapsedMilliseconds,
-      });
+      _traceSucceeded(
+        session.id,
+        throughSeq: candidates.last.seq,
+        summaryCodePoints: bounded.runes.length,
+        candidateCount: candidates.length,
+        elapsedMs: stopwatch.elapsedMilliseconds,
+      );
     } catch (_) {
       // Summary is an optimization. A failure must not block the chat.
+      final failureCount = (_failureCounts[session.id] ?? 0) + 1;
+      _failureCounts[session.id] = failureCount;
+      final delayMinutes = switch (failureCount) {
+        1 => 1,
+        2 => 5,
+        _ => 15,
+      };
+      _nextAttemptAt[session.id] = _clock().add(
+        Duration(minutes: delayMinutes),
+      );
       _onTrace?.call('contextSummaryFailed', {
         'reason': 'exception',
+        'failureCount': failureCount,
+        'retryAfterMinutes': delayMinutes,
         'elapsedMs': stopwatch.elapsedMilliseconds,
       });
     } finally {
@@ -132,16 +161,34 @@ class LocalAiContextSummaryService {
     }
   }
 
+  void _traceSucceeded(
+    String sessionId, {
+    required int throughSeq,
+    required int summaryCodePoints,
+    required int candidateCount,
+    required int elapsedMs,
+  }) {
+    _failureCounts.remove(sessionId);
+    _nextAttemptAt.remove(sessionId);
+    _onTrace?.call('contextSummarySucceeded', {
+      'throughSeq': throughSeq,
+      'summaryCodePoints': summaryCodePoints,
+      'candidateCount': candidateCount,
+      'elapsedMs': elapsedMs,
+    });
+  }
+
   Future<String> _generateSummary({
     required SpaceId space,
     required String? previousSummary,
     required List<LocalMessage> messages,
+    required TtsProviderKind provider,
   }) async {
     final transcript = messages
         .map(
           (message) =>
               '${message.role == 'user' ? '用户' : '助手'}：'
-              '${_escape(message.text)}',
+              '${_escape(normalizeHistoryText(message.text, provider))}',
         )
         .join('\n');
     final payload = StringBuffer()

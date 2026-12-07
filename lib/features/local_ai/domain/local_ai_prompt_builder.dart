@@ -93,8 +93,7 @@ class LocalAiPromptBuilder {
         _historyText(message, provider),
         languageCode: session.languageCode,
       );
-      if (selected.isNotEmpty &&
-          tokens + messageTokens > LocalAiContextPolicy.shortTermTokenBudget) {
+      if (tokens + messageTokens > LocalAiContextPolicy.shortTermTokenBudget) {
         break;
       }
       selected.add(message);

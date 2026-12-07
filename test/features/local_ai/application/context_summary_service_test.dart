@@ -235,6 +235,31 @@ void main() {
     },
   );
 
+  test('summary transcript normalizes performance tags', () async {
+    final session = await sessionWithMessages(8);
+    final messages = await sessions.listMessages(SpaceId.guest(), session.id);
+    final firstAssistant = messages.firstWhere(
+      (message) => message.role == 'assistant',
+    );
+    await sessions.updateAssistantMessage(
+      space: SpaceId.guest(),
+      messageId: firstAssistant.id,
+      text: 'hello [表演:低声]world',
+      status: LocalMessageStatus.complete,
+    );
+    final llm = _StaticLlm('summary');
+    final service = LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: llm,
+    );
+
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+
+    final payload = llm.lastMessages[1].content;
+    expect(payload, isNot(contains('[表演:')));
+    expect(payload, contains('hello world'));
+  });
   test('summary diagnostics never include summary text', () async {
     final events = <Map<String, Object?>>[];
     final service = LocalAiContextSummaryService(
@@ -292,6 +317,27 @@ void main() {
       expect(stored.throughSeq, 0);
     },
   );
+  test('summary failures back off before retrying', () async {
+    var now = DateTime.utc(2026, 12, 7);
+    final session = await sessionWithMessages(8);
+    final llm = _StaticLlm('unused', failure: StateError('down'));
+    final service = LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: llm,
+      clock: () => now,
+    );
+
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+    expect(llm.calls, 1);
+
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+    expect(llm.calls, 1);
+
+    now = now.add(const Duration(minutes: 1));
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+    expect(llm.calls, 2);
+  });
   test('summary failure leaves the old summary intact', () async {
     final session = await sessionWithMessages(8);
     await summaries.upsert(

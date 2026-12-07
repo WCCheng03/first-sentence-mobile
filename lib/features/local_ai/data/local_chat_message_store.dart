@@ -418,22 +418,39 @@ class LocalChatMessageStore {
     SpaceId space,
     String messageId,
   ) async {
-    await (_database.delete(_database.chatMessages)..where(
-          (table) =>
-              table.id.equals(messageId) &
-              table.spaceId.equals(space.value) &
-              table.role.equals('assistant') &
-              table.textValue.equals(''),
-        ))
-        .go();
-  }
-
-  Future<void> deleteMessageRow(SpaceId space, String messageId) async {
+    final existing = await _support.findMessageRow(space, messageId);
+    if (existing == null ||
+        existing.role != 'assistant' ||
+        existing.textValue.isNotEmpty) {
+      return;
+    }
     await (_database.delete(_database.chatMessages)..where(
           (table) =>
               table.id.equals(messageId) & table.spaceId.equals(space.value),
         ))
         .go();
+    await _support.touchSession(
+      space,
+      existing.sessionId,
+      updatedAt: _support.clock(),
+    );
+  }
+
+  Future<void> deleteMessageRow(SpaceId space, String messageId) async {
+    final existing = await _support.findMessageRow(space, messageId);
+    if (existing == null) {
+      return;
+    }
+    await (_database.delete(_database.chatMessages)..where(
+          (table) =>
+              table.id.equals(messageId) & table.spaceId.equals(space.value),
+        ))
+        .go();
+    await _support.touchSession(
+      space,
+      existing.sessionId,
+      updatedAt: _support.clock(),
+    );
   }
 
   /// Loads only the bounded pending window needed by the summary service.
@@ -473,18 +490,11 @@ class LocalChatMessageStore {
     final pendingCount = aggregateRow.read(pendingCountExpr) ?? 0;
     final pendingCharacters = aggregateRow.read(pendingCharactersExpr) ?? 0;
 
-    final maxSeqExpr = table.seq.max();
-    final messageCountExpr = table.id.count();
-    final maxUpdatedAtExpr = table.updatedAt.max();
-    final fingerprintQuery = _database.selectOnly(table)
-      ..addColumns([maxSeqExpr, messageCountExpr, maxUpdatedAtExpr])
-      ..where(base);
-    final fingerprintRow = await fingerprintQuery.getSingle();
+    final sessionRow = await _support.findSessionRow(space, sessionId);
     final fingerprint = LocalContextSummaryFingerprint(
-      maxSeq: fingerprintRow.read(maxSeqExpr) ?? 0,
-      messageCount: fingerprintRow.read(messageCountExpr) ?? 0,
-      lastUpdatedAtMicros:
-          fingerprintRow.read(maxUpdatedAtExpr)?.microsecondsSinceEpoch ?? 0,
+      maxSeq: 0,
+      messageCount: 0,
+      lastUpdatedAtMicros: sessionRow?.updatedAt.microsecondsSinceEpoch ?? 0,
     );
 
     final pendingRows = pendingCount == 0

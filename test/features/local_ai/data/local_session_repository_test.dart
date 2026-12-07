@@ -61,6 +61,15 @@ final class _SelectCountInterceptor extends QueryInterceptor {
   }
 }
 
+final class _FailingSummaryRepository extends ContextSummaryRepository {
+  _FailingSummaryRepository(super.database);
+
+  @override
+  Future<void> delete(SpaceId space, String sessionId) async {
+    throw StateError('summary delete failed');
+  }
+}
+
 final class _SessionFixture {
   _SessionFixture({
     required this.root,
@@ -72,14 +81,23 @@ final class _SessionFixture {
     required this.sessions,
   });
 
-  static Future<_SessionFixture> create({DateTime Function()? clock}) async {
+  static Future<_SessionFixture> create({
+    DateTime Function()? clock,
+    ContextSummaryRepository Function(app_db.AppDatabase)? summaryFactory,
+  }) async {
     final root = await Directory.systemTemp.createTemp('local-sessions-');
     final db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
     final files = LocalAiFileStore(root);
     final voices = LocalVoiceRepository(db);
     final roles = ConversationRoleRepository(db);
     final assets = VoiceAssetRepository(db, files);
-    final sessions = LocalSessionRepository(db, files, assets, clock: clock);
+    final sessions = LocalSessionRepository(
+      db,
+      files,
+      assets,
+      clock: clock,
+      summaries: summaryFactory?.call(db),
+    );
     return _SessionFixture(
       root: root,
       db: db,
@@ -2060,6 +2078,44 @@ void main() {
       translation: '不存在',
     );
     expect(missing, isNull);
+  });
+  test('summary delete failure rolls back message deletion', () async {
+    final failingFixture = await _SessionFixture.create(
+      summaryFactory: (db) => _FailingSummaryRepository(db),
+    );
+    try {
+      final space = SpaceId.guest();
+      final summaries = _FailingSummaryRepository(failingFixture.db);
+      final session = await failingFixture.createSession(
+        space: space,
+        mode: LocalChatMode.general,
+        autoPlay: true,
+      );
+      final message = await failingFixture.sessions.appendUserMessage(
+        space,
+        session.id,
+        'summarized',
+      );
+      await summaries.upsert(
+        space: space,
+        sessionId: session.id,
+        throughSeq: message.seq,
+        summary: 'old summary',
+      );
+
+      await expectLater(
+        failingFixture.sessions.deleteMessage(space, message.id),
+        throwsA(isA<StateError>()),
+      );
+
+      final remaining = await failingFixture.sessions.listMessages(
+        space,
+        session.id,
+      );
+      expect(remaining.single.id, message.id);
+    } finally {
+      await failingFixture.close();
+    }
   });
   test('deleting a summarized message clears the summary cursor', () async {
     final space = SpaceId.guest();

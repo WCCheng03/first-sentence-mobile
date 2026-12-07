@@ -68,11 +68,17 @@ class LocalSessionRowSupport {
     String sessionId, {
     required DateTime updatedAt,
   }) async {
+    final current = await findSessionRow(space, sessionId);
+    final updatedAtSecond = updatedAt.millisecondsSinceEpoch ~/ 1000;
+    final currentSecond = current?.updatedAt.millisecondsSinceEpoch ?? 0;
+    final revised = current != null && updatedAtSecond <= currentSecond
+        ? current.updatedAt.add(const Duration(seconds: 1))
+        : updatedAt;
     await (database.update(database.chatSessions)..where(
           (table) =>
               table.id.equals(sessionId) & table.spaceId.equals(space.value),
         ))
-        .write(app_db.ChatSessionsCompanion(updatedAt: drift.Value(updatedAt)));
+        .write(app_db.ChatSessionsCompanion(updatedAt: drift.Value(revised)));
   }
 
   Future<void> recordUserAiConversation(DateTime at) async {

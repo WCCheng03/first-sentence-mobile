@@ -79,6 +79,7 @@ void main() {
       keepRecentMessages: 0,
       maxCandidates: 1,
     );
+
     await summaries.upsert(
       space: space,
       sessionId: session.id,

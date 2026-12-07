@@ -10,7 +10,9 @@ String? normalizeContextSummaryText(String raw, {required int maxCodePoints}) {
   if (normalized.isEmpty ||
       normalized.contains('```') ||
       normalized.contains('[表演:') ||
-      normalized.contains('<|')) {
+      normalized.contains('<') ||
+      normalized.contains('>') ||
+      normalized.contains('&')) {
     return null;
   }
   final runes = normalized.runes;

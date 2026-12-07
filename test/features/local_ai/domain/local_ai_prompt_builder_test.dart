@@ -13,6 +13,8 @@ LocalSession _session({
   required LocalChatMode mode,
   StructuredChatScene? scene,
   String? topic,
+  String? languageCode,
+  String? languageName,
   ConversationRoleSnapshot? roleSnapshot,
   TtsExecutionContext ttsContext = const TtsExecutionContext.mimo(),
 }) {
@@ -22,8 +24,10 @@ LocalSession _session({
     spaceId: SpaceId.guest(),
     title: 'title',
     mode: mode,
-    languageCode: mode == LocalChatMode.structured ? 'en' : null,
-    languageName: mode == LocalChatMode.structured ? '英语' : null,
+    languageCode:
+        languageCode ?? (mode == LocalChatMode.structured ? 'en' : null),
+    languageName:
+        languageName ?? (mode == LocalChatMode.structured ? '英语' : null),
     level: mode == LocalChatMode.structured ? 'B1' : null,
     topic: mode == LocalChatMode.structured ? (topic ?? '订酒店') : null,
     roleSnapshot: roleSnapshot,
@@ -407,6 +411,23 @@ void main() {
         .toList();
 
     expect(history.length, lessThanOrEqualTo(11));
+    expect(messages.last.content, 'current');
+  });
+  test('oversized single history message is excluded', () {
+    final messages = LocalAiPromptBuilder().build(
+      session: _session(mode: LocalChatMode.general, languageCode: 'zh'),
+      recent: [_message('user', '中' * 4000, seq: 1)],
+      currentUserText: 'current',
+    );
+    final history = messages
+        .sublist(0, messages.length - 1)
+        .where(
+          (message) =>
+              message.role == LlmRole.user || message.role == LlmRole.assistant,
+        )
+        .toList();
+
+    expect(history, isEmpty);
     expect(messages.last.content, 'current');
   });
   test('history is bounded by message and character budgets', () {

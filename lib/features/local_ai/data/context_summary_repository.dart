@@ -125,26 +125,17 @@ class ContextSummaryRepository {
     SpaceId space,
     String sessionId,
   ) async {
-    final table = _database.chatMessages;
-    final base =
-        table.spaceId.equals(space.value) &
-        table.sessionId.equals(sessionId) &
-        table.status.isIn([
-          LocalMessageStatus.complete.name,
-          LocalMessageStatus.interrupted.name,
-        ]) &
-        table.role.isIn(['user', 'assistant']);
-    final maxSeq = table.seq.max();
-    final messageCount = table.id.count();
-    final maxUpdatedAt = table.updatedAt.max();
-    final query = _database.selectOnly(table)
-      ..addColumns([maxSeq, messageCount, maxUpdatedAt])
-      ..where(base);
-    final row = await query.getSingle();
+    final table = _database.chatSessions;
+    final row =
+        await (_database.select(table)..where(
+              (row) =>
+                  row.id.equals(sessionId) & row.spaceId.equals(space.value),
+            ))
+            .getSingleOrNull();
     return LocalContextSummaryFingerprint(
-      maxSeq: row.read(maxSeq) ?? 0,
-      messageCount: row.read(messageCount) ?? 0,
-      lastUpdatedAtMicros: row.read(maxUpdatedAt)?.microsecondsSinceEpoch ?? 0,
+      maxSeq: 0,
+      messageCount: 0,
+      lastUpdatedAtMicros: row?.updatedAt.microsecondsSinceEpoch ?? 0,
     );
   }
 }

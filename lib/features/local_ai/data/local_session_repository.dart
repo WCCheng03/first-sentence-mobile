@@ -30,7 +30,9 @@ class LocalSessionRepository {
     Uuid? uuid,
     DateTime Function()? clock,
     String Function(DateTime)? localDate,
-  }) : _support = LocalSessionRowSupport(
+    ContextSummaryRepository? summaries,
+  }) : _providedSummaries = summaries,
+       _support = LocalSessionRowSupport(
          database,
          uuid: uuid,
          clock: clock,
@@ -40,11 +42,13 @@ class LocalSessionRepository {
   final LocalAiFileStore _files;
   final VoiceAssetRepository _assets;
   final LocalSessionRowSupport _support;
+  final ContextSummaryRepository? _providedSummaries;
 
   late final _sessions = LocalChatSessionStore(_support, _files, _assets);
   late final _messages = LocalChatMessageStore(_support, _files);
   late final _audio = LocalAudioSegmentStore(_support, _files);
-  late final _summaries = ContextSummaryRepository(_support.database);
+  late final _summaries =
+      _providedSummaries ?? ContextSummaryRepository(_support.database);
 
   Future<LocalSession> createSession({
     required SpaceId space,
@@ -182,15 +186,20 @@ class LocalSessionRepository {
     if (message == null) {
       return;
     }
-    // Managed audio files (TTS segments and user recordings) are removed
-    // together with the message rows so a deleted message never leaves an
-    // orphan file behind.
+    // Managed audio files are removed before the DB transaction. The message
+    // row and summary invalidation then commit or roll back together.
     await _audio.deleteMessageAudio(space: space, messageId: messageId);
-    await _messages.deleteMessageRow(space, messageId);
-    final summary = await _summaries.get(space, message.sessionId);
-    if (summary != null && summary.throughSeq >= message.seq) {
-      await _summaries.delete(space, message.sessionId);
-    }
+    await _support.database.transaction(() async {
+      final current = await _messages.getMessage(space, messageId);
+      if (current == null) {
+        return;
+      }
+      final summary = await _summaries.get(space, current.sessionId);
+      if (summary != null && summary.throughSeq >= current.seq) {
+        await _summaries.delete(space, current.sessionId);
+      }
+      await _messages.deleteMessageRow(space, messageId);
+    });
   }
 
   /// Removes every audio segment of one message together with its cached
