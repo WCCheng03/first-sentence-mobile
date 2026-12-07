@@ -13,11 +13,6 @@ const Set<String> _questionFields = {
   'suggestedSentenceCount',
 };
 
-final RegExp _fencedJsonPattern = RegExp(
-  r'^```(?:json)?\s*([\s\S]*?)\s*```$',
-  caseSensitive: false,
-);
-
 /// Strictly decodes one generated sentence-practice question set.
 class SentencePracticeQuestionDecoder {
   const SentencePracticeQuestionDecoder();
@@ -159,6 +154,11 @@ class SentencePracticeQuestionDecoder {
           'sourceText',
           'questions[$index].sourceText',
         );
+        if (!_containsCjkIdeograph(sourceText)) {
+          throw FormatException(
+            'questions[$index].sourceText must contain Chinese text',
+          );
+        }
         final rawCount = item['suggestedSentenceCount'];
         if (rawCount != null) {
           throw FormatException(
@@ -180,11 +180,7 @@ class SentencePracticeQuestionDecoder {
     if (raw is! String) {
       throw const FormatException('root must be a JSON object');
     }
-    var source = raw.trim();
-    final fenced = _fencedJsonPattern.firstMatch(source);
-    if (fenced != null) {
-      source = fenced.group(1)!.trim();
-    }
+    final source = raw.trim();
     if (source.isEmpty) {
       throw const FormatException('root is empty');
     }
@@ -271,4 +267,14 @@ Map<String, Object?> _asStringKeyedMap(Map<dynamic, dynamic> source) {
 bool _isChineseLanguage(String languageCode) {
   final normalized = languageCode.trim().toLowerCase().replaceAll('_', '-');
   return normalized == 'zh' || normalized.startsWith('zh-');
+}
+
+bool _containsCjkIdeograph(String value) {
+  return value.runes.any((rune) {
+    return (rune >= 0x3400 && rune <= 0x4DBF) ||
+        (rune >= 0x4E00 && rune <= 0x9FFF) ||
+        (rune >= 0xF900 && rune <= 0xFAFF) ||
+        (rune >= 0x20000 && rune <= 0x2FA1F) ||
+        (rune >= 0x30000 && rune <= 0x3134F);
+  });
 }

@@ -76,9 +76,15 @@ class SentencePracticeGenerator {
       SentencePracticeQuestionType.translation =>
         const SentencePracticeTypePlan(sentenceCount: 0, translationCount: 1),
     };
+    final replacementConfig = validated.copyWith(
+      exerciseMode: requestedType == SentencePracticeQuestionType.sentence
+          ? SentencePracticeExerciseMode.sentence
+          : SentencePracticeExerciseMode.translation,
+      questionCount: 1,
+    );
     final prompts = await _request(
       space: space,
-      config: validated,
+      config: replacementConfig,
       source: source,
       plan: plan,
       cancelToken: cancelToken,
