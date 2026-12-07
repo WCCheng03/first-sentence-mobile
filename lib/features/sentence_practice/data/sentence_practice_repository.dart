@@ -100,7 +100,13 @@ class SentencePracticeRepository {
     return snapshot;
   }
 
-  Future<SentencePracticeSessionSnapshot?> loadSession(String sessionId) async {
+  Future<SentencePracticeSessionSnapshot?> loadSession(String sessionId) {
+    return _database.transaction(() => _readSessionSnapshot(sessionId));
+  }
+
+  Future<SentencePracticeSessionSnapshot?> _readSessionSnapshot(
+    String sessionId,
+  ) async {
     final session = await (_database.select(
       _database.sentencePracticeSessions,
     )..where((row) => row.id.equals(sessionId))).getSingleOrNull();
@@ -373,6 +379,21 @@ class SentencePracticeRepository {
       final session = await _findSession(item.sessionId);
       _requireInProgress(session);
 
+      final pendingAttempt =
+          await (_database.select(_database.sentencePracticeAttempts)
+                ..where(
+                  (row) =>
+                      row.itemId.equals(itemId) &
+                      row.status.equals(
+                        SentencePracticeAttemptStatus.pending.wireValue,
+                      ),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (pendingAttempt != null) {
+        throw const SentencePracticeStateException('存在待评价作答，不能跳过');
+      }
+
       if (item.status == SentencePracticeItemStatus.skipped.wireValue) {
         return _mapItem(item);
       }
@@ -422,6 +443,23 @@ class SentencePracticeRepository {
         throw const SentencePracticeStateException('仍有未完成题目');
       }
 
+      final itemIds = items.map((item) => item.id).toList(growable: false);
+      final pendingAttempt = itemIds.isEmpty
+          ? null
+          : await (_database.select(_database.sentencePracticeAttempts)
+                  ..where(
+                    (row) =>
+                        row.itemId.isIn(itemIds) &
+                        row.status.equals(
+                          SentencePracticeAttemptStatus.pending.wireValue,
+                        ),
+                  )
+                  ..limit(1))
+                .getSingleOrNull();
+      if (pendingAttempt != null) {
+        throw const SentencePracticeStateException('仍有待评价作答');
+      }
+
       final now = _clock().toUtc();
       await (_database.update(
         _database.sentencePracticeSessions,
@@ -455,7 +493,11 @@ class SentencePracticeRepository {
     });
   }
 
-  Future<List<SentencePracticeSessionSummary>> _loadSummaries() async {
+  Future<List<SentencePracticeSessionSummary>> _loadSummaries() {
+    return _database.transaction(_readSummaries);
+  }
+
+  Future<List<SentencePracticeSessionSummary>> _readSummaries() async {
     final sessions =
         await (_database.select(_database.sentencePracticeSessions)..orderBy([
               (row) => OrderingTerm(

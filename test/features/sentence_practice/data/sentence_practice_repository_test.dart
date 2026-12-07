@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' as drift;
 import 'package:drift/native.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_practice_repository.dart';
@@ -92,26 +93,26 @@ void main() {
     );
   });
 
-  test(
-    'replacePendingItem resets a skipped item without losing its order',
-    () async {
-      final created = await _singleItemSession(repo);
-      final item = created.items.single;
-      await repo.skipItem(item.id);
+  test('replacePendingItem persists the new prompt as pending', () async {
+    final created = await _singleItemSession(repo);
+    final item = created.items.single;
+    await repo.skipItem(item.id);
+    final replacementPrompt = _replacementPrompt();
 
-      final replaced = await repo.replacePendingItem(
-        itemId: item.id,
-        prompt: _sentencePrompt(),
-      );
+    final replaced = await repo.replacePendingItem(
+      itemId: item.id,
+      prompt: replacementPrompt,
+    );
+    final loaded = (await repo.loadSession(created.session.id))!;
 
-      expect(replaced.id, item.id);
-      expect(replaced.sortIndex, item.sortIndex);
-      expect(replaced.status, SentencePracticeItemStatus.pending);
-      expect(replaced.completedAt, isNull);
-    },
-  );
+    expect(replaced.id, item.id);
+    expect(replaced.sortIndex, item.sortIndex);
+    expect(loaded.items.single.prompt, replacementPrompt);
+    expect(loaded.items.single.status, SentencePracticeItemStatus.pending);
+    expect(loaded.items.single.completedAt, isNull);
+  });
 
-  test('completeAttempt grades attempt and completes item', () async {
+  test('completeAttempt persists grading and item completion', () async {
     final created = await _singleItemSession(repo);
     final attempt = await repo.createAttempt(
       itemId: created.items.single.id,
@@ -119,20 +120,18 @@ void main() {
       inputMode: SentencePracticeInputMode.text,
     );
 
-    final graded = await repo.completeAttempt(
-      attemptId: attempt.id,
-      feedback: _feedback(),
-    );
+    await repo.completeAttempt(attemptId: attempt.id, feedback: _feedback());
     final loaded = (await repo.loadSession(created.session.id))!;
+    final loadedAttempt = loaded.attempts.single;
 
-    expect(graded.status, SentencePracticeAttemptStatus.graded);
-    expect(graded.feedback, _feedback());
-    expect(graded.gradedAt, _now);
+    expect(loadedAttempt.status, SentencePracticeAttemptStatus.graded);
+    expect(loadedAttempt.feedback, _feedback());
+    expect(loadedAttempt.gradedAt, _now);
     expect(loaded.items.single.status, SentencePracticeItemStatus.completed);
     expect(loaded.items.single.completedAt, _now);
   });
 
-  test('failAttempt preserves the submitted answer', () async {
+  test('failAttempt persists failed status and submitted answer', () async {
     final created = await _singleItemSession(repo);
     final attempt = await repo.createAttempt(
       itemId: created.items.single.id,
@@ -140,11 +139,13 @@ void main() {
       inputMode: SentencePracticeInputMode.voice,
     );
 
-    final failed = await repo.failAttempt(attempt.id);
+    await repo.failAttempt(attempt.id);
     final loaded = (await repo.loadSession(created.session.id))!;
+    final loadedAttempt = loaded.attempts.single;
 
-    expect(failed.status, SentencePracticeAttemptStatus.failed);
-    expect(failed.answerText, 'I arrived late.');
+    expect(loadedAttempt.status, SentencePracticeAttemptStatus.failed);
+    expect(loadedAttempt.answerText, 'I arrived late.');
+    expect(loadedAttempt.gradedAt, isNull);
     expect(loaded.items.single.status, SentencePracticeItemStatus.pending);
   });
 
@@ -161,6 +162,57 @@ void main() {
 
     expect(completed.status, SentencePracticeSessionStatus.completed);
     expect(completed.completedAt, _now);
+  });
+
+  test('skipItem rejects an item with a pending attempt', () async {
+    final created = await _singleItemSession(repo);
+    final item = created.items.single;
+    await repo.createAttempt(
+      itemId: item.id,
+      answerText: 'I was late.',
+      inputMode: SentencePracticeInputMode.text,
+    );
+
+    await expectLater(
+      repo.skipItem(item.id),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+
+    final loaded = (await repo.loadSession(created.session.id))!;
+    expect(loaded.items.single.status, SentencePracticeItemStatus.pending);
+    expect(
+      loaded.attempts.single.status,
+      SentencePracticeAttemptStatus.pending,
+    );
+  });
+
+  test('completeSession rejects a pending retry on a completed item', () async {
+    final created = await _singleItemSession(repo);
+    final item = created.items.single;
+    final firstAttempt = await repo.createAttempt(
+      itemId: item.id,
+      answerText: 'first answer',
+      inputMode: SentencePracticeInputMode.text,
+    );
+    await repo.completeAttempt(
+      attemptId: firstAttempt.id,
+      feedback: _feedback(),
+    );
+    await repo.createAttempt(
+      itemId: item.id,
+      answerText: 'retry answer',
+      inputMode: SentencePracticeInputMode.text,
+    );
+
+    await expectLater(
+      repo.completeSession(created.session.id),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+
+    final loaded = (await repo.loadSession(created.session.id))!;
+    expect(loaded.session.status, SentencePracticeSessionStatus.inProgress);
+    expect(loaded.items.single.status, SentencePracticeItemStatus.completed);
+    expect(loaded.attempts.last.status, SentencePracticeAttemptStatus.pending);
   });
 
   test('watchSummaries reports factual item and attempt counts', () async {
@@ -209,6 +261,41 @@ void main() {
     await subscription.cancel();
   });
 
+  test(
+    'loadSession returns one consistent snapshot during a concurrent delete',
+    () async {
+      final interceptor = _PauseSessionReadInterceptor();
+      await db.close();
+      db = AppDatabase.forTesting(
+        NativeDatabase.memory().interceptWith(interceptor),
+      );
+      repo = SentencePracticeRepository(db, clock: () => _now);
+
+      final created = await _singleItemSession(repo);
+      await repo.createAttempt(
+        itemId: created.items.single.id,
+        answerText: 'I was late.',
+        inputMode: SentencePracticeInputMode.text,
+      );
+
+      interceptor.arm();
+      final loading = repo.loadSession(created.session.id);
+      await interceptor.paused.future.timeout(const Duration(seconds: 2));
+
+      final deleting = repo.deleteSession(created.session.id);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      interceptor.release();
+
+      final snapshot = await loading.timeout(const Duration(seconds: 2));
+      await deleting.timeout(const Duration(seconds: 2));
+
+      expect(snapshot, isNotNull);
+      expect(snapshot!.session.id, created.session.id);
+      expect(snapshot.items, hasLength(1));
+      expect(snapshot.attempts, hasLength(1));
+      expect(await repo.loadSession(created.session.id), isNull);
+    },
+  );
   test('deleteSession cascades items and attempts', () async {
     final created = await _singleItemSession(repo);
     await repo.createAttempt(
@@ -293,6 +380,47 @@ SentencePracticeQuestionPrompt _sentencePrompt() {
     targetExpression: 'be supposed to',
     targetExpressionGloss: '本应该',
     situation: '朋友迟到了。',
+    instruction: '请用该表达写一句英文。',
+    suggestedSentenceCount: 1,
+  );
+}
+
+class _PauseSessionReadInterceptor extends drift.QueryInterceptor {
+  final paused = Completer<void>();
+  final _released = Completer<void>();
+  var _armed = false;
+
+  void arm() {
+    _armed = true;
+  }
+
+  void release() {
+    if (!_released.isCompleted) {
+      _released.complete();
+    }
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    if (_armed && statement.contains('sentence_practice_sessions')) {
+      _armed = false;
+      paused.complete();
+      await _released.future;
+    }
+    return rows;
+  }
+}
+
+SentencePracticeQuestionPrompt _replacementPrompt() {
+  return SentencePracticeQuestionPrompt.sentence(
+    targetExpression: 'turn out',
+    targetExpressionGloss: '结果是',
+    situation: '原计划改变。',
     instruction: '请用该表达写一句英文。',
     suggestedSentenceCount: 1,
   );
