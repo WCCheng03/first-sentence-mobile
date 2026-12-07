@@ -18941,6 +18941,1979 @@ class PronunciationAudioCompanion
   }
 }
 
+class $SentencePracticeSessionsTable extends SentencePracticeSessions
+    with TableInfo<$SentencePracticeSessionsTable, SentencePracticeSessionRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SentencePracticeSessionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _languageCodeMeta = const VerificationMeta(
+    'languageCode',
+  );
+  @override
+  late final GeneratedColumn<String> languageCode = GeneratedColumn<String>(
+    'language_code',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _languageNameMeta = const VerificationMeta(
+    'languageName',
+  );
+  @override
+  late final GeneratedColumn<String> languageName = GeneratedColumn<String>(
+    'language_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _exerciseModeMeta = const VerificationMeta(
+    'exerciseMode',
+  );
+  @override
+  late final GeneratedColumn<String> exerciseMode = GeneratedColumn<String>(
+    'exercise_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _difficultyMeta = const VerificationMeta(
+    'difficulty',
+  );
+  @override
+  late final GeneratedColumn<String> difficulty = GeneratedColumn<String>(
+    'difficulty',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _topicMeta = const VerificationMeta('topic');
+  @override
+  late final GeneratedColumn<String> topic = GeneratedColumn<String>(
+    'topic',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _contentSourceMeta = const VerificationMeta(
+    'contentSource',
+  );
+  @override
+  late final GeneratedColumn<String> contentSource = GeneratedColumn<String>(
+    'content_source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sourcePlanIdMeta = const VerificationMeta(
+    'sourcePlanId',
+  );
+  @override
+  late final GeneratedColumn<String> sourcePlanId = GeneratedColumn<String>(
+    'source_plan_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _questionCountMeta = const VerificationMeta(
+    'questionCount',
+  );
+  @override
+  late final GeneratedColumn<int> questionCount = GeneratedColumn<int>(
+    'question_count',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('inProgress'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _completedAtMeta = const VerificationMeta(
+    'completedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> completedAt = GeneratedColumn<DateTime>(
+    'completed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    languageCode,
+    languageName,
+    exerciseMode,
+    difficulty,
+    topic,
+    contentSource,
+    sourcePlanId,
+    questionCount,
+    status,
+    createdAt,
+    updatedAt,
+    completedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sentence_practice_sessions';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SentencePracticeSessionRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('language_code')) {
+      context.handle(
+        _languageCodeMeta,
+        languageCode.isAcceptableOrUnknown(
+          data['language_code']!,
+          _languageCodeMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_languageCodeMeta);
+    }
+    if (data.containsKey('language_name')) {
+      context.handle(
+        _languageNameMeta,
+        languageName.isAcceptableOrUnknown(
+          data['language_name']!,
+          _languageNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_languageNameMeta);
+    }
+    if (data.containsKey('exercise_mode')) {
+      context.handle(
+        _exerciseModeMeta,
+        exerciseMode.isAcceptableOrUnknown(
+          data['exercise_mode']!,
+          _exerciseModeMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_exerciseModeMeta);
+    }
+    if (data.containsKey('difficulty')) {
+      context.handle(
+        _difficultyMeta,
+        difficulty.isAcceptableOrUnknown(data['difficulty']!, _difficultyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_difficultyMeta);
+    }
+    if (data.containsKey('topic')) {
+      context.handle(
+        _topicMeta,
+        topic.isAcceptableOrUnknown(data['topic']!, _topicMeta),
+      );
+    }
+    if (data.containsKey('content_source')) {
+      context.handle(
+        _contentSourceMeta,
+        contentSource.isAcceptableOrUnknown(
+          data['content_source']!,
+          _contentSourceMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_contentSourceMeta);
+    }
+    if (data.containsKey('source_plan_id')) {
+      context.handle(
+        _sourcePlanIdMeta,
+        sourcePlanId.isAcceptableOrUnknown(
+          data['source_plan_id']!,
+          _sourcePlanIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('question_count')) {
+      context.handle(
+        _questionCountMeta,
+        questionCount.isAcceptableOrUnknown(
+          data['question_count']!,
+          _questionCountMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_questionCountMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    if (data.containsKey('completed_at')) {
+      context.handle(
+        _completedAtMeta,
+        completedAt.isAcceptableOrUnknown(
+          data['completed_at']!,
+          _completedAtMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SentencePracticeSessionRow map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SentencePracticeSessionRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      languageCode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}language_code'],
+      )!,
+      languageName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}language_name'],
+      )!,
+      exerciseMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}exercise_mode'],
+      )!,
+      difficulty: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}difficulty'],
+      )!,
+      topic: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}topic'],
+      ),
+      contentSource: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}content_source'],
+      )!,
+      sourcePlanId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_plan_id'],
+      ),
+      questionCount: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}question_count'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      completedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}completed_at'],
+      ),
+    );
+  }
+
+  @override
+  $SentencePracticeSessionsTable createAlias(String alias) {
+    return $SentencePracticeSessionsTable(attachedDatabase, alias);
+  }
+}
+
+class SentencePracticeSessionRow extends DataClass
+    implements Insertable<SentencePracticeSessionRow> {
+  final String id;
+  final String languageCode;
+  final String languageName;
+  final String exerciseMode;
+  final String difficulty;
+  final String? topic;
+  final String contentSource;
+
+  /// Provenance-only snapshot. This deliberately has no foreign key so
+  /// deleting or replacing the learning plan never removes practice history.
+  final String? sourcePlanId;
+  final int questionCount;
+  final String status;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final DateTime? completedAt;
+  const SentencePracticeSessionRow({
+    required this.id,
+    required this.languageCode,
+    required this.languageName,
+    required this.exerciseMode,
+    required this.difficulty,
+    this.topic,
+    required this.contentSource,
+    this.sourcePlanId,
+    required this.questionCount,
+    required this.status,
+    required this.createdAt,
+    required this.updatedAt,
+    this.completedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['language_code'] = Variable<String>(languageCode);
+    map['language_name'] = Variable<String>(languageName);
+    map['exercise_mode'] = Variable<String>(exerciseMode);
+    map['difficulty'] = Variable<String>(difficulty);
+    if (!nullToAbsent || topic != null) {
+      map['topic'] = Variable<String>(topic);
+    }
+    map['content_source'] = Variable<String>(contentSource);
+    if (!nullToAbsent || sourcePlanId != null) {
+      map['source_plan_id'] = Variable<String>(sourcePlanId);
+    }
+    map['question_count'] = Variable<int>(questionCount);
+    map['status'] = Variable<String>(status);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || completedAt != null) {
+      map['completed_at'] = Variable<DateTime>(completedAt);
+    }
+    return map;
+  }
+
+  SentencePracticeSessionsCompanion toCompanion(bool nullToAbsent) {
+    return SentencePracticeSessionsCompanion(
+      id: Value(id),
+      languageCode: Value(languageCode),
+      languageName: Value(languageName),
+      exerciseMode: Value(exerciseMode),
+      difficulty: Value(difficulty),
+      topic: topic == null && nullToAbsent
+          ? const Value.absent()
+          : Value(topic),
+      contentSource: Value(contentSource),
+      sourcePlanId: sourcePlanId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourcePlanId),
+      questionCount: Value(questionCount),
+      status: Value(status),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      completedAt: completedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(completedAt),
+    );
+  }
+
+  factory SentencePracticeSessionRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SentencePracticeSessionRow(
+      id: serializer.fromJson<String>(json['id']),
+      languageCode: serializer.fromJson<String>(json['languageCode']),
+      languageName: serializer.fromJson<String>(json['languageName']),
+      exerciseMode: serializer.fromJson<String>(json['exerciseMode']),
+      difficulty: serializer.fromJson<String>(json['difficulty']),
+      topic: serializer.fromJson<String?>(json['topic']),
+      contentSource: serializer.fromJson<String>(json['contentSource']),
+      sourcePlanId: serializer.fromJson<String?>(json['sourcePlanId']),
+      questionCount: serializer.fromJson<int>(json['questionCount']),
+      status: serializer.fromJson<String>(json['status']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'languageCode': serializer.toJson<String>(languageCode),
+      'languageName': serializer.toJson<String>(languageName),
+      'exerciseMode': serializer.toJson<String>(exerciseMode),
+      'difficulty': serializer.toJson<String>(difficulty),
+      'topic': serializer.toJson<String?>(topic),
+      'contentSource': serializer.toJson<String>(contentSource),
+      'sourcePlanId': serializer.toJson<String?>(sourcePlanId),
+      'questionCount': serializer.toJson<int>(questionCount),
+      'status': serializer.toJson<String>(status),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'completedAt': serializer.toJson<DateTime?>(completedAt),
+    };
+  }
+
+  SentencePracticeSessionRow copyWith({
+    String? id,
+    String? languageCode,
+    String? languageName,
+    String? exerciseMode,
+    String? difficulty,
+    Value<String?> topic = const Value.absent(),
+    String? contentSource,
+    Value<String?> sourcePlanId = const Value.absent(),
+    int? questionCount,
+    String? status,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> completedAt = const Value.absent(),
+  }) => SentencePracticeSessionRow(
+    id: id ?? this.id,
+    languageCode: languageCode ?? this.languageCode,
+    languageName: languageName ?? this.languageName,
+    exerciseMode: exerciseMode ?? this.exerciseMode,
+    difficulty: difficulty ?? this.difficulty,
+    topic: topic.present ? topic.value : this.topic,
+    contentSource: contentSource ?? this.contentSource,
+    sourcePlanId: sourcePlanId.present ? sourcePlanId.value : this.sourcePlanId,
+    questionCount: questionCount ?? this.questionCount,
+    status: status ?? this.status,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    completedAt: completedAt.present ? completedAt.value : this.completedAt,
+  );
+  SentencePracticeSessionRow copyWithCompanion(
+    SentencePracticeSessionsCompanion data,
+  ) {
+    return SentencePracticeSessionRow(
+      id: data.id.present ? data.id.value : this.id,
+      languageCode: data.languageCode.present
+          ? data.languageCode.value
+          : this.languageCode,
+      languageName: data.languageName.present
+          ? data.languageName.value
+          : this.languageName,
+      exerciseMode: data.exerciseMode.present
+          ? data.exerciseMode.value
+          : this.exerciseMode,
+      difficulty: data.difficulty.present
+          ? data.difficulty.value
+          : this.difficulty,
+      topic: data.topic.present ? data.topic.value : this.topic,
+      contentSource: data.contentSource.present
+          ? data.contentSource.value
+          : this.contentSource,
+      sourcePlanId: data.sourcePlanId.present
+          ? data.sourcePlanId.value
+          : this.sourcePlanId,
+      questionCount: data.questionCount.present
+          ? data.questionCount.value
+          : this.questionCount,
+      status: data.status.present ? data.status.value : this.status,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      completedAt: data.completedAt.present
+          ? data.completedAt.value
+          : this.completedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SentencePracticeSessionRow(')
+          ..write('id: $id, ')
+          ..write('languageCode: $languageCode, ')
+          ..write('languageName: $languageName, ')
+          ..write('exerciseMode: $exerciseMode, ')
+          ..write('difficulty: $difficulty, ')
+          ..write('topic: $topic, ')
+          ..write('contentSource: $contentSource, ')
+          ..write('sourcePlanId: $sourcePlanId, ')
+          ..write('questionCount: $questionCount, ')
+          ..write('status: $status, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('completedAt: $completedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    languageCode,
+    languageName,
+    exerciseMode,
+    difficulty,
+    topic,
+    contentSource,
+    sourcePlanId,
+    questionCount,
+    status,
+    createdAt,
+    updatedAt,
+    completedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SentencePracticeSessionRow &&
+          other.id == this.id &&
+          other.languageCode == this.languageCode &&
+          other.languageName == this.languageName &&
+          other.exerciseMode == this.exerciseMode &&
+          other.difficulty == this.difficulty &&
+          other.topic == this.topic &&
+          other.contentSource == this.contentSource &&
+          other.sourcePlanId == this.sourcePlanId &&
+          other.questionCount == this.questionCount &&
+          other.status == this.status &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.completedAt == this.completedAt);
+}
+
+class SentencePracticeSessionsCompanion
+    extends UpdateCompanion<SentencePracticeSessionRow> {
+  final Value<String> id;
+  final Value<String> languageCode;
+  final Value<String> languageName;
+  final Value<String> exerciseMode;
+  final Value<String> difficulty;
+  final Value<String?> topic;
+  final Value<String> contentSource;
+  final Value<String?> sourcePlanId;
+  final Value<int> questionCount;
+  final Value<String> status;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> completedAt;
+  final Value<int> rowid;
+  const SentencePracticeSessionsCompanion({
+    this.id = const Value.absent(),
+    this.languageCode = const Value.absent(),
+    this.languageName = const Value.absent(),
+    this.exerciseMode = const Value.absent(),
+    this.difficulty = const Value.absent(),
+    this.topic = const Value.absent(),
+    this.contentSource = const Value.absent(),
+    this.sourcePlanId = const Value.absent(),
+    this.questionCount = const Value.absent(),
+    this.status = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SentencePracticeSessionsCompanion.insert({
+    required String id,
+    required String languageCode,
+    required String languageName,
+    required String exerciseMode,
+    required String difficulty,
+    this.topic = const Value.absent(),
+    required String contentSource,
+    this.sourcePlanId = const Value.absent(),
+    required int questionCount,
+    this.status = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.completedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       languageCode = Value(languageCode),
+       languageName = Value(languageName),
+       exerciseMode = Value(exerciseMode),
+       difficulty = Value(difficulty),
+       contentSource = Value(contentSource),
+       questionCount = Value(questionCount),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<SentencePracticeSessionRow> custom({
+    Expression<String>? id,
+    Expression<String>? languageCode,
+    Expression<String>? languageName,
+    Expression<String>? exerciseMode,
+    Expression<String>? difficulty,
+    Expression<String>? topic,
+    Expression<String>? contentSource,
+    Expression<String>? sourcePlanId,
+    Expression<int>? questionCount,
+    Expression<String>? status,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? completedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (languageCode != null) 'language_code': languageCode,
+      if (languageName != null) 'language_name': languageName,
+      if (exerciseMode != null) 'exercise_mode': exerciseMode,
+      if (difficulty != null) 'difficulty': difficulty,
+      if (topic != null) 'topic': topic,
+      if (contentSource != null) 'content_source': contentSource,
+      if (sourcePlanId != null) 'source_plan_id': sourcePlanId,
+      if (questionCount != null) 'question_count': questionCount,
+      if (status != null) 'status': status,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (completedAt != null) 'completed_at': completedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SentencePracticeSessionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? languageCode,
+    Value<String>? languageName,
+    Value<String>? exerciseMode,
+    Value<String>? difficulty,
+    Value<String?>? topic,
+    Value<String>? contentSource,
+    Value<String?>? sourcePlanId,
+    Value<int>? questionCount,
+    Value<String>? status,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? completedAt,
+    Value<int>? rowid,
+  }) {
+    return SentencePracticeSessionsCompanion(
+      id: id ?? this.id,
+      languageCode: languageCode ?? this.languageCode,
+      languageName: languageName ?? this.languageName,
+      exerciseMode: exerciseMode ?? this.exerciseMode,
+      difficulty: difficulty ?? this.difficulty,
+      topic: topic ?? this.topic,
+      contentSource: contentSource ?? this.contentSource,
+      sourcePlanId: sourcePlanId ?? this.sourcePlanId,
+      questionCount: questionCount ?? this.questionCount,
+      status: status ?? this.status,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      completedAt: completedAt ?? this.completedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (languageCode.present) {
+      map['language_code'] = Variable<String>(languageCode.value);
+    }
+    if (languageName.present) {
+      map['language_name'] = Variable<String>(languageName.value);
+    }
+    if (exerciseMode.present) {
+      map['exercise_mode'] = Variable<String>(exerciseMode.value);
+    }
+    if (difficulty.present) {
+      map['difficulty'] = Variable<String>(difficulty.value);
+    }
+    if (topic.present) {
+      map['topic'] = Variable<String>(topic.value);
+    }
+    if (contentSource.present) {
+      map['content_source'] = Variable<String>(contentSource.value);
+    }
+    if (sourcePlanId.present) {
+      map['source_plan_id'] = Variable<String>(sourcePlanId.value);
+    }
+    if (questionCount.present) {
+      map['question_count'] = Variable<int>(questionCount.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (completedAt.present) {
+      map['completed_at'] = Variable<DateTime>(completedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SentencePracticeSessionsCompanion(')
+          ..write('id: $id, ')
+          ..write('languageCode: $languageCode, ')
+          ..write('languageName: $languageName, ')
+          ..write('exerciseMode: $exerciseMode, ')
+          ..write('difficulty: $difficulty, ')
+          ..write('topic: $topic, ')
+          ..write('contentSource: $contentSource, ')
+          ..write('sourcePlanId: $sourcePlanId, ')
+          ..write('questionCount: $questionCount, ')
+          ..write('status: $status, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SentencePracticeItemsTable extends SentencePracticeItems
+    with TableInfo<$SentencePracticeItemsTable, SentencePracticeItemRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SentencePracticeItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _sessionIdMeta = const VerificationMeta(
+    'sessionId',
+  );
+  @override
+  late final GeneratedColumn<String> sessionId = GeneratedColumn<String>(
+    'session_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES sentence_practice_sessions (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _sortIndexMeta = const VerificationMeta(
+    'sortIndex',
+  );
+  @override
+  late final GeneratedColumn<int> sortIndex = GeneratedColumn<int>(
+    'sort_index',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _exerciseTypeMeta = const VerificationMeta(
+    'exerciseType',
+  );
+  @override
+  late final GeneratedColumn<String> exerciseType = GeneratedColumn<String>(
+    'exercise_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _promptJsonMeta = const VerificationMeta(
+    'promptJson',
+  );
+  @override
+  late final GeneratedColumn<String> promptJson = GeneratedColumn<String>(
+    'prompt_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _completedAtMeta = const VerificationMeta(
+    'completedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> completedAt = GeneratedColumn<DateTime>(
+    'completed_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    sessionId,
+    sortIndex,
+    exerciseType,
+    promptJson,
+    status,
+    createdAt,
+    completedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sentence_practice_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SentencePracticeItemRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('session_id')) {
+      context.handle(
+        _sessionIdMeta,
+        sessionId.isAcceptableOrUnknown(data['session_id']!, _sessionIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sessionIdMeta);
+    }
+    if (data.containsKey('sort_index')) {
+      context.handle(
+        _sortIndexMeta,
+        sortIndex.isAcceptableOrUnknown(data['sort_index']!, _sortIndexMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sortIndexMeta);
+    }
+    if (data.containsKey('exercise_type')) {
+      context.handle(
+        _exerciseTypeMeta,
+        exerciseType.isAcceptableOrUnknown(
+          data['exercise_type']!,
+          _exerciseTypeMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_exerciseTypeMeta);
+    }
+    if (data.containsKey('prompt_json')) {
+      context.handle(
+        _promptJsonMeta,
+        promptJson.isAcceptableOrUnknown(data['prompt_json']!, _promptJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_promptJsonMeta);
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('completed_at')) {
+      context.handle(
+        _completedAtMeta,
+        completedAt.isAcceptableOrUnknown(
+          data['completed_at']!,
+          _completedAtMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SentencePracticeItemRow map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SentencePracticeItemRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      sessionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}session_id'],
+      )!,
+      sortIndex: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}sort_index'],
+      )!,
+      exerciseType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}exercise_type'],
+      )!,
+      promptJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}prompt_json'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      completedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}completed_at'],
+      ),
+    );
+  }
+
+  @override
+  $SentencePracticeItemsTable createAlias(String alias) {
+    return $SentencePracticeItemsTable(attachedDatabase, alias);
+  }
+}
+
+class SentencePracticeItemRow extends DataClass
+    implements Insertable<SentencePracticeItemRow> {
+  final String id;
+  final String sessionId;
+  final int sortIndex;
+  final String exerciseType;
+  final String promptJson;
+  final String status;
+  final DateTime createdAt;
+  final DateTime? completedAt;
+  const SentencePracticeItemRow({
+    required this.id,
+    required this.sessionId,
+    required this.sortIndex,
+    required this.exerciseType,
+    required this.promptJson,
+    required this.status,
+    required this.createdAt,
+    this.completedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['session_id'] = Variable<String>(sessionId);
+    map['sort_index'] = Variable<int>(sortIndex);
+    map['exercise_type'] = Variable<String>(exerciseType);
+    map['prompt_json'] = Variable<String>(promptJson);
+    map['status'] = Variable<String>(status);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || completedAt != null) {
+      map['completed_at'] = Variable<DateTime>(completedAt);
+    }
+    return map;
+  }
+
+  SentencePracticeItemsCompanion toCompanion(bool nullToAbsent) {
+    return SentencePracticeItemsCompanion(
+      id: Value(id),
+      sessionId: Value(sessionId),
+      sortIndex: Value(sortIndex),
+      exerciseType: Value(exerciseType),
+      promptJson: Value(promptJson),
+      status: Value(status),
+      createdAt: Value(createdAt),
+      completedAt: completedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(completedAt),
+    );
+  }
+
+  factory SentencePracticeItemRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SentencePracticeItemRow(
+      id: serializer.fromJson<String>(json['id']),
+      sessionId: serializer.fromJson<String>(json['sessionId']),
+      sortIndex: serializer.fromJson<int>(json['sortIndex']),
+      exerciseType: serializer.fromJson<String>(json['exerciseType']),
+      promptJson: serializer.fromJson<String>(json['promptJson']),
+      status: serializer.fromJson<String>(json['status']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      completedAt: serializer.fromJson<DateTime?>(json['completedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'sessionId': serializer.toJson<String>(sessionId),
+      'sortIndex': serializer.toJson<int>(sortIndex),
+      'exerciseType': serializer.toJson<String>(exerciseType),
+      'promptJson': serializer.toJson<String>(promptJson),
+      'status': serializer.toJson<String>(status),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'completedAt': serializer.toJson<DateTime?>(completedAt),
+    };
+  }
+
+  SentencePracticeItemRow copyWith({
+    String? id,
+    String? sessionId,
+    int? sortIndex,
+    String? exerciseType,
+    String? promptJson,
+    String? status,
+    DateTime? createdAt,
+    Value<DateTime?> completedAt = const Value.absent(),
+  }) => SentencePracticeItemRow(
+    id: id ?? this.id,
+    sessionId: sessionId ?? this.sessionId,
+    sortIndex: sortIndex ?? this.sortIndex,
+    exerciseType: exerciseType ?? this.exerciseType,
+    promptJson: promptJson ?? this.promptJson,
+    status: status ?? this.status,
+    createdAt: createdAt ?? this.createdAt,
+    completedAt: completedAt.present ? completedAt.value : this.completedAt,
+  );
+  SentencePracticeItemRow copyWithCompanion(
+    SentencePracticeItemsCompanion data,
+  ) {
+    return SentencePracticeItemRow(
+      id: data.id.present ? data.id.value : this.id,
+      sessionId: data.sessionId.present ? data.sessionId.value : this.sessionId,
+      sortIndex: data.sortIndex.present ? data.sortIndex.value : this.sortIndex,
+      exerciseType: data.exerciseType.present
+          ? data.exerciseType.value
+          : this.exerciseType,
+      promptJson: data.promptJson.present
+          ? data.promptJson.value
+          : this.promptJson,
+      status: data.status.present ? data.status.value : this.status,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      completedAt: data.completedAt.present
+          ? data.completedAt.value
+          : this.completedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SentencePracticeItemRow(')
+          ..write('id: $id, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('sortIndex: $sortIndex, ')
+          ..write('exerciseType: $exerciseType, ')
+          ..write('promptJson: $promptJson, ')
+          ..write('status: $status, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('completedAt: $completedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    sessionId,
+    sortIndex,
+    exerciseType,
+    promptJson,
+    status,
+    createdAt,
+    completedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SentencePracticeItemRow &&
+          other.id == this.id &&
+          other.sessionId == this.sessionId &&
+          other.sortIndex == this.sortIndex &&
+          other.exerciseType == this.exerciseType &&
+          other.promptJson == this.promptJson &&
+          other.status == this.status &&
+          other.createdAt == this.createdAt &&
+          other.completedAt == this.completedAt);
+}
+
+class SentencePracticeItemsCompanion
+    extends UpdateCompanion<SentencePracticeItemRow> {
+  final Value<String> id;
+  final Value<String> sessionId;
+  final Value<int> sortIndex;
+  final Value<String> exerciseType;
+  final Value<String> promptJson;
+  final Value<String> status;
+  final Value<DateTime> createdAt;
+  final Value<DateTime?> completedAt;
+  final Value<int> rowid;
+  const SentencePracticeItemsCompanion({
+    this.id = const Value.absent(),
+    this.sessionId = const Value.absent(),
+    this.sortIndex = const Value.absent(),
+    this.exerciseType = const Value.absent(),
+    this.promptJson = const Value.absent(),
+    this.status = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.completedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SentencePracticeItemsCompanion.insert({
+    required String id,
+    required String sessionId,
+    required int sortIndex,
+    required String exerciseType,
+    required String promptJson,
+    this.status = const Value.absent(),
+    required DateTime createdAt,
+    this.completedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       sessionId = Value(sessionId),
+       sortIndex = Value(sortIndex),
+       exerciseType = Value(exerciseType),
+       promptJson = Value(promptJson),
+       createdAt = Value(createdAt);
+  static Insertable<SentencePracticeItemRow> custom({
+    Expression<String>? id,
+    Expression<String>? sessionId,
+    Expression<int>? sortIndex,
+    Expression<String>? exerciseType,
+    Expression<String>? promptJson,
+    Expression<String>? status,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? completedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (sessionId != null) 'session_id': sessionId,
+      if (sortIndex != null) 'sort_index': sortIndex,
+      if (exerciseType != null) 'exercise_type': exerciseType,
+      if (promptJson != null) 'prompt_json': promptJson,
+      if (status != null) 'status': status,
+      if (createdAt != null) 'created_at': createdAt,
+      if (completedAt != null) 'completed_at': completedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SentencePracticeItemsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? sessionId,
+    Value<int>? sortIndex,
+    Value<String>? exerciseType,
+    Value<String>? promptJson,
+    Value<String>? status,
+    Value<DateTime>? createdAt,
+    Value<DateTime?>? completedAt,
+    Value<int>? rowid,
+  }) {
+    return SentencePracticeItemsCompanion(
+      id: id ?? this.id,
+      sessionId: sessionId ?? this.sessionId,
+      sortIndex: sortIndex ?? this.sortIndex,
+      exerciseType: exerciseType ?? this.exerciseType,
+      promptJson: promptJson ?? this.promptJson,
+      status: status ?? this.status,
+      createdAt: createdAt ?? this.createdAt,
+      completedAt: completedAt ?? this.completedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (sessionId.present) {
+      map['session_id'] = Variable<String>(sessionId.value);
+    }
+    if (sortIndex.present) {
+      map['sort_index'] = Variable<int>(sortIndex.value);
+    }
+    if (exerciseType.present) {
+      map['exercise_type'] = Variable<String>(exerciseType.value);
+    }
+    if (promptJson.present) {
+      map['prompt_json'] = Variable<String>(promptJson.value);
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (completedAt.present) {
+      map['completed_at'] = Variable<DateTime>(completedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SentencePracticeItemsCompanion(')
+          ..write('id: $id, ')
+          ..write('sessionId: $sessionId, ')
+          ..write('sortIndex: $sortIndex, ')
+          ..write('exerciseType: $exerciseType, ')
+          ..write('promptJson: $promptJson, ')
+          ..write('status: $status, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('completedAt: $completedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SentencePracticeAttemptsTable extends SentencePracticeAttempts
+    with TableInfo<$SentencePracticeAttemptsTable, SentencePracticeAttemptRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SentencePracticeAttemptsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _itemIdMeta = const VerificationMeta('itemId');
+  @override
+  late final GeneratedColumn<String> itemId = GeneratedColumn<String>(
+    'item_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES sentence_practice_items (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _attemptNumberMeta = const VerificationMeta(
+    'attemptNumber',
+  );
+  @override
+  late final GeneratedColumn<int> attemptNumber = GeneratedColumn<int>(
+    'attempt_number',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _inputModeMeta = const VerificationMeta(
+    'inputMode',
+  );
+  @override
+  late final GeneratedColumn<String> inputMode = GeneratedColumn<String>(
+    'input_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('text'),
+  );
+  static const VerificationMeta _answerTextMeta = const VerificationMeta(
+    'answerText',
+  );
+  @override
+  late final GeneratedColumn<String> answerText = GeneratedColumn<String>(
+    'answer_text',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _referenceViewedBeforeAttemptMeta =
+      const VerificationMeta('referenceViewedBeforeAttempt');
+  @override
+  late final GeneratedColumn<bool> referenceViewedBeforeAttempt =
+      GeneratedColumn<bool>(
+        'reference_viewed_before_attempt',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("reference_viewed_before_attempt" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
+  static const VerificationMeta _statusMeta = const VerificationMeta('status');
+  @override
+  late final GeneratedColumn<String> status = GeneratedColumn<String>(
+    'status',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('pending'),
+  );
+  static const VerificationMeta _feedbackJsonMeta = const VerificationMeta(
+    'feedbackJson',
+  );
+  @override
+  late final GeneratedColumn<String> feedbackJson = GeneratedColumn<String>(
+    'feedback_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _gradedAtMeta = const VerificationMeta(
+    'gradedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> gradedAt = GeneratedColumn<DateTime>(
+    'graded_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    itemId,
+    attemptNumber,
+    inputMode,
+    answerText,
+    referenceViewedBeforeAttempt,
+    status,
+    feedbackJson,
+    createdAt,
+    gradedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'sentence_practice_attempts';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SentencePracticeAttemptRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('item_id')) {
+      context.handle(
+        _itemIdMeta,
+        itemId.isAcceptableOrUnknown(data['item_id']!, _itemIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_itemIdMeta);
+    }
+    if (data.containsKey('attempt_number')) {
+      context.handle(
+        _attemptNumberMeta,
+        attemptNumber.isAcceptableOrUnknown(
+          data['attempt_number']!,
+          _attemptNumberMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_attemptNumberMeta);
+    }
+    if (data.containsKey('input_mode')) {
+      context.handle(
+        _inputModeMeta,
+        inputMode.isAcceptableOrUnknown(data['input_mode']!, _inputModeMeta),
+      );
+    }
+    if (data.containsKey('answer_text')) {
+      context.handle(
+        _answerTextMeta,
+        answerText.isAcceptableOrUnknown(data['answer_text']!, _answerTextMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_answerTextMeta);
+    }
+    if (data.containsKey('reference_viewed_before_attempt')) {
+      context.handle(
+        _referenceViewedBeforeAttemptMeta,
+        referenceViewedBeforeAttempt.isAcceptableOrUnknown(
+          data['reference_viewed_before_attempt']!,
+          _referenceViewedBeforeAttemptMeta,
+        ),
+      );
+    }
+    if (data.containsKey('status')) {
+      context.handle(
+        _statusMeta,
+        status.isAcceptableOrUnknown(data['status']!, _statusMeta),
+      );
+    }
+    if (data.containsKey('feedback_json')) {
+      context.handle(
+        _feedbackJsonMeta,
+        feedbackJson.isAcceptableOrUnknown(
+          data['feedback_json']!,
+          _feedbackJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('graded_at')) {
+      context.handle(
+        _gradedAtMeta,
+        gradedAt.isAcceptableOrUnknown(data['graded_at']!, _gradedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SentencePracticeAttemptRow map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SentencePracticeAttemptRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      itemId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}item_id'],
+      )!,
+      attemptNumber: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}attempt_number'],
+      )!,
+      inputMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}input_mode'],
+      )!,
+      answerText: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}answer_text'],
+      )!,
+      referenceViewedBeforeAttempt: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}reference_viewed_before_attempt'],
+      )!,
+      status: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}status'],
+      )!,
+      feedbackJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}feedback_json'],
+      ),
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      gradedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}graded_at'],
+      ),
+    );
+  }
+
+  @override
+  $SentencePracticeAttemptsTable createAlias(String alias) {
+    return $SentencePracticeAttemptsTable(attachedDatabase, alias);
+  }
+}
+
+class SentencePracticeAttemptRow extends DataClass
+    implements Insertable<SentencePracticeAttemptRow> {
+  final String id;
+  final String itemId;
+  final int attemptNumber;
+  final String inputMode;
+  final String answerText;
+  final bool referenceViewedBeforeAttempt;
+  final String status;
+  final String? feedbackJson;
+  final DateTime createdAt;
+  final DateTime? gradedAt;
+  const SentencePracticeAttemptRow({
+    required this.id,
+    required this.itemId,
+    required this.attemptNumber,
+    required this.inputMode,
+    required this.answerText,
+    required this.referenceViewedBeforeAttempt,
+    required this.status,
+    this.feedbackJson,
+    required this.createdAt,
+    this.gradedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['item_id'] = Variable<String>(itemId);
+    map['attempt_number'] = Variable<int>(attemptNumber);
+    map['input_mode'] = Variable<String>(inputMode);
+    map['answer_text'] = Variable<String>(answerText);
+    map['reference_viewed_before_attempt'] = Variable<bool>(
+      referenceViewedBeforeAttempt,
+    );
+    map['status'] = Variable<String>(status);
+    if (!nullToAbsent || feedbackJson != null) {
+      map['feedback_json'] = Variable<String>(feedbackJson);
+    }
+    map['created_at'] = Variable<DateTime>(createdAt);
+    if (!nullToAbsent || gradedAt != null) {
+      map['graded_at'] = Variable<DateTime>(gradedAt);
+    }
+    return map;
+  }
+
+  SentencePracticeAttemptsCompanion toCompanion(bool nullToAbsent) {
+    return SentencePracticeAttemptsCompanion(
+      id: Value(id),
+      itemId: Value(itemId),
+      attemptNumber: Value(attemptNumber),
+      inputMode: Value(inputMode),
+      answerText: Value(answerText),
+      referenceViewedBeforeAttempt: Value(referenceViewedBeforeAttempt),
+      status: Value(status),
+      feedbackJson: feedbackJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(feedbackJson),
+      createdAt: Value(createdAt),
+      gradedAt: gradedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(gradedAt),
+    );
+  }
+
+  factory SentencePracticeAttemptRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SentencePracticeAttemptRow(
+      id: serializer.fromJson<String>(json['id']),
+      itemId: serializer.fromJson<String>(json['itemId']),
+      attemptNumber: serializer.fromJson<int>(json['attemptNumber']),
+      inputMode: serializer.fromJson<String>(json['inputMode']),
+      answerText: serializer.fromJson<String>(json['answerText']),
+      referenceViewedBeforeAttempt: serializer.fromJson<bool>(
+        json['referenceViewedBeforeAttempt'],
+      ),
+      status: serializer.fromJson<String>(json['status']),
+      feedbackJson: serializer.fromJson<String?>(json['feedbackJson']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      gradedAt: serializer.fromJson<DateTime?>(json['gradedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'itemId': serializer.toJson<String>(itemId),
+      'attemptNumber': serializer.toJson<int>(attemptNumber),
+      'inputMode': serializer.toJson<String>(inputMode),
+      'answerText': serializer.toJson<String>(answerText),
+      'referenceViewedBeforeAttempt': serializer.toJson<bool>(
+        referenceViewedBeforeAttempt,
+      ),
+      'status': serializer.toJson<String>(status),
+      'feedbackJson': serializer.toJson<String?>(feedbackJson),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'gradedAt': serializer.toJson<DateTime?>(gradedAt),
+    };
+  }
+
+  SentencePracticeAttemptRow copyWith({
+    String? id,
+    String? itemId,
+    int? attemptNumber,
+    String? inputMode,
+    String? answerText,
+    bool? referenceViewedBeforeAttempt,
+    String? status,
+    Value<String?> feedbackJson = const Value.absent(),
+    DateTime? createdAt,
+    Value<DateTime?> gradedAt = const Value.absent(),
+  }) => SentencePracticeAttemptRow(
+    id: id ?? this.id,
+    itemId: itemId ?? this.itemId,
+    attemptNumber: attemptNumber ?? this.attemptNumber,
+    inputMode: inputMode ?? this.inputMode,
+    answerText: answerText ?? this.answerText,
+    referenceViewedBeforeAttempt:
+        referenceViewedBeforeAttempt ?? this.referenceViewedBeforeAttempt,
+    status: status ?? this.status,
+    feedbackJson: feedbackJson.present ? feedbackJson.value : this.feedbackJson,
+    createdAt: createdAt ?? this.createdAt,
+    gradedAt: gradedAt.present ? gradedAt.value : this.gradedAt,
+  );
+  SentencePracticeAttemptRow copyWithCompanion(
+    SentencePracticeAttemptsCompanion data,
+  ) {
+    return SentencePracticeAttemptRow(
+      id: data.id.present ? data.id.value : this.id,
+      itemId: data.itemId.present ? data.itemId.value : this.itemId,
+      attemptNumber: data.attemptNumber.present
+          ? data.attemptNumber.value
+          : this.attemptNumber,
+      inputMode: data.inputMode.present ? data.inputMode.value : this.inputMode,
+      answerText: data.answerText.present
+          ? data.answerText.value
+          : this.answerText,
+      referenceViewedBeforeAttempt: data.referenceViewedBeforeAttempt.present
+          ? data.referenceViewedBeforeAttempt.value
+          : this.referenceViewedBeforeAttempt,
+      status: data.status.present ? data.status.value : this.status,
+      feedbackJson: data.feedbackJson.present
+          ? data.feedbackJson.value
+          : this.feedbackJson,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      gradedAt: data.gradedAt.present ? data.gradedAt.value : this.gradedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SentencePracticeAttemptRow(')
+          ..write('id: $id, ')
+          ..write('itemId: $itemId, ')
+          ..write('attemptNumber: $attemptNumber, ')
+          ..write('inputMode: $inputMode, ')
+          ..write('answerText: $answerText, ')
+          ..write(
+            'referenceViewedBeforeAttempt: $referenceViewedBeforeAttempt, ',
+          )
+          ..write('status: $status, ')
+          ..write('feedbackJson: $feedbackJson, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('gradedAt: $gradedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    itemId,
+    attemptNumber,
+    inputMode,
+    answerText,
+    referenceViewedBeforeAttempt,
+    status,
+    feedbackJson,
+    createdAt,
+    gradedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SentencePracticeAttemptRow &&
+          other.id == this.id &&
+          other.itemId == this.itemId &&
+          other.attemptNumber == this.attemptNumber &&
+          other.inputMode == this.inputMode &&
+          other.answerText == this.answerText &&
+          other.referenceViewedBeforeAttempt ==
+              this.referenceViewedBeforeAttempt &&
+          other.status == this.status &&
+          other.feedbackJson == this.feedbackJson &&
+          other.createdAt == this.createdAt &&
+          other.gradedAt == this.gradedAt);
+}
+
+class SentencePracticeAttemptsCompanion
+    extends UpdateCompanion<SentencePracticeAttemptRow> {
+  final Value<String> id;
+  final Value<String> itemId;
+  final Value<int> attemptNumber;
+  final Value<String> inputMode;
+  final Value<String> answerText;
+  final Value<bool> referenceViewedBeforeAttempt;
+  final Value<String> status;
+  final Value<String?> feedbackJson;
+  final Value<DateTime> createdAt;
+  final Value<DateTime?> gradedAt;
+  final Value<int> rowid;
+  const SentencePracticeAttemptsCompanion({
+    this.id = const Value.absent(),
+    this.itemId = const Value.absent(),
+    this.attemptNumber = const Value.absent(),
+    this.inputMode = const Value.absent(),
+    this.answerText = const Value.absent(),
+    this.referenceViewedBeforeAttempt = const Value.absent(),
+    this.status = const Value.absent(),
+    this.feedbackJson = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.gradedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SentencePracticeAttemptsCompanion.insert({
+    required String id,
+    required String itemId,
+    required int attemptNumber,
+    this.inputMode = const Value.absent(),
+    required String answerText,
+    this.referenceViewedBeforeAttempt = const Value.absent(),
+    this.status = const Value.absent(),
+    this.feedbackJson = const Value.absent(),
+    required DateTime createdAt,
+    this.gradedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       itemId = Value(itemId),
+       attemptNumber = Value(attemptNumber),
+       answerText = Value(answerText),
+       createdAt = Value(createdAt);
+  static Insertable<SentencePracticeAttemptRow> custom({
+    Expression<String>? id,
+    Expression<String>? itemId,
+    Expression<int>? attemptNumber,
+    Expression<String>? inputMode,
+    Expression<String>? answerText,
+    Expression<bool>? referenceViewedBeforeAttempt,
+    Expression<String>? status,
+    Expression<String>? feedbackJson,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? gradedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (itemId != null) 'item_id': itemId,
+      if (attemptNumber != null) 'attempt_number': attemptNumber,
+      if (inputMode != null) 'input_mode': inputMode,
+      if (answerText != null) 'answer_text': answerText,
+      if (referenceViewedBeforeAttempt != null)
+        'reference_viewed_before_attempt': referenceViewedBeforeAttempt,
+      if (status != null) 'status': status,
+      if (feedbackJson != null) 'feedback_json': feedbackJson,
+      if (createdAt != null) 'created_at': createdAt,
+      if (gradedAt != null) 'graded_at': gradedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SentencePracticeAttemptsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? itemId,
+    Value<int>? attemptNumber,
+    Value<String>? inputMode,
+    Value<String>? answerText,
+    Value<bool>? referenceViewedBeforeAttempt,
+    Value<String>? status,
+    Value<String?>? feedbackJson,
+    Value<DateTime>? createdAt,
+    Value<DateTime?>? gradedAt,
+    Value<int>? rowid,
+  }) {
+    return SentencePracticeAttemptsCompanion(
+      id: id ?? this.id,
+      itemId: itemId ?? this.itemId,
+      attemptNumber: attemptNumber ?? this.attemptNumber,
+      inputMode: inputMode ?? this.inputMode,
+      answerText: answerText ?? this.answerText,
+      referenceViewedBeforeAttempt:
+          referenceViewedBeforeAttempt ?? this.referenceViewedBeforeAttempt,
+      status: status ?? this.status,
+      feedbackJson: feedbackJson ?? this.feedbackJson,
+      createdAt: createdAt ?? this.createdAt,
+      gradedAt: gradedAt ?? this.gradedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (itemId.present) {
+      map['item_id'] = Variable<String>(itemId.value);
+    }
+    if (attemptNumber.present) {
+      map['attempt_number'] = Variable<int>(attemptNumber.value);
+    }
+    if (inputMode.present) {
+      map['input_mode'] = Variable<String>(inputMode.value);
+    }
+    if (answerText.present) {
+      map['answer_text'] = Variable<String>(answerText.value);
+    }
+    if (referenceViewedBeforeAttempt.present) {
+      map['reference_viewed_before_attempt'] = Variable<bool>(
+        referenceViewedBeforeAttempt.value,
+      );
+    }
+    if (status.present) {
+      map['status'] = Variable<String>(status.value);
+    }
+    if (feedbackJson.present) {
+      map['feedback_json'] = Variable<String>(feedbackJson.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (gradedAt.present) {
+      map['graded_at'] = Variable<DateTime>(gradedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SentencePracticeAttemptsCompanion(')
+          ..write('id: $id, ')
+          ..write('itemId: $itemId, ')
+          ..write('attemptNumber: $attemptNumber, ')
+          ..write('inputMode: $inputMode, ')
+          ..write('answerText: $answerText, ')
+          ..write(
+            'referenceViewedBeforeAttempt: $referenceViewedBeforeAttempt, ',
+          )
+          ..write('status: $status, ')
+          ..write('feedbackJson: $feedbackJson, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('gradedAt: $gradedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -18991,6 +20964,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $LlmActiveProfilesTable(this);
   late final $PronunciationAudioTable pronunciationAudio =
       $PronunciationAudioTable(this);
+  late final $SentencePracticeSessionsTable sentencePracticeSessions =
+      $SentencePracticeSessionsTable(this);
+  late final $SentencePracticeItemsTable sentencePracticeItems =
+      $SentencePracticeItemsTable(this);
+  late final $SentencePracticeAttemptsTable sentencePracticeAttempts =
+      $SentencePracticeAttemptsTable(this);
   late final Index voiceProfilesSpaceUpdated = Index(
     'voice_profiles_space_updated',
     'CREATE INDEX voice_profiles_space_updated ON voice_profiles (space_id, updated_at)',
@@ -19083,6 +21062,18 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'pronunciation_audio_last_used',
     'CREATE INDEX pronunciation_audio_last_used ON pronunciation_audio (last_used_at)',
   );
+  late final Index sentencePracticeSessionsCreated = Index(
+    'sentence_practice_sessions_created',
+    'CREATE INDEX sentence_practice_sessions_created ON sentence_practice_sessions (created_at)',
+  );
+  late final Index sentencePracticeItemsSessionSort = Index(
+    'sentence_practice_items_session_sort',
+    'CREATE UNIQUE INDEX sentence_practice_items_session_sort ON sentence_practice_items (session_id, sort_index)',
+  );
+  late final Index sentencePracticeAttemptsItemAttempt = Index(
+    'sentence_practice_attempts_item_attempt',
+    'CREATE UNIQUE INDEX sentence_practice_attempts_item_attempt ON sentence_practice_attempts (item_id, attempt_number)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -19120,6 +21111,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     llmProfiles,
     llmActiveProfiles,
     pronunciationAudio,
+    sentencePracticeSessions,
+    sentencePracticeItems,
+    sentencePracticeAttempts,
     voiceProfilesSpaceUpdated,
     conversationRolesSpaceUpdated,
     fishVoicesSpaceUpdated,
@@ -19143,6 +21137,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     questionProgressPlanDate,
     pronunciationAudioRelativePath,
     pronunciationAudioLastUsed,
+    sentencePracticeSessionsCreated,
+    sentencePracticeItemsSessionSort,
+    sentencePracticeAttemptsItemAttempt,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -19250,6 +21247,22 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('llm_active_profiles', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'sentence_practice_sessions',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('sentence_practice_items', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'sentence_practice_items',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [
+        TableUpdate('sentence_practice_attempts', kind: UpdateKind.delete),
+      ],
     ),
   ]);
 }
@@ -31980,6 +33993,1486 @@ typedef $$PronunciationAudioTableProcessedTableManager =
       PronunciationAudioRow,
       PrefetchHooks Function()
     >;
+typedef $$SentencePracticeSessionsTableCreateCompanionBuilder =
+    SentencePracticeSessionsCompanion Function({
+      required String id,
+      required String languageCode,
+      required String languageName,
+      required String exerciseMode,
+      required String difficulty,
+      Value<String?> topic,
+      required String contentSource,
+      Value<String?> sourcePlanId,
+      required int questionCount,
+      Value<String> status,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<DateTime?> completedAt,
+      Value<int> rowid,
+    });
+typedef $$SentencePracticeSessionsTableUpdateCompanionBuilder =
+    SentencePracticeSessionsCompanion Function({
+      Value<String> id,
+      Value<String> languageCode,
+      Value<String> languageName,
+      Value<String> exerciseMode,
+      Value<String> difficulty,
+      Value<String?> topic,
+      Value<String> contentSource,
+      Value<String?> sourcePlanId,
+      Value<int> questionCount,
+      Value<String> status,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<DateTime?> completedAt,
+      Value<int> rowid,
+    });
+
+final class $$SentencePracticeSessionsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $SentencePracticeSessionsTable,
+          SentencePracticeSessionRow
+        > {
+  $$SentencePracticeSessionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MultiTypedResultKey<
+    $SentencePracticeItemsTable,
+    List<SentencePracticeItemRow>
+  >
+  _sentencePracticeItemsRefsTable(
+    _$AppDatabase db,
+  ) => MultiTypedResultKey.fromTable(
+    db.sentencePracticeItems,
+    aliasName:
+        'sentence_practice_sessions__id__sentence_practice_items__session_id',
+  );
+
+  $$SentencePracticeItemsTableProcessedTableManager
+  get sentencePracticeItemsRefs {
+    final manager = $$SentencePracticeItemsTableTableManager(
+      $_db,
+      $_db.sentencePracticeItems,
+    ).filter((f) => f.sessionId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _sentencePracticeItemsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$SentencePracticeSessionsTableFilterComposer
+    extends Composer<_$AppDatabase, $SentencePracticeSessionsTable> {
+  $$SentencePracticeSessionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get languageCode => $composableBuilder(
+    column: $table.languageCode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get languageName => $composableBuilder(
+    column: $table.languageName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get exerciseMode => $composableBuilder(
+    column: $table.exerciseMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get difficulty => $composableBuilder(
+    column: $table.difficulty,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get topic => $composableBuilder(
+    column: $table.topic,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get contentSource => $composableBuilder(
+    column: $table.contentSource,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourcePlanId => $composableBuilder(
+    column: $table.sourcePlanId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get questionCount => $composableBuilder(
+    column: $table.questionCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> sentencePracticeItemsRefs(
+    Expression<bool> Function($$SentencePracticeItemsTableFilterComposer f) f,
+  ) {
+    final $$SentencePracticeItemsTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.sentencePracticeItems,
+          getReferencedColumn: (t) => t.sessionId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeItemsTableFilterComposer(
+                $db: $db,
+                $table: $db.sentencePracticeItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$SentencePracticeSessionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SentencePracticeSessionsTable> {
+  $$SentencePracticeSessionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get languageCode => $composableBuilder(
+    column: $table.languageCode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get languageName => $composableBuilder(
+    column: $table.languageName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get exerciseMode => $composableBuilder(
+    column: $table.exerciseMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get difficulty => $composableBuilder(
+    column: $table.difficulty,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get topic => $composableBuilder(
+    column: $table.topic,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get contentSource => $composableBuilder(
+    column: $table.contentSource,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourcePlanId => $composableBuilder(
+    column: $table.sourcePlanId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get questionCount => $composableBuilder(
+    column: $table.questionCount,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SentencePracticeSessionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SentencePracticeSessionsTable> {
+  $$SentencePracticeSessionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get languageCode => $composableBuilder(
+    column: $table.languageCode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get languageName => $composableBuilder(
+    column: $table.languageName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get exerciseMode => $composableBuilder(
+    column: $table.exerciseMode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get difficulty => $composableBuilder(
+    column: $table.difficulty,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get topic =>
+      $composableBuilder(column: $table.topic, builder: (column) => column);
+
+  GeneratedColumn<String> get contentSource => $composableBuilder(
+    column: $table.contentSource,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sourcePlanId => $composableBuilder(
+    column: $table.sourcePlanId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get questionCount => $composableBuilder(
+    column: $table.questionCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => column,
+  );
+
+  Expression<T> sentencePracticeItemsRefs<T extends Object>(
+    Expression<T> Function($$SentencePracticeItemsTableAnnotationComposer a) f,
+  ) {
+    final $$SentencePracticeItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.sentencePracticeItems,
+          getReferencedColumn: (t) => t.sessionId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.sentencePracticeItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$SentencePracticeSessionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SentencePracticeSessionsTable,
+          SentencePracticeSessionRow,
+          $$SentencePracticeSessionsTableFilterComposer,
+          $$SentencePracticeSessionsTableOrderingComposer,
+          $$SentencePracticeSessionsTableAnnotationComposer,
+          $$SentencePracticeSessionsTableCreateCompanionBuilder,
+          $$SentencePracticeSessionsTableUpdateCompanionBuilder,
+          (
+            SentencePracticeSessionRow,
+            $$SentencePracticeSessionsTableReferences,
+          ),
+          SentencePracticeSessionRow,
+          PrefetchHooks Function({bool sentencePracticeItemsRefs})
+        > {
+  $$SentencePracticeSessionsTableTableManager(
+    _$AppDatabase db,
+    $SentencePracticeSessionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SentencePracticeSessionsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$SentencePracticeSessionsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SentencePracticeSessionsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> languageCode = const Value.absent(),
+                Value<String> languageName = const Value.absent(),
+                Value<String> exerciseMode = const Value.absent(),
+                Value<String> difficulty = const Value.absent(),
+                Value<String?> topic = const Value.absent(),
+                Value<String> contentSource = const Value.absent(),
+                Value<String?> sourcePlanId = const Value.absent(),
+                Value<int> questionCount = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> completedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SentencePracticeSessionsCompanion(
+                id: id,
+                languageCode: languageCode,
+                languageName: languageName,
+                exerciseMode: exerciseMode,
+                difficulty: difficulty,
+                topic: topic,
+                contentSource: contentSource,
+                sourcePlanId: sourcePlanId,
+                questionCount: questionCount,
+                status: status,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                completedAt: completedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String languageCode,
+                required String languageName,
+                required String exerciseMode,
+                required String difficulty,
+                Value<String?> topic = const Value.absent(),
+                required String contentSource,
+                Value<String?> sourcePlanId = const Value.absent(),
+                required int questionCount,
+                Value<String> status = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<DateTime?> completedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SentencePracticeSessionsCompanion.insert(
+                id: id,
+                languageCode: languageCode,
+                languageName: languageName,
+                exerciseMode: exerciseMode,
+                difficulty: difficulty,
+                topic: topic,
+                contentSource: contentSource,
+                sourcePlanId: sourcePlanId,
+                questionCount: questionCount,
+                status: status,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                completedAt: completedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $SentencePracticeSessionsTable,
+                    SentencePracticeSessionRow
+                  >(table),
+                  $$SentencePracticeSessionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sentencePracticeItemsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (sentencePracticeItemsRefs) db.sentencePracticeItems,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (sentencePracticeItemsRefs)
+                    await $_getPrefetchedDataByColumns<
+                      SentencePracticeSessionRow,
+                      $SentencePracticeSessionsTable,
+                      SentencePracticeItemRow,
+                      $SentencePracticeItemsTable
+                    >(
+                      currentTable: table,
+                      referencedTable: $$SentencePracticeSessionsTableReferences
+                          ._sentencePracticeItemsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$SentencePracticeSessionsTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).sentencePracticeItemsRefs,
+                      currentColumn: 'id',
+                      referencedColumn: 'session_id',
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SentencePracticeSessionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SentencePracticeSessionsTable,
+      SentencePracticeSessionRow,
+      $$SentencePracticeSessionsTableFilterComposer,
+      $$SentencePracticeSessionsTableOrderingComposer,
+      $$SentencePracticeSessionsTableAnnotationComposer,
+      $$SentencePracticeSessionsTableCreateCompanionBuilder,
+      $$SentencePracticeSessionsTableUpdateCompanionBuilder,
+      (SentencePracticeSessionRow, $$SentencePracticeSessionsTableReferences),
+      SentencePracticeSessionRow,
+      PrefetchHooks Function({bool sentencePracticeItemsRefs})
+    >;
+typedef $$SentencePracticeItemsTableCreateCompanionBuilder =
+    SentencePracticeItemsCompanion Function({
+      required String id,
+      required String sessionId,
+      required int sortIndex,
+      required String exerciseType,
+      required String promptJson,
+      Value<String> status,
+      required DateTime createdAt,
+      Value<DateTime?> completedAt,
+      Value<int> rowid,
+    });
+typedef $$SentencePracticeItemsTableUpdateCompanionBuilder =
+    SentencePracticeItemsCompanion Function({
+      Value<String> id,
+      Value<String> sessionId,
+      Value<int> sortIndex,
+      Value<String> exerciseType,
+      Value<String> promptJson,
+      Value<String> status,
+      Value<DateTime> createdAt,
+      Value<DateTime?> completedAt,
+      Value<int> rowid,
+    });
+
+final class $$SentencePracticeItemsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $SentencePracticeItemsTable,
+          SentencePracticeItemRow
+        > {
+  $$SentencePracticeItemsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $SentencePracticeSessionsTable _sessionIdTable(_$AppDatabase db) =>
+      db.sentencePracticeSessions.createAlias(
+        'sentence_practice_items__session_id__sentence_practice_sessions__id',
+      );
+
+  $$SentencePracticeSessionsTableProcessedTableManager get sessionId {
+    final $_column = $_itemColumn<String>('session_id')!;
+
+    final manager = $$SentencePracticeSessionsTableTableManager(
+      $_db,
+      $_db.sentencePracticeSessions,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sessionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static MultiTypedResultKey<
+    $SentencePracticeAttemptsTable,
+    List<SentencePracticeAttemptRow>
+  >
+  _sentencePracticeAttemptsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.sentencePracticeAttempts,
+        aliasName:
+            'sentence_practice_items__id__sentence_practice_attempts__item_id',
+      );
+
+  $$SentencePracticeAttemptsTableProcessedTableManager
+  get sentencePracticeAttemptsRefs {
+    final manager = $$SentencePracticeAttemptsTableTableManager(
+      $_db,
+      $_db.sentencePracticeAttempts,
+    ).filter((f) => f.itemId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _sentencePracticeAttemptsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$SentencePracticeItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $SentencePracticeItemsTable> {
+  $$SentencePracticeItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get sortIndex => $composableBuilder(
+    column: $table.sortIndex,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get exerciseType => $composableBuilder(
+    column: $table.exerciseType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get promptJson => $composableBuilder(
+    column: $table.promptJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$SentencePracticeSessionsTableFilterComposer get sessionId {
+    final $$SentencePracticeSessionsTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.sessionId,
+          referencedTable: $db.sentencePracticeSessions,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeSessionsTableFilterComposer(
+                $db: $db,
+                $table: $db.sentencePracticeSessions,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
+  Expression<bool> sentencePracticeAttemptsRefs(
+    Expression<bool> Function($$SentencePracticeAttemptsTableFilterComposer f)
+    f,
+  ) {
+    final $$SentencePracticeAttemptsTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.sentencePracticeAttempts,
+          getReferencedColumn: (t) => t.itemId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeAttemptsTableFilterComposer(
+                $db: $db,
+                $table: $db.sentencePracticeAttempts,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$SentencePracticeItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SentencePracticeItemsTable> {
+  $$SentencePracticeItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get sortIndex => $composableBuilder(
+    column: $table.sortIndex,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get exerciseType => $composableBuilder(
+    column: $table.exerciseType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get promptJson => $composableBuilder(
+    column: $table.promptJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$SentencePracticeSessionsTableOrderingComposer get sessionId {
+    final $$SentencePracticeSessionsTableOrderingComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.sessionId,
+          referencedTable: $db.sentencePracticeSessions,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeSessionsTableOrderingComposer(
+                $db: $db,
+                $table: $db.sentencePracticeSessions,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+}
+
+class $$SentencePracticeItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SentencePracticeItemsTable> {
+  $$SentencePracticeItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get sortIndex =>
+      $composableBuilder(column: $table.sortIndex, builder: (column) => column);
+
+  GeneratedColumn<String> get exerciseType => $composableBuilder(
+    column: $table.exerciseType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get promptJson => $composableBuilder(
+    column: $table.promptJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get completedAt => $composableBuilder(
+    column: $table.completedAt,
+    builder: (column) => column,
+  );
+
+  $$SentencePracticeSessionsTableAnnotationComposer get sessionId {
+    final $$SentencePracticeSessionsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.sessionId,
+          referencedTable: $db.sentencePracticeSessions,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeSessionsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.sentencePracticeSessions,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+
+  Expression<T> sentencePracticeAttemptsRefs<T extends Object>(
+    Expression<T> Function($$SentencePracticeAttemptsTableAnnotationComposer a)
+    f,
+  ) {
+    final $$SentencePracticeAttemptsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.sentencePracticeAttempts,
+          getReferencedColumn: (t) => t.itemId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeAttemptsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.sentencePracticeAttempts,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$SentencePracticeItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SentencePracticeItemsTable,
+          SentencePracticeItemRow,
+          $$SentencePracticeItemsTableFilterComposer,
+          $$SentencePracticeItemsTableOrderingComposer,
+          $$SentencePracticeItemsTableAnnotationComposer,
+          $$SentencePracticeItemsTableCreateCompanionBuilder,
+          $$SentencePracticeItemsTableUpdateCompanionBuilder,
+          (SentencePracticeItemRow, $$SentencePracticeItemsTableReferences),
+          SentencePracticeItemRow,
+          PrefetchHooks Function({
+            bool sessionId,
+            bool sentencePracticeAttemptsRefs,
+          })
+        > {
+  $$SentencePracticeItemsTableTableManager(
+    _$AppDatabase db,
+    $SentencePracticeItemsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SentencePracticeItemsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$SentencePracticeItemsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SentencePracticeItemsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> sessionId = const Value.absent(),
+                Value<int> sortIndex = const Value.absent(),
+                Value<String> exerciseType = const Value.absent(),
+                Value<String> promptJson = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> completedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SentencePracticeItemsCompanion(
+                id: id,
+                sessionId: sessionId,
+                sortIndex: sortIndex,
+                exerciseType: exerciseType,
+                promptJson: promptJson,
+                status: status,
+                createdAt: createdAt,
+                completedAt: completedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String sessionId,
+                required int sortIndex,
+                required String exerciseType,
+                required String promptJson,
+                Value<String> status = const Value.absent(),
+                required DateTime createdAt,
+                Value<DateTime?> completedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SentencePracticeItemsCompanion.insert(
+                id: id,
+                sessionId: sessionId,
+                sortIndex: sortIndex,
+                exerciseType: exerciseType,
+                promptJson: promptJson,
+                status: status,
+                createdAt: createdAt,
+                completedAt: completedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $SentencePracticeItemsTable,
+                    SentencePracticeItemRow
+                  >(table),
+                  $$SentencePracticeItemsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback:
+              ({sessionId = false, sentencePracticeAttemptsRefs = false}) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (sentencePracticeAttemptsRefs)
+                      db.sentencePracticeAttempts,
+                  ],
+                  addJoins:
+                      <
+                        T extends TableManagerState<
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic,
+                          dynamic
+                        >
+                      >(state) {
+                        if (sessionId) {
+                          state = state.withJoin(
+                            currentTable: table,
+                            currentColumn: table.sessionId,
+                            referencedTable:
+                                $$SentencePracticeItemsTableReferences
+                                    ._sessionIdTable(db),
+                            referencedColumn:
+                                $$SentencePracticeItemsTableReferences
+                                    ._sessionIdTable(db)
+                                    .id,
+                          ) as T;
+                        }
+
+                        return state;
+                      },
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (sentencePracticeAttemptsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          SentencePracticeItemRow,
+                          $SentencePracticeItemsTable,
+                          SentencePracticeAttemptRow,
+                          $SentencePracticeAttemptsTable
+                        >(
+                          currentTable: table,
+                          referencedTable:
+                              $$SentencePracticeItemsTableReferences
+                                  ._sentencePracticeAttemptsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$SentencePracticeItemsTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).sentencePracticeAttemptsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'item_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
+              },
+        ),
+      );
+}
+
+typedef $$SentencePracticeItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SentencePracticeItemsTable,
+      SentencePracticeItemRow,
+      $$SentencePracticeItemsTableFilterComposer,
+      $$SentencePracticeItemsTableOrderingComposer,
+      $$SentencePracticeItemsTableAnnotationComposer,
+      $$SentencePracticeItemsTableCreateCompanionBuilder,
+      $$SentencePracticeItemsTableUpdateCompanionBuilder,
+      (SentencePracticeItemRow, $$SentencePracticeItemsTableReferences),
+      SentencePracticeItemRow,
+      PrefetchHooks Function({
+        bool sessionId,
+        bool sentencePracticeAttemptsRefs,
+      })
+    >;
+typedef $$SentencePracticeAttemptsTableCreateCompanionBuilder =
+    SentencePracticeAttemptsCompanion Function({
+      required String id,
+      required String itemId,
+      required int attemptNumber,
+      Value<String> inputMode,
+      required String answerText,
+      Value<bool> referenceViewedBeforeAttempt,
+      Value<String> status,
+      Value<String?> feedbackJson,
+      required DateTime createdAt,
+      Value<DateTime?> gradedAt,
+      Value<int> rowid,
+    });
+typedef $$SentencePracticeAttemptsTableUpdateCompanionBuilder =
+    SentencePracticeAttemptsCompanion Function({
+      Value<String> id,
+      Value<String> itemId,
+      Value<int> attemptNumber,
+      Value<String> inputMode,
+      Value<String> answerText,
+      Value<bool> referenceViewedBeforeAttempt,
+      Value<String> status,
+      Value<String?> feedbackJson,
+      Value<DateTime> createdAt,
+      Value<DateTime?> gradedAt,
+      Value<int> rowid,
+    });
+
+final class $$SentencePracticeAttemptsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $SentencePracticeAttemptsTable,
+          SentencePracticeAttemptRow
+        > {
+  $$SentencePracticeAttemptsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $SentencePracticeItemsTable _itemIdTable(_$AppDatabase db) =>
+      db.sentencePracticeItems.createAlias(
+        'sentence_practice_attempts__item_id__sentence_practice_items__id',
+      );
+
+  $$SentencePracticeItemsTableProcessedTableManager get itemId {
+    final $_column = $_itemColumn<String>('item_id')!;
+
+    final manager = $$SentencePracticeItemsTableTableManager(
+      $_db,
+      $_db.sentencePracticeItems,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_itemIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$SentencePracticeAttemptsTableFilterComposer
+    extends Composer<_$AppDatabase, $SentencePracticeAttemptsTable> {
+  $$SentencePracticeAttemptsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get attemptNumber => $composableBuilder(
+    column: $table.attemptNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get inputMode => $composableBuilder(
+    column: $table.inputMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get answerText => $composableBuilder(
+    column: $table.answerText,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get referenceViewedBeforeAttempt => $composableBuilder(
+    column: $table.referenceViewedBeforeAttempt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get feedbackJson => $composableBuilder(
+    column: $table.feedbackJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get gradedAt => $composableBuilder(
+    column: $table.gradedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  $$SentencePracticeItemsTableFilterComposer get itemId {
+    final $$SentencePracticeItemsTableFilterComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.itemId,
+          referencedTable: $db.sentencePracticeItems,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeItemsTableFilterComposer(
+                $db: $db,
+                $table: $db.sentencePracticeItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+}
+
+class $$SentencePracticeAttemptsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SentencePracticeAttemptsTable> {
+  $$SentencePracticeAttemptsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get attemptNumber => $composableBuilder(
+    column: $table.attemptNumber,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get inputMode => $composableBuilder(
+    column: $table.inputMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get answerText => $composableBuilder(
+    column: $table.answerText,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get referenceViewedBeforeAttempt => $composableBuilder(
+    column: $table.referenceViewedBeforeAttempt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get status => $composableBuilder(
+    column: $table.status,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get feedbackJson => $composableBuilder(
+    column: $table.feedbackJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get gradedAt => $composableBuilder(
+    column: $table.gradedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$SentencePracticeItemsTableOrderingComposer get itemId {
+    final $$SentencePracticeItemsTableOrderingComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.itemId,
+          referencedTable: $db.sentencePracticeItems,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeItemsTableOrderingComposer(
+                $db: $db,
+                $table: $db.sentencePracticeItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+}
+
+class $$SentencePracticeAttemptsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SentencePracticeAttemptsTable> {
+  $$SentencePracticeAttemptsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<int> get attemptNumber => $composableBuilder(
+    column: $table.attemptNumber,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get inputMode =>
+      $composableBuilder(column: $table.inputMode, builder: (column) => column);
+
+  GeneratedColumn<String> get answerText => $composableBuilder(
+    column: $table.answerText,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get referenceViewedBeforeAttempt => $composableBuilder(
+    column: $table.referenceViewedBeforeAttempt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get status =>
+      $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get feedbackJson => $composableBuilder(
+    column: $table.feedbackJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get gradedAt =>
+      $composableBuilder(column: $table.gradedAt, builder: (column) => column);
+
+  $$SentencePracticeItemsTableAnnotationComposer get itemId {
+    final $$SentencePracticeItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.itemId,
+          referencedTable: $db.sentencePracticeItems,
+          getReferencedColumn: (t) => t.id,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SentencePracticeItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.sentencePracticeItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return composer;
+  }
+}
+
+class $$SentencePracticeAttemptsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SentencePracticeAttemptsTable,
+          SentencePracticeAttemptRow,
+          $$SentencePracticeAttemptsTableFilterComposer,
+          $$SentencePracticeAttemptsTableOrderingComposer,
+          $$SentencePracticeAttemptsTableAnnotationComposer,
+          $$SentencePracticeAttemptsTableCreateCompanionBuilder,
+          $$SentencePracticeAttemptsTableUpdateCompanionBuilder,
+          (
+            SentencePracticeAttemptRow,
+            $$SentencePracticeAttemptsTableReferences,
+          ),
+          SentencePracticeAttemptRow,
+          PrefetchHooks Function({bool itemId})
+        > {
+  $$SentencePracticeAttemptsTableTableManager(
+    _$AppDatabase db,
+    $SentencePracticeAttemptsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SentencePracticeAttemptsTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$SentencePracticeAttemptsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SentencePracticeAttemptsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> itemId = const Value.absent(),
+                Value<int> attemptNumber = const Value.absent(),
+                Value<String> inputMode = const Value.absent(),
+                Value<String> answerText = const Value.absent(),
+                Value<bool> referenceViewedBeforeAttempt = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> feedbackJson = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime?> gradedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SentencePracticeAttemptsCompanion(
+                id: id,
+                itemId: itemId,
+                attemptNumber: attemptNumber,
+                inputMode: inputMode,
+                answerText: answerText,
+                referenceViewedBeforeAttempt: referenceViewedBeforeAttempt,
+                status: status,
+                feedbackJson: feedbackJson,
+                createdAt: createdAt,
+                gradedAt: gradedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String itemId,
+                required int attemptNumber,
+                Value<String> inputMode = const Value.absent(),
+                required String answerText,
+                Value<bool> referenceViewedBeforeAttempt = const Value.absent(),
+                Value<String> status = const Value.absent(),
+                Value<String?> feedbackJson = const Value.absent(),
+                required DateTime createdAt,
+                Value<DateTime?> gradedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SentencePracticeAttemptsCompanion.insert(
+                id: id,
+                itemId: itemId,
+                attemptNumber: attemptNumber,
+                inputMode: inputMode,
+                answerText: answerText,
+                referenceViewedBeforeAttempt: referenceViewedBeforeAttempt,
+                status: status,
+                feedbackJson: feedbackJson,
+                createdAt: createdAt,
+                gradedAt: gradedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $SentencePracticeAttemptsTable,
+                    SentencePracticeAttemptRow
+                  >(table),
+                  $$SentencePracticeAttemptsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({itemId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (itemId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.itemId,
+                        referencedTable:
+                            $$SentencePracticeAttemptsTableReferences
+                                ._itemIdTable(db),
+                        referencedColumn:
+                            $$SentencePracticeAttemptsTableReferences
+                                ._itemIdTable(db)
+                                .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SentencePracticeAttemptsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SentencePracticeAttemptsTable,
+      SentencePracticeAttemptRow,
+      $$SentencePracticeAttemptsTableFilterComposer,
+      $$SentencePracticeAttemptsTableOrderingComposer,
+      $$SentencePracticeAttemptsTableAnnotationComposer,
+      $$SentencePracticeAttemptsTableCreateCompanionBuilder,
+      $$SentencePracticeAttemptsTableUpdateCompanionBuilder,
+      (SentencePracticeAttemptRow, $$SentencePracticeAttemptsTableReferences),
+      SentencePracticeAttemptRow,
+      PrefetchHooks Function({bool itemId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -32054,4 +35547,16 @@ class $AppDatabaseManager {
       $$LlmActiveProfilesTableTableManager(_db, _db.llmActiveProfiles);
   $$PronunciationAudioTableTableManager get pronunciationAudio =>
       $$PronunciationAudioTableTableManager(_db, _db.pronunciationAudio);
+  $$SentencePracticeSessionsTableTableManager get sentencePracticeSessions =>
+      $$SentencePracticeSessionsTableTableManager(
+        _db,
+        _db.sentencePracticeSessions,
+      );
+  $$SentencePracticeItemsTableTableManager get sentencePracticeItems =>
+      $$SentencePracticeItemsTableTableManager(_db, _db.sentencePracticeItems);
+  $$SentencePracticeAttemptsTableTableManager get sentencePracticeAttempts =>
+      $$SentencePracticeAttemptsTableTableManager(
+        _db,
+        _db.sentencePracticeAttempts,
+      );
 }

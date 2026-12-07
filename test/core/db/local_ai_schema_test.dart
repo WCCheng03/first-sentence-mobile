@@ -39,7 +39,7 @@ void main() {
     () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
-      expect(db.schemaVersion, 24);
+      expect(db.schemaVersion, 25);
       expect(await db.select(db.voiceProfiles).get(), isEmpty);
       expect(await db.select(db.voiceSettings).get(), isEmpty);
       expect(await db.select(db.voicePresetSettings).get(), isEmpty);
@@ -88,7 +88,7 @@ void main() {
   test('schema v13 creates provider tables', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
     expect(await db.select(db.llmProfiles).get(), isEmpty);
     expect(await db.select(db.llmActiveProfiles).get(), isEmpty);
   });
@@ -254,7 +254,7 @@ void main() {
     // The provider tables are created by the upgrade itself, not only by a
     // fresh install, and they start empty so no profile is invented for an
     // existing user.
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
     expect(await db.select(db.llmProfiles).get(), isEmpty);
     expect(await db.select(db.llmActiveProfiles).get(), isEmpty);
   });
@@ -397,7 +397,7 @@ void main() {
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
     final columns = await db
         .customSelect('PRAGMA table_info(fish_voices)')
         .get();

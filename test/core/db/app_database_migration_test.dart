@@ -17,6 +17,59 @@ import 'package:first_sentence_mobile/features/local_learning/domain/canonical_w
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
 void main() {
+  group('v24 to v25 sentence practice migration', () {
+    test(
+      'v24 migration preserves learning data and creates empty practice tables',
+      () async {
+        final db = _openV24DatabaseWithDailyItem();
+        addTearDown(db.close);
+
+        await db.customSelect('SELECT 1').get();
+
+        expect(db.schemaVersion, 25);
+        final dailyItems = await db.select(db.dailyItems).get();
+        expect(dailyItems, hasLength(1));
+        expect(dailyItems.single.canonicalWordKey, 'preserved-word');
+        expect(await db.select(db.sentencePracticeSessions).get(), isEmpty);
+        expect(await db.select(db.sentencePracticeItems).get(), isEmpty);
+        expect(await db.select(db.sentencePracticeAttempts).get(), isEmpty);
+      },
+    );
+
+    test('v24 practice migration is replay-safe', () async {
+      final directory = await Directory.systemTemp.createTemp('langrage-v25-');
+      addTearDown(() async {
+        if (await directory.exists()) {
+          await directory.delete(recursive: true);
+        }
+      });
+      final file = p.join(directory.path, 'db.sqlite');
+      final raw = sqlite3.open(file);
+      for (final statement in [
+        ..._v24PracticeMigrationFixture,
+        'PRAGMA user_version = 24',
+      ]) {
+        raw.execute(statement);
+      }
+      raw.close();
+
+      final first = AppDatabase.forTesting(NativeDatabase(File(file)));
+      await first.customSelect('SELECT 1').get();
+      expect(await first.select(first.sentencePracticeSessions).get(), isEmpty);
+      await first.customStatement('PRAGMA user_version = 24');
+      await first.close();
+
+      final retry = AppDatabase.forTesting(NativeDatabase(File(file)));
+      addTearDown(retry.close);
+      await retry.customSelect('SELECT 1').get();
+
+      expect(retry.schemaVersion, 25);
+      expect(await retry.select(retry.dailyItems).get(), hasLength(1));
+      expect(await retry.select(retry.sentencePracticeSessions).get(), isEmpty);
+      expect(await retry.select(retry.sentencePracticeItems).get(), isEmpty);
+      expect(await retry.select(retry.sentencePracticeAttempts).get(), isEmpty);
+    });
+  });
   group('v13 to v14 learning migration', () {
     test('mixed-domain candidates leave the plan unselected', () async {
       final db = _openV13(
@@ -52,7 +105,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 24);
+      expect(db.schemaVersion, 25);
       expect(await db.select(db.learningPlanMaterials).get(), isEmpty);
       expect(
         await db
@@ -542,7 +595,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 24);
+      expect(db.schemaVersion, 25);
       final table = await db
           .customSelect(
             "SELECT name FROM sqlite_master "
@@ -597,7 +650,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 24);
+        expect(db.schemaVersion, 25);
         expect(await db.select(db.pronunciationAudio).get(), isEmpty);
         expect(await db.select(db.learningPacks).get(), hasLength(1));
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
@@ -673,7 +726,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 24);
+      expect(retry.schemaVersion, 25);
       expect(
         await retry
             .customSelect(
@@ -725,7 +778,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 24);
+      expect(db.schemaVersion, 25);
       final packs = await db.select(db.learningPacks).get();
       expect(packs, hasLength(1));
       expect(packs.single.id, 'ext.pack');
@@ -771,7 +824,7 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 24);
+      expect(db.schemaVersion, 25);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -791,7 +844,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 24);
+      expect(db.schemaVersion, 25);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -907,7 +960,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 24);
+        expect(db.schemaVersion, 25);
         final row = await db.select(db.dailyItems).getSingle();
         expect(row.learningDictationPassedAt, isNull);
         expect(row.learningCorrectCount, 2);
@@ -925,7 +978,7 @@ void main() {
     final row = await db.select(db.chatSessions).getSingle();
     final session = LocalSessionRowSupport(db).sessionFromRow(row);
 
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
     expect(session.ttsContext.fishReferenceId, isNull);
     expect(session.ttsContext.fishModel, isNull);
@@ -975,9 +1028,9 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 24);
+      expect(db.schemaVersion, 25);
       final version = await db.customSelect('PRAGMA user_version').get();
-      expect(version.single.read<int>('user_version'), 24);
+      expect(version.single.read<int>('user_version'), 25);
 
       final voices = await db.select(db.fishVoices).get();
       expect(voices, hasLength(2));
@@ -1032,12 +1085,83 @@ void main() {
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 24);
+    expect(db.schemaVersion, 25);
     expect(await db.select(db.fishVoices).get(), hasLength(1));
     final voice = await db.select(db.fishVoices).getSingle();
     expect(voice.name, '默认 Fish 声音');
     expect(voice.referenceId, 'legacy-fish-ref');
   });
+}
+
+const List<String> _v24PracticeMigrationFixture = [
+  '''
+    CREATE TABLE learning_plans (
+      id TEXT NOT NULL,
+      language_code TEXT NOT NULL,
+      daily_new_count INTEGER NOT NULL DEFAULT 10,
+      singleton INTEGER NOT NULL DEFAULT 1 CHECK (singleton = 1),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (id),
+      UNIQUE (singleton)
+    )
+  ''',
+  '''
+    CREATE TABLE daily_items (
+      plan_id TEXT NOT NULL
+        REFERENCES learning_plans (id) ON DELETE CASCADE,
+      local_date TEXT NOT NULL,
+      canonical_word_key TEXT NOT NULL,
+      item_type TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      rated_at INTEGER NULL,
+      learning_stage TEXT NOT NULL DEFAULT 'card',
+      learning_correct_count INTEGER NOT NULL DEFAULT 0,
+      learning_wrong_streak INTEGER NOT NULL DEFAULT 0,
+      learning_relearn_count INTEGER NOT NULL DEFAULT 0,
+      learning_dictation_passed_at INTEGER NULL,
+      review_dictation_question_key TEXT NULL,
+      review_other_question_key TEXT NULL,
+      review_dictation_passed_at INTEGER NULL,
+      review_other_passed_at INTEGER NULL,
+      review_wrong_count INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (plan_id, local_date, canonical_word_key)
+    )
+  ''',
+  '''
+    INSERT INTO learning_plans (
+      id, language_code, daily_new_count, singleton, created_at, updated_at
+    ) VALUES ('plan', 'en', 10, 1, 1782864000, 1782864000)
+  ''',
+  '''
+    INSERT INTO daily_items (
+      plan_id, local_date, canonical_word_key, item_type, status, rated_at,
+      learning_stage, learning_correct_count, learning_wrong_streak,
+      learning_relearn_count, learning_dictation_passed_at,
+      review_dictation_question_key, review_other_question_key,
+      review_dictation_passed_at, review_other_passed_at, review_wrong_count,
+      created_at
+    ) VALUES (
+      'plan', '2026-12-07', 'preserved-word', 'newItem', 'pending', NULL,
+      'card', 2, 0, 0, NULL, NULL, NULL, NULL, NULL, 0, 1782864000
+    )
+  ''',
+];
+
+AppDatabase _openV24DatabaseWithDailyItem() {
+  return AppDatabase.forTesting(
+    NativeDatabase.memory(
+      setup: (database) {
+        for (final statement in [
+          ..._v24PracticeMigrationFixture,
+          'PRAGMA user_version = 24',
+        ]) {
+          database.execute(statement);
+        }
+      },
+    ),
+  );
 }
 
 const int _day1 = 1782864000;

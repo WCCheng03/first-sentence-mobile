@@ -13,6 +13,7 @@ import '../../features/local_learning/data/learning_language_tables.dart';
 import '../../features/local_learning/data/learning_reminder_tables.dart';
 import '../../features/local_learning/data/local_learning_tables.dart';
 import '../../features/local_learning/data/pronunciation_audio_tables.dart';
+import '../../features/sentence_practice/data/sentence_practice_tables.dart';
 import 'learning_materials_migration_v14.dart';
 import 'llm_provider_tables.dart';
 import 'local_ai_tables.dart';
@@ -71,6 +72,9 @@ const String learningV3ResetNoticeKey = 'learning.v3.resetNotice';
     LlmProfiles,
     LlmActiveProfiles,
     PronunciationAudio,
+    SentencePracticeSessions,
+    SentencePracticeItems,
+    SentencePracticeAttempts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -139,7 +143,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 24;
+  int get schemaVersion => 25;
 
   @override
   MigrationStrategy get migration {
@@ -540,6 +544,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 24) {
           await _addFishVoiceStorage(this, m);
         }
+        if (from < 25) {
+          await _addSentencePracticeTables(this, m);
+        }
       },
     );
   }
@@ -677,6 +684,52 @@ Future<void> _addFishTtsStorage(AppDatabase db, Migrator m) async {
   }
   if (!columnNames.contains('fish_model')) {
     await m.addColumn(db.chatSessions, db.chatSessions.fishModel);
+  }
+}
+
+Future<void> _addSentencePracticeTables(AppDatabase db, Migrator m) async {
+  final tableRows = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name IN ("
+        "'sentence_practice_sessions', "
+        "'sentence_practice_items', "
+        "'sentence_practice_attempts'"
+        ")",
+      )
+      .get();
+  final tableNames = tableRows.map((row) => row.read<String>('name')).toSet();
+
+  if (!tableNames.contains('sentence_practice_sessions')) {
+    await m.createTable(db.sentencePracticeSessions);
+  }
+  if (!tableNames.contains('sentence_practice_items')) {
+    await m.createTable(db.sentencePracticeItems);
+  }
+  if (!tableNames.contains('sentence_practice_attempts')) {
+    await m.createTable(db.sentencePracticeAttempts);
+  }
+
+  final indexRows = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'index' "
+        "AND name IN ("
+        "'sentence_practice_sessions_created', "
+        "'sentence_practice_items_session_sort', "
+        "'sentence_practice_attempts_item_attempt'"
+        ")",
+      )
+      .get();
+  final indexNames = indexRows.map((row) => row.read<String>('name')).toSet();
+
+  if (!indexNames.contains('sentence_practice_sessions_created')) {
+    await m.createIndex(db.sentencePracticeSessionsCreated);
+  }
+  if (!indexNames.contains('sentence_practice_items_session_sort')) {
+    await m.createIndex(db.sentencePracticeItemsSessionSort);
+  }
+  if (!indexNames.contains('sentence_practice_attempts_item_attempt')) {
+    await m.createIndex(db.sentencePracticeAttemptsItemAttempt);
   }
 }
 
