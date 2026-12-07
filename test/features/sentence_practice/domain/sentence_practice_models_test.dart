@@ -237,6 +237,100 @@ void main() {
     );
   });
 
+  test('config decoding rejects invalid counts topics and Chinese modes', () {
+    for (final questionCount in <int>[0, 11]) {
+      final json = _config().toJson()..['questionCount'] = questionCount;
+      expect(
+        () => SentencePracticeConfig.fromJson(json),
+        throwsA(isA<SentencePracticeValidationException>()),
+      );
+    }
+
+    final overlongTopic = _config().toJson()
+      ..['topic'] = List.filled(61, '旅').join();
+    expect(
+      () => SentencePracticeConfig.fromJson(overlongTopic),
+      throwsA(isA<SentencePracticeValidationException>()),
+    );
+
+    for (final mode in <SentencePracticeExerciseMode>[
+      SentencePracticeExerciseMode.translation,
+      SentencePracticeExerciseMode.mixed,
+    ]) {
+      final json = _config(
+        languageCode: 'zh',
+        languageName: '中文',
+        mode: mode,
+      ).toJson();
+      expect(
+        () => SentencePracticeConfig.fromJson(json),
+        throwsA(isA<SentencePracticeValidationException>()),
+      );
+    }
+  });
+
+  test('sentence prompt decoding rejects incomplete variant fields', () {
+    final valid = SentencePracticeQuestionPrompt.sentence(
+      targetExpression: 'be supposed to',
+      targetExpressionGloss: '本应该',
+      situation: '朋友迟到了。',
+      instruction: '请用该表达说 2 句英文。',
+      suggestedSentenceCount: 2,
+    ).toJson();
+
+    final invalidVariants = <Map<String, Object?>>[
+      Map<String, Object?>.of(valid)..['targetExpression'] = null,
+      Map<String, Object?>.of(valid)..['targetExpressionGloss'] = ' ',
+      Map<String, Object?>.of(valid)..['situation'] = '',
+      Map<String, Object?>.of(valid)..['suggestedSentenceCount'] = null,
+      Map<String, Object?>.of(valid)..['suggestedSentenceCount'] = 0,
+    ];
+    for (final json in invalidVariants) {
+      expect(
+        () => SentencePracticeQuestionPrompt.fromJson(json),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('translation prompt decoding rejects an empty source text', () {
+    final valid = SentencePracticeQuestionPrompt.translation(
+      sourceText: '我本来想坐地铁。',
+      instruction: '请把这句话自然地翻译成英文。',
+    ).toJson();
+
+    for (final sourceText in <Object?>[null, '', '   ']) {
+      final json = Map<String, Object?>.of(valid)..['sourceText'] = sourceText;
+      expect(
+        () => SentencePracticeQuestionPrompt.fromJson(json),
+        throwsFormatException,
+      );
+    }
+  });
+
+  test('item decoding rejects a type that differs from its prompt', () {
+    final createdAt = DateTime.utc(2026, 12, 7, 8, 30);
+    final prompt = SentencePracticeQuestionPrompt.sentence(
+      targetExpression: 'be supposed to',
+      targetExpressionGloss: '本应该',
+      situation: '朋友迟到了。',
+      instruction: '请用该表达说 2 句英文。',
+      suggestedSentenceCount: 2,
+    );
+    final item = SentencePracticeItem(
+      id: 'item.1',
+      sessionId: 'session.1',
+      sortIndex: 0,
+      type: SentencePracticeQuestionType.sentence,
+      prompt: prompt,
+      status: SentencePracticeItemStatus.pending,
+      createdAt: createdAt,
+    );
+    final json = item.toJson()..['type'] = 'translation';
+
+    expect(() => SentencePracticeItem.fromJson(json), throwsFormatException);
+  });
+
   test('type plan and session summary support copyWith', () {
     const plan = SentencePracticeTypePlan(
       sentenceCount: 3,

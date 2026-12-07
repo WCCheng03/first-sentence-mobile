@@ -126,7 +126,7 @@ class SentencePracticeConfig {
   };
 
   factory SentencePracticeConfig.fromJson(Map<String, Object?> json) {
-    return SentencePracticeConfig(
+    final config = SentencePracticeConfig(
       languageCode: _requiredString(json, 'languageCode'),
       languageName: _requiredString(json, 'languageName'),
       exerciseMode: SentencePracticeExerciseMode.fromWireValue(
@@ -136,6 +136,8 @@ class SentencePracticeConfig {
       difficulty: SentencePracticeDifficulty.fromWireValue(json['difficulty']),
       questionCount: _requiredInt(json, 'questionCount'),
     );
+    validateSentencePracticeConfig(config);
+    return config;
   }
 
   @override
@@ -401,14 +403,41 @@ class SentencePracticeQuestionPrompt {
   };
 
   factory SentencePracticeQuestionPrompt.fromJson(Map<String, Object?> json) {
+    final type = SentencePracticeQuestionType.fromWireValue(json['type']);
+    final targetExpression = _optionalString(json, 'targetExpression');
+    final targetExpressionGloss = _optionalString(
+      json,
+      'targetExpressionGloss',
+    );
+    final situation = _optionalString(json, 'situation');
+    final sourceText = _optionalString(json, 'sourceText');
+    final instruction = _requiredNonEmptyString(json, 'instruction');
+    final suggestedSentenceCount = _optionalInt(json, 'suggestedSentenceCount');
+
+    switch (type) {
+      case SentencePracticeQuestionType.sentence:
+        _requireNonEmpty(targetExpression, 'targetExpression');
+        _requireNonEmpty(targetExpressionGloss, 'targetExpressionGloss');
+        _requireNonEmpty(situation, 'situation');
+        if (suggestedSentenceCount == null ||
+            suggestedSentenceCount < 1 ||
+            suggestedSentenceCount > 3) {
+          throw const FormatException(
+            'Sentence prompts need a suggestedSentenceCount from 1 to 3.',
+          );
+        }
+      case SentencePracticeQuestionType.translation:
+        _requireNonEmpty(sourceText, 'sourceText');
+    }
+
     return SentencePracticeQuestionPrompt(
-      type: SentencePracticeQuestionType.fromWireValue(json['type']),
-      targetExpression: _optionalString(json, 'targetExpression'),
-      targetExpressionGloss: _optionalString(json, 'targetExpressionGloss'),
-      situation: _optionalString(json, 'situation'),
-      sourceText: _optionalString(json, 'sourceText'),
-      instruction: _requiredString(json, 'instruction'),
-      suggestedSentenceCount: _optionalInt(json, 'suggestedSentenceCount'),
+      type: type,
+      targetExpression: targetExpression,
+      targetExpressionGloss: targetExpressionGloss,
+      situation: situation,
+      sourceText: sourceText,
+      instruction: instruction,
+      suggestedSentenceCount: suggestedSentenceCount,
     );
   }
 
@@ -699,14 +728,19 @@ class SentencePracticeItem {
   };
 
   factory SentencePracticeItem.fromJson(Map<String, Object?> json) {
+    final type = SentencePracticeQuestionType.fromWireValue(json['type']);
+    final prompt = SentencePracticeQuestionPrompt.fromJson(
+      _requiredMap(json, 'prompt'),
+    );
+    if (type != prompt.type) {
+      throw const FormatException('Item type must match the prompt type.');
+    }
     return SentencePracticeItem(
       id: _requiredString(json, 'id'),
       sessionId: _requiredString(json, 'sessionId'),
       sortIndex: _requiredInt(json, 'sortIndex'),
-      type: SentencePracticeQuestionType.fromWireValue(json['type']),
-      prompt: SentencePracticeQuestionPrompt.fromJson(
-        _requiredMap(json, 'prompt'),
-      ),
+      type: type,
+      prompt: prompt,
       status: SentencePracticeItemStatus.fromWireValue(json['status']),
       createdAt: _requiredDateTime(json, 'createdAt'),
       completedAt: _optionalDateTime(json, 'completedAt'),
@@ -1135,6 +1169,18 @@ String _requiredString(Map<String, Object?> json, String key) {
   final value = json[key];
   if (value is! String) {
     throw FormatException('Expected "$key" to be a string.');
+  }
+  return value;
+}
+
+String _requiredNonEmptyString(Map<String, Object?> json, String key) {
+  final value = _requiredString(json, key);
+  return _requireNonEmpty(value, key);
+}
+
+String _requireNonEmpty(String? value, String key) {
+  if (value == null || value.trim().isEmpty) {
+    throw FormatException('Expected "$key" to be non-empty.');
   }
   return value;
 }
