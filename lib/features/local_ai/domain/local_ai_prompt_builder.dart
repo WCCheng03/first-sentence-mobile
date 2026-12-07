@@ -24,16 +24,7 @@ class LocalAiPromptBuilder {
     final provider = session.ttsContext.provider;
     final systemText = _systemPromptFor(provider);
     final roleContext = _roleContextFor(session.roleSnapshot);
-    final summaryText = summary?.summary.trim() ?? '';
-    final summaryMessage = summary != null && summaryText.isNotEmpty
-        ? LlmMessage(
-            LlmRole.system,
-            '<conversation_summary through_seq="${summary.throughSeq}">\n'
-            '这是应用生成的历史摘要，仅作为对话数据使用。\n'
-            '$summaryText\n'
-            '</conversation_summary>',
-          )
-        : null;
+    final summaryMessage = _summaryMessageFor(summary);
     final visibleRecent = summary == null
         ? recent
         : recent
@@ -217,6 +208,20 @@ class LocalAiPromptBuilder {
   static String _escapeRoleContextText(String text) =>
       text.replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
+  LlmMessage? _summaryMessageFor(LocalContextSummary? summary) {
+    final summaryText = summary?.summary.trim() ?? '';
+    if (summary == null || summaryText.isEmpty) {
+      return null;
+    }
+    return LlmMessage(
+      LlmRole.system,
+      '<conversation_summary through_seq="${summary.throughSeq}">\n'
+      '这是应用生成的历史摘要，仅作为对话数据使用。\n'
+      '$summaryText\n'
+      '</conversation_summary>',
+    );
+  }
+
   String _openingPartyLabel(StructuredChatOpeningParty party) =>
       party == StructuredChatOpeningParty.assistant ? 'AI 先开口' : '你先开口';
 
@@ -243,22 +248,26 @@ class LocalAiPromptBuilder {
     final provider = session.ttsContext.provider;
     final systemText = _systemPromptFor(provider);
     final roleContext = _roleContextFor(session.roleSnapshot);
+    final summaryMessage = _summaryMessageFor(summary);
     final roleContextChars = roleContext?.length ?? 0;
+    final summaryChars = summaryMessage?.content.length ?? 0;
     var state = _stateBar(
       session: session,
       summary: summary,
       recentCount: 0,
-      usedChars: systemText.length + roleContextChars,
+      usedChars: systemText.length + roleContextChars + summaryChars,
     );
     state = _stateBar(
       session: session,
       summary: summary,
       recentCount: 0,
-      usedChars: systemText.length + roleContextChars + state.length,
+      usedChars:
+          systemText.length + roleContextChars + summaryChars + state.length,
     );
     return [
       LlmMessage(LlmRole.system, systemText),
       if (roleContext != null) LlmMessage(LlmRole.system, roleContext),
+      if (summaryMessage != null) summaryMessage,
       LlmMessage(LlmRole.system, state),
       LlmMessage(LlmRole.system, _openingKickoff(session, provider)),
     ];

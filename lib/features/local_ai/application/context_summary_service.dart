@@ -51,7 +51,7 @@ class LocalAiContextSummaryService {
     final startedAt = _clock();
     final nextAttemptAt = _nextAttemptAt[session.id];
     if (nextAttemptAt != null && startedAt.isBefore(nextAttemptAt)) {
-      _onTrace?.call('contextSummarySkipped', {
+      _safeTrace('contextSummarySkipped', {
         'reason': 'backoff',
         'retryAfterMs': nextAttemptAt.difference(startedAt).inMilliseconds,
       });
@@ -59,7 +59,7 @@ class LocalAiContextSummaryService {
     }
     _running.add(session.id);
     final stopwatch = Stopwatch()..start();
-    _onTrace?.call('contextSummaryStarted', const {});
+    _safeTrace('contextSummaryStarted', const {});
     try {
       final existing = await _summaries.get(space, session.id);
       final source = await _sessions.loadSummarySource(
@@ -81,7 +81,7 @@ class LocalAiContextSummaryService {
       if (source.pendingCount < LocalAiContextPolicy.summaryTriggerMessages &&
           source.pendingCharacters < LocalAiContextPolicy.summaryTriggerChars &&
           pendingTokens < LocalAiContextPolicy.summaryTriggerTokenBudget) {
-        _onTrace?.call('contextSummarySkipped', {
+        _safeTrace('contextSummarySkipped', {
           'reason': 'below_trigger',
           'pendingCount': source.pendingCount,
           'pendingCharacters': source.pendingCharacters,
@@ -92,7 +92,7 @@ class LocalAiContextSummaryService {
       }
       final candidates = source.candidates;
       if (candidates.isEmpty) {
-        _onTrace?.call('contextSummarySkipped', {
+        _safeTrace('contextSummarySkipped', {
           'reason': 'no_candidates',
           'pendingCount': source.pendingCount,
           'pendingCharacters': source.pendingCharacters,
@@ -112,6 +112,13 @@ class LocalAiContextSummaryService {
         maxCodePoints: LocalAiContextPolicy.summaryMaxChars,
       );
       if (bounded == null) {
+        _safeTrace('contextSummarySkipped', {
+          'reason': 'invalid_output',
+          'pendingCount': source.pendingCount,
+          'pendingCharacters': source.pendingCharacters,
+          'candidateCount': candidates.length,
+          'elapsedMs': stopwatch.elapsedMilliseconds,
+        });
         return;
       }
       final wrote = await _summaries.upsertIfCurrent(
@@ -122,7 +129,7 @@ class LocalAiContextSummaryService {
         expectedFingerprint: source.fingerprint,
       );
       if (!wrote) {
-        _onTrace?.call('contextSummarySkipped', {
+        _safeTrace('contextSummarySkipped', {
           'reason': 'stale',
           'pendingCount': source.pendingCount,
           'pendingCharacters': source.pendingCharacters,
@@ -150,7 +157,7 @@ class LocalAiContextSummaryService {
       _nextAttemptAt[session.id] = _clock().add(
         Duration(minutes: delayMinutes),
       );
-      _onTrace?.call('contextSummaryFailed', {
+      _safeTrace('contextSummaryFailed', {
         'reason': 'exception',
         'failureCount': failureCount,
         'retryAfterMinutes': delayMinutes,
@@ -158,6 +165,18 @@ class LocalAiContextSummaryService {
       });
     } finally {
       _running.remove(session.id);
+    }
+  }
+
+  void _safeTrace(String event, Map<String, Object?> context) {
+    final onTrace = _onTrace;
+    if (onTrace == null) {
+      return;
+    }
+    try {
+      onTrace(event, context);
+    } catch (_) {
+      // Diagnostics must never affect the summary pipeline.
     }
   }
 
@@ -170,7 +189,7 @@ class LocalAiContextSummaryService {
   }) {
     _failureCounts.remove(sessionId);
     _nextAttemptAt.remove(sessionId);
-    _onTrace?.call('contextSummarySucceeded', {
+    _safeTrace('contextSummarySucceeded', {
       'throughSeq': throughSeq,
       'summaryCodePoints': summaryCodePoints,
       'candidateCount': candidateCount,

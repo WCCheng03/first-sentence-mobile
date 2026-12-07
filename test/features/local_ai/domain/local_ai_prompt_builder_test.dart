@@ -548,6 +548,33 @@ void main() {
     expect(state, isNot(contains('自由话题')));
   });
 
+  test('opening prompt includes an existing summary', () {
+    final summary = LocalContextSummary(
+      spaceId: SpaceId.guest(),
+      sessionId: 's',
+      throughSeq: 2,
+      summary: '用户想练习旅行英语。',
+      updatedAt: DateTime.utc(2026, 10, 20),
+    );
+    final opening = LocalAiPromptBuilder().buildOpening(
+      session: _session(mode: LocalChatMode.structured),
+      summary: summary,
+    );
+
+    expect(
+      opening.any(
+        (message) =>
+            message.role == LlmRole.system &&
+            message.content.contains('<conversation_summary'),
+      ),
+      isTrue,
+    );
+    expect(
+      opening.any((message) => message.content.contains('用户想练习旅行英语。')),
+      isTrue,
+    );
+    expect(opening.any((message) => message.role == LlmRole.user), isFalse);
+  });
   test(
     'opening prompt ends with a system kickoff and contains no user text',
     () {
