@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
@@ -7,6 +9,7 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_key_controller.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/mimo_asr_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -205,6 +208,247 @@ void main() {
     expect(harness.llm.questionCalls, 1);
   });
 
+  testWidgets('voice activity disables pending-item session actions', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final gated = _GatedSpeechTranscriber();
+    final harness = await _PracticeHarness.create(
+      questionCount: 2,
+      transcriber: gated,
+    );
+
+    await _pumpPractice(tester, harness);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '提交评价'))
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '跳过'))
+          .onPressed,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '换题'))
+          .onPressed,
+      isNotNull,
+    );
+
+    await tester.tap(find.byKey(const Key('sentence-practice-voice-mode')));
+    await tester.pump();
+    await harness.voice.startRecording();
+    await tester.pump();
+    _expectPendingActionsDisabled(tester);
+
+    unawaited(harness.voice.finishRecording(delivery: VoiceInputDelivery.text));
+    await tester.pump();
+    expect(harness.voice.state.status, VoiceInputStatus.transcribing);
+    _expectPendingActionsDisabled(tester);
+
+    gated.complete('transcript after transcription');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('voice activity disables next while recording and transcribing', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final gated = _GatedSpeechTranscriber();
+    final harness = await _PracticeHarness.create(
+      questionCount: 2,
+      transcriber: gated,
+    );
+    await harness.controller.skip();
+
+    await _pumpPractice(tester, harness);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '下一题'))
+          .onPressed,
+      isNotNull,
+    );
+
+    await tester.tap(find.byKey(const Key('sentence-practice-voice-mode')));
+    await tester.pump();
+    await harness.voice.startRecording();
+    await tester.pump();
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '下一题'))
+          .onPressed,
+      isNull,
+    );
+
+    unawaited(harness.voice.finishRecording(delivery: VoiceInputDelivery.text));
+    await tester.pump();
+    expect(harness.voice.state.status, VoiceInputStatus.transcribing);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '下一题'))
+          .onPressed,
+      isNull,
+    );
+
+    gated.complete('next remains blocked');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'voice activity disables finishing while recording and transcribing',
+    (tester) async {
+      useTallSurface(tester);
+      final gated = _GatedSpeechTranscriber();
+      final harness = await _PracticeHarness.create(transcriber: gated);
+      await harness.gradeCurrentAnswer();
+
+      await _pumpPractice(tester, harness);
+      expect(
+        tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '结束练习'))
+            .onPressed,
+        isNotNull,
+      );
+
+      await tester.tap(find.byKey(const Key('sentence-practice-voice-mode')));
+      await tester.pump();
+      await harness.voice.startRecording();
+      await tester.pump();
+      expect(
+        tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '结束练习'))
+            .onPressed,
+        isNull,
+      );
+
+      unawaited(
+        harness.voice.finishRecording(delivery: VoiceInputDelivery.text),
+      );
+      await tester.pump();
+      expect(harness.voice.state.status, VoiceInputStatus.transcribing);
+      expect(
+        tester
+            .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '结束练习'))
+            .onPressed,
+        isNull,
+      );
+
+      gated.complete('finish remains blocked');
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets('active voice capture cannot switch to text mode', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final gated = _GatedSpeechTranscriber();
+    final harness = await _PracticeHarness.create(transcriber: gated);
+
+    await _pumpPractice(tester, harness);
+    await tester.tap(find.byKey(const Key('sentence-practice-voice-mode')));
+    await tester.pump();
+    await harness.voice.startRecording();
+    await tester.pump();
+
+    final textMode = tester.widget<ChoiceChip>(
+      find.byKey(const Key('sentence-practice-text-mode')),
+    );
+    expect(textMode.onSelected, isNull);
+    await tester.tap(
+      find.byKey(const Key('sentence-practice-text-mode')),
+      warnIfMissed: false,
+    );
+    await tester.pump();
+    expect(harness.controller.state.inputMode, SentencePracticeInputMode.voice);
+    expect(find.text('完成并转写'), findsOneWidget);
+
+    unawaited(harness.voice.finishRecording(delivery: VoiceInputDelivery.text));
+    await tester.pump();
+    expect(harness.voice.state.status, VoiceInputStatus.transcribing);
+    expect(
+      tester
+          .widget<ChoiceChip>(
+            find.byKey(const Key('sentence-practice-text-mode')),
+          )
+          .onSelected,
+      isNull,
+    );
+
+    gated.complete('voice transcript');
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
+    'blocked next during recording keeps the late transcript on its question',
+    (tester) async {
+      useTallSurface(tester);
+      final harness = await _PracticeHarness.create(
+        questionCount: 2,
+        transcript: 'voice owned by question one',
+      );
+      await harness.controller.skip();
+      final originalItemId = harness.controller.state.currentItemId;
+
+      await _pumpPractice(tester, harness);
+      await tester.tap(find.byKey(const Key('sentence-practice-voice-mode')));
+      await tester.pump();
+      await harness.voice.startRecording();
+      await tester.pump();
+      await tester.tap(find.text('下一题'), warnIfMissed: false);
+      await tester.pump();
+      await harness.voice.finishRecording(delivery: VoiceInputDelivery.text);
+      await tester.pumpAndSettle();
+
+      expect(harness.controller.state.currentItemId, originalItemId);
+      expect(harness.controller.state.draftText, 'voice owned by question one');
+      expect(find.text('be supposed to'), findsOneWidget);
+      final field = tester.widget<TextField>(
+        find.byKey(const Key('sentence-practice-answer')),
+      );
+      expect(field.controller!.text, 'voice owned by question one');
+    },
+  );
+
+  testWidgets('failed attempt can be skipped and the session completed', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final harness = await _PracticeHarness.create();
+
+    await _pumpPractice(tester, harness);
+    await harness.failCurrentEvaluation();
+    await tester.pumpAndSettle();
+    expect(
+      harness.controller.state.latestAttempt!.status,
+      SentencePracticeAttemptStatus.failed,
+    );
+
+    final skip = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '跳过'),
+    );
+    expect(skip.onPressed, isNotNull);
+
+    await tester.tap(find.text('跳过'));
+    await tester.pumpAndSettle();
+    expect(
+      harness.controller.state.currentItem!.status,
+      SentencePracticeItemStatus.skipped,
+    );
+
+    final complete = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '结束练习'),
+    );
+    expect(complete.onPressed, isNotNull);
+    await tester.tap(find.text('结束练习'));
+    await tester.pumpAndSettle();
+    expect(harness.controller.state.isCompleted, isTrue);
+    expect(find.text('练习已结束'), findsOneWidget);
+  });
+
   testWidgets('complete ends a fully graded session', (tester) async {
     useTallSurface(tester);
     final harness = await _PracticeHarness.create();
@@ -233,6 +477,27 @@ Future<void> _pumpPractice(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+void _expectPendingActionsDisabled(WidgetTester tester) {
+  expect(
+    tester
+        .widget<FilledButton>(find.widgetWithText(FilledButton, '提交评价'))
+        .onPressed,
+    isNull,
+  );
+  expect(
+    tester
+        .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '跳过'))
+        .onPressed,
+    isNull,
+  );
+  expect(
+    tester
+        .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '换题'))
+        .onPressed,
+    isNull,
+  );
 }
 
 class _PracticeHarness {
@@ -271,11 +536,17 @@ class _PracticeHarness {
     await controller.submit('I was supposed to arrive earlier.');
   }
 
+  Future<void> failCurrentEvaluation() async {
+    llm.failNextFeedback = true;
+    await controller.submit('This evaluation will fail.');
+  }
+
   static Future<_PracticeHarness> create({
     int questionCount = 1,
     String languageCode = 'en',
     bool hasVoiceKey = true,
     String transcript = 'Hello from voice',
+    SpeechTranscriber? transcriber,
   }) async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     final llm = _ScriptedPracticeLlm(voiceKeyAvailable: hasVoiceKey);
@@ -311,12 +582,14 @@ class _PracticeHarness {
         'voice-key',
       );
     }
+    final resolvedTranscriber =
+        transcriber ?? FakeSpeechTranscriber(result: transcript);
     final voice = VoiceInputController(
       space: SpaceId.guest(),
       languageCode: languageCode,
       keyStore: MimoKeyStore(secureValues),
       recorder: FakeVoiceRecorder(),
-      transcriber: FakeSpeechTranscriber(result: transcript),
+      transcriber: resolvedTranscriber,
       minimumDuration: Duration.zero,
     );
     addTearDown(() async {
@@ -358,10 +631,34 @@ class _EmptyCandidateReader implements SentencePracticeCandidateReader {
   ) async => const [];
 }
 
+class _GatedSpeechTranscriber implements SpeechTranscriber {
+  final Completer<String> _transcript = Completer<String>();
+  int calls = 0;
+
+  void complete(String value) {
+    if (!_transcript.isCompleted) {
+      _transcript.complete(value);
+    }
+  }
+
+  @override
+  Future<String> transcribe({
+    required String apiKey,
+    required Uint8List audio,
+    required String mimeType,
+    String language = 'auto',
+    CancelToken? cancelToken,
+  }) {
+    calls++;
+    return _transcript.future;
+  }
+}
+
 class _ScriptedPracticeLlm implements StructuredLlmClient {
   _ScriptedPracticeLlm({required this.voiceKeyAvailable});
 
   final bool voiceKeyAvailable;
+  bool failNextFeedback = false;
   int questionCalls = 0;
 
   @override
@@ -375,6 +672,10 @@ class _ScriptedPracticeLlm implements StructuredLlmClient {
   }) async {
     onCall?.call(StructuredLlmCallKind.primary);
     if (schema.name == 'sentence_practice_feedback') {
+      if (failNextFeedback) {
+        failNextFeedback = false;
+        throw const SentencePracticeEvaluationException();
+      }
       final value = <String, Object?>{
         'taskFit': '切题。',
         'grammar': '语法正确。',

@@ -34,6 +34,8 @@ class _SentencePracticeScreenState
   late final TextEditingController _answerController;
   bool _allowPop = false;
   bool _leaveDialogOpen = false;
+  VoiceInputStatus? _lastVoiceStatus;
+  String? _voiceCaptureItemId;
 
   @override
   void initState() {
@@ -72,6 +74,12 @@ class _SentencePracticeScreenState
       next,
     ) {
       _syncAnswerText(next);
+    });
+    ref.listen<VoiceInputState>(voiceInputControllerProvider(voiceArgs), (
+      previous,
+      next,
+    ) {
+      _observeVoiceState(next);
     });
     ref.listen<int>(
       voiceInputControllerProvider(voiceArgs)
@@ -141,9 +149,16 @@ class _SentencePracticeScreenState
     );
     final isLast = currentIndex == snapshot.items.length - 1;
     final attempt = state.latestAttempt;
+    final voiceLocked = voiceState.recording || voiceState.busy;
     final editable = !state.isCompleted && !state.busy;
+    final sessionActionsBusy = state.busy || voiceLocked;
     final hasAttemptForCurrentItem = snapshot.attempts.any(
       (candidate) => candidate.itemId == item.id,
+    );
+    final hasPendingAttemptForCurrentItem = snapshot.attempts.any(
+      (candidate) =>
+          candidate.itemId == item.id &&
+          candidate.status == SentencePracticeAttemptStatus.pending,
     );
     final pendingAttempt =
         attempt?.status == SentencePracticeAttemptStatus.pending;
@@ -201,7 +216,7 @@ class _SentencePracticeScreenState
           _AttemptStateCard(
             pending: pendingAttempt,
             message: pendingAttempt ? '答案已保存，正在等待评价。' : '上次评价没有完成，答案仍保留。',
-            onRetry: editable && !pendingAttempt
+            onRetry: editable && !voiceLocked && !pendingAttempt
                 ? () => unawaited(
                     _run(
                       ref
@@ -228,13 +243,7 @@ class _SentencePracticeScreenState
           ),
           onChanged: _updateDraft,
           onModeChanged: _setInputMode,
-          onStartRecording: () => unawaited(
-            _run(
-              ref
-                  .read(voiceInputControllerProvider(voiceArgs).notifier)
-                  .startRecording,
-            ),
-          ),
+          onStartRecording: () => unawaited(_startRecording(voiceArgs)),
           onFinishRecording: () => unawaited(
             _run(
               () => ref
@@ -253,7 +262,7 @@ class _SentencePracticeScreenState
         if (!state.isCompleted) ...[
           const SizedBox(height: AppSpacing.md),
           _PracticeActions(
-            busy: state.busy,
+            busy: sessionActionsBusy,
             canSubmit: !pendingAttempt,
             hasGradedAttempt:
                 attempt?.status == SentencePracticeAttemptStatus.graded,
@@ -262,7 +271,7 @@ class _SentencePracticeScreenState
                 attempt.status != SentencePracticeAttemptStatus.graded,
             canSkip:
                 item.status == SentencePracticeItemStatus.pending &&
-                !hasAttemptForCurrentItem,
+                !hasPendingAttemptForCurrentItem,
             canReplace:
                 !hasAttemptForCurrentItem &&
                 item.status != SentencePracticeItemStatus.completed,
@@ -351,9 +360,37 @@ class _SentencePracticeScreenState
     );
   }
 
+  void _observeVoiceState(VoiceInputState next) {
+    final previous = _lastVoiceStatus;
+    _lastVoiceStatus = next.status;
+    if (next.status == VoiceInputStatus.recording &&
+        previous != VoiceInputStatus.recording) {
+      _voiceCaptureItemId = ref
+          .read(sentencePracticeSessionControllerProvider(widget.sessionId))
+          .currentItemId;
+    }
+  }
+
+  Future<void> _startRecording(VoiceInputArgs args) {
+    _voiceCaptureItemId = ref
+        .read(sentencePracticeSessionControllerProvider(widget.sessionId))
+        .currentItemId;
+    return _run(
+      ref.read(voiceInputControllerProvider(args).notifier).startRecording,
+    );
+  }
+
   void _applyVoiceResult(VoiceInputArgs args) {
     final result = ref.read(voiceInputControllerProvider(args)).result;
-    if (result == null || result.delivery != VoiceInputDelivery.text) {
+    final captureItemId = _voiceCaptureItemId;
+    _voiceCaptureItemId = null;
+    final currentItemId = ref
+        .read(sentencePracticeSessionControllerProvider(widget.sessionId))
+        .currentItemId;
+    if (result == null ||
+        result.delivery != VoiceInputDelivery.text ||
+        captureItemId == null ||
+        captureItemId != currentItemId) {
       return;
     }
     _syncAnswerText(result.transcript);
@@ -384,6 +421,20 @@ class _SentencePracticeScreenState
   }
 
   void _setInputMode(SentencePracticeInputMode mode) {
+    final session = ref
+        .read(sentencePracticeSessionControllerProvider(widget.sessionId))
+        .snapshot
+        ?.session;
+    final voice = ref.read(
+      voiceInputControllerProvider((
+        space: SpaceId.guest(),
+        languageCode: session?.languageCode,
+      )),
+    );
+    if (mode == SentencePracticeInputMode.text &&
+        (voice.recording || voice.busy)) {
+      return;
+    }
     try {
       ref
           .read(

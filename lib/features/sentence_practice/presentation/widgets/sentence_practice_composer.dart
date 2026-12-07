@@ -47,6 +47,7 @@ class SentencePracticeComposer extends StatelessWidget {
         voiceKeyState.busy;
     final recording = voiceState.status == VoiceInputStatus.recording;
     final transcribing = voiceState.busy;
+    final voiceModeLocked = recording || transcribing;
     final canUseRecording = editable && keyReady && !transcribing;
 
     return AppCard(
@@ -63,7 +64,7 @@ class SentencePracticeComposer extends StatelessWidget {
                 key: const Key('sentence-practice-text-mode'),
                 label: const Text('文字'),
                 selected: mode == SentencePracticeInputMode.text,
-                onSelected: editable
+                onSelected: editable && !voiceModeLocked
                     ? (_) => onModeChanged(SentencePracticeInputMode.text)
                     : null,
               ),
