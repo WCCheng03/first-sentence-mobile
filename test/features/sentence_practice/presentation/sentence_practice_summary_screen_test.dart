@@ -1,4 +1,5 @@
 import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/core/ui/app_card.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/application/sentence_practice_config_controller.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/application/sentence_practice_providers.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_models.dart';
@@ -22,7 +23,14 @@ void main() {
 
       expect(find.text('练习结束'), findsOneWidget);
       expect(find.text('已作答'), findsWidgets);
-      expect(find.text('已跳过'), findsOneWidget);
+      final skippedQuestionCard = find.ancestor(
+        of: find.text('第 2 题'),
+        matching: find.byType(AppCard),
+      );
+      expect(
+        find.descendant(of: skippedQuestionCard, matching: find.text('已跳过')),
+        findsOneWidget,
+      );
       expect(find.text('尝试 1'), findsOneWidget);
       expect(find.text('尝试 2'), findsOneWidget);
       expect(find.text('尝试 3'), findsOneWidget);

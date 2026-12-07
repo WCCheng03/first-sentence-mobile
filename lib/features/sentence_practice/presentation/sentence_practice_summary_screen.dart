@@ -379,7 +379,7 @@ class _QuestionCard extends StatelessWidget {
     final tokens = context.tokens;
     final status = switch (item.status) {
       SentencePracticeItemStatus.completed => ('已作答', tokens.green),
-      SentencePracticeItemStatus.skipped => ('跳过', tokens.amber),
+      SentencePracticeItemStatus.skipped => ('已跳过', tokens.amber),
       SentencePracticeItemStatus.pending => ('未作答', tokens.inkSoft),
     };
     final prompt = item.prompt;
