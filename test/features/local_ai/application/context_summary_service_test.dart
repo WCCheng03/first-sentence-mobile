@@ -139,7 +139,7 @@ void main() {
     expect(stored!.throughSeq, 2);
     expect(stored.summary, '用户想继续练习旅行英语。');
     expect(llm.lastMessages.first.role, LlmRole.system);
-    expect(llm.lastMessages.first.content, contains('上下文压缩器'));
+    expect(llm.lastMessages.first.content, contains('对话记忆压缩器'));
   });
 
   test(
@@ -166,6 +166,21 @@ void main() {
     },
   );
 
+  test('summary output is bounded to 200 Unicode code points', () async {
+    final session = await sessionWithMessages(8);
+    final llm = _StaticLlm('a' * 201);
+    final service = LocalAiContextSummaryService(
+      sessions: sessions,
+      summaries: summaries,
+      llm: llm,
+    );
+
+    await service.maybeSummarize(space: SpaceId.guest(), session: session);
+
+    final stored = await summaries.get(SpaceId.guest(), session.id);
+    expect(stored, isNotNull);
+    expect(stored!.summary.runes.length, 200);
+  });
   test('summary failure leaves the old summary intact', () async {
     final session = await sessionWithMessages(7);
     await summaries.upsert(
