@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/db/app_database_provider.dart';
@@ -89,23 +91,44 @@ final sentencePracticeStartCallbackProvider =
       return ({required config}) => service.start(config: config);
     });
 
-/// Setup state derives its default language from the installed catalog and plan.
+/// Setup state stays stable while its catalog and plan dependencies update.
 final sentencePracticeConfigControllerProvider =
     StateNotifierProvider.autoDispose<
       SentencePracticeConfigController,
       SentencePracticeConfigState
     >((ref) {
-      final languages =
-          ref.watch(learningCatalogLanguagesProvider).valueOrNull ??
+      final initialLanguages =
+          ref.read(learningCatalogLanguagesProvider).valueOrNull ??
           const <LearningLanguage>[];
-      final planLanguageCode = ref
-          .watch(learningCurrentPlanProvider)
+      final initialPlanLanguageCode = ref
+          .read(learningCurrentPlanProvider)
           .valueOrNull
           ?.languageCode;
-      return SentencePracticeConfigController(
-        installedLanguages: languages,
-        planLanguageCode: planLanguageCode,
+      final controller = SentencePracticeConfigController(
+        installedLanguages: initialLanguages,
+        planLanguageCode: initialPlanLanguageCode,
         persistence: ref.watch(sentencePracticeConfigPersistenceProvider),
         startSession: ref.watch(sentencePracticeStartCallbackProvider),
       );
+      unawaited(controller.load());
+
+      ref.listen<AsyncValue<List<LearningLanguage>>>(
+        learningCatalogLanguagesProvider,
+        (previous, next) {
+          final languages = next.valueOrNull;
+          if (languages != null) {
+            controller.reconcileLanguages(languages);
+          }
+        },
+        fireImmediately: true,
+      );
+      ref.listen<AsyncValue<LearningPlan?>>(learningCurrentPlanProvider, (
+        previous,
+        next,
+      ) {
+        if (next.hasValue) {
+          controller.reconcilePlanLanguage(next.valueOrNull?.languageCode);
+        }
+      }, fireImmediately: true);
+      return controller;
     });

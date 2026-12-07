@@ -129,7 +129,7 @@ class SentencePracticeConfigController
 
   final SentencePracticeConfigPersistence persistence;
   final SentencePracticeStartCallback startSession;
-  final String? _planLanguageCode;
+  String? _planLanguageCode;
 
   Future<void>? _loading;
   bool _starting = false;
@@ -184,6 +184,23 @@ class SentencePracticeConfigController
     _selectInstalledLanguage(installed, clearError: true);
   }
 
+  /// Applies a plan-language change without replacing an installed selection.
+  ///
+  /// The latest plan language is retained for a later fallback if the user's
+  /// selected language is eventually removed from the installed catalog.
+  void reconcilePlanLanguage(String? planLanguageCode) {
+    _planLanguageCode = _normalizeOptionalLanguageCode(planLanguageCode);
+    final fallback = _fallbackLanguage(
+      state.languages,
+      planLanguageCode: _planLanguageCode,
+    );
+    if (_findLanguage(state.languages, state.config.languageCode) != null) {
+      state = state.copyWith(defaultLanguageCode: fallback?.code);
+      return;
+    }
+    reconcileLanguages(state.languages);
+  }
+
   /// Replaces the selectable catalog and falls back to plan language, then English.
   void reconcileLanguages(List<LearningLanguage> languages) {
     final reconciled = _normalizeLanguages(languages);
@@ -195,6 +212,12 @@ class SentencePracticeConfigController
 
     state = state.copyWith(
       languages: reconciled,
+      defaultLanguageCode:
+          _fallbackLanguage(
+            reconciled,
+            planLanguageCode: _planLanguageCode,
+          )?.code ??
+          state.defaultLanguageCode,
       config: state.config.copyWith(
         languageCode: language?.code ?? '',
         languageName: language?.name ?? '',

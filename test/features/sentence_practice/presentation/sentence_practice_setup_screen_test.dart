@@ -171,6 +171,96 @@ void main() {
     gate.complete(_snapshot(starter.lastConfig!, id: 'session.busy'));
     await tester.pumpAndSettle();
   });
+  testWidgets(
+    'production provider reconciles dependency updates without sticking on loading',
+    (tester) async {
+      useTallSurface(tester);
+      final languageUpdates = StreamController<List<LearningLanguage>>();
+      final planUpdates = StreamController<LearningPlan?>();
+      addTearDown(languageUpdates.close);
+      addTearDown(planUpdates.close);
+
+      Stream<List<LearningLanguage>> languages() async* {
+        yield const [_english, _french];
+        yield* languageUpdates.stream;
+      }
+
+      Stream<LearningPlan?> plan() async* {
+        yield _planFor('fr');
+        yield* planUpdates.stream;
+      }
+
+      await tester.pumpWidget(
+        _productionSetupScreen(languages: languages(), plan: plan()),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('sentence-practice-topic')),
+        '旅行住宿',
+      );
+
+      planUpdates.add(_planFor('zh'));
+      await tester.pumpAndSettle();
+      expect(find.text('正在读取练习配置…'), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('sentence-practice-topic')))
+            .controller
+            ?.text,
+        '旅行住宿',
+      );
+
+      languageUpdates.add(const [_english, _chinese]);
+      await tester.pumpAndSettle();
+
+      expect(find.text('正在读取练习配置…'), findsNothing);
+      final chinese = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, '中文'),
+      );
+      expect(chinese.selected, isTrue);
+      expect(find.textContaining('中文目标语言'), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('sentence-practice-topic')))
+            .controller
+            ?.text,
+        '旅行住宿',
+      );
+    },
+  );
+
+  testWidgets('plan read failure falls back to English and remains usable', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final starter = _RecordingStart();
+    await tester.pumpWidget(
+      _productionSetupScreen(
+        languages: Stream<List<LearningLanguage>>.value(const [
+          _english,
+          _french,
+        ]),
+        plan: Stream<LearningPlan?>.error(StateError('plan unavailable')),
+        start: starter,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('无法读取当前学习计划'), findsNothing);
+    final english = tester.widget<ChoiceChip>(
+      find.widgetWithText(ChoiceChip, '英语'),
+    );
+    expect(english.selected, isTrue);
+    await tester.ensureVisible(find.text('生成练习'));
+    await tester.tap(find.text('生成练习'));
+    await tester.pumpAndSettle();
+
+    expect(starter.lastConfig?.languageCode, 'en');
+    expect(
+      find.textContaining('/learning/sentence-practice/session?sessionId='),
+      findsOneWidget,
+    );
+  });
 }
 
 Widget _setupScreen({
@@ -186,15 +276,53 @@ Widget _setupScreen({
     persistence: persistence ?? _FakePersistence(),
     startSession: (start ?? _RecordingStart()).call,
   );
-  final plan = planLanguage == null
-      ? null
-      : LearningPlan(
-          id: 'plan.current',
-          languageCode: planLanguage,
-          dailyNewCount: 10,
-          createdAt: DateTime.utc(2026, 12, 1),
-          updatedAt: DateTime.utc(2026, 12, 7),
-        );
+  final router = _testRouter();
+
+  return ProviderScope(
+    overrides: [
+      learningCatalogLanguagesProvider.overrideWith(
+        (ref) => Stream<List<LearningLanguage>>.value(installedLanguages),
+      ),
+      learningCurrentPlanProvider.overrideWith(
+        (ref) => Stream<LearningPlan?>.value(
+          planLanguage == null ? null : _planFor(planLanguage),
+        ),
+      ),
+      llmTextReadinessProvider(SpaceId.guest())
+          .overrideWith((ref) async => readiness),
+      sentencePracticeConfigControllerProvider.overrideWith(
+        (ref) => controller,
+      ),
+    ],
+    child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+  );
+}
+
+Widget _productionSetupScreen({
+  required Stream<List<LearningLanguage>> languages,
+  required Stream<LearningPlan?> plan,
+  _FakePersistence? persistence,
+  _RecordingStart? start,
+}) {
+  final router = _testRouter();
+  return ProviderScope(
+    overrides: [
+      learningCatalogLanguagesProvider.overrideWith((ref) => languages),
+      learningCurrentPlanProvider.overrideWith((ref) => plan),
+      sentencePracticeConfigPersistenceProvider.overrideWithValue(
+        persistence ?? _FakePersistence(privacyAcknowledged: true),
+      ),
+      sentencePracticeStartCallbackProvider.overrideWithValue(
+        (start ?? _RecordingStart()).call,
+      ),
+      llmTextReadinessProvider(SpaceId.guest())
+          .overrideWith((ref) async => LlmTextReadiness.ready),
+    ],
+    child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+  );
+}
+
+GoRouter _testRouter() {
   final router = GoRouter(
     initialLocation: SentencePracticeSetupScreen.route,
     routes: [
@@ -222,22 +350,16 @@ Widget _setupScreen({
     ],
   );
   addTearDown(router.dispose);
+  return router;
+}
 
-  return ProviderScope(
-    overrides: [
-      learningCatalogLanguagesProvider.overrideWith(
-        (ref) => Stream<List<LearningLanguage>>.value(installedLanguages),
-      ),
-      learningCurrentPlanProvider.overrideWith(
-        (ref) => Stream<LearningPlan?>.value(plan),
-      ),
-      llmTextReadinessProvider(SpaceId.guest())
-          .overrideWith((ref) async => readiness),
-      sentencePracticeConfigControllerProvider.overrideWith(
-        (ref) => controller,
-      ),
-    ],
-    child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
+LearningPlan _planFor(String languageCode) {
+  return LearningPlan(
+    id: 'plan.current',
+    languageCode: languageCode,
+    dailyNewCount: 10,
+    createdAt: DateTime.utc(2026, 12, 1),
+    updatedAt: DateTime.utc(2026, 12, 7),
   );
 }
 

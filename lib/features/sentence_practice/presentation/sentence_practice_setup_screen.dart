@@ -40,18 +40,21 @@ class SentencePracticeSetupScreen extends ConsumerWidget {
               ref.invalidate(learningCurrentPlanProvider);
             },
           ),
-          data: (installedLanguages) => plan.when(
-            loading: () => const LoadingView(message: '正在读取当前学习计划…'),
-            error: (error, _) => ErrorView(
-              message: '无法读取当前学习计划',
-              hint: '稍后重试，仍可继续使用已安装语言。',
-              onRetry: () => ref.invalidate(learningCurrentPlanProvider),
-            ),
-            data: (currentPlan) => _SentencePracticeSetupBody(
+          data: (installedLanguages) {
+            if (plan.isLoading && !plan.hasValue && !plan.hasError) {
+              return const LoadingView(message: '正在读取当前学习计划…');
+            }
+            return _SentencePracticeSetupBody(
               languages: installedLanguages,
-              planLanguageCode: currentPlan?.languageCode,
-            ),
-          ),
+              planLanguageCode: plan.hasError
+                  ? null
+                  : plan.valueOrNull?.languageCode,
+              planReadFailed: plan.hasError,
+              onRetryPlan: () {
+                ref.invalidate(learningCurrentPlanProvider);
+              },
+            );
+          },
         ),
       ),
     );
@@ -62,10 +65,14 @@ class _SentencePracticeSetupBody extends ConsumerStatefulWidget {
   const _SentencePracticeSetupBody({
     required this.languages,
     required this.planLanguageCode,
+    required this.planReadFailed,
+    required this.onRetryPlan,
   });
 
   final List<LearningLanguage> languages;
   final String? planLanguageCode;
+  final bool planReadFailed;
+  final VoidCallback onRetryPlan;
 
   @override
   ConsumerState<_SentencePracticeSetupBody> createState() =>
@@ -131,6 +138,10 @@ class _SentencePracticeSetupBodyState
       ),
       children: [
         _SetupIntroCard(languageCount: state.languages.length),
+        if (widget.planReadFailed) ...[
+          const SizedBox(height: AppSpacing.md),
+          _PlanFallbackCard(onRetry: widget.onRetryPlan),
+        ],
         if (state.privacyNoticeVisible) ...[
           const SizedBox(height: AppSpacing.md),
           _PrivacyNoticeCard(
@@ -264,6 +275,44 @@ class _SetupIntroCard extends StatelessWidget {
           Text(
             languageCount == 0 ? '先安装学习语言，再配置本次练习。' : '本次设置从当前学习计划开始，你可以只改这一次。',
             style: AppType.body.copyWith(color: tokens.inkSoft),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlanFallbackCard extends StatelessWidget {
+  const _PlanFallbackCard({required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return AppCard(
+      muted: true,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, color: tokens.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '当前计划读取失败',
+                  style: AppType.label.copyWith(color: tokens.ink),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Text(
+                  '本次将使用英语或第一门已安装语言，仍可正常生成练习。',
+                  style: AppType.caption.copyWith(color: tokens.inkSoft),
+                ),
+                TextButton(onPressed: onRetry, child: const Text('重试读取计划')),
+              ],
+            ),
           ),
         ],
       ),
