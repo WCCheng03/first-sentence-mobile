@@ -255,6 +255,36 @@ void main() {
     expect(persisted!.attempts.last.referenceViewedBeforeAttempt, isFalse);
   });
 
+  test(
+    'reference viewed state survives navigation and stays scoped to its item',
+    () async {
+      final twoItemSession = await _createSession(repository, count: 2);
+      final controller = _controller(
+        repository: repository,
+        generator: generator,
+        evaluator: evaluator,
+      );
+      await controller.load(twoItemSession.session.id);
+      await controller.submit('first');
+
+      controller.markReferenceViewed();
+      await controller.selectQuestionAt(1);
+      expect(controller.state.referenceViewedForNextAttempt, isFalse);
+
+      await controller.selectQuestionAt(0);
+      expect(controller.state.referenceViewedForNextAttempt, isTrue);
+
+      await controller.retryAnswer();
+      await controller.submit('second');
+
+      final persisted = await repository.loadSession(twoItemSession.session.id);
+      final firstItemAttempt = persisted!.attempts
+          .where((attempt) => attempt.itemId == twoItemSession.items.first.id)
+          .last;
+      expect(firstItemAttempt.referenceViewedBeforeAttempt, isTrue);
+    },
+  );
+
   test('next is gated until graded or skipped and advances one item', () async {
     final twoItemSession = await _createSession(repository, count: 2);
     final controller = _controller(

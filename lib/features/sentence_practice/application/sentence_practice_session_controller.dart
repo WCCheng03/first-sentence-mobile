@@ -17,7 +17,7 @@ class SentencePracticeSessionState {
     this.inputMode = SentencePracticeInputMode.text,
     this.loading = false,
     this.busy = false,
-    this.referenceViewedForNextAttempt = false,
+    this.referenceViewedItemIds = const <String>{},
     this.errorMessage,
   });
 
@@ -27,8 +27,13 @@ class SentencePracticeSessionState {
   final SentencePracticeInputMode inputMode;
   final bool loading;
   final bool busy;
-  final bool referenceViewedForNextAttempt;
+  final Set<String> referenceViewedItemIds;
   final String? errorMessage;
+
+  bool get referenceViewedForNextAttempt {
+    final id = currentItemId;
+    return id != null && referenceViewedItemIds.contains(id);
+  }
 
   SentencePracticeItem? get currentItem {
     final current = snapshot;
@@ -111,7 +116,7 @@ class SentencePracticeSessionState {
     SentencePracticeInputMode? inputMode,
     bool? loading,
     bool? busy,
-    bool? referenceViewedForNextAttempt,
+    Set<String>? referenceViewedItemIds,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -124,8 +129,8 @@ class SentencePracticeSessionState {
       inputMode: inputMode ?? this.inputMode,
       loading: loading ?? this.loading,
       busy: busy ?? this.busy,
-      referenceViewedForNextAttempt:
-          referenceViewedForNextAttempt ?? this.referenceViewedForNextAttempt,
+      referenceViewedItemIds:
+          referenceViewedItemIds ?? this.referenceViewedItemIds,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -162,7 +167,7 @@ class SentencePracticeSessionController
           clearSnapshot: true,
           clearCurrentItem: true,
           draftText: '',
-          referenceViewedForNextAttempt: false,
+          referenceViewedItemIds: const <String>{},
           clearError: true,
         );
       }
@@ -186,7 +191,7 @@ class SentencePracticeSessionController
         currentItemId: _initialItemId(snapshot),
         loading: false,
         draftText: '',
-        referenceViewedForNextAttempt: false,
+        referenceViewedItemIds: const <String>{},
         clearError: true,
       );
     });
@@ -235,7 +240,11 @@ class SentencePracticeSessionController
       }
 
       if (mounted) {
-        state = state.copyWith(referenceViewedForNextAttempt: false);
+        final nextViewed = Set<String>.of(state.referenceViewedItemIds)
+          ..remove(item.id);
+        state = state.copyWith(
+          referenceViewedItemIds: Set<String>.unmodifiable(nextViewed),
+        );
       }
       await _refreshSnapshot();
       await _evaluateAttempt(attempt: attempt, item: item);
@@ -343,7 +352,7 @@ class SentencePracticeSessionController
       await _refreshSnapshot();
       state = state.copyWith(
         draftText: '',
-        referenceViewedForNextAttempt: false,
+        referenceViewedItemIds: _withoutViewedReference(item.id),
         clearError: true,
       );
     });
@@ -386,7 +395,7 @@ class SentencePracticeSessionController
       await _refreshSnapshot();
       state = state.copyWith(
         draftText: '',
-        referenceViewedForNextAttempt: false,
+        referenceViewedItemIds: _withoutViewedReference(item.id),
         clearError: true,
       );
     });
@@ -395,8 +404,12 @@ class SentencePracticeSessionController
   /// Marks reference viewing for exactly the next persisted attempt.
   void markReferenceViewed() {
     _requireEditableSnapshot();
+    final item = _requireCurrentItem(_requireSnapshot());
     state = state.copyWith(
-      referenceViewedForNextAttempt: true,
+      referenceViewedItemIds: Set<String>.unmodifiable({
+        ...state.referenceViewedItemIds,
+        item.id,
+      }),
       clearError: true,
     );
   }
@@ -436,7 +449,7 @@ class SentencePracticeSessionController
       await _refreshSnapshot();
       state = state.copyWith(
         draftText: '',
-        referenceViewedForNextAttempt: false,
+        referenceViewedItemIds: const <String>{},
         clearError: true,
       );
     });
@@ -571,9 +584,13 @@ class SentencePracticeSessionController
     state = state.copyWith(
       currentItemId: itemId,
       draftText: '',
-      referenceViewedForNextAttempt: false,
       clearError: true,
     );
+  }
+
+  Set<String> _withoutViewedReference(String itemId) {
+    final next = Set<String>.of(state.referenceViewedItemIds)..remove(itemId);
+    return Set<String>.unmodifiable(next);
   }
 
   String? _initialItemId(SentencePracticeSessionSnapshot snapshot) {

@@ -23,6 +23,7 @@ import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_p
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_content_resolver.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_models.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/presentation/sentence_practice_screen.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/presentation/widgets/sentence_practice_attempt_timeline.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/presentation/widgets/sentence_practice_feedback_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -71,6 +72,55 @@ void main() {
 
       expect(referenceInFeedback, findsOneWidget);
       expect(harness.controller.state.referenceViewedForNextAttempt, isTrue);
+    },
+  );
+
+  testWidgets(
+    'attempt timeline reference expansion does not leak across items',
+    (tester) async {
+      final firstItem = _timelineItem(id: 'item-1', sortIndex: 0);
+      final secondItem = _timelineItem(id: 'item-2', sortIndex: 1);
+      final firstAttempt = _timelineAttempt(
+        id: 'attempt-1',
+        itemId: firstItem.id,
+        referenceAnswer: 'first item reference',
+      );
+      final secondAttempt = _timelineAttempt(
+        id: 'attempt-2',
+        itemId: secondItem.id,
+        referenceAnswer: 'second item reference',
+      );
+      var currentIndex = 0;
+      late StateSetter updateHost;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                updateHost = setState;
+                final item = currentIndex == 0 ? firstItem : secondItem;
+                return SentencePracticeAttemptTimeline(
+                  item: item,
+                  attempts: [currentIndex == 0 ? firstAttempt : secondAttempt],
+                  onReferenceViewed: () {},
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('参考表达'));
+      await tester.pumpAndSettle();
+      expect(find.text('first item reference'), findsOneWidget);
+
+      updateHost(() => currentIndex = 1);
+      await tester.pumpAndSettle();
+
+      expect(find.text('second item reference'), findsNothing);
+      expect(find.text('参考表达'), findsOneWidget);
     },
   );
 
@@ -643,6 +693,47 @@ void _expectPendingActionsDisabled(WidgetTester tester) {
         .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '换题'))
         .onPressed,
     isNull,
+  );
+}
+
+SentencePracticeItem _timelineItem({
+  required String id,
+  required int sortIndex,
+}) {
+  return SentencePracticeItem(
+    id: id,
+    sessionId: 'timeline-session',
+    sortIndex: sortIndex,
+    type: SentencePracticeQuestionType.sentence,
+    prompt: _prompt(sortIndex + 1),
+    status: SentencePracticeItemStatus.completed,
+    createdAt: DateTime.utc(2026, 12, 8, 9),
+    completedAt: DateTime.utc(2026, 12, 8, 9),
+  );
+}
+
+SentencePracticeAttempt _timelineAttempt({
+  required String id,
+  required String itemId,
+  required String referenceAnswer,
+}) {
+  final now = DateTime.utc(2026, 12, 8, 9);
+  return SentencePracticeAttempt(
+    id: id,
+    itemId: itemId,
+    attemptNumber: 1,
+    inputMode: SentencePracticeInputMode.text,
+    answerText: 'answer for $itemId',
+    referenceViewedBeforeAttempt: false,
+    status: SentencePracticeAttemptStatus.graded,
+    feedback: SentencePracticeFeedback(
+      taskFit: '切题',
+      grammar: '语法正确',
+      naturalness: '表达自然',
+      referenceAnswer: referenceAnswer,
+    ),
+    createdAt: now,
+    gradedAt: now,
   );
 }
 

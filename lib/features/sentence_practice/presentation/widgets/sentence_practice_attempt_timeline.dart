@@ -37,6 +37,7 @@ class SentencePracticeAttemptTimeline extends StatelessWidget {
       children: [
         for (var index = 0; index < ordered.length; index++) ...[
           _AttemptEntry(
+            itemId: item.id,
             attempt: ordered[index],
             onReferenceViewed: onReferenceViewed,
           ),
@@ -52,8 +53,13 @@ class SentencePracticeAttemptTimeline extends StatelessWidget {
 }
 
 class _AttemptEntry extends StatelessWidget {
-  const _AttemptEntry({required this.attempt, required this.onReferenceViewed});
+  const _AttemptEntry({
+    required this.itemId,
+    required this.attempt,
+    required this.onReferenceViewed,
+  });
 
+  final String itemId;
   final SentencePracticeAttempt attempt;
   final VoidCallback? onReferenceViewed;
 
@@ -124,6 +130,9 @@ class _AttemptEntry extends StatelessWidget {
           _FeedbackLine(label: '自然度', value: feedback.naturalness),
           const SizedBox(height: AppSpacing.sm),
           _ReferenceAnswerTile(
+            key: ValueKey<String>(
+              'sentence-practice-reference-$itemId-${attempt.id}',
+            ),
             answer: feedback.referenceAnswer,
             onViewed: onReferenceViewed,
           ),
@@ -140,7 +149,11 @@ class _AttemptEntry extends StatelessWidget {
 }
 
 class _ReferenceAnswerTile extends StatefulWidget {
-  const _ReferenceAnswerTile({required this.answer, required this.onViewed});
+  const _ReferenceAnswerTile({
+    super.key,
+    required this.answer,
+    required this.onViewed,
+  });
 
   final String answer;
   final VoidCallback? onViewed;
