@@ -961,7 +961,7 @@ void main() {
       expect(importedItems, hasLength(1));
       expect(after.today.completedCount, 1);
       expect(find.text('商务英语'), findsWidgets);
-      expect(find.text('2 个词'), findsOneWidget);
+      expect(find.text('学习进度 · 2 词'), findsOneWidget);
 
       await tester.tap(find.text('调整计划'));
       await _settle(tester);
