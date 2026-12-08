@@ -103,3 +103,68 @@ class LearningSettlementData {
   double get completion =>
       totalCount == 0 ? 0 : completedCount.clamp(0, totalCount) / totalCount;
 }
+
+/// Monthly learning activity used by the home card and records screen.
+class LearningActivityData {
+  const LearningActivityData({
+    required this.plan,
+    required this.month,
+    required this.days,
+    required this.activeDayCount,
+    required this.newWordCount,
+    required this.reviewEventCount,
+  });
+
+  final LearningPlan plan;
+
+  /// Local first day of the represented month.
+  final DateTime month;
+
+  /// Only days with at least one activity, ordered by local date.
+  final List<LearningDayActivity> days;
+
+  final int activeDayCount;
+
+  /// Unique newly learned words across the month.
+  final int newWordCount;
+
+  /// Valid review events across the month, excluding new-word completion events.
+  final int reviewEventCount;
+}
+
+/// One local day with its new and reviewed words.
+class LearningDayActivity {
+  const LearningDayActivity({
+    required this.localDate,
+    required this.newWords,
+    required this.reviewedWords,
+  });
+
+  final String localDate;
+  final List<LearningActivityWord> newWords;
+  final List<LearningActivityWord> reviewedWords;
+
+  bool get hasActivity => newWords.isNotEmpty || reviewedWords.isNotEmpty;
+
+  int get uniqueWordCount => {
+    ...newWords.map((word) => word.wordKey),
+    ...reviewedWords.map((word) => word.wordKey),
+  }.length;
+}
+
+/// One word in a daily activity group.
+class LearningActivityWord {
+  const LearningActivityWord({
+    required this.wordKey,
+    required this.word,
+    this.reviewCount = 1,
+  });
+
+  final String wordKey;
+
+  /// Null when the historical canonical word no longer exists.
+  final CanonicalWord? word;
+
+  /// Number of valid review events for this word on the represented day.
+  final int reviewCount;
+}

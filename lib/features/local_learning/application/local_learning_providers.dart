@@ -7,6 +7,7 @@ import '../../../core/db/app_database_provider.dart';
 import '../../../core/diagnostics/diagnostics_providers.dart';
 import '../../../core/diagnostics/performance_tracker.dart';
 import '../../../core/io/device_file_gateway_provider.dart';
+import '../data/learning_activity_repository.dart';
 import '../data/learning_backup_service.dart';
 import '../data/learning_catalog_queries.dart';
 import '../data/learning_library_repository.dart';
@@ -93,6 +94,30 @@ final learningProgressQueriesProvider = Provider<LearningProgressQueries>((
     clock: ref.watch(learningClockProvider),
   );
 });
+
+final learningActivityRepositoryProvider = Provider<LearningActivityRepository>(
+  (ref) {
+    return LearningActivityRepository(
+      ref.watch(appDatabaseProvider),
+      library: ref.watch(libraryRepositoryProvider),
+      clock: ref.watch(learningClockProvider),
+    );
+  },
+);
+
+/// Monthly activity for the home card and the records screen.
+final learningActivityProvider = StreamProvider.autoDispose
+    .family<LearningActivityData?, DateTime>((ref, month) async* {
+      ref.watch(appResumeRevisionProvider);
+      final context = await ref.watch(learningPlanContextProvider.future);
+      if (context == null) {
+        yield null;
+        return;
+      }
+      yield* ref
+          .watch(learningActivityRepositoryProvider)
+          .watchMonth(context.plan, month);
+    });
 
 final learningStatsProvider = StreamProvider.autoDispose<LearningStatsData?>((
   ref,
