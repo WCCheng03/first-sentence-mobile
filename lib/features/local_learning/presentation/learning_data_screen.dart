@@ -233,7 +233,6 @@ class _LearningNextStepCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return AppCard(
-      spineColor: tokens.green,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

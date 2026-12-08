@@ -138,7 +138,6 @@ class _WordDetailBody extends ConsumerWidget {
               AppSpacing.md,
             ),
             child: AppCard(
-              spineColor: card == null ? tokens.inkSoft : tokens.primary,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

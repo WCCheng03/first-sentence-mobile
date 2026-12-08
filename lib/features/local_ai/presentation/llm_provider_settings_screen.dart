@@ -883,7 +883,6 @@ class _NoActiveProfileCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return AppCard(
-      spineColor: tokens.amber,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -929,7 +928,6 @@ class _ProfileCard extends StatelessWidget {
     final tokens = context.tokens;
     return AppCard(
       key: ValueKey('llm-profile-${profile.id}'),
-      spineColor: isActive ? tokens.green : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

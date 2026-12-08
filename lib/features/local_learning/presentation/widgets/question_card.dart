@@ -41,7 +41,6 @@ class QuestionCard extends StatelessWidget {
     if (question != null) {
       return AppCard(
         key: const Key('study-question-card'),
-        spineColor: tokens.primary,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -96,7 +95,6 @@ class QuestionCard extends StatelessWidget {
 
     return AppCard(
       key: const Key('study-word-card'),
-      spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

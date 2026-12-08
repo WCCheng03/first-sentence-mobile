@@ -36,7 +36,6 @@ class VoiceStatusPanel extends StatelessWidget {
       container: true,
       child: AppCard(
         borderColor: color,
-        spineColor: color,
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

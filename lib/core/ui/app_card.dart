@@ -2,15 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../theme.dart';
 
-/// The app's base surface: a paper card on the canvas, with an optional left
-/// "spine" whose color carries state (the one recurring structural device).
+/// The app's base surface: a paper card on the canvas.
 class AppCard extends StatelessWidget {
   const AppCard({
     super.key,
     required this.child,
     this.onTap,
     this.padding = const EdgeInsets.all(AppSpacing.lg),
-    this.spineColor,
     this.muted = false,
     this.backgroundColor,
     this.borderColor,
@@ -19,9 +17,6 @@ class AppCard extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
-
-  /// When set, a 4px vertical bar is drawn down the left edge.
-  final Color? spineColor;
 
   /// Uses the muted surface instead of the paper surface (for nested blocks).
   final bool muted;
@@ -46,21 +41,7 @@ class AppCard extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onTap,
-        child: Stack(
-          children: [
-            // The spine is painted from the card's own size, so it works even
-            // when the card sits in a list with unbounded height.
-            if (spineColor != null)
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: 4,
-                child: ColoredBox(color: spineColor!),
-              ),
-            Padding(padding: padding, child: child),
-          ],
-        ),
+        child: Padding(padding: padding, child: child),
       ),
     );
     if (onTap == null) {

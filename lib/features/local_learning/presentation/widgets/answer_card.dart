@@ -201,7 +201,6 @@ class _AnswerCardState extends State<AnswerCard> {
         if (widget.wrongAnswer) ...[
           const SizedBox(height: AppSpacing.sm),
           AppCard(
-            spineColor: tokens.red,
             padding: const EdgeInsets.all(AppSpacing.md),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

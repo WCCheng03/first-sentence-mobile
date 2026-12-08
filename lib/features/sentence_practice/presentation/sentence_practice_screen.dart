@@ -188,7 +188,6 @@ class _SentencePracticeScreenState
         if (state.isCompleted) ...[
           AppCard(
             muted: true,
-            spineColor: tokens.green,
             child: Row(
               children: [
                 Icon(Icons.check_circle_outline, color: tokens.green),
@@ -736,7 +735,6 @@ class _QuestionCard extends StatelessWidget {
         : null;
 
     return AppCard(
-      spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -837,7 +835,6 @@ class _AttemptStateCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return AppCard(
-      spineColor: pending ? tokens.amber : tokens.red,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -962,7 +962,6 @@ class _ChatNotice extends StatelessWidget {
     return AppCard(
       backgroundColor: tokens.red.withValues(alpha: 0.10),
       borderColor: tokens.red,
-      spineColor: tokens.red,
       padding: const EdgeInsets.all(AppSpacing.md),
       child: Row(
         children: [

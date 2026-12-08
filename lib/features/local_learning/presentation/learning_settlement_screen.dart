@@ -108,7 +108,6 @@ class _SettlementBody extends StatelessWidget {
             AppSpacing.lg,
           ),
           child: AppCard(
-            spineColor: tokens.green,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

@@ -491,7 +491,6 @@ class _TransitionBody extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
           child: AppCard(
-            spineColor: tokens.green,
             child: Column(
               children: [
                 Icon(Icons.check_circle_outline, size: 40, color: tokens.green),

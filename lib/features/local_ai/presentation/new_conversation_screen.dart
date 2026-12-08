@@ -1336,7 +1336,6 @@ class _ModelRequiredView extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpacing.lg),
         child: AppCard(
           key: const Key('new-conversation-model-required'),
-          spineColor: tokens.amber,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,

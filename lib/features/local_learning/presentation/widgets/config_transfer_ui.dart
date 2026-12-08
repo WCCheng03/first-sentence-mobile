@@ -283,7 +283,6 @@ class TransferStatusCard extends StatelessWidget {
     final tokens = context.tokens;
     final color = success ? tokens.green : tokens.red;
     return AppCard(
-      spineColor: color,
       child: Row(
         children: [
           Icon(

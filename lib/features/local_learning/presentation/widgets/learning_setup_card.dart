@@ -15,7 +15,6 @@ class LearningSetupCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(learningSetupStatusProvider);
-    final tokens = context.tokens;
 
     return status.when(
       loading: () => AppCard(
@@ -68,7 +67,6 @@ class LearningSetupCard extends ConsumerWidget {
             AppSpacing.lg,
             AppSpacing.md,
           ),
-          spineColor: tokens.primary,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

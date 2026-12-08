@@ -222,7 +222,6 @@ class _ConflictCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return AppCard(
-      spineColor: tokens.amber,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -366,7 +365,6 @@ class _ImportSuccess extends StatelessWidget {
     final tokens = context.tokens;
     return AppCard(
       key: const Key('resource-material-import-success'),
-      spineColor: tokens.green,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

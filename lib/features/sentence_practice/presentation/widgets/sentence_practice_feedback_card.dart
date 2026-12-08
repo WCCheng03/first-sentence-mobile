@@ -35,7 +35,6 @@ class _SentencePracticeFeedbackCardState
   @override
   Widget build(BuildContext context) {
     return AppCard(
-      spineColor: context.tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

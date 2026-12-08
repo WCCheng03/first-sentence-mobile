@@ -59,7 +59,6 @@ class SentencePracticeHomeCard extends ConsumerWidget {
         AppSpacing.lg,
         AppSpacing.md,
       ),
-      spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

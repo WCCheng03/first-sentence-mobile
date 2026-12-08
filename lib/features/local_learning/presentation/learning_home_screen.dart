@@ -184,7 +184,6 @@ class _PlanOverviewCard extends StatelessWidget {
         AppSpacing.lg,
         AppSpacing.md,
       ),
-      spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -314,7 +313,6 @@ class _TodayCard extends StatelessWidget {
         AppSpacing.lg,
         AppSpacing.md,
       ),
-      spineColor: data.isComplete ? tokens.green : tokens.amber,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

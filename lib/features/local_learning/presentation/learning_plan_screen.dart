@@ -102,7 +102,6 @@ class _MissingLanguagesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return AppCard(
-      spineColor: tokens.amber,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -220,7 +219,6 @@ class _PlanEditorCardState extends ConsumerState<_PlanEditorCard> {
         : ref.watch(learningPlanScopeProvider(state.draftPlan));
 
     return AppCard(
-      spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

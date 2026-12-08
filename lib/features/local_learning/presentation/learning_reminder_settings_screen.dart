@@ -100,7 +100,6 @@ class _LearningReminderSettingsScreenState
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
               AppCard(
-                spineColor: value.enabled ? tokens.green : tokens.inkSoft,
                 child: Column(
                   children: [
                     SwitchListTile(

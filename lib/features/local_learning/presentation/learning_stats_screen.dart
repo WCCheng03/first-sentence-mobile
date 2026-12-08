@@ -157,7 +157,6 @@ class _StatsBody extends StatelessWidget {
               AppSpacing.lg,
             ),
             child: AppCard(
-              spineColor: tokens.primary,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -281,7 +280,6 @@ class _WordRow extends StatelessWidget {
     };
     return AppCard(
       key: Key('word-progress-${word.word.key}'),
-      spineColor: color,
       onTap: onTap,
       child: Row(
         children: [
