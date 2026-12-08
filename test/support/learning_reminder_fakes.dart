@@ -19,7 +19,9 @@ class FakeLearningReminderGateway implements LearningReminderGateway {
 
   int initializeCalls = 0;
   int refreshTimeZoneCalls = 0;
+  int takeInitialClickCalls = 0;
   int notificationPermissionRequests = 0;
+  int openNotificationSettingsCalls = 0;
   int batteryOptimizationSettingsOpened = 0;
   int readCapabilityCalls = 0;
   int scheduleCalls = 0;
@@ -40,6 +42,7 @@ class FakeLearningReminderGateway implements LearningReminderGateway {
 
   @override
   LearningReminderClick? takeInitialClick() {
+    takeInitialClickCalls++;
     final click = initialClick;
     initialClick = null;
     return click;
@@ -65,7 +68,9 @@ class FakeLearningReminderGateway implements LearningReminderGateway {
   }
 
   @override
-  Future<void> openNotificationSettings() async {}
+  Future<void> openNotificationSettings() async {
+    openNotificationSettingsCalls++;
+  }
 
   @override
   Future<void> openBatteryOptimizationSettings() async {

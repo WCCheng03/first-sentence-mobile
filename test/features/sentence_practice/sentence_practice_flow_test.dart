@@ -12,6 +12,7 @@ import 'package:first_sentence_mobile/features/local_ai/application/local_ai_pro
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/voice_recorder.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
@@ -39,6 +40,9 @@ void main() {
       final root = Directory.systemTemp.createTempSync(
         'sentence-practice-flow-',
       );
+      final recordingTemp = Directory(
+        '${root.path}${Platform.pathSeparator}asr-temp',
+      )..createSync(recursive: true);
       addTearDown(() {
         if (root.existsSync()) {
           root.deleteSync(recursive: true);
@@ -63,7 +67,7 @@ void main() {
       final apiClient = _AlwaysFailingApiClient();
       final llm = _PracticeLlm();
       final transcriber = FakeSpeechTranscriber(result: _firstTranscript);
-      final recorder = FakeVoiceRecorder();
+      final recorder = _TempRecordingVoiceRecorder(recordingTemp);
       final secureStore = MemorySecureValueStore();
       await MimoKeyStore(secureStore).write(SpaceId.guest(), 'mimo-test-key');
       final voice = VoiceInputController(
@@ -74,12 +78,11 @@ void main() {
         transcriber: transcriber,
         minimumDuration: Duration.zero,
       );
-      final fileStore = LocalAiFileStore(root);
+      final fileStore = _ObservingLocalAiFileStore(root);
       final probeDio = Dio(BaseOptions(baseUrl: 'https://offline.invalid'))
         ..httpClientAdapter = apiClient;
       addTearDown(() => probeDio.close(force: true));
 
-      final beforeReminder = _reminderSnapshot(reminderGateway);
       await tester.pumpWidget(
         _fullAppWithFakeAi(
           db: db,
@@ -94,6 +97,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(
+        reminderGateway.cancelCalls,
+        greaterThan(0),
+        reason: 'reminder integration must execute during app startup',
+      );
+      final beforeReminder = _reminderSnapshot(reminderGateway);
 
       await _openSentencePractice(tester);
       await _chooseTopic(tester, '旅行');
@@ -101,7 +110,13 @@ void main() {
       await _setQuestionCount(tester, 2);
       await _start(tester);
 
-      await _answerByVoice(tester, _firstTranscript);
+      final submittedVoiceResult = await _answerByVoice(
+        tester,
+        _firstTranscript,
+        recordingTemp: recordingTemp,
+        voice: voice,
+        recorder: recorder,
+      );
       await tester.ensureVisible(find.text('再次作答'));
       await tester.tap(find.text('再次作答'));
       await tester.pumpAndSettle();
@@ -150,6 +165,20 @@ void main() {
       expect(await db.select(db.dailyItems).get(), isEmpty);
       expect(_reminderSnapshot(reminderGateway), beforeReminder);
       expect(_recordingFiles(root), isEmpty);
+      expect(_temporaryRecordingFiles(recordingTemp), isEmpty);
+      expect(recorder.createdPaths, hasLength(1));
+      expect(recorder.deletedPaths, recorder.createdPaths);
+      expect(transcriber.audio, recorder.captureBytes);
+      expect(submittedVoiceResult.delivery, VoiceInputDelivery.text);
+      expect(submittedVoiceResult.audioBytes, isNull);
+      expect(fileStore.audioPersistenceCalls, 0);
+      final voiceAttempts = (await db.select(db.sentencePracticeAttempts).get())
+          .where((attempt) => attempt.inputMode == 'voice')
+          .toList();
+      expect(voiceAttempts, hasLength(1));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(milliseconds: 1));
     },
   );
 }
@@ -158,11 +187,11 @@ Widget _fullAppWithFakeAi({
   required AppDatabase db,
   required _PracticeLlm llm,
   required FakeSpeechTranscriber transcriber,
-  required FakeVoiceRecorder recorder,
+  required _TempRecordingVoiceRecorder recorder,
   required VoiceInputController voice,
   required FakeLearningReminderGateway reminderGateway,
   required MemorySecureValueStore secureStore,
-  required LocalAiFileStore fileStore,
+  required _ObservingLocalAiFileStore fileStore,
   required Dio probeDio,
 }) {
   return ProviderScope(
@@ -196,7 +225,7 @@ Widget _fullAppWithFakeAi({
         ),
       ),
       learningReminderGatewayProvider.overrideWithValue(reminderGateway),
-      learningReminderIntegrationEnabledProvider.overrideWithValue(false),
+      learningReminderIntegrationEnabledProvider.overrideWithValue(true),
       secureValueStoreProvider.overrideWithValue(secureStore),
       localAiFileStoreProvider.overrideWithValue(fileStore),
       structuredLlmClientProvider.overrideWithValue(llm),
@@ -252,7 +281,13 @@ Future<void> _start(WidgetTester tester) async {
   expect(find.text('第 1 / 2 题'), findsOneWidget);
 }
 
-Future<void> _answerByVoice(WidgetTester tester, String transcript) async {
+Future<VoiceInputResult> _answerByVoice(
+  WidgetTester tester,
+  String transcript, {
+  required Directory recordingTemp,
+  required VoiceInputController voice,
+  required _TempRecordingVoiceRecorder recorder,
+}) async {
   final voiceMode = find.byKey(const Key('sentence-practice-voice-mode'));
   await tester.ensureVisible(voiceMode);
   await tester.tap(voiceMode);
@@ -262,14 +297,21 @@ Future<void> _answerByVoice(WidgetTester tester, String transcript) async {
   await tester.tap(record);
   await tester.pump();
   expect(find.text('完成并转写'), findsOneWidget);
+  expect(_temporaryRecordingFiles(recordingTemp), hasLength(1));
   await tester.tap(record);
   await tester.pumpAndSettle();
+  expect(_temporaryRecordingFiles(recordingTemp), isEmpty);
+  final result = voice.state.result!;
+  expect(result.delivery, VoiceInputDelivery.text);
+  expect(result.audioBytes, isNull);
+  expect(recorder.captureBytes, isNotEmpty);
 
   final answer = tester.widget<TextField>(
     find.byKey(const Key('sentence-practice-answer')),
   );
   expect(answer.controller?.text, transcript);
   await _submitCurrentAnswer(tester);
+  return result;
 }
 
 Future<void> _submitAnswer(WidgetTester tester, String answer) async {
@@ -290,18 +332,39 @@ Future<void> _submitCurrentAnswer(WidgetTester tester) async {
 String _reminderSnapshot(FakeLearningReminderGateway gateway) {
   final cancelled = gateway.cancelledSlots.map((slot) => slot.name).toList()
     ..sort();
-  final scheduled = gateway.scheduledSlots.map((slot) => slot.name).toList()
-    ..sort();
+  final scheduled = gateway.schedules.entries.toList()
+    ..sort((left, right) => left.key.name.compareTo(right.key.name));
+  final scheduledState = scheduled
+      .map((entry) {
+        final value = entry.value;
+        return [
+          entry.key.name,
+          value.firstLocalDate,
+          value.firstTriggerUtc.toUtc().toIso8601String(),
+          value.minuteOfDay,
+          value.repeatDaily,
+          value.title,
+          value.body,
+          value.route,
+        ].join(':');
+      })
+      .join(';');
   return [
     gateway.initializeCalls,
     gateway.refreshTimeZoneCalls,
+    gateway.takeInitialClickCalls,
     gateway.notificationPermissionRequests,
+    gateway.openNotificationSettingsCalls,
     gateway.batteryOptimizationSettingsOpened,
     gateway.readCapabilityCalls,
     gateway.scheduleCalls,
     gateway.cancelCalls,
+    gateway.capabilities.notificationsEnabled,
+    gateway.capabilities.batteryOptimizationsIgnored,
+    gateway.timeZoneId,
+    gateway.initialClick?.route ?? '',
     cancelled,
-    scheduled,
+    scheduledState,
   ].join('|');
 }
 
@@ -314,6 +377,138 @@ List<String> _recordingFiles(Directory root) {
       .whereType<File>()
       .map((file) => file.path)
       .toList();
+}
+
+List<String> _temporaryRecordingFiles(Directory directory) {
+  if (!directory.existsSync()) {
+    return const [];
+  }
+  return directory
+      .listSync(recursive: false, followLinks: false)
+      .whereType<File>()
+      .map((file) => file.path)
+      .where((path) {
+        final name = path.split(Platform.pathSeparator).last;
+        return name.startsWith('langrage_asr_') && name.endsWith('.wav');
+      })
+      .toList();
+}
+
+final class _TempRecordingVoiceRecorder implements VoiceRecorder {
+  _TempRecordingVoiceRecorder(this.temporaryDirectory);
+
+  final Directory temporaryDirectory;
+  final List<String> createdPaths = [];
+  final List<String> deletedPaths = [];
+  final Uint8List captureBytes = Uint8List.fromList(List<int>.filled(4096, 7));
+
+  int permissionCalls = 0;
+  int startCalls = 0;
+  int stopCalls = 0;
+  int cancelCalls = 0;
+  int disposeCalls = 0;
+  String? _activePath;
+
+  @override
+  Future<bool> hasPermission() async {
+    permissionCalls++;
+    return true;
+  }
+
+  @override
+  Future<void> start() async {
+    startCalls++;
+    temporaryDirectory.createSync(recursive: true);
+    final path =
+        '${temporaryDirectory.path}${Platform.pathSeparator}'
+        'langrage_asr_flow_$startCalls.wav';
+    File(path).writeAsBytesSync(captureBytes, flush: true);
+    createdPaths.add(path);
+    _activePath = path;
+  }
+
+  @override
+  Future<RecordedVoice?> stop() async {
+    stopCalls++;
+    final path = _activePath;
+    _activePath = null;
+    if (path == null) {
+      return null;
+    }
+    try {
+      final bytes = File(path).readAsBytesSync();
+      return RecordedVoice(bytes: bytes, mimeType: 'audio/wav');
+    } finally {
+      final file = File(path);
+      if (file.existsSync()) {
+        file.deleteSync();
+      }
+      deletedPaths.add(path);
+    }
+  }
+
+  @override
+  Future<void> cancel() async {
+    cancelCalls++;
+    final path = _activePath;
+    _activePath = null;
+    if (path == null) {
+      return;
+    }
+    final file = File(path);
+    if (file.existsSync()) {
+      file.deleteSync();
+    }
+    deletedPaths.add(path);
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposeCalls++;
+    await cancel();
+  }
+}
+
+final class _ObservingLocalAiFileStore extends LocalAiFileStore {
+  _ObservingLocalAiFileStore(super.root);
+
+  int audioPersistenceCalls = 0;
+
+  @override
+  Future<String> writeAudioSegment({
+    required SpaceId space,
+    required String sessionId,
+    required String messageId,
+    required int seq,
+    required Uint8List bytes,
+  }) {
+    audioPersistenceCalls++;
+    return super.writeAudioSegment(
+      space: space,
+      sessionId: sessionId,
+      messageId: messageId,
+      seq: seq,
+      bytes: bytes,
+    );
+  }
+
+  @override
+  Future<String> writeUserRecording({
+    required SpaceId space,
+    required String sessionId,
+    required String messageId,
+    required String mimeType,
+    required Uint8List bytes,
+  }) {
+    audioPersistenceCalls++;
+    return super.writeUserRecording(
+      space: space,
+      sessionId: sessionId,
+      messageId: messageId,
+      mimeType: mimeType,
+      bytes: bytes,
+    );
+  }
 }
 
 final class _PracticeLlm implements StructuredLlmClient {
