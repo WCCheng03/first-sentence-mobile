@@ -355,6 +355,46 @@ void main() {
     expect(harness.controller.state.draftText, 'unsubmitted replace draft');
   });
 
+  testWidgets('empty draft returns to previous page immediately', (
+    tester,
+  ) async {
+    final harness = await _PracticeHarness.create();
+
+    await pumpPushed(
+      tester,
+      SentencePracticeScreen(sessionId: harness.sessionId),
+      overrides: harness.overrides,
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开'), findsOneWidget);
+    expect(find.text('草稿不会保留'), findsNothing);
+  });
+
+  testWidgets('confirming discard returns to previous page', (tester) async {
+    useTallSurface(tester);
+    final harness = await _PracticeHarness.create();
+
+    await pumpPushed(
+      tester,
+      SentencePracticeScreen(sessionId: harness.sessionId),
+      overrides: harness.overrides,
+    );
+    await tester.enterText(
+      find.byKey(const Key('sentence-practice-answer')),
+      'draft',
+    );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('草稿不会保留'), findsOneWidget);
+
+    await tester.tap(find.text('放弃草稿'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('打开'), findsOneWidget);
+  });
+
   testWidgets('non-empty draft warns before leaving', (tester) async {
     useTallSurface(tester);
     final harness = await _PracticeHarness.create();

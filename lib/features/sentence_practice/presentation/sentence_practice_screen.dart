@@ -100,8 +100,7 @@ class _SentencePracticeScreenState
           return;
         }
         if (!_hasDraft(ref.read(provider))) {
-          setState(() => _allowPop = true);
-          unawaited(Navigator.of(context).maybePop());
+          _popAfterAllowing();
           return;
         }
         unawaited(_confirmLeave());
@@ -592,8 +591,28 @@ class _SentencePracticeScreenState
     if (!mounted || leave != true) {
       return;
     }
+    _popAfterAllowing();
+  }
+
+  void _popAfterAllowing() {
+    if (!mounted) {
+      return;
+    }
     setState(() => _allowPop = true);
-    await Navigator.of(context).maybePop();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      unawaited(_maybePop());
+    });
+  }
+
+  Future<void> _maybePop() async {
+    final popped = await Navigator.of(context).maybePop();
+    if (!mounted || popped) {
+      return;
+    }
+    setState(() => _allowPop = false);
   }
 }
 
