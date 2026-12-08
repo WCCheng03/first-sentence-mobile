@@ -62,6 +62,12 @@ class LearningSetupCard extends ConsumerWidget {
 
         return AppCard(
           key: const Key('learning-setup-card'),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.lg,
+            AppSpacing.md,
+          ),
           spineColor: tokens.primary,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -74,7 +80,7 @@ class LearningSetupCard extends ConsumerWidget {
                 complete: hasLanguage,
                 active: !hasLanguage,
               ),
-              const SizedBox(height: AppSpacing.md),
+              const SizedBox(height: AppSpacing.sm),
               _SetupStep(
                 title: '准备学习资料',
                 subtitle: hasContent
@@ -83,18 +89,25 @@ class LearningSetupCard extends ConsumerWidget {
                 complete: hasContent,
                 active: hasLanguage && !hasContent,
               ),
-              const SizedBox(height: AppSpacing.md),
+              const SizedBox(height: AppSpacing.sm),
               _SetupStep(
                 title: '设置学习计划',
                 subtitle: value.hasPlan ? '计划已设置' : null,
                 complete: value.hasPlan,
                 active: hasLanguage && hasContent && !value.hasPlan,
               ),
-              const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.md),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
                   key: primaryKey,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   onPressed: () => context.push(primaryRoute),
                   icon: const Icon(Icons.arrow_forward),
                   label: Text(primaryLabel),
@@ -108,12 +121,26 @@ class LearningSetupCard extends ConsumerWidget {
                   if (hasLanguage && !hasContent)
                     OutlinedButton.icon(
                       key: const Key('learning-setup-ai-generate'),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md,
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
                       onPressed: () => context.push('/learning/generate'),
                       icon: const Icon(Icons.auto_awesome_outlined),
                       label: const Text('AI 生成学习资料'),
                     ),
                   TextButton.icon(
                     key: const Key('learning-setup-import-config'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
                     onPressed: () => context.push('/learning/transfer/import'),
                     icon: const Icon(Icons.file_open_outlined),
                     label: const Text('导入配置'),

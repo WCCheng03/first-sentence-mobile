@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui/app_card.dart';
 import '../../../core/ui/pills.dart';
-import '../../../core/ui/stat_tile.dart';
 import '../../../core/ui/state_views.dart';
 import '../../sentence_practice/application/sentence_practice_providers.dart';
 import '../../sentence_practice/presentation/widgets/sentence_practice_home_card.dart';
@@ -148,6 +147,7 @@ class _PlanOverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final percent = (data.overview.completion * 100).round();
     return AppCard(
       key: const Key('learning-plan-overview-card'),
       padding: const EdgeInsets.fromLTRB(
@@ -161,70 +161,82 @@ class _PlanOverviewCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Text(
                   _planTitle(data),
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppType.headline.copyWith(color: tokens.ink),
                 ),
               ),
               TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () => context.push('/plan'),
                 child: const Text('调整计划'),
               ),
             ],
           ),
-          if (data.materials.length > 1) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              data.materials.map((material) => material.title).join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppType.caption.copyWith(color: tokens.inkSoft),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.lg),
           Row(
             children: [
-              Expanded(
-                child: Text(
-                  '学习进度',
-                  style: AppType.label.copyWith(color: tokens.ink),
+              Text(
+                '$percent%',
+                style: AppType.title.copyWith(
+                  color: tokens.ink,
+                  fontFeatures: AppType.numeric,
                 ),
               ),
-              Text(
-                '${data.overview.completedDayCount} 个学习日',
-                style: AppType.caption.copyWith(color: tokens.inkSoft),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  '学习进度 · ${data.overview.totalCount} 词',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.caption.copyWith(color: tokens.inkSoft),
+                ),
               ),
               TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
                 onPressed: () => context.push('/stats'),
                 child: const Text('查看统计'),
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
-          CompletionBar(
-            percent: data.overview.completion * 100,
-            learned: data.overview.learnedCount,
-            mastered: data.overview.masteredCount,
-            total: data.overview.totalCount,
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadius.pill),
+            child: LinearProgressIndicator(
+              value: data.overview.completion.clamp(0.0, 1.0).toDouble(),
+              minHeight: 6,
+              backgroundColor: tokens.line,
+            ),
           ),
-          const SizedBox(height: AppSpacing.lg),
-          StatTileGrid(
-            children: [
-              StatTile(label: '总量', value: '${data.overview.totalCount}'),
-              StatTile(
+          const SizedBox(height: AppSpacing.sm),
+          _CompactMetricRow(
+            metrics: [
+              _CompactMetric(
                 label: '已学',
                 value: '${data.overview.learnedCount}',
-                accent: tokens.primary,
               ),
-              StatTile(
+              _CompactMetric(
                 label: '已掌握',
                 value: '${data.overview.masteredCount}',
                 accent: tokens.green,
+              ),
+              _CompactMetric(
+                label: '学习日',
+                value: '${data.overview.completedDayCount}',
               ),
             ],
           ),
@@ -253,14 +265,23 @@ class _TodayCard extends StatelessWidget {
 
     return AppCard(
       key: const Key('today-task-card'),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
       spineColor: data.isComplete ? tokens.green : tokens.amber,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Expanded(
-                child: SectionHeader(eyebrow: '今日任务', title: '今日学习'),
+              Expanded(
+                child: Text(
+                  '今日学习',
+                  style: AppType.headline.copyWith(color: tokens.ink),
+                ),
               ),
               Pill(
                 label: data.isComplete ? '已完成' : '进行中',
@@ -269,22 +290,23 @@ class _TodayCard extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.lg),
-          StatTileGrid(
-            children: [
-              StatTile(label: '新词', value: '$newCount'),
-              StatTile(
+          const SizedBox(height: AppSpacing.sm),
+          _CompactMetricRow(
+            metrics: [
+              _CompactMetric(label: '新词', value: '$newCount'),
+              _CompactMetric(
                 label: '待复习',
                 value: '$reviewCount',
                 accent: tokens.amber,
               ),
-              StatTile(
+              _CompactMetric(
                 label: '已完成',
                 value: '${data.completedCount}/$total',
                 accent: tokens.green,
               ),
             ],
           ),
+          const SizedBox(height: AppSpacing.sm),
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.pill),
             child: LinearProgressIndicator(
@@ -294,10 +316,15 @@ class _TodayCard extends StatelessWidget {
               backgroundColor: tokens.line,
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.sm),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 44),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
               onPressed: data.isComplete || data.materials.isEmpty
                   ? null
                   : () => context.push('/session'),
@@ -306,6 +333,56 @@ class _TodayCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _CompactMetric {
+  const _CompactMetric({required this.label, required this.value, this.accent});
+
+  final String label;
+  final String value;
+  final Color? accent;
+}
+
+class _CompactMetricRow extends StatelessWidget {
+  const _CompactMetricRow({required this.metrics});
+
+  final List<_CompactMetric> metrics;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var index = 0; index < metrics.length; index++) ...[
+          if (index > 0) const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  metrics[index].value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.label.copyWith(
+                    color: metrics[index].accent ?? tokens.ink,
+                    fontFeatures: AppType.numeric,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  metrics[index].label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.caption.copyWith(color: tokens.inkSoft),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

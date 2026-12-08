@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:first_sentence_mobile/core/state/app_data_change.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/core/ui/stat_tile.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/config_transfer_providers.dart';
@@ -158,6 +159,12 @@ LearningHomeData _sampleHomeData({
   );
 }
 
+void _usePhoneSurface(WidgetTester tester, {Size size = const Size(360, 640)}) {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+}
+
 Widget _screenWithHome(
   LearningHomeData? data, {
   LearningSetupStatus? setupStatus,
@@ -168,7 +175,29 @@ Widget _screenWithHome(
     routes: [
       GoRoute(
         path: '/home',
-        builder: (_, __) => const Scaffold(body: LearningHomeScreen()),
+        builder: (_, __) => Scaffold(
+          body: const LearningHomeScreen(),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: 0,
+            destinations: [
+              NavigationDestination(
+                icon: Icon(Icons.school_outlined),
+                selectedIcon: Icon(Icons.school),
+                label: '学习',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.forum_outlined),
+                selectedIcon: Icon(Icons.forum),
+                label: 'AI 对话',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.more_horiz_outlined),
+                selectedIcon: Icon(Icons.more_horiz),
+                label: '更多',
+              ),
+            ],
+          ),
+        ),
       ),
       for (final path in const [
         '/session',
@@ -270,6 +299,35 @@ class _SpyStudyRepository extends StudyRepository {
 }
 
 void main() {
+  testWidgets('compact plan and today metrics stay on one row at 360px', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    final plan = find.byKey(const Key('learning-plan-overview-card'));
+    final today = find.byKey(const Key('today-task-card'));
+
+    expect(
+      find.descendant(of: plan, matching: find.byType(StatTile)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: today, matching: find.byType(StatTile)),
+      findsNothing,
+    );
+
+    double labelY(Finder card, String label) => tester
+        .getCenter(find.descendant(of: card, matching: find.text(label)))
+        .dy;
+
+    expect(labelY(plan, '已学'), closeTo(labelY(plan, '已掌握'), 0.1));
+    expect(labelY(plan, '已学'), closeTo(labelY(plan, '学习日'), 0.1));
+    expect(labelY(today, '新词'), closeTo(labelY(today, '待复习'), 0.1));
+    expect(labelY(today, '新词'), closeTo(labelY(today, '已完成'), 0.1));
+  });
+
   testWidgets('learning home shows independent practice entry without a plan', (
     tester,
   ) async {
@@ -324,7 +382,6 @@ void main() {
     await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
     await tester.pumpAndSettle();
 
-    expect(find.text('学习'), findsNothing);
     expect(find.text('英语入门示例'), findsOneWidget);
     expect(find.text('开始今日任务'), findsOneWidget);
   });
@@ -343,7 +400,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: combined, matching: find.text('学习进度')),
+        find.descendant(of: combined, matching: find.textContaining('学习进度')),
         findsOneWidget,
       );
       expect(
@@ -392,7 +449,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('英语 · 2 份资源素材'), findsOneWidget);
-    expect(find.text('旅行英语 · 商务英语'), findsOneWidget);
     expect(find.textContaining('领域'), findsNothing);
   });
 
