@@ -41,6 +41,13 @@ class LearningHomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final home = ref.watch(learningHomeProvider);
+    ref.listen(learningHomeProvider, (previous, next) {
+      if (previous == next || next.isLoading) return;
+      final now = ref.read(learningClockProvider).nowUtc().toLocal();
+      ref.invalidate(
+        learningActivitySnapshotProvider(DateTime(now.year, now.month)),
+      );
+    });
     return RefreshIndicator(
       onRefresh: () => _refresh(ref),
       child: ListView(

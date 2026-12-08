@@ -102,26 +102,13 @@ class _ActivityContent extends StatelessWidget {
                 context.push('/learning/records?date=$localDate'),
           ),
           const SizedBox(height: AppSpacing.md),
-          Row(
+          Wrap(
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.sm,
             children: [
-              Expanded(
-                child: _SummaryMetric(
-                  label: '学习',
-                  value: '${data.activeDayCount} 天',
-                ),
-              ),
-              Expanded(
-                child: _SummaryMetric(
-                  label: '新学',
-                  value: '${data.newWordCount} 词',
-                ),
-              ),
-              Expanded(
-                child: _SummaryMetric(
-                  label: '复习',
-                  value: '${data.reviewEventCount} 次',
-                ),
-              ),
+              _SummaryMetric(label: '学习', value: '${data.activeDayCount} 天'),
+              _SummaryMetric(label: '新学', value: '${data.newWordCount} 词'),
+              _SummaryMetric(label: '复习', value: '${data.reviewEventCount} 次'),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -150,8 +137,6 @@ class _SummaryMetric extends StatelessWidget {
     final tokens = context.tokens;
     return Text(
       '$label $value',
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
       style: AppType.label.copyWith(
         color: tokens.ink,
         fontFeatures: AppType.numeric,

@@ -482,6 +482,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('learning-activity-card')), findsOneWidget);
+    for (final text in ['学习 2 天', '新学 2 词', '复习 2 次']) {
+      expect(tester.widget<Text>(find.text(text)).maxLines, isNull);
+    }
     expect(tester.takeException(), isNull);
   });
 
