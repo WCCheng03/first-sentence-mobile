@@ -12,7 +12,6 @@ import '../../sentence_practice/presentation/widgets/sentence_practice_home_card
 import 'widgets/learning_setup_card.dart';
 import '../application/local_learning_providers.dart';
 import '../domain/learning_errors.dart';
-import '../domain/learning_models.dart';
 import '../domain/language_catalog.dart';
 
 /// The local learning landing page. It never waits on auth or the network; the
@@ -151,6 +150,12 @@ class _PlanOverviewCard extends StatelessWidget {
     final tokens = context.tokens;
     return AppCard(
       key: const Key('learning-plan-overview-card'),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
       spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -159,34 +164,11 @@ class _PlanOverviewCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: SectionHeader(
-                  eyebrow: '每日 ${data.plan.dailyNewCount} 个新词',
-                  title: _planTitle(data),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Pill(label: '当前计划', color: tokens.primary, filled: true),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              for (final material
-                  in data.materials.length > 1
-                      ? data.materials
-                      : const <ResourceMaterialSummary>[])
-                Text(
-                  material.title,
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
-                ),
-              Text(
-                '${data.overview.totalCount} 个词',
-                style: AppType.caption.copyWith(
-                  color: tokens.inkSoft,
-                  fontFeatures: AppType.numeric,
+                child: Text(
+                  _planTitle(data),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppType.headline.copyWith(color: tokens.ink),
                 ),
               ),
               TextButton(
@@ -195,11 +177,27 @@ class _PlanOverviewCard extends StatelessWidget {
               ),
             ],
           ),
-          const Divider(height: AppSpacing.xxl),
+          if (data.materials.length > 1) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              data.materials.map((material) => material.title).join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppType.caption.copyWith(color: tokens.inkSoft),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.lg),
           Row(
             children: [
-              const Expanded(
-                child: SectionHeader(eyebrow: '进度概览', title: '学习进度'),
+              Expanded(
+                child: Text(
+                  '学习进度',
+                  style: AppType.label.copyWith(color: tokens.ink),
+                ),
+              ),
+              Text(
+                '${data.overview.completedDayCount} 个学习日',
+                style: AppType.caption.copyWith(color: tokens.inkSoft),
               ),
               TextButton(
                 onPressed: () => context.push('/stats'),
@@ -228,17 +226,7 @@ class _PlanOverviewCard extends StatelessWidget {
                 value: '${data.overview.masteredCount}',
                 accent: tokens.green,
               ),
-              StatTile(
-                label: '待复习',
-                value: '${data.overview.dueCount}',
-                accent: tokens.amber,
-              ),
             ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '已完成 ${data.overview.completedDayCount} 个学习日',
-            style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
         ],
       ),

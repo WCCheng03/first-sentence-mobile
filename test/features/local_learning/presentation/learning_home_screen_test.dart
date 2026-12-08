@@ -329,30 +329,43 @@ void main() {
     expect(find.text('开始今日任务'), findsOneWidget);
   });
 
-  testWidgets('plan and progress share one card while today stays separate', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
-    await tester.pumpAndSettle();
+  testWidgets(
+    'plan and progress share one compact card while today stays separate',
+    (tester) async {
+      useTallSurface(tester);
+      await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+      await tester.pumpAndSettle();
 
-    final combined = find.byKey(const Key('learning-plan-overview-card'));
-    expect(combined, findsOneWidget);
-    expect(
-      find.descendant(of: combined, matching: find.text('英语入门示例')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: combined, matching: find.text('进度概览')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: combined, matching: find.text('查看统计')),
-      findsOneWidget,
-    );
-    expect(find.byKey(const Key('learning-progress-card')), findsNothing);
-    expect(find.byKey(const Key('today-task-card')), findsOneWidget);
-  });
+      final combined = find.byKey(const Key('learning-plan-overview-card'));
+      expect(combined, findsOneWidget);
+      expect(
+        find.descendant(of: combined, matching: find.text('英语入门示例')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: combined, matching: find.text('学习进度')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: combined, matching: find.text('查看统计')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: combined, matching: find.text('每日 10 个新词')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: combined, matching: find.text('当前计划')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: combined, matching: find.text('待复习')),
+        findsNothing,
+      );
+      expect(find.byKey(const Key('learning-progress-card')), findsNothing);
+      expect(find.byKey(const Key('today-task-card')), findsOneWidget);
+    },
+  );
 
   testWidgets('start button opens the local session route', (tester) async {
     useTallSurface(tester);
@@ -379,8 +392,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('英语 · 2 份资源素材'), findsOneWidget);
-    expect(find.text('旅行英语'), findsOneWidget);
-    expect(find.text('商务英语'), findsOneWidget);
+    expect(find.text('旅行英语 · 商务英语'), findsOneWidget);
     expect(find.textContaining('领域'), findsNothing);
   });
 
