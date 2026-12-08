@@ -15,6 +15,7 @@ import 'package:first_sentence_mobile/features/local_learning/data/learning_stat
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/learning_progress_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/study_schedule.dart';
 import 'package:first_sentence_mobile/features/local_learning/presentation/learning_home_screen.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/application/sentence_practice_providers.dart';
@@ -159,6 +160,38 @@ LearningHomeData _sampleHomeData({
   );
 }
 
+LearningActivityData _sampleActivityData(LearningHomeData home) {
+  return LearningActivityData(
+    plan: home.plan,
+    month: DateTime(2026, 10),
+    days: [
+      LearningDayActivity(
+        localDate: '2026-10-08',
+        newWords: const [
+          LearningActivityWord(wordKey: 'sample.word', word: null),
+        ],
+        reviewedWords: const [
+          LearningActivityWord(
+            wordKey: 'sample.word.2',
+            word: null,
+            reviewCount: 2,
+          ),
+        ],
+      ),
+      LearningDayActivity(
+        localDate: '2026-10-22',
+        newWords: const [
+          LearningActivityWord(wordKey: 'sample.word.3', word: null),
+        ],
+        reviewedWords: const [],
+      ),
+    ],
+    activeDayCount: 2,
+    newWordCount: 2,
+    reviewEventCount: 2,
+  );
+}
+
 void _usePhoneSurface(WidgetTester tester, {Size size = const Size(360, 640)}) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -170,6 +203,7 @@ Widget _screenWithHome(
   LearningHomeData? data, {
   LearningSetupStatus? setupStatus,
   int inProgressCount = 0,
+  LearningActivityData? activity,
 }) {
   final router = GoRouter(
     initialLocation: '/home',
@@ -210,6 +244,7 @@ Widget _screenWithHome(
         '/learning/sentence-practice',
         '/learning/sentence-practice/history',
         '/stats',
+        '/learning/records',
         '/plan',
       ])
         GoRoute(
@@ -237,6 +272,9 @@ Widget _screenWithHome(
       sentencePracticeInProgressCountProvider.overrideWith(
         (ref) => Stream<int>.value(inProgressCount),
       ),
+      learningClockProvider.overrideWithValue(FixedLearningClock(_now)),
+      learningActivityProvider(DateTime(2026, 10))
+          .overrideWith((ref) => Stream.value(activity)),
     ],
     child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
   );
@@ -329,6 +367,104 @@ void main() {
     expect(labelY(today, '新词'), closeTo(labelY(today, '已完成'), 0.1));
   });
 
+  testWidgets('activity card shows current month summary and active dates', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester);
+    final home = _sampleHomeData();
+    await tester.pumpWidget(
+      _screenWithHome(home, activity: _sampleActivityData(home)),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('learning-activity-card')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('learning-activity-card')), findsOneWidget);
+    expect(find.text('2026 年 10 月'), findsOneWidget);
+    expect(find.text('学习 2 天'), findsOneWidget);
+    expect(find.text('新学 2 词'), findsOneWidget);
+    expect(find.text('复习 2 次'), findsOneWidget);
+    expect(find.byKey(const Key('activity-day-2026-10-08')), findsOneWidget);
+  });
+
+  testWidgets('active home date opens records with selected date', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester, size: const Size(360, 900));
+    final home = _sampleHomeData();
+    await tester.pumpWidget(
+      _screenWithHome(home, activity: _sampleActivityData(home)),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('activity-day-2026-10-08')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.byKey(const Key('activity-day-2026-10-08')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('/learning/records?date=2026-10-08'), findsOneWidget);
+  });
+
+  testWidgets('inactive home date does not navigate', (tester) async {
+    _usePhoneSurface(tester);
+    final home = _sampleHomeData();
+    await tester.pumpWidget(
+      _screenWithHome(home, activity: _sampleActivityData(home)),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('activity-day-2026-10-09')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(
+      find.byKey(const Key('activity-day-2026-10-09')),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LearningHomeScreen), findsOneWidget);
+    expect(find.textContaining('/learning/records'), findsNothing);
+  });
+
+  testWidgets('view all records opens records without date', (tester) async {
+    _usePhoneSurface(tester, size: const Size(360, 900));
+    final home = _sampleHomeData();
+    await tester.pumpWidget(
+      _screenWithHome(home, activity: _sampleActivityData(home)),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('learning-activity-view-all')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    final button = tester.widget<FilledButton>(
+      find.byKey(const Key('learning-activity-view-all')),
+    );
+    button.onPressed!();
+    await tester.pumpAndSettle();
+
+    expect(find.text('/learning/records'), findsOneWidget);
+  });
+
+  testWidgets('no plan hides activity card', (tester) async {
+    _usePhoneSurface(tester);
+    final home = _sampleHomeData();
+    await tester.pumpWidget(
+      _screenWithHome(null, activity: _sampleActivityData(home)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('learning-activity-card')), findsNothing);
+  });
+
   testWidgets('practice actions are ordered and only width-shrunk', (
     tester,
   ) async {
@@ -360,16 +496,20 @@ void main() {
     expect(historySize.height, closeTo(startSize.height, 0.1));
   });
 
-  testWidgets('all learning cards fit above navigation at 360x640', (
+  testWidgets('all learning cards remain reachable with scrolling at 360x640', (
     tester,
   ) async {
     _usePhoneSurface(tester);
-    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    final home = _sampleHomeData();
+    await tester.pumpWidget(
+      _screenWithHome(home, activity: _sampleActivityData(home)),
+    );
     await tester.pumpAndSettle();
 
     final plan = find.byKey(const Key('learning-plan-overview-card'));
     final today = find.byKey(const Key('today-task-card'));
     final practice = find.byKey(const Key('sentence-practice-home-card'));
+    final activity = find.byKey(const Key('learning-activity-card'));
     final nav = find.byType(NavigationBar);
 
     expect(tester.getTopLeft(plan).dy, lessThan(tester.getTopLeft(today).dy));
@@ -385,7 +525,14 @@ void main() {
     final scrollable = tester.state<ScrollableState>(
       find.byType(Scrollable).first,
     );
-    expect(scrollable.position.maxScrollExtent, 0);
+    expect(scrollable.position.maxScrollExtent, greaterThan(0));
+    await tester.scrollUntilVisible(
+      activity,
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(activity, findsOneWidget);
   });
 
   for (final state in [
@@ -631,7 +778,7 @@ void main() {
       );
       expect(
         find.descendant(of: combined, matching: find.text('查看统计')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.descendant(of: combined, matching: find.text('每日 10 个新词')),
@@ -787,7 +934,7 @@ void main() {
     expect(find.byKey(const Key('today-task-progress')), findsOneWidget);
   });
 
-  testWidgets('home exposes stats and plan actions without data management', (
+  testWidgets('home exposes plan action without the old stats link', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -795,12 +942,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('数据管理'), findsNothing);
-    await tester.tap(find.text('查看统计'));
-    await tester.pumpAndSettle();
-    expect(find.text('/stats'), findsOneWidget);
-
-    GoRouter.of(tester.element(find.text('/stats'))).pop();
-    await tester.pumpAndSettle();
+    expect(find.text('查看统计'), findsNothing);
     await tester.tap(find.text('调整计划'));
     await tester.pumpAndSettle();
     expect(find.text('/plan'), findsOneWidget);

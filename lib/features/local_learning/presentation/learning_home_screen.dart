@@ -8,6 +8,7 @@ import '../../../core/ui/pills.dart';
 import '../../../core/ui/state_views.dart';
 import '../../sentence_practice/application/sentence_practice_providers.dart';
 import '../../sentence_practice/presentation/widgets/sentence_practice_home_card.dart';
+import 'widgets/learning_activity_card.dart';
 import 'widgets/learning_setup_card.dart';
 import '../application/local_learning_providers.dart';
 import '../domain/learning_errors.dart';
@@ -109,6 +110,16 @@ class LearningHomeScreen extends ConsumerWidget {
             ),
             child: SentencePracticeHomeCard(),
           ),
+          if (home.valueOrNull != null)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                0,
+                AppSpacing.lg,
+                AppSpacing.lg,
+              ),
+              child: LearningActivityCard(),
+            ),
         ],
       ),
     );
@@ -215,20 +226,6 @@ class _PlanOverviewCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                      ),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    onPressed: () => context.push('/stats'),
-                    child: const Text('查看统计'),
-                  ),
-                ),
               ],
             )
           else
@@ -249,17 +246,6 @@ class _PlanOverviewCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppType.caption.copyWith(color: tokens.inkSoft),
                   ),
-                ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 44),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                    ),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: () => context.push('/stats'),
-                  child: const Text('查看统计'),
                 ),
               ],
             ),
