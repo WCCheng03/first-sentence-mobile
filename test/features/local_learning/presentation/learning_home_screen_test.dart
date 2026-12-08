@@ -162,6 +162,7 @@ LearningHomeData _sampleHomeData({
 void _usePhoneSurface(WidgetTester tester, {Size size = const Size(360, 640)}) {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
+  tester.view.padding = const FakeViewPadding(top: 24);
   addTearDown(tester.view.reset);
 }
 
@@ -176,7 +177,7 @@ Widget _screenWithHome(
       GoRoute(
         path: '/home',
         builder: (_, __) => Scaffold(
-          body: const LearningHomeScreen(),
+          body: const SafeArea(bottom: false, child: LearningHomeScreen()),
           bottomNavigationBar: NavigationBar(
             selectedIndex: 0,
             destinations: [
@@ -387,28 +388,61 @@ void main() {
     expect(scrollable.position.maxScrollExtent, 0);
   });
 
-  testWidgets('setup and practice cards fit without a plan at 360x640', (
-    tester,
-  ) async {
-    _usePhoneSurface(tester);
-    await tester.pumpWidget(_screenWithHome(null));
-    await tester.pumpAndSettle();
+  for (final state in [
+    (
+      name: 'empty',
+      status: const LearningSetupStatus(
+        hasLanguage: false,
+        hasContent: false,
+        hasPlan: false,
+      ),
+    ),
+    (
+      name: 'language only',
+      status: const LearningSetupStatus(
+        hasLanguage: true,
+        hasContent: false,
+        hasPlan: false,
+        languageCount: 1,
+      ),
+    ),
+    (
+      name: 'language and content',
+      status: const LearningSetupStatus(
+        hasLanguage: true,
+        hasContent: true,
+        hasPlan: false,
+        languageCount: 1,
+        contentPackCount: 1,
+      ),
+    ),
+  ]) {
+    testWidgets(
+      'setup and practice cards fit without a plan at 360x640 (${state.name})',
+      (tester) async {
+        _usePhoneSurface(tester);
+        await tester.pumpWidget(
+          _screenWithHome(null, setupStatus: state.status),
+        );
+        await tester.pumpAndSettle();
 
-    final setup = find.byKey(const Key('learning-setup-card'));
-    final practice = find.byKey(const Key('sentence-practice-home-card'));
-    final nav = find.byType(NavigationBar);
+        final setup = find.byKey(const Key('learning-setup-card'));
+        final practice = find.byKey(const Key('sentence-practice-home-card'));
+        final nav = find.byType(NavigationBar);
 
-    expect(setup, findsOneWidget);
-    expect(practice, findsOneWidget);
-    expect(
-      tester.getBottomRight(practice).dy,
-      lessThanOrEqualTo(tester.getTopLeft(nav).dy),
+        expect(setup, findsOneWidget);
+        expect(practice, findsOneWidget);
+        expect(
+          tester.getBottomRight(practice).dy,
+          lessThanOrEqualTo(tester.getTopLeft(nav).dy),
+        );
+        final scrollable = tester.state<ScrollableState>(
+          find.byType(Scrollable).first,
+        );
+        expect(scrollable.position.maxScrollExtent, 0);
+      },
     );
-    final scrollable = tester.state<ScrollableState>(
-      find.byType(Scrollable).first,
-    );
-    expect(scrollable.position.maxScrollExtent, 0);
-  });
+  }
 
   testWidgets('long plan title truncates without growing the cards', (
     tester,
@@ -436,6 +470,76 @@ void main() {
     );
     expect(scrollable.position.maxScrollExtent, greaterThan(0));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('3x text keeps compact metrics untruncated', (tester) async {
+    _usePhoneSurface(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    final plan = find.byKey(const Key('learning-plan-overview-card'));
+    final today = find.byKey(const Key('today-task-card'));
+
+    for (final label in ['已学', '已掌握', '学习日']) {
+      final text = tester.widget<Text>(
+        find.descendant(of: plan, matching: find.text(label)),
+      );
+      expect(text.maxLines, isNull);
+    }
+    await tester.scrollUntilVisible(
+      today,
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    for (final label in ['新词', '待复习', '已完成']) {
+      final text = tester.widget<Text>(
+        find.descendant(of: today, matching: find.text(label)),
+      );
+      expect(text.maxLines, isNull);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('3x text stacks practice actions without overflow', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(_screenWithHome(null, inProgressCount: 2));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('sentence-practice-home-card')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    final history = find.byKey(const Key('sentence-practice-history'));
+    final start = find.byKey(const Key('sentence-practice-start'));
+    final historyRect = tester.getRect(history);
+    final startRect = tester.getRect(start);
+
+    expect(historyRect.top, lessThan(startRect.top));
+    expect(historyRect.width, closeTo(startRect.width, 0.1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('review count uses semantic amber text color', (tester) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    final today = find.byKey(const Key('today-task-card'));
+    final reviewValue = tester.widget<Text>(
+      find.descendant(of: today, matching: find.text('0')),
+    );
+    expect(reviewValue.style?.color, AppTokens.light().amberText);
   });
 
   testWidgets('learning home shows independent practice entry without a plan', (

@@ -156,6 +156,7 @@ class _PlanOverviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final percent = (data.overview.completion * 100).round();
+    final largeText = MediaQuery.textScalerOf(context).scale(1) >= 1.6;
     return AppCard(
       key: const Key('learning-plan-overview-card'),
       padding: const EdgeInsets.fromLTRB(
@@ -191,37 +192,77 @@ class _PlanOverviewCard extends StatelessWidget {
               ),
             ],
           ),
-          Row(
-            children: [
-              Text(
-                '$percent%',
-                style: AppType.title.copyWith(
-                  color: tokens.ink,
-                  fontFeatures: AppType.numeric,
+          if (largeText)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$percent%',
+                      style: AppType.title.copyWith(
+                        color: tokens.ink,
+                        fontFeatures: AppType.numeric,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        '学习进度 · ${data.overview.totalCount} 词',
+                        style: AppType.caption.copyWith(color: tokens.inkSoft),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  '学习进度 · ${data.overview.totalCount} 词',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
-                ),
-              ),
-              TextButton(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => context.push('/stats'),
+                    child: const Text('查看统计'),
                   ),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                onPressed: () => context.push('/stats'),
-                child: const Text('查看统计'),
-              ),
-            ],
-          ),
+              ],
+            )
+          else
+            Row(
+              children: [
+                Text(
+                  '$percent%',
+                  style: AppType.title.copyWith(
+                    color: tokens.ink,
+                    fontFeatures: AppType.numeric,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    '学习进度 · ${data.overview.totalCount} 词',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppType.caption.copyWith(color: tokens.inkSoft),
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => context.push('/stats'),
+                  child: const Text('查看统计'),
+                ),
+              ],
+            ),
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.pill),
             child: LinearProgressIndicator(
@@ -361,33 +402,55 @@ class _CompactMetricRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final columns = textScale >= 1.6 ? 2 : metrics.length;
+    final allowWrap = columns < metrics.length;
+
+    Widget metricAt(int index) {
+      final metric = metrics[index];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            metric.value,
+            maxLines: allowWrap ? null : 1,
+            overflow: allowWrap ? null : TextOverflow.ellipsis,
+            style: AppType.label.copyWith(
+              color: tokens.semanticTextFor(metric.accent ?? tokens.ink),
+              fontFeatures: AppType.numeric,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            metric.label,
+            maxLines: allowWrap ? null : 1,
+            overflow: allowWrap ? null : TextOverflow.ellipsis,
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
+          ),
+        ],
+      );
+    }
+
+    return Column(
       children: [
-        for (var index = 0; index < metrics.length; index++) ...[
-          if (index > 0) const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  metrics[index].value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppType.label.copyWith(
-                    color: metrics[index].accent ?? tokens.ink,
-                    fontFeatures: AppType.numeric,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  metrics[index].label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
+        for (
+          var rowStart = 0;
+          rowStart < metrics.length;
+          rowStart += columns
+        ) ...[
+          if (rowStart > 0) const SizedBox(height: AppSpacing.sm),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var column = 0; column < columns; column++) ...[
+                if (column > 0) const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: rowStart + column < metrics.length
+                      ? metricAt(rowStart + column)
+                      : const SizedBox.shrink(),
                 ),
               ],
-            ),
+            ],
           ),
         ],
       ],
