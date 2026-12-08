@@ -65,34 +65,41 @@ class _ActivityContent extends StatelessWidget {
     final days = {for (final day in data.days) day.localDate: day};
     return AppCard(
       key: const Key('learning-activity-card'),
-      padding: const EdgeInsets.fromLTRB(4, 12, 4, 12),
+      padding: EdgeInsets.zero,
       spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (largeText)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '学习记录',
-                  style: AppType.headline.copyWith(color: tokens.ink),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  '${data.month.year} 年 ${data.month.month} 月',
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
-                ),
-              ],
-            )
-          else
-            SectionHeader(
-              title: '学习记录',
-              trailing: Text(
-                '${data.month.year} 年 ${data.month.month} 月',
-                style: AppType.caption.copyWith(color: tokens.inkSoft),
-              ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.lg,
+              AppSpacing.lg,
+              0,
             ),
+            child: largeText
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '学习记录',
+                        style: AppType.headline.copyWith(color: tokens.ink),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        '${data.month.year} 年 ${data.month.month} 月',
+                        style: AppType.caption.copyWith(color: tokens.inkSoft),
+                      ),
+                    ],
+                  )
+                : SectionHeader(
+                    title: '学习记录',
+                    trailing: Text(
+                      '${data.month.year} 年 ${data.month.month} 月',
+                      style: AppType.caption.copyWith(color: tokens.inkSoft),
+                    ),
+                  ),
+          ),
           const SizedBox(height: AppSpacing.sm),
           LearningMonthCalendar(
             month: data.month,
@@ -104,22 +111,36 @@ class _ActivityContent extends StatelessWidget {
                 context.push('/learning/records?date=$localDate'),
           ),
           const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.lg,
-            runSpacing: AppSpacing.sm,
-            children: [
-              _SummaryMetric(label: '学习', value: '${data.activeDayCount} 天'),
-              _SummaryMetric(label: '新学', value: '${data.newWordCount} 词'),
-              _SummaryMetric(label: '复习', value: '${data.reviewEventCount} 次'),
-            ],
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: Wrap(
+              spacing: AppSpacing.lg,
+              runSpacing: AppSpacing.sm,
+              children: [
+                _SummaryMetric(label: '学习', value: '${data.activeDayCount} 天'),
+                _SummaryMetric(label: '新学', value: '${data.newWordCount} 词'),
+                _SummaryMetric(
+                  label: '复习',
+                  value: '${data.reviewEventCount} 次',
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: AppSpacing.md),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              key: const Key('learning-activity-view-all'),
-              onPressed: () => context.push('/learning/records'),
-              child: const Text('查看完整记录'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              0,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const Key('learning-activity-view-all'),
+                onPressed: () => context.push('/learning/records'),
+                child: const Text('查看完整记录'),
+              ),
             ),
           ),
         ],

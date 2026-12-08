@@ -395,6 +395,46 @@ void main() {
     expect(daySize.height, greaterThanOrEqualTo(48));
   });
 
+  testWidgets('home cards share bounds with consistent activity insets', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester, size: const Size(360, 900));
+    final home = _sampleHomeData();
+    await tester.pumpWidget(
+      _screenWithHome(home, activity: _sampleActivityData(home)),
+    );
+    await tester.pumpAndSettle();
+
+    final planRect = tester.getRect(
+      find.byKey(const Key('learning-plan-overview-card')),
+    );
+    final todayRect = tester.getRect(find.byKey(const Key('today-task-card')));
+    final practiceRect = tester.getRect(
+      find.byKey(const Key('sentence-practice-home-card')),
+    );
+    final activity = find.byKey(const Key('learning-activity-card'));
+    await tester.scrollUntilVisible(
+      activity,
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    final activityRect = tester.getRect(activity);
+
+    for (final rect in [planRect, todayRect, practiceRect]) {
+      expect(rect.left, closeTo(activityRect.left, 0.1));
+      expect(rect.right, closeTo(activityRect.right, 0.1));
+    }
+    final titleRect = tester.getRect(
+      find.descendant(of: activity, matching: find.text('学习记录')),
+    );
+    final buttonRect = tester.getRect(
+      find.byKey(const Key('learning-activity-view-all')),
+    );
+    expect(titleRect.left - activityRect.left, closeTo(AppSpacing.lg, 0.1));
+    expect(buttonRect.left - activityRect.left, closeTo(AppSpacing.lg, 0.1));
+  });
+
   testWidgets('active home date opens records with selected date', (
     tester,
   ) async {

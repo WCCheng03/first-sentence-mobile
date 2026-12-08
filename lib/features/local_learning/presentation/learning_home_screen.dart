@@ -58,25 +58,28 @@ class LearningHomeScreen extends ConsumerWidget {
             loading: () => const [
               Padding(
                 padding: EdgeInsets.fromLTRB(
+                  AppSpacing.md,
                   AppSpacing.lg,
-                  AppSpacing.lg,
-                  AppSpacing.lg,
+                  AppSpacing.md,
                   AppSpacing.md,
                 ),
                 child: SkeletonCard(height: 120),
               ),
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
                 child: LoadingHint(),
               ),
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
                 child: SkeletonCard(height: 160),
               ),
             ],
             error: (error, _) => [
               Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.lg,
+                ),
                 child: ErrorView(
                   message: learningErrorCopy(error),
                   onRetry: () => _retry(ref),
@@ -88,18 +91,18 @@ class LearningHomeScreen extends ConsumerWidget {
                 : [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.md,
                         AppSpacing.lg,
-                        AppSpacing.lg,
-                        AppSpacing.lg,
+                        AppSpacing.md,
                         AppSpacing.md,
                       ),
                       child: _PlanOverviewCard(data: data),
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.lg,
+                        AppSpacing.md,
                         0,
-                        AppSpacing.lg,
+                        AppSpacing.md,
                         AppSpacing.md,
                       ),
                       child: _TodayCard(data: data),
@@ -108,9 +111,9 @@ class LearningHomeScreen extends ConsumerWidget {
           ),
           const Padding(
             padding: EdgeInsets.fromLTRB(
-              AppSpacing.lg,
               AppSpacing.md,
-              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.md,
               AppSpacing.lg,
             ),
             child: SentencePracticeHomeCard(),
@@ -118,9 +121,9 @@ class LearningHomeScreen extends ConsumerWidget {
           if (home.valueOrNull != null)
             const Padding(
               padding: EdgeInsets.fromLTRB(
-                AppSpacing.sm,
+                AppSpacing.md,
                 0,
-                AppSpacing.sm,
+                AppSpacing.md,
                 AppSpacing.lg,
               ),
               child: LearningActivityCard(),
@@ -138,9 +141,9 @@ class _NoPlanHome extends StatelessWidget {
   Widget build(BuildContext context) {
     return const Padding(
       padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
         AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg,
+        AppSpacing.md,
         0,
       ),
       child: LearningSetupCard(),

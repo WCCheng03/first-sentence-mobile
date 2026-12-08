@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/core/ui/app_card.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_progress_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/presentation/learning_activity_screen.dart';
+import 'package:first_sentence_mobile/features/local_learning/presentation/widgets/learning_month_calendar.dart';
 
 final DateTime _now = DateTime.utc(2026, 10, 22, 8);
 
@@ -115,6 +117,28 @@ void main() {
     final todaySize = tester.getSize(today);
     expect(todaySize.width, greaterThanOrEqualTo(48));
     expect(todaySize.height, greaterThanOrEqualTo(48));
+  });
+
+  testWidgets('records use aligned card and content insets', (tester) async {
+    final october = DateTime(2026, 10);
+    await tester.pumpWidget(
+      _screen(activityByMonth: {october: _activity(month: october)}),
+    );
+    await tester.pumpAndSettle();
+
+    final calendarCard = find
+        .ancestor(
+          of: find.byType(LearningMonthCalendar),
+          matching: find.byType(AppCard),
+        )
+        .first;
+    final calendarCardRect = tester.getRect(calendarCard);
+    expect(calendarCardRect.left, closeTo(AppSpacing.md, 0.1));
+    final summaryRect = tester.getRect(find.text('学习 0 天'));
+    expect(
+      summaryRect.left - calendarCardRect.left,
+      closeTo(AppSpacing.lg, 0.1),
+    );
   });
 
   testWidgets('records select date from query', (tester) async {
@@ -239,6 +263,17 @@ void main() {
         matching: find.text('复习 2 次'),
       ),
       findsOneWidget,
+    );
+    final calendarCard = find
+        .ancestor(
+          of: find.byType(LearningMonthCalendar),
+          matching: find.byType(AppCard),
+        )
+        .first;
+    final wordCard = find.byKey(const Key('activity-word-word.study'));
+    expect(
+      tester.getRect(wordCard).left,
+      closeTo(tester.getRect(calendarCard).left, 0.1),
     );
   });
 

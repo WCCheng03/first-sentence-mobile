@@ -82,9 +82,9 @@ class _LearningActivityScreenState
 
     return ListView(
       padding: EdgeInsets.fromLTRB(
-        AppSpacing.sm,
         AppSpacing.md,
-        AppSpacing.sm,
+        AppSpacing.md,
+        AppSpacing.md,
         AppSpacing.xxl + MediaQuery.viewPaddingOf(context).bottom,
       ),
       children: [
@@ -112,7 +112,7 @@ class _LearningActivityScreenState
         ),
         const SizedBox(height: AppSpacing.sm),
         AppCard(
-          padding: const EdgeInsets.all(4),
+          padding: EdgeInsets.zero,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -130,31 +130,42 @@ class _LearningActivityScreenState
                 },
               ),
               const SizedBox(height: AppSpacing.md),
-              Wrap(
-                spacing: AppSpacing.lg,
-                runSpacing: AppSpacing.sm,
-                children: [
-                  Text(
-                    '学习 ${data.activeDayCount} 天',
-                    style: AppType.label.copyWith(color: tokens.ink),
-                  ),
-                  Text(
-                    '新学 ${data.newWordCount} 词',
-                    style: AppType.label.copyWith(color: tokens.ink),
-                  ),
-                  Text(
-                    '复习 ${data.reviewEventCount} 次',
-                    style: AppType.label.copyWith(color: tokens.ink),
-                  ),
-                ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.lg,
+                ),
+                child: Wrap(
+                  spacing: AppSpacing.lg,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    Text(
+                      '学习 ${data.activeDayCount} 天',
+                      style: AppType.label.copyWith(color: tokens.ink),
+                    ),
+                    Text(
+                      '新学 ${data.newWordCount} 词',
+                      style: AppType.label.copyWith(color: tokens.ink),
+                    ),
+                    Text(
+                      '复习 ${data.reviewEventCount} 次',
+                      style: AppType.label.copyWith(color: tokens.ink),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        Text(
-          selectedTitle,
-          style: AppType.headline.copyWith(color: tokens.ink),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: Text(
+            selectedTitle,
+            style: AppType.headline.copyWith(color: tokens.ink),
+          ),
         ),
         const SizedBox(height: AppSpacing.sm),
         if (selectedDay == null || !selectedDay.hasActivity)
@@ -243,7 +254,10 @@ class _WordGroup extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: AppType.label.copyWith(color: tokens.ink)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+          child: Text(title, style: AppType.label.copyWith(color: tokens.ink)),
+        ),
         const SizedBox(height: AppSpacing.sm),
         for (final word in words) ...[
           AppCard(
