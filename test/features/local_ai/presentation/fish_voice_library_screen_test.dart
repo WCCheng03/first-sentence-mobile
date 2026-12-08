@@ -420,9 +420,7 @@ void main() {
         container: container!,
         child: MaterialApp(
           theme: buildAppTheme(),
-          home: Scaffold(
-            body: FishVoiceEditorSheet(space: SpaceId.guest()),
-          ),
+          home: Scaffold(body: FishVoiceEditorSheet(space: SpaceId.guest())),
         ),
       ),
     );

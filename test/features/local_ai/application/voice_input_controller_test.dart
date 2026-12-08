@@ -191,7 +191,12 @@ void main() {
       addTearDown(controller.dispose);
 
       await controller.startRecording();
-      await waitUntil(() => controller.state.maximumReached);
+      await waitUntil(
+        () =>
+            controller.state.maximumReached &&
+            recorder.stopCalls == 1 &&
+            transcriber.calls == 1,
+      );
 
       // The pointer is still down: the state stays recording, the capture
       // stopped exactly once and nothing was emitted or cancelled yet.

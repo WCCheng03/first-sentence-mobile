@@ -58,6 +58,16 @@ class FeatureGuideScreen extends StatelessWidget {
             ),
             const SizedBox(height: AppSpacing.md),
             const _FeatureCard(
+              icon: Icons.auto_awesome_outlined,
+              title: 'AI 造句专项',
+              summary: '独立于每日任务的短练习，可自由设置语言、题材、难度和题量。',
+              items: [
+                _GuideItem(title: '独立边界', body: '不进入每日任务，也不进入现有统计或提醒；不是连续聊天。'),
+                _GuideItem(title: '作答方式', body: '文字/语音均可作答；语音只评转写内容，不保存录音。'),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            const _FeatureCard(
               icon: Icons.forum_outlined,
               title: 'AI 对话',
               summary: '用自带文本模型进行普通聊天或结构化场景练习。',

@@ -3,7 +3,26 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/home/presentation/feature_guide_screen.dart';
 
+import '../../support/harness.dart';
+
 void main() {
+  testWidgets('feature guide explains AI sentence practice boundaries', (
+    tester,
+  ) async {
+    useTallSurface(tester, size: const Size(1000, 4000));
+    await tester.pumpWidget(
+      MaterialApp(theme: buildAppTheme(), home: const FeatureGuideScreen()),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI 造句专项'), findsOneWidget);
+    expect(find.textContaining('不进入每日任务'), findsOneWidget);
+    expect(find.textContaining('不是连续聊天'), findsOneWidget);
+    expect(find.textContaining('文字/语音'), findsOneWidget);
+    expect(find.textContaining('只评转写'), findsOneWidget);
+    expect(find.textContaining('不保存录音'), findsOneWidget);
+  });
+
   testWidgets('feature guide centralizes feature and page explanations', (
     tester,
   ) async {

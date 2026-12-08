@@ -63,6 +63,7 @@ first-sentence-mobile/
 │       ├── home/                 # 首页壳、功能引导、我的
 │       ├── local_learning/       # 学习计划、每日队列、判题、统计、资料与数据库快照迁移
 │       ├── local_ai/             # 会话、模型配置、角色、MiMo ASR、MiMo/Fish TTS
+│       ├── sentence_practice/    # 独立造句专项：配置、生成、评价、历史与汇总
 │       └── learning_generation/  # AI 生成资料、后台任务、恢复与确认导入
 ├── android/                      # Android 原生工程
 │   ├── app/build.gradle.kts      # applicationId / namespace / 签名 / R8
@@ -80,10 +81,11 @@ first-sentence-mobile/
 
 | 路径                                  | 职责                                               |
 | ----------------------------------- | ------------------------------------------------ |
-| `lib/core/`                         | Drift 数据库（schema v23）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
+| `lib/core/`                         | Drift 数据库（schema v25）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
 | `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
 | `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
 | `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo/Fish 共用文本角色、独立 MiMo 声音、MiMo ASR、Fish TTS、Fish 参考音频配置。 |
+| `lib/features/sentence_practice/`   | 独立造句、中译和混合短练习的配置、题目生成、文本评价、重答、跳过、结束、历史与只读汇总。 |
 | `lib/features/learning_generation/` | 从 PDF/TXT/Markdown 生成 v4 资料、前台服务、分块任务、加密恢复、确认导入。 |
 | `lib/app_router.dart`               | 注册所有页面路由；服务端学习与旧 AI 路由已移除。                       |
 | `android/`                          | 打包、权限、签名、备份规则、网络安全配置、R8。                         |
@@ -103,7 +105,7 @@ first-sentence-mobile/
 ### 界面文案与功能说明
 
 - 产品能力解释的唯一集中入口是 `FeatureGuideScreen`（`lib/features/home/presentation/feature_guide_screen.dart`，路由 `/features`）。日常页面不要重复添加功能概览、provider 策略卡片或跨页面操作说明。
-- 适合集中到功能说明的内容包括：学习流程、对话模式、角色适用范围、MiMo / Fish Audio 边界、服务失败策略、提醒优先级、导入后是否自动加入计划、生成临时文件处理和 Key / 数据存储范围。
+- 适合集中到功能说明的内容包括：学习流程、造句专项边界、对话模式、角色适用范围、MiMo / Fish Audio 边界、服务失败策略、提醒优先级、导入后是否自动加入计划、生成临时文件处理和 Key / 数据存储范围。
 - 删除、覆盖、权限、网络发送、计费、校验失败和不可逆操作提示必须留在操作现场；不要为了减少页面文字而移走这些会影响当前决策的信息。
 - 调整页面文案时同步更新对应 Widget 测试与 `test/features/home/feature_guide_screen_test.dart`：页面测试确认重复说明已移除，功能说明测试确认迁移后的内容仍可找到。
 
@@ -158,6 +160,14 @@ first-sentence-mobile/
 - 开机、应用升级、系统时间/时区变化会重新计算未来触发点；今日提醒跨过本地午夜后丢弃。
 - 点击通知进入 `/home?tab=learning` 或 `/home?tab=ai`，旧 `/session`、`/local-ai` 载荷仍兼容。
 - 强制停止或卸载后系统不会恢复本地闹钟；国产 ROM 可能限制划后台后的触发，设置页提供电池优化入口。
+
+### AI 造句专项
+
+- 造句专项使用独立会话、题目和尝试表；不写入 `daily_items`，不进入每日队列、现有统计或学习提醒。
+- 配置可复用上次语言、题材、难度和题量，但每道题和每次评价仍在本地数据库中留下明确会话记录。
+- 支持造句、中译和混合题型；文字与语音共用可编辑答案框，语音只把 ASR 转写送入评价，不保存录音文件。
+- 反馈固定为切题、语法和自然度三段，不生成百分制总分或发音分数；每次作答可无限重答，题目也可跳过或替换。
+- 结束后会话和题目变为只读，可从历史重新打开汇总；删除单条或清空历史会删除对应练习数据。
 
 ### 学习数据响应式读模型
 
@@ -216,6 +226,7 @@ first-sentence-mobile/
 - 文本模型 Key、MiMo 语音 Key 和 Fish Audio Key 使用独立的安全存储键。
 - 认证头模板和认证类额外 header 只保存 `{{apiKey}}` 占位符；仓库安全脚本会阻止签名材料和常见密钥模式进入 Git。
 - 配置快照覆盖学习资料、语言目录、AI 服务、对话角色和音色参数五类，不包含聊天会话、消息或音频记录。完整配置导入按五类原子合并，本机聊天记录和语音音频保持不变。
+- 配置快照的“学习资料”类别包含造句会话、题目和尝试；造句练习不产生录音文件，因此备份只携带文本记录。
 - 配置快照导出的文本模型、MiMo 语音和 Fish Audio API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
 - 配置快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；导入时只从快照读取并解密该信封以恢复平台安全存储，不会在正式数据库中创建或重建该表，旧快照缺少该表时按无密钥处理。
 - 克隆声音配置和 `voice_assets` 不进入配置备份，克隆音频文件也不会被读取或打包。导入时保留本机已有克隆声音及其文件；若备份中的默认声音指向被排除的克隆声音，默认指针回退到 `mimo_default`。
@@ -230,14 +241,14 @@ first-sentence-mobile/
 
 ## 数据库与数据迁移
 
-- Drift / SQLite，schema 当前为 **v23**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。
+- Drift / SQLite，schema 当前为 **v25**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。
 - 修改表定义的固定流程：
   1. `dart run build_runner build` 重新生成 `app_database.g.dart`；
   2. `schemaVersion` +1；
   3. 在 `onUpgrade` 中为旧库补齐新结构（加列 / 建表），迁移必须**幂等、可重放**——先查表 / 列是否存在再操作；
   4. 同步更新 `test/` 里的 schemaVersion 断言和迁移用例。
 - 学习数据历史上经历过 v7 / v10 的不兼容重建（旧表整表重建为空规范 schema），本地 AI、语音、聊天表始终保留行。
-- 配置迁移只接受带类别清单的 schema v23 SQLite 配置快照；旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
+- 配置迁移接受带类别清单的 schema v25 SQLite 配置快照，并可先迁移 v23 / v24 旧快照；更旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
 - 学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件，但它们不属于配置备份路径。
 - 完整配置恢复在单个事务中覆盖五项非聊天配置；部分配置恢复只替换清单声明的便携配置，并在本机克隆声音与音频文件之上修复默认指针。
 - 导入前会校验角色 JSON、结构化枚举、声音来源、克隆资产引用和配置清单；当前 schema 的损坏数据会让整段导入失败，现有配置保持不变。
@@ -263,7 +274,7 @@ CI 在 push 到 `main` 和所有 PR 上运行：
 - Android debug APK 构建；
 - R8 release 构建守卫：临时生成一次性签名密钥，验证 `flutter build apk --release` 和 `apksigner verify`。
 
-测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、模型切换与 Key 隔离、同一角色在 MiMo/Fish 会话中的快照与提示词语义、MiMo `audioDirection`、Fish 提供商边界、克隆声音备份排除与发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、结算、统计、导入、导出等路径的业务服务器请求数为 0。
+测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、模型切换与 Key 隔离、同一角色在 MiMo/Fish 会话中的快照与提示词语义、MiMo `audioDirection`、Fish 提供商边界、克隆声音备份排除、造句专项流程与发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、造句、结算、统计、导入、导出等路径的业务服务器请求数为 0；造句验收还断言不写 `daily_items`、不访问提醒网关且不遗留录音文件。
 
 MiMo 和 Fish Audio 不需要真实账号才能完成自动化验收。测试通过 fake HTTP adapter、fake gateway 和参数断言验证请求体、模型、`reference_id`、角色上下文与音频方向边界；真实提供商手工会话不属于必需验收项。
 
