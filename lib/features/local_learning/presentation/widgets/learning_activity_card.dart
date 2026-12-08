@@ -66,7 +66,6 @@ class _ActivityContent extends StatelessWidget {
     return AppCard(
       key: const Key('learning-activity-card'),
       padding: EdgeInsets.zero,
-      spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

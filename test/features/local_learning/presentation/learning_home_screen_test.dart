@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:first_sentence_mobile/core/state/app_data_change.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
+import 'package:first_sentence_mobile/core/ui/app_card.dart';
 import 'package:first_sentence_mobile/core/ui/stat_tile.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -420,6 +421,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final activityRect = tester.getRect(activity);
+    expect(tester.widget<AppCard>(activity).spineColor, isNull);
 
     for (final rect in [planRect, todayRect, practiceRect]) {
       expect(rect.left, closeTo(activityRect.left, 0.1));
