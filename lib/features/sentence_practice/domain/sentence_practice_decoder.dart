@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'sentence_practice_content_resolver.dart';
 import 'sentence_practice_models.dart';
 
 const Set<String> _rootFields = {'questions'};
@@ -19,7 +20,8 @@ class SentencePracticeQuestionDecoder {
 
   List<SentencePracticeQuestionPrompt> decode(
     Object? raw, {
-    required String languageCode,
+    required SentencePracticeConfig config,
+    required SentencePracticeSourceSelection source,
     required SentencePracticeTypePlan expectedPlan,
   }) {
     final root = _readRoot(raw);
@@ -62,11 +64,70 @@ class SentencePracticeQuestionDecoder {
         translationCount != expectedPlan.translationCount) {
       throw const FormatException('question types do not match the plan');
     }
-    if (_isChineseLanguage(languageCode) && translationCount > 0) {
+    if (_isChineseLanguage(config.languageCode) && translationCount > 0) {
       throw const FormatException('Chinese cannot use translation prompts');
     }
+    _validateLocalTargetExpressions(prompts, source);
+    _validateDifficultySentenceCounts(prompts, config.difficulty);
 
     return List<SentencePracticeQuestionPrompt>.unmodifiable(prompts);
+  }
+
+  void _validateLocalTargetExpressions(
+    List<SentencePracticeQuestionPrompt> prompts,
+    SentencePracticeSourceSelection source,
+  ) {
+    if (source.contentSource != SentencePracticeContentSource.currentPlan &&
+        source.contentSource != SentencePracticeContentSource.languageLibrary) {
+      return;
+    }
+    final sentencePrompts = prompts.where(
+      (prompt) => prompt.type == SentencePracticeQuestionType.sentence,
+    );
+    if (sentencePrompts.isEmpty) {
+      return;
+    }
+    final candidates = source.targetWords
+        .map((word) => _identity(word.headword))
+        .where((value) => value.isNotEmpty)
+        .toSet();
+    if (candidates.isEmpty) {
+      throw const FormatException(
+        'local sources require at least one target candidate',
+      );
+    }
+    for (final prompt in sentencePrompts) {
+      final target = _identity(prompt.targetExpression!);
+      if (!candidates.contains(target)) {
+        throw const FormatException(
+          'sentence target must match a local source candidate',
+        );
+      }
+    }
+  }
+
+  void _validateDifficultySentenceCounts(
+    List<SentencePracticeQuestionPrompt> prompts,
+    SentencePracticeDifficulty difficulty,
+  ) {
+    final range = switch (difficulty) {
+      SentencePracticeDifficulty.a1 => (min: 1, max: 1),
+      SentencePracticeDifficulty.a2 => (min: 1, max: 2),
+      SentencePracticeDifficulty.b1 => (min: 2, max: 2),
+      SentencePracticeDifficulty.b2 => (min: 2, max: 3),
+      SentencePracticeDifficulty.c1 => (min: 3, max: 3),
+    };
+    for (final prompt in prompts) {
+      if (prompt.type != SentencePracticeQuestionType.sentence) {
+        continue;
+      }
+      final count = prompt.suggestedSentenceCount;
+      if (count == null || count < range.min || count > range.max) {
+        throw const FormatException(
+          'suggested sentence count does not match the difficulty',
+        );
+      }
+    }
   }
 
   SentencePracticeQuestionPrompt _decodeQuestion(

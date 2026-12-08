@@ -13,6 +13,7 @@ import '../../local_ai/domain/space_id.dart';
 import '../application/sentence_practice_providers.dart';
 import '../application/sentence_practice_session_controller.dart';
 import '../domain/sentence_practice_models.dart';
+import 'widgets/sentence_practice_attempt_timeline.dart';
 import 'widgets/sentence_practice_composer.dart';
 import 'widgets/sentence_practice_feedback_card.dart';
 
@@ -34,6 +35,7 @@ class _SentencePracticeScreenState
   late final TextEditingController _answerController;
   bool _allowPop = false;
   bool _leaveDialogOpen = false;
+  bool _discardDialogOpen = false;
   VoiceInputStatus? _lastVoiceStatus;
   String? _voiceCaptureItemId;
 
@@ -162,6 +164,10 @@ class _SentencePracticeScreenState
     );
     final pendingAttempt =
         attempt?.status == SentencePracticeAttemptStatus.pending;
+    final currentAttempts = snapshot.attempts
+        .where((candidate) => candidate.itemId == item.id)
+        .toList(growable: false);
+    final navigatorBusy = state.busy || voiceLocked;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -198,10 +204,35 @@ class _SentencePracticeScreenState
           ),
           const SizedBox(height: AppSpacing.md),
         ],
+        _SessionContextCard(session: snapshot.session),
+        const SizedBox(height: AppSpacing.md),
+        _QuestionNavigator(
+          items: snapshot.items,
+          currentItemId: item.id,
+          busy: navigatorBusy,
+          onSelected: (itemId) {
+            if (itemId == item.id) {
+              return;
+            }
+            unawaited(
+              _runDiscardingDraft(
+                () => ref
+                    .read(
+                      sentencePracticeSessionControllerProvider(
+                        widget.sessionId,
+                      ).notifier,
+                    )
+                    .selectQuestion(itemId),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: AppSpacing.md),
         _QuestionCard(
           item: item,
           questionNumber: currentIndex + 1,
           questionCount: snapshot.items.length,
+          attemptCount: currentAttempts.length,
         ),
         const SizedBox(height: AppSpacing.md),
         if (attempt?.status == SentencePracticeAttemptStatus.graded &&
@@ -301,7 +332,7 @@ class _SentencePracticeScreenState
               ),
             ),
             onSkip: () => unawaited(
-              _run(
+              _runDiscardingDraft(
                 ref
                     .read(
                       sentencePracticeSessionControllerProvider(
@@ -312,7 +343,7 @@ class _SentencePracticeScreenState
               ),
             ),
             onReplace: () => unawaited(
-              _run(
+              _runDiscardingDraft(
                 ref
                     .read(
                       sentencePracticeSessionControllerProvider(
@@ -323,7 +354,7 @@ class _SentencePracticeScreenState
               ),
             ),
             onNext: () => unawaited(
-              _run(
+              _runDiscardingDraft(
                 ref
                     .read(
                       sentencePracticeSessionControllerProvider(
@@ -346,6 +377,12 @@ class _SentencePracticeScreenState
             ),
           ),
         ],
+        const SizedBox(height: AppSpacing.md),
+        _CurrentItemAttemptsCard(
+          item: item,
+          attempts: currentAttempts,
+          onReferenceViewed: state.isCompleted ? null : _markReferenceViewed,
+        ),
       ],
     );
   }
@@ -479,6 +516,42 @@ class _SentencePracticeScreenState
     }
   }
 
+  Future<void> _runDiscardingDraft(Future<void> Function() action) async {
+    final state = ref.read(
+      sentencePracticeSessionControllerProvider(widget.sessionId),
+    );
+    if (_hasDraft(state) && !await _confirmDiscardDraft()) {
+      return;
+    }
+    await _run(action);
+  }
+
+  Future<bool> _confirmDiscardDraft() async {
+    if (_discardDialogOpen || !mounted) {
+      return false;
+    }
+    _discardDialogOpen = true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('放弃当前草稿？'),
+        content: const Text('草稿不会保留'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('继续作答'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('放弃草稿'),
+          ),
+        ],
+      ),
+    );
+    _discardDialogOpen = false;
+    return mounted && discard == true;
+  }
+
   bool _hasDraft(SentencePracticeSessionState state) {
     if (state.snapshot == null || state.isCompleted) {
       return false;
@@ -488,8 +561,8 @@ class _SentencePracticeScreenState
       return false;
     }
     final latest = state.latestAttempt;
-    if (latest?.status == SentencePracticeAttemptStatus.graded) {
-      return latest!.answerText.trim() != draft;
+    if (latest != null && latest.answerText.trim() == draft) {
+      return false;
     }
     return true;
   }
@@ -525,16 +598,131 @@ class _SentencePracticeScreenState
   }
 }
 
+class _SessionContextCard extends StatelessWidget {
+  const _SessionContextCard({required this.session});
+
+  final SentencePracticeSession session;
+
+  @override
+  Widget build(BuildContext context) {
+    final topic = session.topic?.trim();
+    return AppCard(
+      muted: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(eyebrow: '本次练习', title: '会话信息'),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '语言：${session.languageName}',
+            style: AppType.body.copyWith(color: context.tokens.ink),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '题型：${_exerciseModeLabel(session.exerciseMode)}',
+            style: AppType.body.copyWith(color: context.tokens.ink),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '难度：${session.difficulty.label}',
+            style: AppType.body.copyWith(color: context.tokens.ink),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '题材：${topic == null || topic.isEmpty ? '未设置' : topic}',
+            style: AppType.body.copyWith(color: context.tokens.ink),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QuestionNavigator extends StatelessWidget {
+  const _QuestionNavigator({
+    required this.items,
+    required this.currentItemId,
+    required this.busy,
+    required this.onSelected,
+  });
+
+  final List<SentencePracticeItem> items;
+  final String currentItemId;
+  final bool busy;
+  final ValueChanged<String> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(eyebrow: '会话导航', title: '题目导航'),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final (index, item) in items.indexed)
+                Semantics(
+                  label: '第 ${index + 1} 题 ${_itemStatusLabel(item.status)}',
+                  child: ChoiceChip(
+                    key: Key('sentence-practice-question-${index + 1}'),
+                    label: Text('${index + 1}'),
+                    selected: item.id == currentItemId,
+                    onSelected: busy ? null : (_) => onSelected(item.id),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CurrentItemAttemptsCard extends StatelessWidget {
+  const _CurrentItemAttemptsCard({
+    required this.item,
+    required this.attempts,
+    required this.onReferenceViewed,
+  });
+
+  final SentencePracticeItem item;
+  final List<SentencePracticeAttempt> attempts;
+  final VoidCallback? onReferenceViewed;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SectionHeader(eyebrow: '本题记录', title: '当前题作答记录'),
+          const SizedBox(height: AppSpacing.md),
+          SentencePracticeAttemptTimeline(
+            item: item,
+            attempts: attempts,
+            onReferenceViewed: onReferenceViewed,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _QuestionCard extends StatelessWidget {
   const _QuestionCard({
     required this.item,
     required this.questionNumber,
     required this.questionCount,
+    required this.attemptCount,
   });
 
   final SentencePracticeItem item;
   final int questionNumber;
   final int questionCount;
+  final int attemptCount;
 
   @override
   Widget build(BuildContext context) {
@@ -565,6 +753,11 @@ class _QuestionCard extends StatelessWidget {
               else if (item.isSkipped)
                 _StatusChip(label: '已跳过', color: tokens.amber),
             ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '本题目尝试次数：$attemptCount',
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
@@ -772,6 +965,22 @@ class _PracticeActions extends StatelessWidget {
       ),
     );
   }
+}
+
+String _exerciseModeLabel(SentencePracticeExerciseMode mode) {
+  return switch (mode) {
+    SentencePracticeExerciseMode.sentence => '造句',
+    SentencePracticeExerciseMode.translation => '中译',
+    SentencePracticeExerciseMode.mixed => '混合',
+  };
+}
+
+String _itemStatusLabel(SentencePracticeItemStatus status) {
+  return switch (status) {
+    SentencePracticeItemStatus.pending => '待作答',
+    SentencePracticeItemStatus.completed => '已作答',
+    SentencePracticeItemStatus.skipped => '已跳过',
+  };
 }
 
 bool _needsBestEffortNotice(String languageCode) {

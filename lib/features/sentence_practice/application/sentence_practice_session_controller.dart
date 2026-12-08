@@ -295,12 +295,29 @@ class SentencePracticeSessionController
       if (index < 0 || index >= snapshot.items.length - 1) {
         throw const SentencePracticeStateException('已经是最后一题');
       }
-      state = state.copyWith(
-        currentItemId: snapshot.items[index + 1].id,
-        draftText: '',
-        referenceViewedForNextAttempt: false,
-        clearError: true,
-      );
+      _selectItem(snapshot.items[index + 1].id);
+    });
+  }
+
+  /// Selects any question in this session by stable zero-based position.
+  Future<void> selectQuestionAt(int index) {
+    return _withBusy(() async {
+      final snapshot = _requireSnapshot();
+      if (index < 0 || index >= snapshot.items.length) {
+        throw const SentencePracticeStateException('题目不存在');
+      }
+      _selectItem(snapshot.items[index].id);
+    });
+  }
+
+  /// Selects any question in this session by its stable item ID.
+  Future<void> selectQuestion(String itemId) {
+    return _withBusy(() async {
+      final snapshot = _requireSnapshot();
+      if (!snapshot.items.any((item) => item.id == itemId)) {
+        throw const SentencePracticeStateException('题目不存在');
+      }
+      _selectItem(itemId);
     });
   }
 
@@ -430,10 +447,14 @@ class SentencePracticeSessionController
     required SentencePracticeItem item,
   }) async {
     SentencePracticeFeedback feedback;
+    final session = _requireSnapshot().session;
     try {
       feedback = await evaluator.evaluate(
         space: space,
         item: item,
+        languageCode: session.languageCode,
+        languageName: session.languageName,
+        difficulty: session.difficulty,
         answer: attempt.answerText,
       );
     } on Object catch (error) {
@@ -541,6 +562,18 @@ class SentencePracticeSessionController
     if (mounted) {
       state = state.copyWith(errorMessage: message);
     }
+  }
+
+  void _selectItem(String itemId) {
+    if (state.currentItemId == itemId) {
+      return;
+    }
+    state = state.copyWith(
+      currentItemId: itemId,
+      draftText: '',
+      referenceViewedForNextAttempt: false,
+      clearError: true,
+    );
   }
 
   String? _initialItemId(SentencePracticeSessionSnapshot snapshot) {

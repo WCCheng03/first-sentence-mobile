@@ -234,6 +234,21 @@ class SentencePracticeRepository {
       final session = await _findSession(item.sessionId);
       _requireInProgress(session);
 
+      final pendingAttempt =
+          await (_database.select(_database.sentencePracticeAttempts)
+                ..where(
+                  (row) =>
+                      row.itemId.equals(itemId) &
+                      row.status.equals(
+                        SentencePracticeAttemptStatus.pending.wireValue,
+                      ),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (pendingAttempt != null) {
+        throw const SentencePracticeStateException('当前题目已有待评价作答');
+      }
+
       final maximum = _database.sentencePracticeAttempts.attemptNumber.max();
       final maximumRow =
           await (_database.selectOnly(_database.sentencePracticeAttempts)

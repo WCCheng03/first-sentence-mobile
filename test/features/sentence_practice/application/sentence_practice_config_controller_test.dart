@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/application/sentence_practice_config_controller.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_models.dart';
@@ -113,7 +114,7 @@ void main() {
     'successful start returns the session ID and closes the busy gate',
     () async {
       final controller = _controller(
-        startSession: ({required config}) async {
+        startSession: ({required config, cancelToken}) async {
           return _snapshot(config, id: 'session.1');
         },
       );
@@ -133,7 +134,7 @@ void main() {
       final gate = Completer<SentencePracticeSessionSnapshot>();
       var calls = 0;
       final controller = _controller(
-        startSession: ({required config}) {
+        startSession: ({required config, cancelToken}) {
           calls++;
           return gate.future;
         },
@@ -153,6 +154,71 @@ void main() {
       expect(controller.state.starting, isFalse);
     },
   );
+
+  test(
+    'cancelStart cancels the active generation and suppresses its session',
+    () async {
+      final gate = Completer<SentencePracticeSessionSnapshot>();
+      CancelToken? receivedCancelToken;
+      final controller = _controller(
+        startSession: ({required config, cancelToken}) {
+          receivedCancelToken = cancelToken;
+          return gate.future;
+        },
+      );
+      await controller.load();
+
+      final pendingStart = controller.start();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(receivedCancelToken, isNotNull);
+      controller.cancelStart();
+      expect(receivedCancelToken!.isCancelled, isTrue);
+
+      gate.complete(
+        _snapshot(controller.state.config, id: 'session.cancelled'),
+      );
+
+      expect(await pendingStart, isNull);
+      expect(controller.state.starting, isFalse);
+      expect(controller.state.lastSessionId, isNull);
+      expect(controller.state.errorMessage, contains('取消'));
+    },
+  );
+
+  test('disposing the controller cancels an active generation', () async {
+    final gate = Completer<SentencePracticeSessionSnapshot>();
+    CancelToken? receivedCancelToken;
+    final controller = _controller(
+      startSession: ({required config, cancelToken}) {
+        receivedCancelToken = cancelToken;
+        return gate.future;
+      },
+    );
+    await controller.load();
+
+    final pendingStart = controller.start();
+    await Future<void>.delayed(Duration.zero);
+    expect(receivedCancelToken, isNotNull);
+
+    controller.dispose();
+
+    expect(receivedCancelToken!.isCancelled, isTrue);
+    gate.complete(
+      _snapshot(
+        const SentencePracticeConfig(
+          languageCode: 'en',
+          languageName: 'English',
+          exerciseMode: SentencePracticeExerciseMode.sentence,
+          topic: '',
+          difficulty: SentencePracticeDifficulty.a1,
+          questionCount: 5,
+        ),
+        id: 'session.disposed',
+      ),
+    );
+    expect(await pendingStart, isNull);
+  });
 }
 
 SentencePracticeConfigController _controller({
@@ -174,7 +240,8 @@ SentencePracticeConfigController _controller({
         ),
     startSession:
         startSession ??
-        ({required config}) async => _snapshot(config, id: 'session.default'),
+        ({required config, cancelToken}) async =>
+            _snapshot(config, id: 'session.default'),
   );
 }
 

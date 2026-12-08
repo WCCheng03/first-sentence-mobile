@@ -44,32 +44,80 @@ void main() {
     expect(await repo.loadSession(snapshot.session.id), snapshot);
   });
 
-  test(
-    'attempt numbers are monotonic and replace rejects any attempt',
-    () async {
-      final created = await _singleItemSession(repo);
-      final item = created.items.single;
+  test('attempt numbers stay monotonic after grading and replace rejects any attempt', () async {
+    final created = await _singleItemSession(repo);
+    final item = created.items.single;
 
-      final first = await repo.createAttempt(
+    final first = await repo.createAttempt(
+      itemId: item.id,
+      answerText: 'I was late.',
+      inputMode: SentencePracticeInputMode.text,
+    );
+    await repo.completeAttempt(attemptId: first.id, feedback: _feedback());
+    final second = await repo.createAttempt(
+      itemId: item.id,
+      answerText: 'I arrived late.',
+      inputMode: SentencePracticeInputMode.voice,
+      referenceViewedBeforeAttempt: true,
+    );
+
+    expect([first.attemptNumber, second.attemptNumber], [1, 2]);
+    expect(second.referenceViewedBeforeAttempt, isTrue);
+    await expectLater(
+      repo.replacePendingItem(itemId: item.id, prompt: _sentencePrompt()),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+  });
+
+  test('a second pending attempt for the same item is rejected across repository instances', () async {
+    final created = await _singleItemSession(repo);
+    final item = created.items.single;
+    final otherInstance = SentencePracticeRepository(db, clock: () => _now);
+
+    final first = await repo.createAttempt(
+      itemId: item.id,
+      answerText: 'first pending answer',
+      inputMode: SentencePracticeInputMode.text,
+    );
+
+    await expectLater(
+      otherInstance.createAttempt(
         itemId: item.id,
-        answerText: 'I was late.',
+        answerText: 'second pending answer',
         inputMode: SentencePracticeInputMode.text,
-      );
-      final second = await repo.createAttempt(
-        itemId: item.id,
-        answerText: 'I arrived late.',
-        inputMode: SentencePracticeInputMode.voice,
-        referenceViewedBeforeAttempt: true,
-      );
+      ),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
 
-      expect([first.attemptNumber, second.attemptNumber], [1, 2]);
-      expect(second.referenceViewedBeforeAttempt, isTrue);
-      await expectLater(
-        repo.replacePendingItem(itemId: item.id, prompt: _sentencePrompt()),
-        throwsA(isA<SentencePracticeStateException>()),
-      );
-    },
-  );
+    final loaded = (await repo.loadSession(created.session.id))!;
+    expect(loaded.attempts, hasLength(1));
+    expect(loaded.attempts.single.id, first.id);
+    expect(loaded.attempts.single.attemptNumber, 1);
+  });
+
+  test('a retry is allowed after the previous attempt was graded', () async {
+    final created = await _singleItemSession(repo);
+    final item = created.items.single;
+    final first = await repo.createAttempt(
+      itemId: item.id,
+      answerText: 'first answer',
+      inputMode: SentencePracticeInputMode.text,
+    );
+    await repo.completeAttempt(attemptId: first.id, feedback: _feedback());
+
+    final retry = await repo.createAttempt(
+      itemId: item.id,
+      answerText: 'retry answer',
+      inputMode: SentencePracticeInputMode.text,
+    );
+
+    expect(retry.attemptNumber, 2);
+    final loaded = (await repo.loadSession(created.session.id))!;
+    expect(loaded.attempts.map((attempt) => attempt.status), [
+      SentencePracticeAttemptStatus.graded,
+      SentencePracticeAttemptStatus.pending,
+    ]);
+  });
 
   test('createAttempt promotes a skipped item back to pending', () async {
     final created = await _singleItemSession(repo);
@@ -223,6 +271,8 @@ void main() {
       answerText: 'first',
       inputMode: SentencePracticeInputMode.text,
     );
+    final first = (await repo.loadSession(created.session.id))!.attempts.single;
+    await repo.completeAttempt(attemptId: first.id, feedback: _feedback());
     final attempt = await repo.createAttempt(
       itemId: item.id,
       answerText: 'second',

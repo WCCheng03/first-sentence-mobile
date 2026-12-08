@@ -23,6 +23,7 @@ import 'package:first_sentence_mobile/features/sentence_practice/data/sentence_p
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_content_resolver.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_models.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/presentation/sentence_practice_screen.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/presentation/widgets/sentence_practice_feedback_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -58,13 +59,17 @@ void main() {
       await harness.gradeCurrentAnswer();
 
       await _pumpPractice(tester, harness);
-      expect(find.text('I was supposed to arrive earlier.'), findsNothing);
+      final referenceInFeedback = find.descendant(
+        of: find.byType(SentencePracticeFeedbackCard),
+        matching: find.text('I was supposed to arrive earlier.'),
+      );
+      expect(referenceInFeedback, findsNothing);
       expect(harness.controller.state.referenceViewedForNextAttempt, isFalse);
 
       await tester.tap(find.text('查看参考表达'));
       await tester.pumpAndSettle();
 
-      expect(find.text('I was supposed to arrive earlier.'), findsOneWidget);
+      expect(referenceInFeedback, findsOneWidget);
       expect(harness.controller.state.referenceViewedForNextAttempt, isTrue);
     },
   );
@@ -157,6 +162,147 @@ void main() {
     await tester.tap(find.text('下一题'));
     await tester.pumpAndSettle();
     expect(find.text('would rather'), findsOneWidget);
+  });
+
+  testWidgets(
+    'shows session context, per-item attempt count and current-item history',
+    (tester) async {
+      useTallSurface(tester);
+      final harness = await _PracticeHarness.create();
+      await harness.gradeCurrentAnswer();
+      await harness.controller.retryAnswer();
+      await harness.controller.submit('I arrived later than expected.');
+
+      await _pumpPractice(tester, harness);
+
+      expect(find.text('语言：English'), findsOneWidget);
+      expect(find.text('题型：造句'), findsOneWidget);
+      expect(find.text('难度：B1'), findsOneWidget);
+      expect(find.text('题材：旅行'), findsOneWidget);
+      expect(find.text('本题目尝试次数：2'), findsOneWidget);
+      expect(find.text('当前题作答记录'), findsOneWidget);
+      expect(find.text('尝试 1'), findsOneWidget);
+      expect(find.text('尝试 2'), findsOneWidget);
+      expect(
+        find.text('I arrived later than expected.', findRichText: true),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('question navigator revisits a skipped and earlier item', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final harness = await _PracticeHarness.create(questionCount: 3);
+    await harness.controller.skip();
+    await harness.controller.next();
+
+    await _pumpPractice(tester, harness);
+
+    expect(find.text('题目导航'), findsOneWidget);
+    expect(
+      find.byKey(const Key('sentence-practice-question-1')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('sentence-practice-question-2')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('sentence-practice-question-3')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('sentence-practice-question-1')));
+    await tester.pumpAndSettle();
+
+    expect(
+      harness.controller.state.currentItemId,
+      harness.controller.state.snapshot!.items.first.id,
+    );
+    expect(
+      harness.controller.state.currentItem!.status,
+      SentencePracticeItemStatus.skipped,
+    );
+    expect(find.text('be supposed to'), findsOneWidget);
+  });
+
+  testWidgets('next confirms before discarding a non-empty draft', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final harness = await _PracticeHarness.create(questionCount: 2);
+    await harness.gradeCurrentAnswer();
+    await harness.controller.retryAnswer();
+    harness.controller.updateDraft('unsubmitted next draft');
+    final firstItemId = harness.controller.state.currentItemId;
+
+    await _pumpPractice(tester, harness);
+    await tester.tap(find.text('下一题'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('草稿不会保留'), findsOneWidget);
+    await tester.tap(find.text('继续作答'));
+    await tester.pumpAndSettle();
+    expect(harness.controller.state.currentItemId, firstItemId);
+    expect(harness.controller.state.draftText, 'unsubmitted next draft');
+
+    await tester.tap(find.text('下一题'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃草稿'));
+    await tester.pumpAndSettle();
+
+    expect(harness.controller.state.currentItemId, isNot(firstItemId));
+    expect(find.text('would rather'), findsOneWidget);
+  });
+
+  testWidgets('skip confirms before discarding a non-empty draft', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final harness = await _PracticeHarness.create();
+
+    await _pumpPractice(tester, harness);
+    await tester.enterText(
+      find.byKey(const Key('sentence-practice-answer')),
+      'unsubmitted skip draft',
+    );
+    await tester.tap(find.text('跳过'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('草稿不会保留'), findsOneWidget);
+    await tester.tap(find.text('继续作答'));
+    await tester.pumpAndSettle();
+
+    expect(
+      harness.controller.state.currentItem!.status,
+      SentencePracticeItemStatus.pending,
+    );
+    expect(harness.controller.state.draftText, 'unsubmitted skip draft');
+  });
+
+  testWidgets('replace confirms before discarding a non-empty draft', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final harness = await _PracticeHarness.create();
+
+    await _pumpPractice(tester, harness);
+    await tester.enterText(
+      find.byKey(const Key('sentence-practice-answer')),
+      'unsubmitted replace draft',
+    );
+    await tester.tap(find.text('换题'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('草稿不会保留'), findsOneWidget);
+    await tester.tap(find.text('继续作答'));
+    await tester.pumpAndSettle();
+
+    expect(harness.llm.questionCalls, 0);
+    expect(find.text('be supposed to'), findsOneWidget);
+    expect(harness.controller.state.draftText, 'unsubmitted replace draft');
   });
 
   testWidgets('non-empty draft warns before leaving', (tester) async {
@@ -695,7 +841,7 @@ class _ScriptedPracticeLlm implements StructuredLlmClient {
             'situation': '替换情境',
             'sourceText': null,
             'instruction': '请用替换表达写一句英文。',
-            'suggestedSentenceCount': 1,
+            'suggestedSentenceCount': 2,
           },
         ],
       };

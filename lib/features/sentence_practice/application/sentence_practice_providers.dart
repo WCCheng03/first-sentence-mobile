@@ -157,7 +157,8 @@ final sentencePracticeStartServiceProvider =
 final sentencePracticeStartCallbackProvider =
     Provider<SentencePracticeStartCallback>((ref) {
       final service = ref.watch(sentencePracticeStartServiceProvider);
-      return ({required config}) => service.start(config: config);
+      return ({required config, cancelToken}) =>
+          service.start(config: config, cancelToken: cancelToken);
     });
 
 /// Setup state stays stable while its catalog and plan dependencies update.

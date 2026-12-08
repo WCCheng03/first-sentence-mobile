@@ -12,10 +12,12 @@ class SentencePracticeAttemptTimeline extends StatelessWidget {
     super.key,
     required this.item,
     required this.attempts,
+    this.onReferenceViewed,
   });
 
   final SentencePracticeItem item;
   final List<SentencePracticeAttempt> attempts;
+  final VoidCallback? onReferenceViewed;
 
   @override
   Widget build(BuildContext context) {
@@ -34,7 +36,10 @@ class SentencePracticeAttemptTimeline extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (var index = 0; index < ordered.length; index++) ...[
-          _AttemptEntry(attempt: ordered[index]),
+          _AttemptEntry(
+            attempt: ordered[index],
+            onReferenceViewed: onReferenceViewed,
+          ),
           if (index != ordered.length - 1)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
@@ -47,9 +52,10 @@ class SentencePracticeAttemptTimeline extends StatelessWidget {
 }
 
 class _AttemptEntry extends StatelessWidget {
-  const _AttemptEntry({required this.attempt});
+  const _AttemptEntry({required this.attempt, required this.onReferenceViewed});
 
   final SentencePracticeAttempt attempt;
+  final VoidCallback? onReferenceViewed;
 
   @override
   Widget build(BuildContext context) {
@@ -117,26 +123,9 @@ class _AttemptEntry extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           _FeedbackLine(label: '自然度', value: feedback.naturalness),
           const SizedBox(height: AppSpacing.sm),
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: AppSpacing.sm),
-              dense: true,
-              title: Text(
-                '参考表达',
-                style: AppType.label.copyWith(color: tokens.primaryText),
-              ),
-              children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    feedback.referenceAnswer,
-                    style: AppType.body.copyWith(color: tokens.ink),
-                  ),
-                ),
-              ],
-            ),
+          _ReferenceAnswerTile(
+            answer: feedback.referenceAnswer,
+            onViewed: onReferenceViewed,
           ),
         ] else if (attempt.status == SentencePracticeAttemptStatus.failed) ...[
           const SizedBox(height: AppSpacing.sm),
@@ -146,6 +135,53 @@ class _AttemptEntry extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _ReferenceAnswerTile extends StatefulWidget {
+  const _ReferenceAnswerTile({required this.answer, required this.onViewed});
+
+  final String answer;
+  final VoidCallback? onViewed;
+
+  @override
+  State<_ReferenceAnswerTile> createState() => _ReferenceAnswerTileState();
+}
+
+class _ReferenceAnswerTileState extends State<_ReferenceAnswerTile> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.tokens;
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: const EdgeInsets.only(bottom: AppSpacing.sm),
+        dense: true,
+        onExpansionChanged: (expanded) {
+          if (expanded && !_expanded) {
+            widget.onViewed?.call();
+          }
+          setState(() => _expanded = expanded);
+        },
+        title: Text(
+          '参考表达',
+          style: AppType.label.copyWith(color: tokens.primaryText),
+        ),
+        children: [
+          if (_expanded)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                widget.answer,
+                style: AppType.body.copyWith(color: tokens.ink),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

@@ -68,6 +68,10 @@ class SentencePracticeStartService {
     } on Object {
       // The session has already committed. Settings persistence is optional.
     }
+    if (cancelToken?.isCancelled ?? false) {
+      await repository.deleteSession(snapshot.session.id);
+      _throwIfCancelled(cancelToken);
+    }
     return snapshot;
   }
 

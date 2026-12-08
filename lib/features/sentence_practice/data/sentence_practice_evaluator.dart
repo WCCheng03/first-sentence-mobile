@@ -51,6 +51,9 @@ class SentencePracticeEvaluator {
   Future<SentencePracticeFeedback> evaluate({
     required SpaceId space,
     required SentencePracticeItem item,
+    required String languageCode,
+    required String languageName,
+    required SentencePracticeDifficulty difficulty,
     required String answer,
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
@@ -59,7 +62,13 @@ class SentencePracticeEvaluator {
     _throwIfCancelled(cancelToken);
     final result = await llm.completeStructured(
       space: space,
-      messages: _buildMessages(item: item, answer: answer),
+      messages: _buildMessages(
+        item: item,
+        languageCode: languageCode,
+        languageName: languageName,
+        difficulty: difficulty,
+        answer: answer,
+      ),
       schema: LlmJsonSchema(
         name: _schemaName,
         schema: sentencePracticeFeedbackSchema(),
@@ -115,9 +124,15 @@ class SentencePracticeEvaluator {
 
   List<LlmMessage> _buildMessages({
     required SentencePracticeItem item,
+    required String languageCode,
+    required String languageName,
+    required SentencePracticeDifficulty difficulty,
     required String answer,
   }) {
     final requestData = <String, Object?>{
+      'languageCode': languageCode,
+      'languageName': languageName,
+      'difficulty': difficulty.wireValue,
       'question': item.prompt.toJson(),
       'answer': answer,
     };
@@ -151,6 +166,7 @@ const String _systemPrompt = '''
 - grammar：具体指出影响理解或明显不自然的语法问题，给出必要的最小修正；若没有明显问题，也要用一句具体文字确认。
 - naturalness：具体评价搭配、语序、语域和口语自然程度，并给出更自然的关键表达；不得把风格偏好冒充语法错误。
 - referenceAnswer：给出一个符合当前题目难度、情境和题型的完整自然答案示例。它是完整题目答案示例，不是对用户答案的改写，也不是唯一标准答案。
+- referenceAnswer 必须使用请求数据中的 languageCode、languageName 指定语言，并严格遵守 difficulty 对应的词汇、句法、长度和开放程度。
 - 三个维度都要简洁、具体、可操作，适合手机阅读；不能只写“很好”或“正确”。
 - 如果答案过短或无法理解，要明确指出缺少什么，并给出最低限度的作答建议。
 【禁止项】

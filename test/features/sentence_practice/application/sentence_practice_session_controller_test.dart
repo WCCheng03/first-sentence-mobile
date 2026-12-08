@@ -285,6 +285,37 @@ void main() {
     );
   });
 
+  test('selects arbitrary, skipped and earlier items by index or ID without duplicating state', () async {
+    final threeItemSession = await _createSession(repository, count: 3);
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+    await controller.load(threeItemSession.session.id);
+
+    await controller.skip();
+    expect(
+      controller.state.currentItem!.status,
+      SentencePracticeItemStatus.skipped,
+    );
+
+    await controller.selectQuestionAt(2);
+    expect(controller.state.currentItemId, threeItemSession.items[2].id);
+    expect(controller.state.snapshot!.items, hasLength(3));
+
+    controller.updateDraft('draft on question three');
+    await controller.selectQuestion(threeItemSession.items.first.id);
+
+    expect(controller.state.currentItemId, threeItemSession.items.first.id);
+    expect(
+      controller.state.currentItem!.status,
+      SentencePracticeItemStatus.skipped,
+    );
+    expect(controller.state.draftText, isEmpty);
+    expect(controller.state.snapshot!.items, hasLength(3));
+  });
+
   test(
     'replace question clears draft and is rejected after an attempt',
     () async {
@@ -336,6 +367,7 @@ void main() {
         ),
       ),
     );
+    llm.questionTargetExpression = 'plan candidate';
     await controller.load(planSession.session.id);
 
     await controller.replaceQuestion();
@@ -366,6 +398,7 @@ void main() {
         const _ScriptedCandidateReader(languageWords: [libraryCandidate]),
       ),
     );
+    llm.questionTargetExpression = 'library candidate';
     await controller.load(librarySession.session.id);
 
     await controller.replaceQuestion();
@@ -551,6 +584,7 @@ class _ScriptedLlmClient implements StructuredLlmClient {
 
   int feedbackCalls = 0;
   int questionCalls = 0;
+  String questionTargetExpression = 'replacement expression 11';
   final List<List<LlmMessage>> questionMessages = [];
 
   @override
@@ -582,7 +616,12 @@ class _ScriptedLlmClient implements StructuredLlmClient {
     if (schema.name == 'sentence_practice_questions') {
       questionCalls++;
       questionMessages.add(List<LlmMessage>.unmodifiable(messages));
-      return _result(_questionPayload(index: questionCalls + 10));
+      return _result(
+        _questionPayload(
+          index: questionCalls + 10,
+          targetExpression: questionTargetExpression,
+        ),
+      );
     }
     throw StateError('Unexpected schema ${schema.name}.');
   }
@@ -601,17 +640,20 @@ Map<String, Object?> _feedbackPayload() {
   };
 }
 
-Map<String, Object?> _questionPayload({required int index}) {
+Map<String, Object?> _questionPayload({
+  required int index,
+  String? targetExpression,
+}) {
   return <String, Object?>{
     'questions': <Map<String, Object?>>[
       <String, Object?>{
         'type': 'sentence',
-        'targetExpression': 'replacement expression $index',
+        'targetExpression': targetExpression ?? 'replacement expression $index',
         'targetExpressionGloss': '替换释义 $index',
         'situation': '替换情境 $index',
         'sourceText': null,
         'instruction': '请用替换表达写一句英文。',
-        'suggestedSentenceCount': 1,
+        'suggestedSentenceCount': 2,
       },
     ],
   };

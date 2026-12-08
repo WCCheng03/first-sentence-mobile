@@ -82,25 +82,27 @@ class _SentencePracticeSetupBody extends ConsumerStatefulWidget {
 class _SentencePracticeSetupBodyState
     extends ConsumerState<_SentencePracticeSetupBody> {
   late final TextEditingController _topicController;
+  late final SentencePracticeConfigController _configController;
 
   @override
   void initState() {
     super.initState();
     _topicController = TextEditingController();
+    _configController = ref.read(
+      sentencePracticeConfigControllerProvider.notifier,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
       }
-      final controller = ref.read(
-        sentencePracticeConfigControllerProvider.notifier,
-      );
-      controller.reconcileLanguages(widget.languages);
-      controller.load();
+      _configController.reconcileLanguages(widget.languages);
+      _configController.load();
     });
   }
 
   @override
   void dispose() {
+    _configController.cancelStart();
     _topicController.dispose();
     super.dispose();
   }
@@ -231,6 +233,15 @@ class _SentencePracticeSetupBodyState
               label: const Text('生成练习'),
             ),
           ),
+          if (state.starting) ...[
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              key: const Key('sentence-practice-cancel'),
+              onPressed: _cancelStart,
+              icon: const Icon(Icons.close),
+              label: const Text('取消生成'),
+            ),
+          ],
         ],
       ],
     );
@@ -247,6 +258,10 @@ class _SentencePracticeSetupBodyState
       '/learning/sentence-practice/session'
       '?sessionId=${Uri.encodeQueryComponent(sessionId)}',
     );
+  }
+
+  void _cancelStart() {
+    _configController.cancelStart();
   }
 
   Future<void> _openLlmSettings() async {
@@ -336,8 +351,10 @@ class _PrivacyNoticeCard extends StatelessWidget {
           Text('隐私提示', style: AppType.headline.copyWith(color: tokens.ink)),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            '本次配置和少量本地词表样本会发送给当前文本模型，用于生成题目。'
-            '不会发送完整学习记录；确认后此提示不再显示。',
+            '题目生成会把题材、难度、语言和必要的计划词样本发送给当前文本模型；'
+            '评价会把题目和答案发送给该文本模型。'
+            '语音会发送给 MiMo ASR，原录音不会被保存。'
+            '确认后此提示不再显示。',
             style: AppType.body.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.sm),

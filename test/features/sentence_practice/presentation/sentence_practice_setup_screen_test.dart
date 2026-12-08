@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -38,6 +39,20 @@ void main() {
     expect(find.text('日语'), findsNothing);
     expect(find.textContaining('发送给'), findsOneWidget);
   });
+
+  testWidgets(
+    'privacy notice discloses generation, evaluation, ASR and audio retention',
+    (tester) async {
+      useTallSurface(tester);
+      await tester.pumpWidget(_setupScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('题材、难度、语言'), findsOneWidget);
+      expect(find.textContaining('评价会把题目和答案发送'), findsOneWidget);
+      expect(find.textContaining('MiMo ASR'), findsOneWidget);
+      expect(find.textContaining('原录音不会被保存'), findsOneWidget);
+    },
+  );
 
   testWidgets('Chinese disables translation and mixed', (tester) async {
     useTallSurface(tester);
@@ -171,6 +186,80 @@ void main() {
     gate.complete(_snapshot(starter.lastConfig!, id: 'session.busy'));
     await tester.pumpAndSettle();
   });
+
+  testWidgets('cancel is exposed during generation and prevents navigation', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final gate = Completer<SentencePracticeSessionSnapshot>();
+    final starter = _RecordingStart(gate: gate);
+    await tester.pumpWidget(_setupScreen(start: starter));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('生成练习'));
+    await tester.tap(find.text('生成练习'));
+    await tester.pump();
+
+    expect(find.byKey(const Key('sentence-practice-cancel')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('sentence-practice-cancel')));
+    await tester.pumpAndSettle();
+
+    expect(starter.lastCancelToken, isNotNull);
+    expect(starter.lastCancelToken!.isCancelled, isTrue);
+    expect(
+      find.textContaining('/learning/sentence-practice/session'),
+      findsNothing,
+    );
+    expect(find.text('生成练习'), findsOneWidget);
+  });
+
+  testWidgets('leaving setup cancels generation and opens no session', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final gate = Completer<SentencePracticeSessionSnapshot>();
+    final starter = _RecordingStart(gate: gate);
+    final controller = SentencePracticeConfigController(
+      installedLanguages: const [_english, _french],
+      planLanguageCode: 'en',
+      persistence: _FakePersistence(privacyAcknowledged: true),
+      startSession: starter.call,
+    );
+
+    await pumpPushed(
+      tester,
+      const SentencePracticeSetupScreen(),
+      overrides: [
+        learningCatalogLanguagesProvider.overrideWith(
+          (ref) =>
+              Stream<List<LearningLanguage>>.value(const [_english, _french]),
+        ),
+        learningCurrentPlanProvider.overrideWith(
+          (ref) => Stream<LearningPlan?>.value(_planFor('en')),
+        ),
+        llmTextReadinessProvider(SpaceId.guest())
+            .overrideWith((ref) async => LlmTextReadiness.ready),
+        sentencePracticeConfigControllerProvider.overrideWith(
+          (ref) => controller,
+        ),
+      ],
+    );
+
+    await tester.ensureVisible(find.text('生成练习'));
+    await tester.tap(find.text('生成练习'));
+    await tester.pump();
+    expect(starter.lastCancelToken, isNotNull);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    expect(starter.lastCancelToken!.isCancelled, isTrue);
+    expect(
+      find.textContaining('/learning/sentence-practice/session'),
+      findsNothing,
+    );
+  });
+
   testWidgets(
     'production provider reconciles dependency updates without sticking on loading',
     (tester) async {
@@ -387,15 +476,23 @@ class _RecordingStart {
 
   final Completer<SentencePracticeSessionSnapshot>? gate;
   SentencePracticeConfig? lastConfig;
+  CancelToken? lastCancelToken;
   int calls = 0;
 
   Future<SentencePracticeSessionSnapshot> call({
     required SentencePracticeConfig config,
+    CancelToken? cancelToken,
   }) async {
     calls++;
     lastConfig = config;
+    lastCancelToken = cancelToken;
     final pending = gate;
     if (pending != null) {
+      cancelToken?.whenCancel.then((_) {
+        if (!pending.isCompleted) {
+          pending.completeError(StateError('generation cancelled'));
+        }
+      });
       return pending.future;
     }
     return _snapshot(config, id: 'session.new');

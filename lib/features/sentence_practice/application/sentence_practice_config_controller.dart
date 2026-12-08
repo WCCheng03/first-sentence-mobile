@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../local_learning/domain/canonical_words.dart';
@@ -14,6 +15,7 @@ import '../domain/sentence_practice_models.dart';
 typedef SentencePracticeStartCallback =
     Future<SentencePracticeSessionSnapshot> Function({
       required SentencePracticeConfig config,
+      CancelToken? cancelToken,
     });
 
 /// Persistence needed to restore the practice shape and device privacy state.
@@ -133,6 +135,7 @@ class SentencePracticeConfigController
 
   Future<void>? _loading;
   bool _starting = false;
+  CancelToken? _activeCancelToken;
 
   /// Loads persisted shape and device privacy state once.
   Future<void> load() => _loading ??= _load();
@@ -307,10 +310,19 @@ class SentencePracticeConfigController
     }
 
     final config = state.config.copyWith(topic: state.config.topic.trim());
+    final cancelToken = CancelToken();
     _starting = true;
+    _activeCancelToken = cancelToken;
     state = state.copyWith(starting: true, clearError: true);
     try {
-      final snapshot = await startSession(config: config);
+      final snapshot = await startSession(
+        config: config,
+        cancelToken: cancelToken,
+      );
+      if (cancelToken.isCancelled) {
+        _setStartError('已取消生成');
+        return null;
+      }
       if (mounted) {
         state = state.copyWith(
           starting: false,
@@ -321,17 +333,38 @@ class SentencePracticeConfigController
       }
       return snapshot.session.id;
     } on SentencePracticeValidationException catch (error) {
-      _setStartError(error.message);
+      _setStartError(cancelToken.isCancelled ? '已取消生成' : error.message);
     } on SentencePracticeGenerationException catch (error) {
-      _setStartError(error.message);
+      _setStartError(cancelToken.isCancelled ? '已取消生成' : error.message);
     } on SentencePracticeStateException catch (error) {
-      _setStartError(error.message);
+      _setStartError(cancelToken.isCancelled ? '已取消生成' : error.message);
     } on Object {
-      _setStartError('生成失败，请稍后重试');
+      _setStartError(cancelToken.isCancelled ? '已取消生成' : '生成失败，请稍后重试');
     } finally {
+      if (identical(_activeCancelToken, cancelToken)) {
+        _activeCancelToken = null;
+      }
       _starting = false;
     }
     return null;
+  }
+
+  /// Cancels the one active start request without allowing success navigation.
+  void cancelStart() {
+    final cancelToken = _activeCancelToken;
+    if (!_starting || cancelToken == null || cancelToken.isCancelled) {
+      return;
+    }
+    cancelToken.cancel('user');
+  }
+
+  @override
+  void dispose() {
+    final cancelToken = _activeCancelToken;
+    if (cancelToken != null && !cancelToken.isCancelled) {
+      cancelToken.cancel('disposed');
+    }
+    super.dispose();
   }
 
   void _setStartError(String message) {

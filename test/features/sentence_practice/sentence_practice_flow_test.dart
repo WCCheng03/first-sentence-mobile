@@ -536,7 +536,7 @@ final class _PracticeLlm implements StructuredLlmClient {
             'situation': '在车站附近选择住宿。',
             'sourceText': null,
             'instruction': '请用 would rather 写一句英语。',
-            'suggestedSentenceCount': 1,
+            'suggestedSentenceCount': 2,
           },
           <String, Object?>{
             'type': 'sentence',
@@ -545,7 +545,7 @@ final class _PracticeLlm implements StructuredLlmClient {
             'situation': '说明住宿位置。',
             'sourceText': null,
             'instruction': '请用 near the station 写一句英语。',
-            'suggestedSentenceCount': 1,
+            'suggestedSentenceCount': 2,
           },
         ],
       };

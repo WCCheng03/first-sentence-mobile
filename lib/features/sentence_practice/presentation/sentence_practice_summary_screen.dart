@@ -132,7 +132,7 @@ class _SentencePracticeSummaryScreenState
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  '沿用本次练习语言和最近保存的题型、主题、难度与题目数。',
+                  '沿用本次练习的语言、题型、题材、难度和题目数。',
                   textAlign: TextAlign.center,
                   style: AppType.caption.copyWith(
                     color: context.tokens.inkSoft,
@@ -165,23 +165,14 @@ class _SentencePracticeSummaryScreenState
       _startError = null;
     });
 
-    var settings = SentencePracticeSettings.defaults;
-    try {
-      settings = await ref
-          .read(sentencePracticeConfigPersistenceProvider)
-          .readSettings();
-    } on Object {
-      // Defaults are a valid fallback; starting should remain available.
-    }
-
     try {
       final config = SentencePracticeConfig(
         languageCode: snapshot.session.languageCode,
         languageName: snapshot.session.languageName,
-        exerciseMode: settings.exerciseMode,
-        topic: settings.topic,
-        difficulty: settings.difficulty,
-        questionCount: settings.questionCount,
+        exerciseMode: snapshot.session.exerciseMode,
+        topic: snapshot.session.topic ?? '',
+        difficulty: snapshot.session.difficulty,
+        questionCount: snapshot.session.questionCount,
       );
       final started = await ref.read(sentencePracticeStartCallbackProvider)(
         config: config,

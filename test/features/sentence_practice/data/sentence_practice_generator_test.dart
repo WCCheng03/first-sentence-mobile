@@ -77,7 +77,11 @@ void main() {
     test('decodes the exact plan and keeps mixed types', () {
       final prompts = decoder.decode(
         _questionsPayload(count: 5, sentenceCount: 3, translationCount: 2),
-        languageCode: 'en',
+        config: _config(
+          mode: SentencePracticeExerciseMode.mixed,
+          questionCount: 5,
+        ),
+        source: _topicSource(),
         expectedPlan: const SentencePracticeTypePlan(
           sentenceCount: 3,
           translationCount: 2,
@@ -104,7 +108,8 @@ void main() {
       expect(
         () => decoder.decode(
           _questionsPayload(count: 4),
-          languageCode: 'en',
+          config: _config(questionCount: 4),
+          source: _topicSource(),
           expectedPlan: const SentencePracticeTypePlan(
             sentenceCount: 3,
             translationCount: 2,
@@ -118,7 +123,8 @@ void main() {
       expect(
         () => decoder.decode(
           _questionsPayload(count: 2, sentenceCount: 2, translationCount: 0),
-          languageCode: 'en',
+          config: _config(questionCount: 2),
+          source: _topicSource(),
           expectedPlan: const SentencePracticeTypePlan(
             sentenceCount: 1,
             translationCount: 1,
@@ -146,7 +152,8 @@ void main() {
       expect(
         () => decoder.decode(
           payload,
-          languageCode: 'en',
+          config: _config(questionCount: 2),
+          source: _topicSource(),
           expectedPlan: const SentencePracticeTypePlan(
             sentenceCount: 2,
             translationCount: 0,
@@ -163,7 +170,8 @@ void main() {
       expect(
         () => decoder.decode(
           payload,
-          languageCode: 'en',
+          config: _config(questionCount: 1),
+          source: _topicSource(),
           expectedPlan: const SentencePracticeTypePlan(
             sentenceCount: 1,
             translationCount: 0,
@@ -177,7 +185,13 @@ void main() {
       expect(
         () => decoder.decode(
           _questionsPayload(count: 2, sentenceCount: 1, translationCount: 1),
-          languageCode: 'zh-Hans',
+          config: _config(
+            languageCode: 'zh-Hans',
+            languageName: '中文',
+            mode: SentencePracticeExerciseMode.mixed,
+            questionCount: 2,
+          ),
+          source: _topicSource(),
           expectedPlan: const SentencePracticeTypePlan(
             sentenceCount: 1,
             translationCount: 1,
@@ -195,7 +209,11 @@ void main() {
       expect(
         () => decoder.decode(
           payload,
-          languageCode: 'en',
+          config: _config(
+            mode: SentencePracticeExerciseMode.translation,
+            questionCount: 1,
+          ),
+          source: _topicSource(),
           expectedPlan: const SentencePracticeTypePlan(
             sentenceCount: 0,
             translationCount: 1,
@@ -212,7 +230,8 @@ void main() {
       expect(
         () => decoder.decode(
           source,
-          languageCode: 'en',
+          config: _config(questionCount: 1),
+          source: _topicSource(),
           expectedPlan: const SentencePracticeTypePlan(
             sentenceCount: 1,
             translationCount: 0,
@@ -344,6 +363,7 @@ void main() {
         count: 5,
         sentenceCount: 3,
         translationCount: 2,
+        suggestedSentenceCount: 2,
       );
 
       await generator.generate(
@@ -404,6 +424,113 @@ void main() {
       expect(user, contains('be supposed to'));
       expect(user, contains('本应该'));
       expect(user, contains('"contentSource":"currentPlan"'));
+    });
+
+    test(
+      'rejects sentence targets that do not match local source candidates',
+      () async {
+        for (final source in <SentencePracticeSourceSelection>[
+          _mismatchedPlanSource(),
+          _librarySource(),
+        ]) {
+          llm.result = _oneQuestionPayload(type: 'sentence');
+
+          await expectLater(
+            generator.generate(
+              space: SpaceId.guest(),
+              config: _config(questionCount: 1),
+              source: source,
+            ),
+            throwsA(isA<SentencePracticeGenerationException>()),
+          );
+        }
+      },
+    );
+
+    test('topic source allows AI-selected target expressions', () async {
+      llm.result = _oneQuestionPayload(type: 'sentence');
+
+      final prompts = await generator.generate(
+        space: SpaceId.guest(),
+        config: _config(topic: '旅行', questionCount: 1),
+        source: _topicSource(),
+      );
+
+      expect(prompts.single.targetExpression, 'target expression 1');
+    });
+
+    test('enforces the sentence-count range for every difficulty', () async {
+      const cases =
+          <
+            ({
+              SentencePracticeDifficulty difficulty,
+              int validCount,
+              int invalidCount,
+            })
+          >[
+            (
+              difficulty: SentencePracticeDifficulty.a1,
+              validCount: 1,
+              invalidCount: 2,
+            ),
+            (
+              difficulty: SentencePracticeDifficulty.a2,
+              validCount: 1,
+              invalidCount: 3,
+            ),
+            (
+              difficulty: SentencePracticeDifficulty.b1,
+              validCount: 2,
+              invalidCount: 1,
+            ),
+            (
+              difficulty: SentencePracticeDifficulty.b2,
+              validCount: 3,
+              invalidCount: 1,
+            ),
+            (
+              difficulty: SentencePracticeDifficulty.c1,
+              validCount: 3,
+              invalidCount: 2,
+            ),
+          ];
+
+      for (final testCase in cases) {
+        llm.result = _oneQuestionPayload(
+          type: 'sentence',
+          suggestedSentenceCount: testCase.validCount,
+        );
+        final prompts = await generator.generate(
+          space: SpaceId.guest(),
+          config: _config(
+            topic: '旅行',
+            difficulty: testCase.difficulty,
+            questionCount: 1,
+          ),
+          source: _topicSource(),
+        );
+        expect(prompts.single.suggestedSentenceCount, testCase.validCount);
+
+        llm.result = _oneQuestionPayload(
+          type: 'sentence',
+          suggestedSentenceCount: testCase.invalidCount,
+        );
+        await expectLater(
+          generator.generate(
+            space: SpaceId.guest(),
+            config: _config(
+              topic: '旅行',
+              difficulty: testCase.difficulty,
+              questionCount: 1,
+            ),
+            source: _topicSource(),
+          ),
+          throwsA(isA<SentencePracticeGenerationException>()),
+          reason:
+              '${testCase.difficulty.label} count '
+              '${testCase.invalidCount} must be rejected',
+        );
+      }
     });
 
     test(
@@ -534,8 +661,13 @@ SentencePracticeSourceSelection _planSource() {
   return SentencePracticeSourceSelection(
     contentSource: SentencePracticeContentSource.currentPlan,
     sourcePlanId: 'plan.en',
-    targetWords: const [
-      SentencePracticeCandidateWord(
+    targetWords: [
+      for (var index = 1; index <= 10; index++)
+        SentencePracticeCandidateWord(
+          headword: 'target expression $index',
+          gloss: '目标释义 $index',
+        ),
+      const SentencePracticeCandidateWord(
         headword: 'be supposed to',
         gloss: '本应该',
         hasLearningActivity: true,
@@ -545,10 +677,30 @@ SentencePracticeSourceSelection _planSource() {
   );
 }
 
+SentencePracticeSourceSelection _mismatchedPlanSource() {
+  return SentencePracticeSourceSelection(
+    contentSource: SentencePracticeContentSource.currentPlan,
+    sourcePlanId: 'plan.en',
+    targetWords: const [
+      SentencePracticeCandidateWord(headword: 'be supposed to', gloss: '本应该'),
+    ],
+  );
+}
+
+SentencePracticeSourceSelection _librarySource() {
+  return SentencePracticeSourceSelection(
+    contentSource: SentencePracticeContentSource.languageLibrary,
+    targetWords: const [
+      SentencePracticeCandidateWord(headword: 'would rather', gloss: '宁愿'),
+    ],
+  );
+}
+
 Map<String, Object?> _questionsPayload({
   required int count,
   int? sentenceCount,
   int? translationCount,
+  int suggestedSentenceCount = 1,
 }) {
   final sentenceTotal = sentenceCount ?? count;
   final translationTotal = translationCount ?? 0;
@@ -558,7 +710,13 @@ Map<String, Object?> _questionsPayload({
 
   final questions = <Map<String, Object?>>[];
   for (var index = 0; index < sentenceTotal; index++) {
-    questions.add(_question(type: 'sentence', index: index + 1));
+    questions.add(
+      _question(
+        type: 'sentence',
+        index: index + 1,
+        suggestedSentenceCount: suggestedSentenceCount,
+      ),
+    );
   }
   for (var index = 0; index < translationTotal; index++) {
     questions.add(
@@ -568,7 +726,11 @@ Map<String, Object?> _questionsPayload({
   return <String, Object?>{'questions': questions};
 }
 
-Map<String, Object?> _question({required String type, required int index}) {
+Map<String, Object?> _question({
+  required String type,
+  required int index,
+  int suggestedSentenceCount = 1,
+}) {
   if (type == 'sentence') {
     return <String, Object?>{
       'type': 'sentence',
@@ -577,7 +739,7 @@ Map<String, Object?> _question({required String type, required int index}) {
       'situation': '情境 $index',
       'sourceText': null,
       'instruction': '请用目标表达说 1 句英语。',
-      'suggestedSentenceCount': 1,
+      'suggestedSentenceCount': suggestedSentenceCount,
     };
   }
   return <String, Object?>{
@@ -591,9 +753,18 @@ Map<String, Object?> _question({required String type, required int index}) {
   };
 }
 
-Map<String, Object?> _oneQuestionPayload({required String type}) {
+Map<String, Object?> _oneQuestionPayload({
+  required String type,
+  int suggestedSentenceCount = 1,
+}) {
   return <String, Object?>{
-    'questions': [_question(type: type, index: 1)],
+    'questions': [
+      _question(
+        type: type,
+        index: 1,
+        suggestedSentenceCount: suggestedSentenceCount,
+      ),
+    ],
   };
 }
 

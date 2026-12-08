@@ -129,7 +129,8 @@ class SentencePracticeGenerator {
     try {
       final prompts = _decoder.decode(
         result.value ?? result.rawText,
-        languageCode: config.languageCode,
+        config: config,
+        source: source,
         expectedPlan: plan,
       );
       _throwIfCancelled(cancelToken);

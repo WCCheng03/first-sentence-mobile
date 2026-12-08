@@ -49,21 +49,26 @@ void main() {
     expect(find.text('重答前已查看参考表达'), findsOneWidget);
   });
 
-  testWidgets('practice again preserves old language and persisted settings', (
+  testWidgets('practice again preserves every original session config field', (
     tester,
   ) async {
     useTallSurface(tester);
     final snapshot = _completedSnapshot(
       languageCode: 'fr',
       languageName: 'French',
+      topic: '工作复盘',
+      exerciseMode: SentencePracticeExerciseMode.mixed,
+      difficulty: SentencePracticeDifficulty.c1,
+      questionCount: 9,
     );
     final started = <SentencePracticeConfig>[];
     const persisted = SentencePracticeSettings(
-      exerciseMode: SentencePracticeExerciseMode.translation,
-      topic: '咖啡馆点单',
-      difficulty: SentencePracticeDifficulty.b2,
-      questionCount: 8,
+      exerciseMode: SentencePracticeExerciseMode.sentence,
+      topic: '旅行',
+      difficulty: SentencePracticeDifficulty.a1,
+      questionCount: 2,
     );
+    final persistence = _FakeConfigPersistence(settings: persisted);
     final router = _summaryRouter(snapshot);
 
     await tester.pumpWidget(
@@ -73,10 +78,11 @@ void main() {
             (ref, sessionId) async => snapshot,
           ),
           sentencePracticeConfigPersistenceProvider.overrideWithValue(
-            _FakeConfigPersistence(settings: persisted),
+            persistence,
           ),
           sentencePracticeStartCallbackProvider.overrideWithValue(({
             required config,
+            cancelToken,
           }) async {
             started.add(config);
             return _session(
@@ -96,19 +102,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('沿用本次练习的语言、题型、题材、难度和题目数。'), findsOneWidget);
     await tester.tap(find.text('用相同配置再练一次'));
     await tester.pumpAndSettle();
 
     expect(started, hasLength(1));
     expect(started.single.languageCode, 'fr');
     expect(started.single.languageName, 'French');
-    expect(
-      started.single.exerciseMode,
-      SentencePracticeExerciseMode.translation,
-    );
-    expect(started.single.topic, '咖啡馆点单');
-    expect(started.single.difficulty, SentencePracticeDifficulty.b2);
-    expect(started.single.questionCount, 8);
+    expect(started.single.exerciseMode, SentencePracticeExerciseMode.mixed);
+    expect(started.single.topic, '工作复盘');
+    expect(started.single.difficulty, SentencePracticeDifficulty.c1);
+    expect(started.single.questionCount, 9);
+    expect(persistence.reads, 0);
     expect(find.textContaining('sessionId=session.new'), findsOneWidget);
   });
 }
@@ -171,6 +176,7 @@ class _FakeConfigPersistence implements SentencePracticeConfigPersistence {
   _FakeConfigPersistence({required this.settings});
 
   final SentencePracticeSettings settings;
+  int reads = 0;
 
   @override
   Future<void> acknowledgePrivacyNotice() async {}
@@ -179,7 +185,10 @@ class _FakeConfigPersistence implements SentencePracticeConfigPersistence {
   Future<bool> hasAcknowledgedPrivacyNotice() async => true;
 
   @override
-  Future<SentencePracticeSettings> readSettings() async => settings;
+  Future<SentencePracticeSettings> readSettings() async {
+    reads++;
+    return settings;
+  }
 }
 
 SentencePracticeSessionSnapshot _completedSnapshotWithThreeAttempts() {
@@ -236,11 +245,20 @@ SentencePracticeSessionSnapshot _snapshotWithReferenceViewedAttempt() {
 SentencePracticeSessionSnapshot _completedSnapshot({
   String languageCode = 'en',
   String languageName = 'English',
+  String topic = '旅行',
+  SentencePracticeExerciseMode exerciseMode =
+      SentencePracticeExerciseMode.sentence,
+  SentencePracticeDifficulty difficulty = SentencePracticeDifficulty.b1,
+  int questionCount = 2,
 }) {
   final session = _session(
     id: 'session.completed',
     languageCode: languageCode,
     languageName: languageName,
+    topic: topic,
+    exerciseMode: exerciseMode,
+    difficulty: difficulty,
+    questionCount: questionCount,
   );
   return _emptySnapshot(session);
 }

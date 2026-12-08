@@ -98,6 +98,35 @@ void main() {
   });
 
   test(
+    'cancellation during settings persistence removes the committed session',
+    () async {
+      final gatedSettings = _GatedSettingsStore(db);
+      start = SentencePracticeStartService(
+        space: SpaceId.guest(),
+        library: library,
+        resolver: resolver,
+        generator: generator,
+        repository: repository,
+        settingsStore: gatedSettings,
+      );
+      final token = CancelToken();
+
+      final pending = start.start(config: _config(), cancelToken: token);
+      await gatedSettings.writeStarted.future;
+      expect(await repository.watchSummaries().first, hasLength(1));
+
+      token.cancel('user');
+      gatedSettings.releaseWrite();
+
+      await expectLater(
+        pending,
+        throwsA(isA<SentencePracticeGenerationException>()),
+      );
+      expect(await repository.watchSummaries().first, isEmpty);
+    },
+  );
+
+  test(
     'generation failure creates no session and writes no settings',
     () async {
       llm.result = <String, Object?>{'questions': <Object?>[]};
@@ -222,5 +251,27 @@ class _ThrowingSettingsStore extends SentencePracticeSettingsStore {
   @override
   Future<void> write(SentencePracticeSettings settings) async {
     throw StateError('settings unavailable');
+  }
+}
+
+class _GatedSettingsStore extends SentencePracticeSettingsStore {
+  _GatedSettingsStore(super.database);
+
+  final Completer<void> writeStarted = Completer<void>();
+  final Completer<void> _writeRelease = Completer<void>();
+
+  void releaseWrite() {
+    if (!_writeRelease.isCompleted) {
+      _writeRelease.complete();
+    }
+  }
+
+  @override
+  Future<void> write(SentencePracticeSettings settings) async {
+    if (!writeStarted.isCompleted) {
+      writeStarted.complete();
+    }
+    await _writeRelease.future;
+    await super.write(settings);
   }
 }
