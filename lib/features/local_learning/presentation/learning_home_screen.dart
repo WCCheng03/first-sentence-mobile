@@ -44,7 +44,7 @@ class LearningHomeScreen extends ConsumerWidget {
       onRefresh: () => _refresh(ref),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
+        padding: const EdgeInsets.only(bottom: AppSpacing.lg),
         children: [
           ...home.when(
             skipLoadingOnReload: true,
@@ -57,7 +57,7 @@ class LearningHomeScreen extends ConsumerWidget {
                   AppSpacing.lg,
                   AppSpacing.md,
                 ),
-                child: SkeletonCard(height: 144),
+                child: SkeletonCard(height: 120),
               ),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
@@ -65,7 +65,7 @@ class LearningHomeScreen extends ConsumerWidget {
               ),
               Padding(
                 padding: EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-                child: SkeletonCard(height: 210),
+                child: SkeletonCard(height: 160),
               ),
             ],
             error: (error, _) => [
@@ -100,7 +100,15 @@ class LearningHomeScreen extends ConsumerWidget {
                     ),
                   ],
           ),
-          const SentencePracticeHomeCard(),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
+            child: SentencePracticeHomeCard(),
+          ),
         ],
       ),
     );

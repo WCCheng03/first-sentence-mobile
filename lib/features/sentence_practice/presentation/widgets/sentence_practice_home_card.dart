@@ -18,65 +18,71 @@ class SentencePracticeHomeCard extends ConsumerWidget {
     final inProgressCount =
         ref.watch(sentencePracticeInProgressCountProvider).valueOrNull ?? 0;
 
-    return Padding(
+    return AppCard(
+      key: const Key('sentence-practice-home-card'),
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
+        AppSpacing.md,
         AppSpacing.lg,
-        AppSpacing.lg,
-        0,
+        AppSpacing.md,
       ),
-      child: AppCard(
-        key: const Key('sentence-practice-home-card'),
-        spineColor: tokens.primary,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Expanded(
-                  child: SectionHeader(eyebrow: '专项练习', title: 'AI 造句'),
+      spineColor: tokens.primary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(
+            title: 'AI 造句',
+            trailing: inProgressCount > 0
+                ? Text(
+                    '$inProgressCount 个进行中',
+                    key: const Key('sentence-practice-in-progress-count'),
+                    style: AppType.caption.copyWith(
+                      color: tokens.primaryText,
+                      fontFeatures: AppType.numeric,
+                    ),
+                  )
+                : null,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '造句 · 中译 · 文字或语音作答',
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              OutlinedButton(
+                key: const Key('sentence-practice-history'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                  ),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                Icon(Icons.record_voice_over_outlined, color: tokens.primary),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              '造句 · 中译 · 文字或语音作答',
-              style: AppType.body.copyWith(color: tokens.inkSoft),
-            ),
-            if (inProgressCount > 0) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                '$inProgressCount 个进行中',
-                key: const Key('sentence-practice-in-progress-count'),
-                style: AppType.caption.copyWith(
-                  color: tokens.primaryText,
-                  fontFeatures: AppType.numeric,
+                onPressed: () =>
+                    context.push<void>(SentencePracticeHistoryScreen.route),
+                child: const Text('查看记录'),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: FilledButton(
+                  key: const Key('sentence-practice-start'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () =>
+                      context.push<void>(SentencePracticeSetupScreen.route),
+                  child: const Text('开始训练'),
                 ),
               ),
             ],
-            const SizedBox(height: AppSpacing.md),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              children: [
-                OutlinedButton(
-                  key: const Key('sentence-practice-start'),
-                  onPressed: () =>
-                      context.push<void>(SentencePracticeSetupScreen.route),
-                  child: const Text('开始练习'),
-                ),
-                TextButton(
-                  key: const Key('sentence-practice-history'),
-                  onPressed: () =>
-                      context.push<void>(SentencePracticeHistoryScreen.route),
-                  child: const Text('练习记录'),
-                ),
-              ],
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

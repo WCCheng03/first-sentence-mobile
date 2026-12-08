@@ -328,6 +328,116 @@ void main() {
     expect(labelY(today, '新词'), closeTo(labelY(today, '已完成'), 0.1));
   });
 
+  testWidgets('practice actions are ordered and only width-shrunk', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const Key('sentence-practice-home-card'));
+    final history = find.byKey(const Key('sentence-practice-history'));
+    final start = find.byKey(const Key('sentence-practice-start'));
+
+    expect(
+      find.descendant(
+        of: card,
+        matching: find.byIcon(Icons.record_voice_over_outlined),
+      ),
+      findsNothing,
+    );
+    expect(find.text('查看记录'), findsOneWidget);
+    expect(find.text('开始训练'), findsOneWidget);
+    expect(
+      tester.getTopLeft(history).dx,
+      lessThan(tester.getTopLeft(start).dx),
+    );
+
+    final historySize = tester.getSize(history);
+    final startSize = tester.getSize(start);
+    expect(historySize.width, lessThan(startSize.width));
+    expect(historySize.height, closeTo(startSize.height, 0.1));
+  });
+
+  testWidgets('all learning cards fit above navigation at 360x640', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    final plan = find.byKey(const Key('learning-plan-overview-card'));
+    final today = find.byKey(const Key('today-task-card'));
+    final practice = find.byKey(const Key('sentence-practice-home-card'));
+    final nav = find.byType(NavigationBar);
+
+    expect(tester.getTopLeft(plan).dy, lessThan(tester.getTopLeft(today).dy));
+    expect(
+      tester.getTopLeft(today).dy,
+      lessThan(tester.getTopLeft(practice).dy),
+    );
+    expect(
+      tester.getBottomRight(practice).dy,
+      lessThanOrEqualTo(tester.getTopLeft(nav).dy),
+    );
+
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    expect(scrollable.position.maxScrollExtent, 0);
+  });
+
+  testWidgets('setup and practice cards fit without a plan at 360x640', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester);
+    await tester.pumpWidget(_screenWithHome(null));
+    await tester.pumpAndSettle();
+
+    final setup = find.byKey(const Key('learning-setup-card'));
+    final practice = find.byKey(const Key('sentence-practice-home-card'));
+    final nav = find.byType(NavigationBar);
+
+    expect(setup, findsOneWidget);
+    expect(practice, findsOneWidget);
+    expect(
+      tester.getBottomRight(practice).dy,
+      lessThanOrEqualTo(tester.getTopLeft(nav).dy),
+    );
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    expect(scrollable.position.maxScrollExtent, 0);
+  });
+
+  testWidgets('long plan title truncates without growing the cards', (
+    tester,
+  ) async {
+    _usePhoneSurface(tester);
+    const title = '英语入门示例与旅行商务综合学习资料超长标题';
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData(title: title)));
+    await tester.pumpAndSettle();
+
+    final titleText = tester.widget<Text>(find.text(title));
+    expect(titleText.maxLines, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('large text keeps a scroll fallback', (tester) async {
+    _usePhoneSurface(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    final scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    expect(scrollable.position.maxScrollExtent, greaterThan(0));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('learning home shows independent practice entry without a plan', (
     tester,
   ) async {
@@ -335,10 +445,9 @@ void main() {
     await tester.pumpWidget(_screenWithHome(null));
     await tester.pumpAndSettle();
 
-    expect(find.text('专项练习'), findsOneWidget);
     expect(find.text('AI 造句'), findsOneWidget);
-    expect(find.text('开始练习'), findsOneWidget);
-    expect(find.text('练习记录'), findsOneWidget);
+    expect(find.text('开始训练'), findsOneWidget);
+    expect(find.text('查看记录'), findsOneWidget);
   });
 
   testWidgets('practice entry never changes today task copy or progress', (
@@ -350,7 +459,7 @@ void main() {
 
     expect(find.text('开始今日任务'), findsOneWidget);
     expect(find.byKey(const Key('today-task-progress')), findsOneWidget);
-    expect(find.text('开始练习'), findsOneWidget);
+    expect(find.text('开始训练'), findsOneWidget);
   });
 
   testWidgets('in-progress count stays in practice card only', (tester) async {
@@ -369,10 +478,23 @@ void main() {
     await tester.pumpWidget(_screenWithHome(null));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('开始练习'));
+    await tester.tap(find.text('开始训练'));
     await tester.pumpAndSettle();
 
     expect(find.text('/learning/sentence-practice'), findsOneWidget);
+  });
+
+  testWidgets('history button opens the sentence practice history route', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(null));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('sentence-practice-history')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('/learning/sentence-practice/history'), findsOneWidget);
   });
 
   testWidgets('first launch shows sample plan and start button', (
