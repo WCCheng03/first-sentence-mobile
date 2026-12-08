@@ -36,7 +36,8 @@ class LearningHomeScreen extends ConsumerWidget {
     ref.invalidate(learningOverviewProvider);
     ref.invalidate(learningHomeReadyProvider);
     ref.invalidate(sentencePracticeInProgressCountProvider);
-    final now = ref.read(learningClockProvider).nowUtc().toLocal();
+    final clock = ref.read(learningClockProvider);
+    final now = DateTime.parse(clock.localDate(clock.nowUtc()));
     ref.invalidate(
       learningActivitySnapshotProvider(DateTime(now.year, now.month)),
     );

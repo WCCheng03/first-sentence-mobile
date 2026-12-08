@@ -15,7 +15,8 @@ class LearningActivityCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final now = ref.watch(learningClockProvider).nowUtc().toLocal();
+    final clock = ref.watch(learningClockProvider);
+    final now = DateTime.parse(clock.localDate(clock.nowUtc()));
     final month = DateTime(now.year, now.month);
     final activity = ref.watch(learningActivitySnapshotProvider(month));
 

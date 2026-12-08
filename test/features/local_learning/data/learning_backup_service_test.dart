@@ -49,6 +49,56 @@ void main() {
     );
   });
 
+  test('complete backup preserves history for orphaned word keys', () async {
+    final seeded = await _seedSingle(library, study);
+    const orphanKey = 'word.orphan';
+    await _insertDailyItem(db, seeded.plan, orphanKey);
+    await db
+        .into(db.reviewEvents)
+        .insert(
+          ReviewEventRow(
+            id: 'review.orphan',
+            planId: seeded.plan.id,
+            canonicalWordKey: orphanKey,
+            rating: LearningRating.good.wire,
+            reviewedAt: _t0,
+            algorithmVersion: 'fsrs-2.0.1',
+            elapsedDays: 0,
+            scheduledDays: 1,
+            stability: 2.5,
+            difficulty: 4.2,
+            cardPhase: 'review',
+            reps: 1,
+            lapses: 0,
+            totalReviews: 1,
+          ),
+        );
+
+    final backup = decodeLearningBackup(await service.buildBackup(now: _now));
+    expect(backup.plan, isNotNull);
+    expect(
+      backup.dailyItems.map((item) => item.canonicalWordKey),
+      contains(orphanKey),
+    );
+    expect(
+      backup.reviewEvents.map((event) => event.canonicalWordKey),
+      contains(orphanKey),
+    );
+
+    await service.restore(backup: backup, mode: RestoreMode.replaceAll);
+
+    expect(
+      (await db.select(db.dailyItems).get()).map((row) => row.canonicalWordKey),
+      contains(orphanKey),
+    );
+    expect(
+      (await db.select(db.reviewEvents).get()).map(
+        (row) => row.canonicalWordKey,
+      ),
+      contains(orphanKey),
+    );
+  });
+
   test('backup export round-trips v6 canonical data and shares it', () async {
     final seeded = await _seedSingle(library, study);
     await db

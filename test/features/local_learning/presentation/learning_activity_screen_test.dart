@@ -113,22 +113,43 @@ void main() {
   });
 
   testWidgets('records select date from query', (tester) async {
-    final november = DateTime(2026, 11);
+    final september = DateTime(2026, 9);
     await tester.pumpWidget(
       _screen(
-        initialDate: DateTime(2026, 11, 14),
+        initialDate: DateTime(2026, 9, 14),
         activityByMonth: {
-          november: _activity(
-            month: november,
-            days: [_day(localDate: '2026-11-14')],
+          september: _activity(
+            month: september,
+            days: [_day(localDate: '2026-09-14')],
           ),
         },
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('2026 年 11 月'), findsOneWidget);
-    expect(find.text('11 月 14 日 · 周六'), findsOneWidget);
+    expect(find.text('2026 年 9 月'), findsOneWidget);
+    expect(find.text('9 月 14 日 · 周一'), findsOneWidget);
+  });
+
+  testWidgets('records clamp a future query date to the current month', (
+    tester,
+  ) async {
+    final october = DateTime(2026, 10);
+    final november = DateTime(2026, 11);
+    await tester.pumpWidget(
+      _screen(
+        initialDate: DateTime(2026, 11, 14),
+        activityByMonth: {
+          october: _activity(month: october),
+          november: _activity(month: november),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('2026 年 10 月'), findsOneWidget);
+    expect(find.text('10 月 22 日 · 周四'), findsOneWidget);
+    expect(find.text('2026 年 11 月'), findsNothing);
   });
 
   testWidgets('records switch to previous month and disable future', (
@@ -218,11 +239,35 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('这一天没有学习记录'), findsOneWidget);
+    expect(find.text('这个月还没有学习记录'), findsOneWidget);
     expect(find.text('学习 0 天'), findsOneWidget);
   });
 
+  testWidgets('records show day empty state inside an active month', (
+    tester,
+  ) async {
+    final october = DateTime(2026, 10);
+    await tester.pumpWidget(
+      _screen(
+        initialDate: DateTime(2026, 10, 9),
+        activityByMonth: {
+          october: _activity(
+            month: october,
+            days: [_day(localDate: '2026-10-08')],
+          ),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('这一天没有学习记录'), findsOneWidget);
+    expect(find.text('这个月还没有学习记录'), findsNothing);
+  });
+
   testWidgets('records open word detail from a word row', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final october = DateTime(2026, 10);
     await tester.pumpWidget(
       _screen(

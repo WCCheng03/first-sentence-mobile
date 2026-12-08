@@ -184,6 +184,50 @@ void main() {
     },
   );
 
+  test(
+    'monthly activity counts later reviews after a new-word completion',
+    () async {
+      await db
+          .into(db.dailyItems)
+          .insert(
+            _daily(
+              plan: plan,
+              wordKey: study.key,
+              localDate: '2026-10-22',
+              type: DailyItemType.newItem,
+              createdAt: _now,
+            ),
+          );
+      await db
+          .into(db.reviewEvents)
+          .insert(
+            _review(
+              id: 'new-completion',
+              plan: plan,
+              wordKey: study.key,
+              reviewedAt: _now,
+            ),
+          );
+      await db
+          .into(db.reviewEvents)
+          .insert(
+            _review(
+              id: 'later-review',
+              plan: plan,
+              wordKey: study.key,
+              reviewedAt: _now.add(const Duration(minutes: 1)),
+            ),
+          );
+
+      final data = await _firstMonth(activity, plan, DateTime(2026, 10));
+
+      expect(data!.days.single.newWords, hasLength(1));
+      expect(data.days.single.reviewedWords, hasLength(1));
+      expect(data.days.single.reviewedWords.single.reviewCount, 1);
+      expect(data.reviewEventCount, 1);
+    },
+  );
+
   test('monthly activity dedupes repeated reviews per day but counts events monthly', () async {
     await db
         .into(db.dailyItems)

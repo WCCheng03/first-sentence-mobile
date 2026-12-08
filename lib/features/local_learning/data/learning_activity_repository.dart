@@ -87,9 +87,9 @@ class LearningActivityRepository {
               ]))
             .get();
 
-    final itemTypes = <String, String>{
+    final itemsByDayWord = <String, DailyItemRow>{
       for (final row in dailyRows)
-        _dayWordKey(row.localDate, row.canonicalWordKey): row.itemType,
+        _dayWordKey(row.localDate, row.canonicalWordKey): row,
     };
     final newByDay = <String, Map<String, LearningActivityWord>>{};
     final reviewedByDay = <String, Map<String, _ReviewedWordAccumulator>>{};
@@ -112,8 +112,11 @@ class LearningActivityRepository {
       if (!localDates.contains(localDate)) {
         continue;
       }
-      final itemType = itemTypes[_dayWordKey(localDate, row.canonicalWordKey)];
-      if (itemType == DailyItemType.newItem.wire) {
+      final item = itemsByDayWord[_dayWordKey(localDate, row.canonicalWordKey)];
+      final isNewCompletion =
+          item?.itemType == DailyItemType.newItem.wire &&
+          item?.ratedAt?.toUtc().isAtSameMomentAs(reviewedAt) == true;
+      if (isNewCompletion) {
         continue;
       }
       final day = reviewedByDay.putIfAbsent(localDate, () => {});

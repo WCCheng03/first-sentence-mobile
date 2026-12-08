@@ -71,7 +71,7 @@ class LearningMonthCalendar extends StatelessWidget {
 
   Widget _buildCell(BuildContext context, int day, String today) {
     if (day < 1 || day > DateTime(month.year, month.month + 1, 0).day) {
-      return SizedBox(height: compact ? 34 : 44);
+      return SizedBox(height: compact ? 44 : 48);
     }
     final localDate = _isoDate(DateTime(month.year, month.month, day));
     final activity = days[localDate];
@@ -83,7 +83,7 @@ class LearningMonthCalendar extends StatelessWidget {
     final textColor = selected ? tokens.onPrimary : tokens.ink;
 
     final cell = Container(
-      height: compact ? 34 : 44,
+      height: compact ? 44 : 48,
       margin: EdgeInsets.all(compact ? 1.5 : 2),
       decoration: BoxDecoration(
         color: selected ? tokens.primary : color,
@@ -102,13 +102,18 @@ class LearningMonthCalendar extends StatelessWidget {
       ),
     );
 
+    final isToday = localDate == today;
     return Semantics(
       key: Key('activity-day-$localDate'),
       button: enabled,
       enabled: enabled,
-      label: hasActivity
-          ? '$localDate，学习 ${activity!.uniqueWordCount} 个词'
-          : '$localDate，无学习记录',
+      selected: selected,
+      label: [
+        localDate,
+        if (isToday) '今天',
+        if (selected) '已选中',
+        if (hasActivity) '学习 ${activity!.uniqueWordCount} 个词' else '无学习记录',
+      ].join('，'),
       child: enabled
           ? InkWell(
               onTap: () => onDateTap!(localDate),

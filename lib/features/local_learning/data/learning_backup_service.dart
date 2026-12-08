@@ -131,6 +131,11 @@ class LearningBackupService {
           ];
     final canonicalWords = _canonicalWords(selectedSources);
     final selectedWordKeys = {for (final word in canonicalWords) word.key};
+    final allWordKeys = {
+      for (final word in _canonicalWords(snapshot.sources)) word.key,
+    };
+    bool includeHistoryWord(String wordKey) =>
+        selectedWordKeys.contains(wordKey) || !allWordKeys.contains(wordKey);
     final selectedLanguages = {
       for (final source in selectedSources)
         normalizeLanguageCode(source.language.code),
@@ -152,7 +157,7 @@ class LearningBackupService {
         ? [
             for (final event in snapshot.reviewEvents)
               if (event.planId == plan.id &&
-                  selectedWordKeys.contains(event.canonicalWordKey))
+                  includeHistoryWord(event.canonicalWordKey))
                 event,
           ]
         : const <ReviewEvent>[];
@@ -168,7 +173,7 @@ class LearningBackupService {
         ? [
             for (final item in snapshot.dailyItems)
               if (item.planId == plan.id &&
-                  selectedWordKeys.contains(item.canonicalWordKey))
+                  includeHistoryWord(item.canonicalWordKey))
                 item,
           ]
         : const <DailyItem>[];

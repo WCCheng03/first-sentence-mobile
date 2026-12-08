@@ -32,16 +32,21 @@ class _LearningActivityScreenState
   @override
   void initState() {
     super.initState();
-    final now = ref.read(learningClockProvider).nowUtc().toLocal();
-    final initial = widget.initialDate ?? now;
+    final clock = ref.read(learningClockProvider);
+    final now = DateTime.parse(clock.localDate(clock.nowUtc()));
+    final requested = widget.initialDate;
+    final initial = requested == null || requested.isAfter(now)
+        ? now
+        : requested;
     _month = DateTime(initial.year, initial.month);
     _selectedDate = _isoDate(initial);
-    _selectionTouched = widget.initialDate != null;
+    _selectionTouched = requested != null && !requested.isAfter(now);
   }
 
   @override
   Widget build(BuildContext context) {
-    final now = ref.watch(learningClockProvider).nowUtc().toLocal();
+    final clock = ref.watch(learningClockProvider);
+    final now = DateTime.parse(clock.localDate(clock.nowUtc()));
     final currentMonth = DateTime(now.year, now.month);
     final activity = ref.watch(learningActivityProvider(_month));
 
@@ -154,7 +159,7 @@ class _LearningActivityScreenState
         if (selectedDay == null || !selectedDay.hasActivity)
           AppCard(
             child: Text(
-              '这一天没有学习记录',
+              data.days.isEmpty ? '这个月还没有学习记录' : '这一天没有学习记录',
               style: AppType.body.copyWith(color: tokens.inkSoft),
             ),
           )
@@ -189,7 +194,8 @@ class _LearningActivityScreenState
 
   void _changeMonth(int delta) {
     final next = DateTime(_month.year, _month.month + delta);
-    final now = ref.read(learningClockProvider).nowUtc().toLocal();
+    final clock = ref.read(learningClockProvider);
+    final now = DateTime.parse(clock.localDate(clock.nowUtc()));
     if (next.isAfter(DateTime(now.year, now.month))) return;
     setState(() {
       _month = next;
