@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme.dart';
@@ -20,6 +23,7 @@ class AnswerCard extends StatefulWidget {
     required this.onChoice,
     required this.onText,
     required this.onContinue,
+    this.random,
   });
 
   final LearningQuestion question;
@@ -34,6 +38,9 @@ class AnswerCard extends StatefulWidget {
   final ValueChanged<String> onText;
   final Future<void> Function() onContinue;
 
+  /// Optional randomness source for deterministic option-order tests.
+  final Random? random;
+
   @override
   State<AnswerCard> createState() => _AnswerCardState();
 }
@@ -43,15 +50,29 @@ class _AnswerCardState extends State<AnswerCard> {
   int? _selectedIndex;
   bool _submitted = false;
   bool _continuing = false;
-
+  late final Random _random;
+  late List<int> _optionOrder;
   bool get _isChoice =>
       widget.question.type == LearningQuestionType.choice &&
       widget.question.options.isNotEmpty;
 
   @override
+  void initState() {
+    super.initState();
+    _random = widget.random ?? Random();
+    _optionOrder = _newOptionOrder();
+  }
+
+  @override
   void didUpdateWidget(covariant AnswerCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.question.id != widget.question.id ||
+    final questionChanged =
+        oldWidget.question.id != widget.question.id ||
+        !listEquals(oldWidget.question.options, widget.question.options);
+    if (questionChanged) {
+      _optionOrder = _newOptionOrder();
+    }
+    if (questionChanged ||
         oldWidget.attemptId != widget.attemptId ||
         oldWidget.wrongAnswer != widget.wrongAnswer) {
       _selectedIndex = null;
@@ -59,6 +80,11 @@ class _AnswerCardState extends State<AnswerCard> {
       _continuing = false;
       _answer.clear();
     }
+  }
+
+  List<int> _newOptionOrder() {
+    return List<int>.generate(widget.question.options.length, (index) => index)
+      ..shuffle(_random);
   }
 
   @override
@@ -122,37 +148,44 @@ class _AnswerCardState extends State<AnswerCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (
-                  var index = 0;
-                  index < widget.question.options.length;
-                  index++
+                  var displayIndex = 0;
+                  displayIndex < _optionOrder.length;
+                  displayIndex++
                 )
                   Padding(
                     padding: const EdgeInsets.only(bottom: AppSpacing.sm),
                     child: Semantics(
                       button: true,
-                      selected: _selectedIndex == index,
+                      selected: _selectedIndex == _optionOrder[displayIndex],
                       inMutuallyExclusiveGroup: true,
-                      label: widget.question.options[index],
+                      label:
+                          widget.question.options[_optionOrder[displayIndex]],
                       enabled: widget.enabled && !widget.wrongAnswer,
                       onTap: widget.enabled && !widget.wrongAnswer
-                          ? () => setState(() => _selectedIndex = index)
+                          ? () => setState(
+                              () => _selectedIndex = _optionOrder[displayIndex],
+                            )
                           : null,
                       excludeSemantics: true,
                       child: InkWell(
-                        key: Key('choice-option-$index'),
+                        key: Key('choice-option-$displayIndex'),
                         onTap: widget.enabled && !widget.wrongAnswer
-                            ? () => setState(() => _selectedIndex = index)
+                            ? () => setState(
+                                () =>
+                                    _selectedIndex = _optionOrder[displayIndex],
+                              )
                             : null,
                         borderRadius: BorderRadius.circular(AppRadius.md),
                         child: Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(AppSpacing.md),
                           decoration: BoxDecoration(
-                            color: _selectedIndex == index
+                            color: _selectedIndex == _optionOrder[displayIndex]
                                 ? tokens.primary.withValues(alpha: 0.12)
                                 : tokens.paper,
                             border: Border.all(
-                              color: _selectedIndex == index
+                              color:
+                                  _selectedIndex == _optionOrder[displayIndex]
                                   ? tokens.primary
                                   : tokens.line,
                             ),
@@ -161,17 +194,20 @@ class _AnswerCardState extends State<AnswerCard> {
                           child: Row(
                             children: [
                               Icon(
-                                _selectedIndex == index
+                                _selectedIndex == _optionOrder[displayIndex]
                                     ? Icons.radio_button_checked
                                     : Icons.radio_button_off,
-                                color: _selectedIndex == index
+                                color:
+                                    _selectedIndex == _optionOrder[displayIndex]
                                     ? tokens.primary
                                     : tokens.inkSoft,
                               ),
                               const SizedBox(width: AppSpacing.md),
                               Expanded(
                                 child: Text(
-                                  widget.question.options[index],
+                                  widget
+                                      .question
+                                      .options[_optionOrder[displayIndex]],
                                   style: AppType.body.copyWith(
                                     color: tokens.ink,
                                   ),

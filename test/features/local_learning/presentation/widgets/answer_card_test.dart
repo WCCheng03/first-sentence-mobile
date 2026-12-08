@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
@@ -11,6 +13,17 @@ const _question = LearningQuestion(
   options: ['first', 'second'],
   answers: ['first'],
 );
+
+class _ZeroRandom implements Random {
+  @override
+  bool nextBool() => false;
+
+  @override
+  double nextDouble() => 0;
+
+  @override
+  int nextInt(int max) => 0;
+}
 
 void main() {
   testWidgets('choice options expose selected radio semantics', (tester) async {
@@ -42,5 +55,38 @@ void main() {
     expect(selected.flagsCollection.isSelected.name, 'isTrue');
     expect(selected.flagsCollection.isInMutuallyExclusiveGroup, isTrue);
     semantics.dispose();
+  });
+
+  testWidgets('choice options shuffle and map back to canonical indexes', (
+    tester,
+  ) async {
+    int? submittedChoice;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: AnswerCard(
+            question: _question,
+            enabled: true,
+            wrongAnswer: false,
+            attemptId: null,
+            random: _ZeroRandom(),
+            onChoice: (choice) => submittedChoice = choice,
+            onText: (_) {},
+            onContinue: () async {},
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      tester.getTopLeft(find.text('second')).dy,
+      lessThan(tester.getTopLeft(find.text('first')).dy),
+    );
+    await tester.tap(find.byKey(const Key('choice-option-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('submit-answer')));
+    await tester.pump();
+    expect(submittedChoice, 1);
   });
 }
