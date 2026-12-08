@@ -131,118 +131,89 @@ class _SentencePracticeSetupBodyState
         state.hasInstalledLanguages &&
         textReady;
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.xxl,
-      ),
+    return Column(
       children: [
-        _SetupIntroCard(languageCount: state.languages.length),
-        if (widget.planReadFailed) ...[
-          const SizedBox(height: AppSpacing.md),
-          _PlanFallbackCard(onRetry: widget.onRetryPlan),
-        ],
-        if (state.privacyNoticeVisible) ...[
-          const SizedBox(height: AppSpacing.md),
-          _PrivacyNoticeCard(
-            onAcknowledge: () {
-              ref
-                  .read(sentencePracticeConfigControllerProvider.notifier)
-                  .acknowledgePrivacyNotice();
-            },
-          ),
-        ],
-        const SizedBox(height: AppSpacing.md),
-        if (state.loading)
-          const AppCard(child: LoadingView(message: '正在读取练习配置…'))
-        else ...[
-          _LanguageCard(
-            state: state,
-            onSelected: (language) {
-              ref
-                  .read(sentencePracticeConfigControllerProvider.notifier)
-                  .selectLanguage(language);
-            },
-            onManageLanguages: () => context.push('/learning/data/languages'),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _ModeCard(
-            state: state,
-            onSelected: (mode) {
-              ref
-                  .read(sentencePracticeConfigControllerProvider.notifier)
-                  .setExerciseMode(mode);
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _TopicCard(
-            topicController: _topicController,
-            onChanged: (value) {
-              ref
-                  .read(sentencePracticeConfigControllerProvider.notifier)
-                  .setTopic(value);
-            },
-            onSuggestion: (value) {
-              _topicController.value = TextEditingValue(
-                text: value,
-                selection: TextSelection.collapsed(offset: value.length),
-              );
-              ref
-                  .read(sentencePracticeConfigControllerProvider.notifier)
-                  .selectTopicSuggestion(value);
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _DifficultyAndCountCard(
-            state: state,
-            onDifficulty: (difficulty) {
-              ref
-                  .read(sentencePracticeConfigControllerProvider.notifier)
-                  .setDifficulty(difficulty);
-            },
-            onQuestionCount: (count) {
-              ref
-                  .read(sentencePracticeConfigControllerProvider.notifier)
-                  .setQuestionCount(count);
-            },
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _ModelReadinessCard(
-            readiness: readiness,
-            onConfigure: _openLlmSettings,
-          ),
-          if (state.errorMessage != null) ...[
-            const SizedBox(height: AppSpacing.md),
-            _SetupErrorCard(message: state.errorMessage!),
-          ],
-          const SizedBox(height: AppSpacing.lg),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const Key('sentence-practice-start'),
-              onPressed: canStart ? _start : null,
-              icon: state.starting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.auto_awesome),
-              label: const Text('生成练习'),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.xl,
             ),
+            children: [
+              if (widget.planReadFailed) ...[
+                _PlanFallbackCard(onRetry: widget.onRetryPlan),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              if (state.privacyNoticeVisible) ...[
+                _PrivacyNoticeCard(
+                  onAcknowledge: () {
+                    ref
+                        .read(sentencePracticeConfigControllerProvider.notifier)
+                        .acknowledgePrivacyNotice();
+                  },
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              if (state.loading)
+                const AppCard(child: LoadingView(message: '正在读取练习配置…'))
+              else
+                _PracticeSettingsCard(
+                  state: state,
+                  readiness: readiness,
+                  topicController: _topicController,
+                  onLanguage: (language) {
+                    ref
+                        .read(sentencePracticeConfigControllerProvider.notifier)
+                        .selectLanguage(language);
+                  },
+                  onManageLanguages: () =>
+                      context.push('/learning/data/languages'),
+                  onMode: (mode) {
+                    ref
+                        .read(sentencePracticeConfigControllerProvider.notifier)
+                        .setExerciseMode(mode);
+                  },
+                  onTopic: (value) {
+                    ref
+                        .read(sentencePracticeConfigControllerProvider.notifier)
+                        .setTopic(value);
+                  },
+                  onSuggestion: (value) {
+                    _topicController.value = TextEditingValue(
+                      text: value,
+                      selection: TextSelection.collapsed(offset: value.length),
+                    );
+                    ref
+                        .read(sentencePracticeConfigControllerProvider.notifier)
+                        .selectTopicSuggestion(value);
+                  },
+                  onDifficulty: (difficulty) {
+                    ref
+                        .read(sentencePracticeConfigControllerProvider.notifier)
+                        .setDifficulty(difficulty);
+                  },
+                  onQuestionCount: (count) {
+                    ref
+                        .read(sentencePracticeConfigControllerProvider.notifier)
+                        .setQuestionCount(count);
+                  },
+                  onConfigureModel: _openLlmSettings,
+                ),
+              if (state.errorMessage != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                _SetupErrorCard(message: state.errorMessage!),
+              ],
+            ],
           ),
-          if (state.starting) ...[
-            const SizedBox(height: AppSpacing.sm),
-            OutlinedButton.icon(
-              key: const Key('sentence-practice-cancel'),
-              onPressed: _cancelStart,
-              icon: const Icon(Icons.close),
-              label: const Text('取消生成'),
-            ),
-          ],
-        ],
+        ),
+        _SetupBottomActions(
+          canStart: canStart,
+          starting: state.starting,
+          onStart: _start,
+          onCancel: _cancelStart,
+        ),
       ],
     );
   }
@@ -272,26 +243,131 @@ class _SentencePracticeSetupBodyState
   }
 }
 
-class _SetupIntroCard extends StatelessWidget {
-  const _SetupIntroCard({required this.languageCount});
+class _PracticeSettingsCard extends StatelessWidget {
+  const _PracticeSettingsCard({
+    required this.state,
+    required this.readiness,
+    required this.topicController,
+    required this.onLanguage,
+    required this.onManageLanguages,
+    required this.onMode,
+    required this.onTopic,
+    required this.onSuggestion,
+    required this.onDifficulty,
+    required this.onQuestionCount,
+    required this.onConfigureModel,
+  });
 
-  final int languageCount;
+  final SentencePracticeConfigState state;
+  final AsyncValue<LlmTextReadiness> readiness;
+  final TextEditingController topicController;
+  final ValueChanged<LearningLanguage> onLanguage;
+  final VoidCallback onManageLanguages;
+  final ValueChanged<SentencePracticeExerciseMode> onMode;
+  final ValueChanged<String> onTopic;
+  final ValueChanged<String> onSuggestion;
+  final ValueChanged<SentencePracticeDifficulty> onDifficulty;
+  final ValueChanged<int> onQuestionCount;
+  final VoidCallback onConfigureModel;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      key: const Key('sentence-practice-settings-card'),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SectionHeader(eyebrow: '练习设置', title: '本次练习'),
+          const SizedBox(height: AppSpacing.lg),
+          _LanguageCard(
+            state: state,
+            onSelected: onLanguage,
+            onManageLanguages: onManageLanguages,
+          ),
+          const Divider(height: AppSpacing.xxl),
+          _ModeCard(state: state, onSelected: onMode),
+          const Divider(height: AppSpacing.xxl),
+          _TopicCard(
+            topicController: topicController,
+            onChanged: onTopic,
+            onSuggestion: onSuggestion,
+          ),
+          const Divider(height: AppSpacing.xxl),
+          _DifficultyAndCountCard(
+            state: state,
+            onDifficulty: onDifficulty,
+            onQuestionCount: onQuestionCount,
+          ),
+          const Divider(height: AppSpacing.xxl),
+          _ModelReadinessCard(
+            readiness: readiness,
+            onConfigure: onConfigureModel,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SetupBottomActions extends StatelessWidget {
+  const _SetupBottomActions({
+    required this.canStart,
+    required this.starting,
+    required this.onStart,
+    required this.onCancel,
+  });
+
+  final bool canStart;
+  final bool starting;
+  final VoidCallback onStart;
+  final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return AppCard(
-      spineColor: tokens.primary,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(eyebrow: 'AI 造句', title: '准备一次短练习'),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            languageCount == 0 ? '先安装学习语言，再配置本次练习。' : '本次设置从当前学习计划开始，你可以只改这一次。',
-            style: AppType.body.copyWith(color: tokens.inkSoft),
-          ),
-        ],
+    return Container(
+      key: const Key('sentence-practice-bottom-actions'),
+      decoration: BoxDecoration(
+        color: tokens.paper,
+        border: Border(top: BorderSide(color: tokens.line)),
+      ),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const Key('sentence-practice-start'),
+                onPressed: canStart ? onStart : null,
+                icon: starting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.auto_awesome),
+                label: const Text('生成练习'),
+              ),
+            ),
+            if (starting) ...[
+              const SizedBox(height: AppSpacing.xs),
+              TextButton.icon(
+                key: const Key('sentence-practice-cancel'),
+                onPressed: onCancel,
+                icon: const Icon(Icons.close),
+                label: const Text('取消生成'),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -383,40 +459,38 @@ class _LanguageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SectionHeader(
-            eyebrow: '目标语言',
-            title: '这次练哪一种',
-            trailing: TextButton(
-              key: const Key('sentence-practice-manage-languages'),
-              onPressed: onManageLanguages,
-              child: const Text('管理学习语言'),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeader(
+          eyebrow: '目标语言',
+          title: '这次练哪一种',
+          trailing: TextButton(
+            key: const Key('sentence-practice-manage-languages'),
+            onPressed: onManageLanguages,
+            child: const Text('管理学习语言'),
           ),
-          const SizedBox(height: AppSpacing.sm),
-          if (state.languages.isEmpty)
-            Text(
-              '还没有已安装语言。添加语言后才能生成练习。',
-              style: AppType.body.copyWith(color: tokens.amberText),
-            )
-          else
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                for (final language in state.languages)
-                  ChoiceChip(
-                    label: Text(language.name),
-                    selected: language.code == state.config.languageCode,
-                    onSelected: (_) => onSelected(language),
-                  ),
-              ],
-            ),
-        ],
-      ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (state.languages.isEmpty)
+          Text(
+            '还没有已安装语言。添加语言后才能生成练习。',
+            style: AppType.body.copyWith(color: tokens.amberText),
+          )
+        else
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final language in state.languages)
+                ChoiceChip(
+                  label: Text(language.name),
+                  selected: language.code == state.config.languageCode,
+                  onSelected: (_) => onSelected(language),
+                ),
+            ],
+          ),
+      ],
     );
   }
 }
@@ -430,38 +504,36 @@ class _ModeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(eyebrow: '题型', title: '怎么练'),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (final mode in SentencePracticeExerciseMode.values)
-                ChoiceChip(
-                  label: Text(_modeLabel(mode)),
-                  selected: state.config.exerciseMode == mode,
-                  onSelected:
-                      state.modeRestrictionVisible &&
-                          mode != SentencePracticeExerciseMode.sentence
-                      ? null
-                      : (_) => onSelected(mode),
-                ),
-            ],
-          ),
-          if (state.modeRestrictionVisible) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              '中文目标语言只支持造句练习；中译和混合已关闭。',
-              key: const Key('sentence-practice-chinese-mode-note'),
-              style: AppType.caption.copyWith(color: tokens.amberText),
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(eyebrow: '题型', title: '怎么练'),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final mode in SentencePracticeExerciseMode.values)
+              ChoiceChip(
+                label: Text(_modeLabel(mode)),
+                selected: state.config.exerciseMode == mode,
+                onSelected:
+                    state.modeRestrictionVisible &&
+                        mode != SentencePracticeExerciseMode.sentence
+                    ? null
+                    : (_) => onSelected(mode),
+              ),
           ],
+        ),
+        if (state.modeRestrictionVisible) ...[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '中文目标语言只支持造句练习；中译和混合已关闭。',
+            key: const Key('sentence-practice-chinese-mode-note'),
+            style: AppType.caption.copyWith(color: tokens.amberText),
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -479,44 +551,35 @@ class _TopicCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(eyebrow: '题材', title: '想练什么情境'),
-          const SizedBox(height: AppSpacing.sm),
-          TextField(
-            key: const Key('sentence-practice-topic'),
-            controller: topicController,
-            maxLength: sentencePracticeMaxTopicRunes,
-            maxLines: 2,
-            textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(
-              hintText: '可留空；例如：旅行住宿',
-              helperText: '题材会优先作为题目情境，也可以继续自由编辑。',
-            ),
-            onChanged: onChanged,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(eyebrow: '题材', title: '想练什么情境'),
+        const SizedBox(height: AppSpacing.sm),
+        TextField(
+          key: const Key('sentence-practice-topic'),
+          controller: topicController,
+          maxLength: sentencePracticeMaxTopicRunes,
+          maxLines: 2,
+          textInputAction: TextInputAction.next,
+          decoration: const InputDecoration(
+            hintText: '可留空；例如：旅行住宿',
+            helperText: '留空时优先使用当前学习词。',
           ),
-          const SizedBox(height: AppSpacing.xs),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (final suggestion in _topicSuggestions)
-                ActionChip(
-                  label: Text(suggestion),
-                  onPressed: () => onSuggestion(suggestion),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '题材是可选提示，不会锁死题目内容。',
-            style: AppType.caption.copyWith(color: tokens.inkSoft),
-          ),
-        ],
-      ),
+          onChanged: onChanged,
+        ),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final suggestion in _topicSuggestions)
+              ActionChip(
+                label: Text(suggestion),
+                onPressed: () => onSuggestion(suggestion),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -535,47 +598,45 @@ class _DifficultyAndCountCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(eyebrow: '难度与题量', title: '控制练习强度'),
-          const SizedBox(height: AppSpacing.lg),
-          Text('难度', style: AppType.label.copyWith(color: tokens.ink)),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (final difficulty in SentencePracticeDifficulty.values)
-                ChoiceChip(
-                  label: Text(difficulty.label),
-                  selected: state.config.difficulty == difficulty,
-                  onSelected: (_) => onDifficulty(difficulty),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          Text('题目数', style: AppType.label.copyWith(color: tokens.ink)),
-          const SizedBox(height: AppSpacing.sm),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (
-                var count = sentencePracticeMinQuestionCount;
-                count <= sentencePracticeMaxQuestionCount;
-                count++
-              )
-                ChoiceChip(
-                  label: Text('$count'),
-                  selected: state.config.questionCount == count,
-                  onSelected: (_) => onQuestionCount(count),
-                ),
-            ],
-          ),
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SectionHeader(eyebrow: '难度与题量', title: '控制练习强度'),
+        const SizedBox(height: AppSpacing.md),
+        Text('难度', style: AppType.label.copyWith(color: tokens.ink)),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (final difficulty in SentencePracticeDifficulty.values)
+              ChoiceChip(
+                label: Text(difficulty.label),
+                selected: state.config.difficulty == difficulty,
+                onSelected: (_) => onDifficulty(difficulty),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        Text('题目数', style: AppType.label.copyWith(color: tokens.ink)),
+        const SizedBox(height: AppSpacing.sm),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          children: [
+            for (
+              var count = sentencePracticeMinQuestionCount;
+              count <= sentencePracticeMaxQuestionCount;
+              count++
+            )
+              ChoiceChip(
+                label: Text('$count'),
+                selected: state.config.questionCount == count,
+                onSelected: (_) => onQuestionCount(count),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -594,45 +655,66 @@ class _ModelReadinessCard extends StatelessWidget {
     final tokens = context.tokens;
     final value = readiness.valueOrNull;
     if (readiness.isLoading && value == null) {
-      return AppCard(
-        child: Row(children: [const LoadingHint(message: '正在检查文本模型…')]),
+      return Row(
+        children: [
+          const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Text(
+            '正在检查文本模型…',
+            style: AppType.body.copyWith(color: tokens.inkSoft),
+          ),
+        ],
       );
     }
     if (value == LlmTextReadiness.ready) {
-      return AppCard(
-        muted: true,
-        child: Row(
-          children: [
-            Icon(Icons.check_circle_outline, color: tokens.green),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                '文本模型已就绪',
-                style: AppType.body.copyWith(color: tokens.inkSoft),
-              ),
+      return Row(
+        children: [
+          Icon(Icons.check_circle_outline, color: tokens.green),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              '文本模型已就绪',
+              style: AppType.body.copyWith(color: tokens.inkSoft),
             ),
-          ],
-        ),
+          ),
+        ],
       );
     }
 
     final message = value == LlmTextReadiness.unreadable
         ? '无法读取文本模型配置，请检查后重试。'
         : '生成练习前需要配置可用的文本模型和密钥。';
-    return AppCard(
-      spineColor: tokens.amber,
+    return Container(
+      decoration: BoxDecoration(
+        color: tokens.paperMuted,
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        border: Border.all(color: tokens.line),
+      ),
+      padding: const EdgeInsets.all(AppSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('需要文本模型', style: AppType.headline.copyWith(color: tokens.ink)),
+          Row(
+            children: [
+              Icon(Icons.info_outline, color: tokens.amber, size: 18),
+              const SizedBox(width: AppSpacing.xs),
+              Text('需要文本模型', style: AppType.label.copyWith(color: tokens.ink)),
+            ],
+          ),
           const SizedBox(height: AppSpacing.xs),
-          Text(message, style: AppType.body.copyWith(color: tokens.inkSoft)),
-          const SizedBox(height: AppSpacing.md),
-          OutlinedButton.icon(
-            key: const Key('sentence-practice-configure-model'),
-            onPressed: onConfigure,
-            icon: const Icon(Icons.tune),
-            label: const Text('配置文本模型'),
+          Text(message, style: AppType.caption.copyWith(color: tokens.inkSoft)),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const Key('sentence-practice-configure-model'),
+              onPressed: onConfigure,
+              icon: const Icon(Icons.tune, size: 18),
+              label: const Text('配置文本模型'),
+            ),
           ),
         ],
       ),

@@ -11,7 +11,6 @@ import '../../sentence_practice/application/sentence_practice_providers.dart';
 import '../../sentence_practice/presentation/widgets/sentence_practice_home_card.dart';
 import 'widgets/learning_setup_card.dart';
 import '../application/local_learning_providers.dart';
-import '../data/learning_stats_repository.dart';
 import '../domain/learning_errors.dart';
 import '../domain/learning_models.dart';
 import '../domain/language_catalog.dart';
@@ -90,7 +89,7 @@ class LearningHomeScreen extends ConsumerWidget {
                         AppSpacing.lg,
                         AppSpacing.md,
                       ),
-                      child: _CurrentPlanCard(data: data),
+                      child: _PlanOverviewCard(data: data),
                     ),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
@@ -100,12 +99,6 @@ class LearningHomeScreen extends ConsumerWidget {
                         AppSpacing.md,
                       ),
                       child: _TodayCard(data: data),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.lg,
-                      ),
-                      child: _ProgressCard(overview: data.overview),
                     ),
                   ],
           ),
@@ -148,8 +141,8 @@ String _planTitle(LearningHomeData data) {
   return '当前计划需要重新选择资源素材';
 }
 
-class _CurrentPlanCard extends StatelessWidget {
-  const _CurrentPlanCard({required this.data});
+class _PlanOverviewCard extends StatelessWidget {
+  const _PlanOverviewCard({required this.data});
 
   final LearningHomeData data;
 
@@ -157,6 +150,7 @@ class _CurrentPlanCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     return AppCard(
+      key: const Key('learning-plan-overview-card'),
       spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,6 +195,51 @@ class _CurrentPlanCard extends StatelessWidget {
               ),
             ],
           ),
+          const Divider(height: AppSpacing.xxl),
+          Row(
+            children: [
+              const Expanded(
+                child: SectionHeader(eyebrow: '进度概览', title: '学习进度'),
+              ),
+              TextButton(
+                onPressed: () => context.push('/stats'),
+                child: const Text('查看统计'),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          CompletionBar(
+            percent: data.overview.completion * 100,
+            learned: data.overview.learnedCount,
+            mastered: data.overview.masteredCount,
+            total: data.overview.totalCount,
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          StatTileGrid(
+            children: [
+              StatTile(label: '总量', value: '${data.overview.totalCount}'),
+              StatTile(
+                label: '已学',
+                value: '${data.overview.learnedCount}',
+                accent: tokens.primary,
+              ),
+              StatTile(
+                label: '已掌握',
+                value: '${data.overview.masteredCount}',
+                accent: tokens.green,
+              ),
+              StatTile(
+                label: '待复习',
+                value: '${data.overview.dueCount}',
+                accent: tokens.amber,
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '已完成 ${data.overview.completedDayCount} 个学习日',
+            style: AppType.caption.copyWith(color: tokens.inkSoft),
+          ),
         ],
       ),
     );
@@ -225,6 +264,7 @@ class _TodayCard extends StatelessWidget {
         : '继续今日任务 ${data.completedCount}/$total';
 
     return AppCard(
+      key: const Key('today-task-card'),
       spineColor: data.isComplete ? tokens.green : tokens.amber,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -275,68 +315,6 @@ class _TodayCard extends StatelessWidget {
                   : () => context.push('/session'),
               child: Text(data.isComplete ? '今日任务已完成' : taskLabel),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ProgressCard extends StatelessWidget {
-  const _ProgressCard({required this.overview});
-
-  final LearningOverview overview;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return AppCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: SectionHeader(eyebrow: '进度概览', title: '当前计划'),
-              ),
-              TextButton(
-                onPressed: () => context.push('/stats'),
-                child: const Text('查看统计'),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          CompletionBar(
-            percent: overview.completion * 100,
-            learned: overview.learnedCount,
-            mastered: overview.masteredCount,
-            total: overview.totalCount,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          StatTileGrid(
-            children: [
-              StatTile(label: '总量', value: '${overview.totalCount}'),
-              StatTile(
-                label: '已学',
-                value: '${overview.learnedCount}',
-                accent: tokens.primary,
-              ),
-              StatTile(
-                label: '已掌握',
-                value: '${overview.masteredCount}',
-                accent: tokens.green,
-              ),
-              StatTile(
-                label: '待复习',
-                value: '${overview.dueCount}',
-                accent: tokens.amber,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '已完成 ${overview.completedDayCount} 个学习日',
-            style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
         ],
       ),

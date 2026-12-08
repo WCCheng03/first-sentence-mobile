@@ -23,6 +23,32 @@ const _french = LearningLanguage(code: 'fr', name: '法语');
 const _chinese = LearningLanguage(code: 'zh', name: '中文');
 
 void main() {
+  testWidgets(
+    'setup removes the intro card and keeps all choices in one compact form',
+    (tester) async {
+      useTallSurface(tester);
+      await tester.pumpWidget(_setupScreen());
+      await tester.pumpAndSettle();
+
+      expect(find.text('准备一次短练习'), findsNothing);
+      final settingsCard = find.byKey(
+        const Key('sentence-practice-settings-card'),
+      );
+      expect(settingsCard, findsOneWidget);
+      for (final label in const ['这次练哪一种', '怎么练', '想练什么情境', '控制练习强度']) {
+        expect(
+          find.descendant(of: settingsCard, matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const Key('sentence-practice-bottom-actions')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('sentence-practice-start')), findsOneWidget);
+    },
+  );
+
   testWidgets('setup defaults to plan language and installed languages only', (
     tester,
   ) async {

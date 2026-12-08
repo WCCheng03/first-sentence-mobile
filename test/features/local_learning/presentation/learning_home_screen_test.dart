@@ -329,6 +329,31 @@ void main() {
     expect(find.text('开始今日任务'), findsOneWidget);
   });
 
+  testWidgets('plan and progress share one card while today stays separate', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
+    await tester.pumpAndSettle();
+
+    final combined = find.byKey(const Key('learning-plan-overview-card'));
+    expect(combined, findsOneWidget);
+    expect(
+      find.descendant(of: combined, matching: find.text('英语入门示例')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: combined, matching: find.text('进度概览')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: combined, matching: find.text('查看统计')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('learning-progress-card')), findsNothing);
+    expect(find.byKey(const Key('today-task-card')), findsOneWidget);
+  });
+
   testWidgets('start button opens the local session route', (tester) async {
     useTallSurface(tester);
     await tester.pumpWidget(_screenWithHome(_sampleHomeData()));
