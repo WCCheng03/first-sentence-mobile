@@ -273,8 +273,8 @@ Widget _screenWithHome(
         (ref) => Stream<int>.value(inProgressCount),
       ),
       learningClockProvider.overrideWithValue(FixedLearningClock(_now)),
-      learningActivityProvider(DateTime(2026, 10))
-          .overrideWith((ref) => Stream.value(activity)),
+      learningActivitySnapshotProvider(DateTime(2026, 10))
+          .overrideWith((ref) => Future.value(activity)),
     ],
     child: MaterialApp.router(theme: buildAppTheme(), routerConfig: router),
   );
@@ -463,6 +463,26 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('learning-activity-card')), findsNothing);
+  });
+
+  testWidgets('activity card remains usable at 3x text', (tester) async {
+    _usePhoneSurface(tester, size: const Size(360, 900));
+    tester.platformDispatcher.textScaleFactorTestValue = 3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final home = _sampleHomeData();
+    await tester.pumpWidget(
+      _screenWithHome(home, activity: _sampleActivityData(home)),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('learning-activity-card')),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('learning-activity-card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('practice actions are ordered and only width-shrunk', (

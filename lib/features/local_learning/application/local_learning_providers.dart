@@ -119,6 +119,18 @@ final learningActivityProvider = StreamProvider.autoDispose
           .watchMonth(context.plan, month);
     });
 
+/// One-shot home summary. The home stays mounted offstage, so it must not hold
+/// a month stream open while other learning flows are running.
+final learningActivitySnapshotProvider = FutureProvider.autoDispose
+    .family<LearningActivityData?, DateTime>((ref, month) async {
+      ref.watch(appResumeRevisionProvider);
+      final context = await ref.watch(learningPlanContextProvider.future);
+      if (context == null) return null;
+      return ref
+          .watch(learningActivityRepositoryProvider)
+          .loadMonth(context.plan, month);
+    });
+
 final learningStatsProvider = StreamProvider.autoDispose<LearningStatsData?>((
   ref,
 ) {

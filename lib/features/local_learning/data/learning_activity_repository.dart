@@ -9,12 +9,15 @@ import 'learning_library_repository.dart';
 
 /// Read-only monthly activity history built from the existing study tables.
 class LearningActivityRepository {
-  LearningActivityRepository(
-    this._database, {
+  factory LearningActivityRepository(
+    AppDatabase database, {
     required LearningLibraryRepository library,
     required LearningClock clock,
-  }) : _library = library,
-       _clock = clock;
+  }) {
+    return LearningActivityRepository._(database, library, clock);
+  }
+
+  LearningActivityRepository._(this._database, this._library, this._clock);
 
   static const Set<String> _watchTables = <String>{
     'learning_plans',
@@ -31,6 +34,11 @@ class LearningActivityRepository {
   final AppDatabase _database;
   final LearningLibraryRepository _library;
   final LearningClock _clock;
+
+  /// Loads one local calendar month for [plan] without holding a stream.
+  Future<LearningActivityData> loadMonth(LearningPlan plan, DateTime month) {
+    return _loadMonth(plan, month);
+  }
 
   /// Watches one local calendar month for [plan].
   Stream<LearningActivityData?> watchMonth(LearningPlan plan, DateTime month) {

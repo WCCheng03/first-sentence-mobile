@@ -10,6 +10,7 @@ class LearningMonthCalendar extends StatelessWidget {
     required this.month,
     required this.days,
     this.selectedDate,
+    this.todayDate,
     this.onDateTap,
     this.activeDatesOnly = false,
     this.compact = false,
@@ -18,6 +19,7 @@ class LearningMonthCalendar extends StatelessWidget {
   final DateTime month;
   final Map<String, LearningDayActivity> days;
   final String? selectedDate;
+  final DateTime? todayDate;
   final ValueChanged<String>? onDateTap;
   final bool activeDatesOnly;
   final bool compact;
@@ -28,7 +30,7 @@ class LearningMonthCalendar extends StatelessWidget {
     final leading = (first.weekday - DateTime.monday) % 7;
     final dayCount = DateTime(month.year, month.month + 1, 0).day;
     final cellCount = ((leading + dayCount + 6) ~/ 7) * 7;
-    final today = _isoDate(DateTime.now());
+    final today = _isoDate(todayDate ?? DateTime.now());
 
     return Column(
       children: [

@@ -22,6 +22,7 @@ import 'features/local_ai/presentation/voice_profile_editor_screen.dart';
 import 'features/local_learning/presentation/config_transfer_export_screen.dart';
 import 'features/local_learning/presentation/config_transfer_import_screen.dart';
 import 'features/local_learning/presentation/learning_language_management_screen.dart';
+import 'features/local_learning/presentation/learning_activity_screen.dart';
 import 'features/local_learning/presentation/learning_data_screen.dart';
 import 'features/local_learning/presentation/resource_material_import_screen.dart';
 import 'features/local_learning/presentation/learning_plan_screen.dart';
@@ -104,6 +105,14 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (_, __) => const LearningSettlementScreen(),
       ),
       GoRoute(path: '/stats', builder: (_, __) => const LearningStatsScreen()),
+      GoRoute(
+        path: LearningActivityScreen.route,
+        builder: (_, state) => LearningActivityScreen(
+          initialDate: DateTime.tryParse(
+            state.uri.queryParameters['date'] ?? '',
+          ),
+        ),
+      ),
       GoRoute(
         path: '/word',
         redirect: (context, state) =>
