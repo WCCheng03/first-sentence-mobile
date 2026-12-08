@@ -65,6 +65,7 @@ class _ActivityContent extends StatelessWidget {
     final days = {for (final day in data.days) day.localDate: day};
     return AppCard(
       key: const Key('learning-activity-card'),
+      padding: const EdgeInsets.fromLTRB(4, 12, 4, 12),
       spineColor: tokens.primary,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

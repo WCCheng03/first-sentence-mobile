@@ -82,9 +82,9 @@ class _LearningActivityScreenState
 
     return ListView(
       padding: EdgeInsets.fromLTRB(
-        AppSpacing.lg,
+        AppSpacing.sm,
         AppSpacing.md,
-        AppSpacing.lg,
+        AppSpacing.sm,
         AppSpacing.xxl + MediaQuery.viewPaddingOf(context).bottom,
       ),
       children: [
@@ -112,6 +112,7 @@ class _LearningActivityScreenState
         ),
         const SizedBox(height: AppSpacing.sm),
         AppCard(
+          padding: const EdgeInsets.all(4),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

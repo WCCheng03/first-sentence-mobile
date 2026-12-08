@@ -99,6 +99,23 @@ void main() {
     );
   });
 
+  test(
+    'complete backup keeps plan and history after its last source is deleted',
+    () async {
+      final seeded = await _seedSingle(library, study);
+      await _insertDailyItem(db, seeded.plan, seeded.key);
+      await library.deleteSource('local.pack');
+
+      final backup = decodeLearningBackup(await service.buildBackup(now: _now));
+
+      expect(backup.plan, isNotNull);
+      expect(backup.plan!.id, seeded.plan.id);
+      expect(backup.plan!.materialIds, isEmpty);
+      expect(backup.reviewEvents, isNotEmpty);
+      expect(backup.dailyItems, isNotEmpty);
+    },
+  );
+
   test('backup export round-trips v6 canonical data and shares it', () async {
     final seeded = await _seedSingle(library, study);
     await db

@@ -118,9 +118,9 @@ class LearningHomeScreen extends ConsumerWidget {
           if (home.valueOrNull != null)
             const Padding(
               padding: EdgeInsets.fromLTRB(
-                AppSpacing.lg,
+                AppSpacing.sm,
                 0,
-                AppSpacing.lg,
+                AppSpacing.sm,
                 AppSpacing.lg,
               ),
               child: LearningActivityCard(),

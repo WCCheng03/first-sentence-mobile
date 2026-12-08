@@ -388,7 +388,11 @@ void main() {
     expect(find.text('学习 2 天'), findsOneWidget);
     expect(find.text('新学 2 词'), findsOneWidget);
     expect(find.text('复习 2 次'), findsOneWidget);
-    expect(find.byKey(const Key('activity-day-2026-10-08')), findsOneWidget);
+    final activeDay = find.byKey(const Key('activity-day-2026-10-08'));
+    expect(activeDay, findsOneWidget);
+    final daySize = tester.getSize(activeDay);
+    expect(daySize.width, greaterThanOrEqualTo(48));
+    expect(daySize.height, greaterThanOrEqualTo(48));
   });
 
   testWidgets('active home date opens records with selected date', (

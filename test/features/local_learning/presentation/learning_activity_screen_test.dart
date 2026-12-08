@@ -110,6 +110,11 @@ void main() {
     expect(find.text('学习记录'), findsOneWidget);
     expect(find.text('2026 年 10 月'), findsOneWidget);
     expect(find.text('10 月 22 日 · 周四'), findsOneWidget);
+    final today = find.byKey(const Key('activity-day-2026-10-22'));
+    expect(today, findsOneWidget);
+    final todaySize = tester.getSize(today);
+    expect(todaySize.width, greaterThanOrEqualTo(48));
+    expect(todaySize.height, greaterThanOrEqualTo(48));
   });
 
   testWidgets('records select date from query', (tester) async {
@@ -149,6 +154,11 @@ void main() {
 
     expect(find.text('2026 年 10 月'), findsOneWidget);
     expect(find.text('10 月 22 日 · 周四'), findsOneWidget);
+    final today = find.byKey(const Key('activity-day-2026-10-22'));
+    expect(today, findsOneWidget);
+    final todaySize = tester.getSize(today);
+    expect(todaySize.width, greaterThanOrEqualTo(48));
+    expect(todaySize.height, greaterThanOrEqualTo(48));
     expect(find.text('2026 年 11 月'), findsNothing);
   });
 

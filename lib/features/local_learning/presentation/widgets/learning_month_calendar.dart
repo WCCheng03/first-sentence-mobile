@@ -71,7 +71,7 @@ class LearningMonthCalendar extends StatelessWidget {
 
   Widget _buildCell(BuildContext context, int day, String today) {
     if (day < 1 || day > DateTime(month.year, month.month + 1, 0).day) {
-      return SizedBox(height: compact ? 44 : 48);
+      return const SizedBox(height: 48);
     }
     final localDate = _isoDate(DateTime(month.year, month.month, day));
     final activity = days[localDate];
@@ -83,7 +83,7 @@ class LearningMonthCalendar extends StatelessWidget {
     final textColor = selected ? tokens.onPrimary : tokens.ink;
 
     final cell = Container(
-      height: compact ? 44 : 48,
+      height: 48,
       margin: EdgeInsets.all(compact ? 1.5 : 2),
       decoration: BoxDecoration(
         color: selected ? tokens.primary : color,

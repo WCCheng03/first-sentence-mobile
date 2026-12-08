@@ -134,8 +134,10 @@ class LearningBackupService {
     final allWordKeys = {
       for (final word in _canonicalWords(snapshot.sources)) word.key,
     };
+    final completeBackup = packIds == null;
     bool includeHistoryWord(String wordKey) =>
-        selectedWordKeys.contains(wordKey) || !allWordKeys.contains(wordKey);
+        selectedWordKeys.contains(wordKey) ||
+        (completeBackup && !allWordKeys.contains(wordKey));
     final selectedLanguages = {
       for (final source in selectedSources)
         normalizeLanguageCode(source.language.code),
@@ -144,12 +146,19 @@ class LearningBackupService {
     final selectedMaterialIds = {
       for (final source in selectedSources) source.id,
     };
-    final plan =
-        currentPlan != null &&
-            selectedLanguages.contains(
-              normalizeLanguageCode(currentPlan.languageCode),
-            ) &&
-            currentPlan.materialIds.every(selectedMaterialIds.contains)
+    final plan = currentPlan == null
+        ? null
+        : completeBackup
+        ? currentPlan.copyWith(
+            materialIds: [
+              for (final materialId in currentPlan.materialIds)
+                if (selectedMaterialIds.contains(materialId)) materialId,
+            ],
+          )
+        : selectedLanguages.contains(
+                normalizeLanguageCode(currentPlan.languageCode),
+              ) &&
+              currentPlan.materialIds.every(selectedMaterialIds.contains)
         ? currentPlan
         : null;
     final includeRecords = includeProgress && plan != null;
