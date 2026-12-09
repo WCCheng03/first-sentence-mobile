@@ -115,6 +115,7 @@ class CloudEndpoint {
   }
 
   /// Stable identity for consent, cache and stray-key protection.
+
   String get normalizedKey {
     final value = uri;
     final scheme = value.scheme.toLowerCase();
@@ -182,6 +183,29 @@ class CloudAuthConfig {
   bool get requiresCredential =>
       mode == CloudAuthMode.header &&
       (valueTemplate?.contains('{{apiKey}}') ?? false);
+
+  Map<String, String> buildHeaders(String? apiKey) {
+    if (mode == CloudAuthMode.none) {
+      return const <String, String>{};
+    }
+    final name = headerName?.trim() ?? '';
+    final template = valueTemplate;
+    if (name.isEmpty || template == null) {
+      throw const FormatException('Invalid cloud authentication config.');
+    }
+    final trimmedKey = apiKey?.trim();
+    if (template.contains('{{apiKey}}') &&
+        (trimmedKey == null || trimmedKey.isEmpty)) {
+      throw const FormatException('Cloud credential is missing.');
+    }
+    final value = template.replaceAll('{{apiKey}}', trimmedKey ?? '');
+    for (final rune in value.runes) {
+      if (rune != 0x09 && (rune < 0x20 || rune > 0x7e)) {
+        throw const FormatException('Invalid cloud authentication value.');
+      }
+    }
+    return Map<String, String>.unmodifiable(<String, String>{name: value});
+  }
 
   String get normalizedKey {
     if (mode == CloudAuthMode.none) {

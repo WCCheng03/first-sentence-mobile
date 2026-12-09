@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ai/cloud_config_repository.dart';
 import '../../../core/ai/cloud_credential_store.dart';
+import '../../../core/ai/cloud_engine_registry.dart';
 import '../../../core/db/app_database_provider.dart';
 import '../../../core/diagnostics/diagnostics_providers.dart';
 import '../../../core/state/app_data_change.dart';
@@ -76,6 +77,19 @@ final cloudCredentialStoreProvider = Provider<CloudCredentialStore>((ref) {
     secureStore: ref.watch(secureValueStoreProvider),
     repository: () => ref.read(cloudConfigRepositoryProvider),
   );
+});
+
+final cloudVoiceDioProvider = Provider<Dio>((ref) {
+  final dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 20),
+      sendTimeout: const Duration(seconds: 20),
+      receiveTimeout: const Duration(minutes: 2),
+      followRedirects: false,
+    ),
+  );
+  ref.onDispose(() => dio.close(force: true));
+  return dio;
 });
 
 final mimoKeyStoreProvider = Provider<MimoKeyStore>(
@@ -591,6 +605,16 @@ final llmProtocolAdaptersProvider =
         ),
       };
     });
+
+final cloudEngineRegistryProvider = Provider<CloudEngineRegistry>((ref) {
+  return CloudEngineRegistry(
+    credentials: ref.watch(cloudCredentialStoreProvider),
+    llmAdapters: ref.watch(llmProtocolAdaptersProvider),
+    llmDio: ref.watch(llmDioProvider),
+    asrDio: ref.watch(cloudVoiceDioProvider),
+    ttsDio: ref.watch(cloudVoiceDioProvider),
+  );
+});
 
 final llmClientProvider = Provider<LlmClient>(
   (ref) => DefaultLlmClient(

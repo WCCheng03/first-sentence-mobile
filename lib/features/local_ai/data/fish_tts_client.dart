@@ -6,11 +6,18 @@ import '../domain/tts_exception.dart';
 import '../domain/tts_provider.dart';
 
 class FishTtsClient {
-  FishTtsClient(this._dio);
+  FishTtsClient(
+    this._dio, {
+    Uri? endpoint,
+    Map<String, String> Function(String apiKey)? headers,
+  }) : _endpoint = endpoint ?? Uri.parse('$baseUrl/v1/tts'),
+       _headers = headers ?? ((apiKey) => {'Authorization': 'Bearer $apiKey'});
 
   static const String baseUrl = 'https://api.fish.audio';
 
   final Dio _dio;
+  final Uri _endpoint;
+  final Map<String, String> Function(String apiKey) _headers;
 
   Future<Uint8List> synthesize({
     required String apiKey,
@@ -38,7 +45,7 @@ class FishTtsClient {
 
     try {
       final response = await _dio.post<Object?>(
-        '$baseUrl/v1/tts',
+        _endpoint.toString(),
         data: {
           'text': text,
           'reference_id': normalizedReferenceId,
@@ -53,7 +60,7 @@ class FishTtsClient {
           contentType: Headers.jsonContentType,
           validateStatus: (_) => true,
           followRedirects: false,
-          headers: {'Authorization': 'Bearer $apiKey', 'model': model.wireId},
+          headers: {..._headers(apiKey), 'model': model.wireId},
         ),
         cancelToken: cancelToken,
       );

@@ -123,13 +123,21 @@ abstract interface class MimoTtsSynthesizer {
 }
 
 class MimoTtsClient implements MimoTtsSynthesizer {
-  MimoTtsClient(this._dio, {MimoTtsRequestBuilder? requestBuilder})
-    : _requestBuilder = requestBuilder ?? MimoTtsRequestBuilder();
+  MimoTtsClient(
+    this._dio, {
+    MimoTtsRequestBuilder? requestBuilder,
+    Uri? endpoint,
+    Map<String, String> Function(String apiKey)? headers,
+  }) : _requestBuilder = requestBuilder ?? MimoTtsRequestBuilder(),
+       _endpoint = endpoint ?? Uri.parse('$baseUrl/chat/completions'),
+       _headers = headers ?? ((apiKey) => {'Authorization': 'Bearer $apiKey'});
 
   static const String baseUrl = 'https://api.xiaomimimo.com/v1';
 
   final Dio _dio;
   final MimoTtsRequestBuilder _requestBuilder;
+  final Uri _endpoint;
+  final Map<String, String> Function(String apiKey) _headers;
 
   @override
   Future<Uint8List> synthesize({
@@ -146,13 +154,14 @@ class MimoTtsClient implements MimoTtsSynthesizer {
         cloneSampleBase64: cloneSampleBase64,
       );
       final response = await _dio.post<Object?>(
-        '$baseUrl/chat/completions',
+        _endpoint.toString(),
         data: body,
         options: Options(
           responseType: ResponseType.json,
           contentType: Headers.jsonContentType,
           validateStatus: (_) => true,
-          headers: {'Authorization': 'Bearer $apiKey'},
+          followRedirects: false,
+          headers: _headers(apiKey),
         ),
         cancelToken: cancelToken,
       );

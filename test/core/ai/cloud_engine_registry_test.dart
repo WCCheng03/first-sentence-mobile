@@ -1,0 +1,265 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_config_repository.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_credential_store.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_exception.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_registry.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart'
+    hide LlmProfile;
+import 'package:first_sentence_mobile/features/local_ai/data/llm_protocol_adapter.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
+
+import '../../support/fakes.dart';
+import '../../support/local_ai_fakes.dart';
+
+void main() {
+  test('pinned completion reuses snapshot with current key', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final backend = MemorySecureValueStore();
+    late CloudConfigRepository repository;
+    repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: backend,
+      repository: () => repository,
+    );
+    final a = await repository.save(_llmConfig('a', model: 'model-a'));
+    final b = await repository.save(_llmConfig('b', model: 'model-b'));
+    await credentials.write(a, 'key-a');
+    await repository.activate(a.ref);
+    await repository.activate(b.ref);
+
+    final adapter = _RecordingLlmAdapter();
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      llmAdapters: {LlmProtocol.openAiChatCompletions: adapter},
+    );
+    final engine = registry.llm(CloudEngineSnapshot.fromConfig(a));
+
+    expect(
+      await engine.completeReply(
+        space: SpaceId.guest(),
+        messages: const [LlmMessage(LlmRole.user, 'hello')],
+      ),
+      'reply',
+    );
+    await credentials.write(a, 'key-rotated');
+    await engine.completeReply(
+      space: SpaceId.guest(),
+      messages: const [LlmMessage(LlmRole.user, 'again')],
+    );
+
+    expect(adapter.profiles.map((profile) => profile.modelId), [
+      'model-a',
+      'model-a',
+    ]);
+    expect(adapter.keys, ['key-a', 'key-rotated']);
+  });
+
+  test('foreground structured call uses one text-json attempt', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final backend = MemorySecureValueStore();
+    final repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: backend,
+      repository: () => repository,
+    );
+    final config = await repository.save(_llmConfig('a'));
+    await credentials.write(config, 'key-a');
+    final adapter = _RecordingLlmAdapter(fallback: '{"title":"ok"}');
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      llmAdapters: {LlmProtocol.openAiChatCompletions: adapter},
+    );
+
+    final result = await registry
+        .llm(CloudEngineSnapshot.fromConfig(config))
+        .completeStructured(
+          space: SpaceId.guest(),
+          messages: const [LlmMessage(LlmRole.user, 'hello')],
+          schema: const LlmJsonSchema(
+            name: 'review',
+            schema: {
+              'type': 'object',
+              'properties': {
+                'title': {'type': 'string'},
+              },
+            },
+          ),
+        );
+
+    expect(result.value, {'title': 'ok'});
+    expect(adapter.completeCalls, 1);
+    expect(adapter.structuredCalls, 0);
+    expect(adapter.messages.single.last.content, contains('JSON object'));
+  });
+
+  test('foreground failure maps once without provider details', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final backend = MemorySecureValueStore();
+    final repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: backend,
+      repository: () => repository,
+    );
+    final config = await repository.save(_llmConfig('a'));
+    await credentials.write(config, 'secret-value');
+    final adapter = _RecordingLlmAdapter(
+      failure: const LlmException(LlmFailureKind.unauthorized, statusCode: 401),
+    );
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      llmAdapters: {LlmProtocol.openAiChatCompletions: adapter},
+    );
+
+    await expectLater(
+      registry
+          .llm(CloudEngineSnapshot.fromConfig(config))
+          .completeReply(
+            space: SpaceId.guest(),
+            messages: const [LlmMessage(LlmRole.user, 'hello')],
+          ),
+      throwsA(
+        isA<CloudEngineException>()
+            .having((error) => error.modality, 'modality', AiModality.llm)
+            .having(
+              (error) => error.kind,
+              'kind',
+              CloudFailureKind.unauthorized,
+            )
+            .having(
+              (error) => error.toString(),
+              'safe',
+              isNot(contains('secret-value')),
+            ),
+      ),
+    );
+    expect(adapter.completeCalls, 1);
+  });
+
+  test('draft tts uses supplied key without saving it', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final backend = MemorySecureValueStore();
+    final repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: backend,
+      repository: () => repository,
+    );
+    final config = CloudBuiltInConfigs.fishTts(SpaceId.guest());
+    final adapter = RecordingAdapter(
+      (_) async => ResponseBody.fromBytes(
+        _validMp3Bytes,
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['audio/mpeg'],
+        },
+      ),
+    );
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      ttsDio: testDio(adapter),
+    );
+
+    final bytes = await registry
+        .ttsForDraft(
+          CloudEngineSnapshot.fromConfig(config),
+          suppliedKey: 'draft-key',
+        )
+        .synthesize(
+          voice: VoiceSnapshot.fishAudioCompatibility('fish-ref'),
+          text: 'Hello.',
+        );
+
+    expect(bytes, _validMp3Bytes);
+    expect(adapter.lastOptions.headers['Authorization'], 'Bearer draft-key');
+    expect(backend.values.values, isNot(contains('draft-key')));
+  });
+}
+
+CloudProviderConfig _llmConfig(String id, {String model = 'model-a'}) =>
+    CloudProviderConfig(
+      ref: CloudConfigRef(
+        space: SpaceId.guest(),
+        modality: AiModality.llm,
+        id: 'llm-$id',
+      ),
+      adapterType: CloudAdapterType.openAiChatCompletions,
+      displayName: 'Profile $id',
+      endpoint: const CloudEndpoint(
+        baseUrl: 'https://llm.example.com/v1',
+        path: 'chat/completions',
+      ),
+      modelName: model,
+      auth: const CloudAuthConfig.header(
+        headerName: 'Authorization',
+        valueTemplate: 'Bearer {{apiKey}}',
+      ),
+    );
+
+class _RecordingLlmAdapter implements LlmProtocolAdapter {
+  _RecordingLlmAdapter({this.fallback = 'reply', this.failure});
+
+  final String fallback;
+  final LlmException? failure;
+  final List<LlmProfile> profiles = [];
+  final List<String?> keys = [];
+  final List<List<LlmMessage>> messages = [];
+  int completeCalls = 0;
+  int structuredCalls = 0;
+
+  @override
+  Future<String> complete({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) async {
+    completeCalls++;
+    profiles.add(profile);
+    keys.add(apiKey);
+    this.messages.add(messages);
+    final failure = this.failure;
+    if (failure != null) {
+      throw failure;
+    }
+    return fallback;
+  }
+
+  @override
+  Stream<String> stream({
+    required LlmProfile profile,
+    required String? apiKey,
+    required List<LlmMessage> messages,
+    CancelToken? cancelToken,
+  }) => Stream.value(fallback);
+}
+
+final Uint8List _validMp3Frame = Uint8List(417)
+  ..setRange(0, 4, [0xff, 0xfb, 0x90, 0x64]);
+final Uint8List _validMp3Bytes = Uint8List.fromList([
+  0x49,
+  0x44,
+  0x33,
+  0x04,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  0x00,
+  ..._validMp3Frame,
+]);

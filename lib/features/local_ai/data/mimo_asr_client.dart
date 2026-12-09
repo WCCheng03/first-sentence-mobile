@@ -19,6 +19,9 @@ abstract interface class SpeechTranscriber {
 }
 
 class MimoAsrRequestBuilder {
+  MimoAsrRequestBuilder({this.model = MimoAsrClient.model});
+
+  final String model;
   Map<String, dynamic> build({
     required Uint8List audio,
     required String mimeType,
@@ -41,7 +44,7 @@ class MimoAsrRequestBuilder {
     }
 
     return {
-      'model': MimoAsrClient.model,
+      'model': model,
       'messages': [
         {
           'role': 'user',
@@ -82,14 +85,23 @@ class MimoAsrRequestBuilder {
 }
 
 class MimoAsrClient implements SpeechTranscriber {
-  MimoAsrClient(this._dio, {MimoAsrRequestBuilder? requestBuilder})
-    : _requestBuilder = requestBuilder ?? MimoAsrRequestBuilder();
-
+  MimoAsrClient(
+    this._dio, {
+    MimoAsrRequestBuilder? requestBuilder,
+    Uri? endpoint,
+    String? modelId,
+    Map<String, String> Function(String apiKey)? headers,
+  }) : _requestBuilder =
+           requestBuilder ?? MimoAsrRequestBuilder(model: modelId ?? model),
+       _endpoint = endpoint ?? Uri.parse('$baseUrl/chat/completions'),
+       _headers = headers ?? ((apiKey) => {'Authorization': 'Bearer $apiKey'});
   static const String baseUrl = mimoServiceBaseUrl;
   static const String model = 'mimo-v2.5-asr';
 
   final Dio _dio;
   final MimoAsrRequestBuilder _requestBuilder;
+  final Uri _endpoint;
+  final Map<String, String> Function(String apiKey) _headers;
 
   @override
   Future<String> transcribe({
@@ -106,13 +118,14 @@ class MimoAsrClient implements SpeechTranscriber {
         language: language,
       );
       final response = await _dio.post<Object?>(
-        '$baseUrl/chat/completions',
+        _endpoint.toString(),
         data: body,
         options: Options(
           responseType: ResponseType.json,
           contentType: Headers.jsonContentType,
           validateStatus: (_) => true,
-          headers: {'Authorization': 'Bearer $apiKey'},
+          followRedirects: false,
+          headers: _headers(apiKey),
         ),
         cancelToken: cancelToken,
       );
