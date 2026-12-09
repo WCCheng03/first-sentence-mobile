@@ -46,6 +46,7 @@ final class _AudioFixture {
     FakeGatewayTtsSynthesizer tts, {
     Future<void> Function(Duration)? delay,
     SpaceId? space,
+    bool allowForegroundRetry = true,
   }) {
     return SegmentAudioService(
       space: space ?? SpaceId.guest(),
@@ -53,6 +54,7 @@ final class _AudioFixture {
       assets: assets,
       files: files,
       delay: delay,
+      allowForegroundRetry: allowForegroundRetry,
     );
   }
 
@@ -271,6 +273,29 @@ void main() {
     ]);
     expect(path, 'spaces/guest/sessions/s/audio/m/000001.mp3');
     expect(await fixture.files.readRelative(path), [1, 2, 3]);
+  });
+
+  test('foreground failure sends exactly one synthesis request', () async {
+    final tts = FakeGatewayTtsSynthesizer([
+      const TtsException(TtsFailureKind.network),
+      Uint8List.fromList([1]),
+    ]);
+
+    await expectLater(
+      fixture
+          .service(tts, allowForegroundRetry: false)
+          .synthesizeAndStore(
+            context: const TtsExecutionContext.mimo(),
+            voice: VoiceSnapshot.forTest(),
+            sessionId: 's',
+            messageId: 'm',
+            seq: 1,
+            text: 'Hi',
+          ),
+      throwsA(isA<TtsException>()),
+    );
+
+    expect(tts.calls, 1);
   });
 
   test('TTS receives the snapshotted voice direction', () async {

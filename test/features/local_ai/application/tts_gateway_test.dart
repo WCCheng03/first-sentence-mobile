@@ -76,6 +76,7 @@ _createGateway(
   MemorySecureValueStore secure, {
   RecordingAdapter? mimoAdapter,
   RecordingAdapter? fishAdapter,
+  bool allowFishCueRetry = true,
 }) {
   final resolvedMimoAdapter =
       mimoAdapter ?? RecordingAdapter((_) async => _mimoBody([1, 2, 3]));
@@ -87,6 +88,7 @@ _createGateway(
     fishTts: FishTtsClient(testDio(resolvedFishAdapter)),
     mimoKeys: MimoKeyStore(secure),
     fishKeys: FishTtsKeyStore(secure),
+    allowFishCueRetry: allowFishCueRetry,
   );
   return (
     gateway: gateway,
@@ -242,6 +244,25 @@ void main() {
       );
 
       expect(fixture.fishAdapter.requests, hasLength(2));
+      expect(fixture.mimoAdapter.requests, isEmpty);
+    });
+
+    test('foreground Fish failure sends exactly one request', () async {
+      final fixture = _createGateway(
+        _secureStore(),
+        allowFishCueRetry: false,
+        fishAdapter: RecordingAdapter((_) async => _audioBody([1, 2, 3])),
+      );
+
+      await expectLater(
+        fixture.gateway.synthesize(
+          context: _fishContext,
+          voice: _voice,
+          text: '[happy]Hello.',
+        ),
+        _ttsFailure(TtsFailureKind.invalidResponse),
+      );
+      expect(fixture.fishAdapter.requests, hasLength(1));
       expect(fixture.mimoAdapter.requests, isEmpty);
     });
 

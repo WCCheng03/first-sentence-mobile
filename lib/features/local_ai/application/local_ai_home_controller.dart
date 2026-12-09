@@ -86,6 +86,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     this._learning,
     this._sceneDesigner,
     Future<CloudEngineSnapshot?> Function()? captureLlmSnapshot,
+    this._captureTtsSnapshot,
     this._engines,
   }) : _captureSnapshot = captureLlmSnapshot,
        super(const LocalAiHomeState());
@@ -107,6 +108,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   final LearningLibraryRepository? _learning;
   final StructuredChatSceneDesigner? _sceneDesigner;
   final Future<CloudEngineSnapshot?> Function()? _captureSnapshot;
+  final Future<CloudEngineSnapshot?> Function()? _captureTtsSnapshot;
   final CloudEngineRegistry? _engines;
 
   Future<void> load() async {
@@ -145,14 +147,15 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     VoiceSelection? voiceSelection,
     String? fishVoiceId,
   }) async {
+    final effectiveTtsContext = await _withTtsSnapshot(ttsContext);
     final role = await _resolveRole(roleId);
-    final voice = await _resolveVoice(ttsContext, voiceSelection);
-    final fishVoice = await _resolveFishVoice(ttsContext, fishVoiceId);
+    final voice = await _resolveVoice(effectiveTtsContext, voiceSelection);
+    final fishVoice = await _resolveFishVoice(effectiveTtsContext, fishVoiceId);
     final llmSnapshot = await _captureSnapshot?.call();
     final session = await _sessions.createSession(
       space: space,
       mode: LocalChatMode.general,
-      ttsContext: ttsContext,
+      ttsContext: effectiveTtsContext,
       role: role,
       voice: voice,
       fishVoice: fishVoice,
@@ -200,8 +203,9 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       // flow never reach structured creation.
       throw const StructuredChatStartException(_designFailed);
     }
+    final effectiveTtsContext = await _withTtsSnapshot(ttsContext);
     final role = await _resolveRole(roleId);
-    final voice = await _resolveVoice(ttsContext, voiceSelection);
+    final voice = await _resolveVoice(effectiveTtsContext, voiceSelection);
     final fishVoice = await _resolveFishVoice(ttsContext, fishVoiceId);
     final topic = draft.topic.trim();
     state = state.copyWith(designingScene: true);
@@ -235,7 +239,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       final session = await _sessions.createSession(
         space: space,
         mode: LocalChatMode.structured,
-        ttsContext: ttsContext,
+        ttsContext: effectiveTtsContext,
         role: role,
         voice: voice,
         fishVoice: fishVoice,
@@ -334,5 +338,28 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   Future<void> deleteSessions(Iterable<String> sessionIds) async {
     await _sessions.deleteSessions(space, sessionIds);
     await load();
+  }
+
+  Future<TtsExecutionContext> _withTtsSnapshot(
+    TtsExecutionContext context,
+  ) async {
+    if (context.engineSnapshot != null) {
+      return context;
+    }
+    final capture = _captureTtsSnapshot;
+    if (capture == null) {
+      return context;
+    }
+    final snapshot = await capture();
+    if (snapshot == null) {
+      return context;
+    }
+    final matches = switch (context.provider) {
+      TtsProviderKind.mimo => snapshot.adapterType == CloudAdapterType.mimoTts,
+      TtsProviderKind.fish =>
+        snapshot.adapterType == CloudAdapterType.fishTts &&
+            snapshot.modelName == context.fishModel?.wireId,
+    };
+    return matches ? context.copyWith(engineSnapshot: snapshot) : context;
   }
 }

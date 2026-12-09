@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' as drift;
 import 'package:uuid/uuid.dart';
 
@@ -128,6 +130,33 @@ class FishVoiceRepository {
     required String voiceId,
   }) async {
     await _database.transaction(() async {
+      final configs =
+          await (_database.select(_database.voiceProviderProfiles)..where(
+                (row) =>
+                    row.spaceId.equals(space.value) &
+                    row.modality.equals('tts') &
+                    row.adapterType.equals('fish_tts'),
+              ))
+              .get();
+      for (final config in configs) {
+        final decoded = jsonDecode(config.extraParamsJson);
+        if (decoded is! Map || decoded['defaultVoiceId'] != voiceId) {
+          continue;
+        }
+        final updated = <String, Object?>{
+          for (final entry in decoded.entries) '${entry.key}': entry.value,
+        }..remove('defaultVoiceId');
+        await (_database.update(_database.voiceProviderProfiles)..where(
+              (row) =>
+                  row.id.equals(config.id) & row.spaceId.equals(space.value),
+            ))
+            .write(
+              app_db.VoiceProviderProfilesCompanion(
+                extraParamsJson: drift.Value(jsonEncode(updated)),
+                updatedAt: drift.Value(_clock()),
+              ),
+            );
+      }
       await (_database.delete(_database.fishVoices)..where(
             (table) =>
                 table.id.equals(voiceId) & table.spaceId.equals(space.value),

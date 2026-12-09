@@ -149,6 +149,67 @@ void main() {
     expect(adapter.completeCalls, 1);
   });
 
+  test('custom mimo rejects clone before network', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: MemorySecureValueStore(),
+      repository: () => repository,
+    );
+    final config = CloudProviderConfig(
+      ref: CloudConfigRef(
+        space: SpaceId.guest(),
+        modality: AiModality.tts,
+        id: 'custom-mimo',
+      ),
+      adapterType: CloudAdapterType.mimoTts,
+      displayName: 'Custom MiMo',
+      endpoint: const CloudEndpoint(
+        baseUrl: 'https://custom.example.com/v1',
+        path: 'chat/completions',
+      ),
+      modelName: 'mimo-v2.5-tts',
+      auth: const CloudAuthConfig.header(
+        headerName: 'Authorization',
+        valueTemplate: 'Bearer {{apiKey}}',
+      ),
+    );
+    final adapter = RecordingAdapter((_) async {
+      throw StateError('network must not run');
+    });
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      ttsDio: testDio(adapter),
+    );
+
+    await expectLater(
+      registry
+          .ttsForDraft(
+            CloudEngineSnapshot.fromConfig(config),
+            suppliedKey: 'draft-key',
+          )
+          .synthesize(
+            voice: VoiceSnapshot.forTest(
+              sourceKind: VoiceSourceKind.clone,
+              sampleAssetId: 'sample',
+              sampleSha256: 'hash',
+            ),
+            text: 'Hello',
+            cloneSampleBase64: 'AQID',
+          ),
+      throwsA(
+        isA<CloudEngineException>().having(
+          (error) => error.kind,
+          'kind',
+          CloudFailureKind.configuration,
+        ),
+      ),
+    );
+    expect(adapter.requests, isEmpty);
+  });
+
   test('draft tts uses supplied key without saving it', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);

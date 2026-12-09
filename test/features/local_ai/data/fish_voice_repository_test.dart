@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
@@ -191,5 +192,37 @@ void main() {
         ),
       ),
     );
+  });
+  test('deleting a Fish voice clears matching default references', () async {
+    final voice = await repository.createVoice(
+      space: space,
+      name: 'Default',
+      referenceId: 'ref-default',
+    );
+    final now = DateTime.utc(2026, 12, 9);
+    await db
+        .into(db.voiceProviderProfiles)
+        .insert(
+          VoiceProviderProfilesCompanion.insert(
+            id: 'fish-config',
+            spaceId: space.value,
+            modality: 'tts',
+            adapterType: 'fish_tts',
+            displayName: 'Fish',
+            baseUrl: 'https://api.fish.audio',
+            endpointPath: 'v1/tts',
+            modelName: 's3-pro',
+            extraParamsJson: Value('{"defaultVoiceId":"${voice.id}"}'),
+            createdAt: now,
+            updatedAt: now,
+          ),
+        );
+
+    await repository.deleteVoice(space: space, voiceId: voice.id);
+
+    final row = await (db.select(
+      db.voiceProviderProfiles,
+    )..where((table) => table.id.equals('fish-config'))).getSingle();
+    expect(row.extraParamsJson, isNot(contains('defaultVoiceId')));
   });
 }

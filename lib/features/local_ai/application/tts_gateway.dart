@@ -2,6 +2,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import '../../../core/ai/cloud_engine_exception.dart';
+import '../../../core/ai/cloud_engine_registry.dart';
 import '../data/fish_cue_validator.dart';
 import '../data/fish_tts_client.dart';
 import '../data/fish_tts_key_store.dart';
@@ -32,6 +34,8 @@ class TtsGateway implements TtsSynthesizer {
     required FishTtsClient fishTts,
     required MimoKeyStore mimoKeys,
     required FishTtsKeyStore fishKeys,
+    CloudEngineRegistry? cloudEngines,
+    bool allowFishCueRetry = true,
   }) {
     return TtsGateway._(
       space: space,
@@ -39,6 +43,8 @@ class TtsGateway implements TtsSynthesizer {
       fishTts: fishTts,
       mimoKeys: mimoKeys,
       fishKeys: fishKeys,
+      cloudEngines: cloudEngines,
+      allowFishCueRetry: allowFishCueRetry,
     );
   }
 
@@ -48,6 +54,8 @@ class TtsGateway implements TtsSynthesizer {
     required this._fishTts,
     required this._mimoKeys,
     required this._fishKeys,
+    required this._cloudEngines,
+    required this.allowFishCueRetry,
   });
 
   final SpaceId space;
@@ -55,6 +63,8 @@ class TtsGateway implements TtsSynthesizer {
   final FishTtsClient _fishTts;
   final MimoKeyStore _mimoKeys;
   final FishTtsKeyStore _fishKeys;
+  final CloudEngineRegistry? _cloudEngines;
+  final bool allowFishCueRetry;
 
   @override
   Future<Uint8List> synthesize({
@@ -63,7 +73,31 @@ class TtsGateway implements TtsSynthesizer {
     required String text,
     String? cloneSampleBase64,
     CancelToken? cancelToken,
-  }) {
+  }) async {
+    final snapshot = context.engineSnapshot;
+    final cloudEngines = _cloudEngines;
+    if (snapshot != null && cloudEngines != null) {
+      try {
+        final bytes = await cloudEngines
+            .tts(snapshot)
+            .synthesize(
+              voice: voice,
+              text: text,
+              cloneSampleBase64: cloneSampleBase64,
+              cancelToken: cancelToken,
+            );
+        if (bytes.isEmpty) {
+          throw const TtsException(TtsFailureKind.invalidResponse);
+        }
+        return bytes;
+      } on CloudEngineException catch (error) {
+        throw TtsException(
+          _ttsKind(error.kind),
+          statusCode: error.statusCode,
+          message: error.safeMessage,
+        );
+      }
+    }
     return switch (context.provider) {
       TtsProviderKind.mimo => _synthesizeMimo(
         voice: voice,
@@ -144,6 +178,15 @@ class TtsGateway implements TtsSynthesizer {
 
     final sanitizedText = sanitizeFishCues(text);
     final taglessText = stripBracketDirectives(sanitizedText);
+    if (!allowFishCueRetry) {
+      return _fishTts.synthesize(
+        apiKey: apiKey,
+        model: model,
+        referenceId: referenceId,
+        text: sanitizedText,
+        cancelToken: cancelToken,
+      );
+    }
     try {
       return await _fishTts.synthesize(
         apiKey: apiKey,
@@ -187,3 +230,13 @@ class TtsGateway implements TtsSynthesizer {
     );
   }
 }
+
+TtsFailureKind _ttsKind(CloudFailureKind kind) => switch (kind) {
+  CloudFailureKind.configuration => TtsFailureKind.notConfigured,
+  CloudFailureKind.unauthorized => TtsFailureKind.unauthorized,
+  CloudFailureKind.rateLimited => TtsFailureKind.rateLimited,
+  CloudFailureKind.server => TtsFailureKind.server,
+  CloudFailureKind.network => TtsFailureKind.network,
+  CloudFailureKind.invalidResponse => TtsFailureKind.invalidResponse,
+  CloudFailureKind.cancelled => TtsFailureKind.cancelled,
+};

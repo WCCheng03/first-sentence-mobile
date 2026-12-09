@@ -355,6 +355,7 @@ class SegmentAudioService {
     required this._files,
     Future<void> Function(Duration)? delay,
     this._retryBaseDelay = const Duration(milliseconds: 300),
+    this.allowForegroundRetry = true,
   }) : _delay = delay ?? _defaultDelay;
 
   final SpaceId space;
@@ -363,7 +364,7 @@ class SegmentAudioService {
   final LocalAiFileStore _files;
   final Future<void> Function(Duration) _delay;
   final Duration _retryBaseDelay;
-
+  final bool allowForegroundRetry;
   Future<String> synthesizeAndStore({
     required VoiceSnapshot voice,
     required String sessionId,
@@ -459,6 +460,23 @@ class SegmentAudioService {
       cloneSampleBase64 = base64Encode(sample);
     }
 
+    if (!allowForegroundRetry) {
+      final bytes = await _tts.synthesize(
+        context: context,
+        voice: voice,
+        text: text,
+        cloneSampleBase64: cloneSampleBase64,
+        cancelToken: cancelToken,
+      );
+      if (bytes.isEmpty) {
+        throw const TtsException(
+          TtsFailureKind.invalidResponse,
+          message: 'TTS 服务返回了空音频',
+        );
+      }
+      return bytes;
+    }
+
     final taglessText = stripPerformanceTags(text);
     var requestText = text;
     var taglessRetryAttempted = false;
@@ -483,8 +501,6 @@ class SegmentAudioService {
         if (cancelToken?.isCancelled == true) {
           rethrow;
         }
-        // Fish owns its single tagless retry inside the gateway. Do not
-        // duplicate Fish 429, 5xx, transport, or unusable-audio requests here.
         if (context.provider == TtsProviderKind.fish) {
           rethrow;
         }

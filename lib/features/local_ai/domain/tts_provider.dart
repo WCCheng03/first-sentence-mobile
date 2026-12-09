@@ -1,3 +1,5 @@
+import '../../../core/ai/cloud_engine_config.dart';
+
 enum TtsProviderKind { mimo, fish }
 
 enum FishTtsModel {
@@ -50,6 +52,7 @@ class TtsExecutionContext {
         provider: TtsProviderKind.mimo,
         fishModel: null,
         fishReferenceId: null,
+        engineSnapshot: null,
       );
 
   const TtsExecutionContext.fish({
@@ -59,17 +62,31 @@ class TtsExecutionContext {
          provider: TtsProviderKind.fish,
          fishModel: model,
          fishReferenceId: referenceId,
+         engineSnapshot: null,
        );
 
   const TtsExecutionContext._({
     required this.provider,
     required this.fishModel,
     required this.fishReferenceId,
+    required this.engineSnapshot,
   });
 
   final TtsProviderKind provider;
   final FishTtsModel? fishModel;
   final String? fishReferenceId;
+
+  /// Immutable cloud target selected when the conversation is created.
+  final CloudEngineSnapshot? engineSnapshot;
+
+  TtsExecutionContext copyWith({CloudEngineSnapshot? engineSnapshot}) {
+    return TtsExecutionContext._(
+      provider: provider,
+      fishModel: fishModel,
+      fishReferenceId: fishReferenceId,
+      engineSnapshot: engineSnapshot ?? this.engineSnapshot,
+    );
+  }
 
   /// Reads a persisted session context. An explicit Fish provider remains Fish
   /// even when its model or reference ID is incomplete, so the gateway can
@@ -78,9 +95,12 @@ class TtsExecutionContext {
     required String? provider,
     required String? fishModel,
     required String? fishReferenceId,
+    CloudEngineSnapshot? engineSnapshot,
   }) {
     if (provider?.trim() != TtsProviderKind.fish.name) {
-      return const TtsExecutionContext.mimo();
+      return TtsExecutionContext.mimo().copyWith(
+        engineSnapshot: engineSnapshot,
+      );
     }
     final referenceId = fishReferenceId?.trim();
     return TtsExecutionContext._(
@@ -89,6 +109,7 @@ class TtsExecutionContext {
       fishReferenceId: referenceId == null || referenceId.isEmpty
           ? null
           : referenceId,
+      engineSnapshot: engineSnapshot,
     );
   }
 }

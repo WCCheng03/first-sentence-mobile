@@ -81,6 +81,14 @@ final cloudLlmSnapshotProvider =
       return config == null ? null : CloudEngineSnapshot.fromConfig(config);
     });
 
+final cloudTtsSnapshotProvider =
+    FutureProvider.family<CloudEngineSnapshot?, SpaceId>((ref, space) async {
+      final config = await ref
+          .watch(cloudConfigRepositoryProvider)
+          .active(space, AiModality.tts);
+      return config == null ? null : CloudEngineSnapshot.fromConfig(config);
+    });
+
 final cloudCredentialStoreProvider = Provider<CloudCredentialStore>((ref) {
   return CloudCredentialStore(
     ref.watch(appDatabaseProvider),
@@ -221,6 +229,8 @@ final ttsGatewayProvider = Provider.family<gateway.TtsSynthesizer, SpaceId>((
     fishTts: ref.watch(fishTtsClientProvider),
     mimoKeys: ref.watch(mimoKeyStoreProvider),
     fishKeys: ref.watch(fishTtsKeyStoreProvider),
+    cloudEngines: ref.watch(cloudEngineRegistryProvider),
+    allowFishCueRetry: false,
   );
 });
 
@@ -391,6 +401,7 @@ final segmentAudioServiceProvider =
         tts: ref.watch(ttsGatewayProvider(space)),
         assets: ref.watch(voiceAssetRepositoryProvider),
         files: ref.watch(localAiFileStoreProvider),
+        allowForegroundRetry: false,
       ),
     );
 final localSessionRepositoryProvider = Provider<LocalSessionRepository>(
@@ -563,6 +574,8 @@ final localAiHomeControllerProvider = StateNotifierProvider.autoDispose
         ),
         captureLlmSnapshot: () =>
             ref.read(cloudLlmSnapshotProvider(space).future),
+        captureTtsSnapshot: () =>
+            ref.read(cloudTtsSnapshotProvider(space).future),
         engines: ref.watch(cloudEngineRegistryProvider),
       );
     });

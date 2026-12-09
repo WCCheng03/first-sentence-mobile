@@ -115,6 +115,7 @@ class LocalSessionRowSupport {
         provider: row.ttsProvider,
         fishModel: row.fishModel,
         fishReferenceId: row.fishReferenceId,
+        engineSnapshot: _ttsSnapshotFromJson(row.ttsSnapshotJson),
       ),
       llmSnapshot: _llmSnapshotFromJson(row.llmSnapshotJson),
       snapshotVoiceAssetId: row.snapshotVoiceAssetId,
@@ -131,6 +132,17 @@ class LocalSessionRowSupport {
       sceneConfirmedAt: row.sceneConfirmedAt,
       sceneOpeningMessageId: row.sceneOpeningMessageId,
     );
+  }
+
+  CloudEngineSnapshot? _ttsSnapshotFromJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      throw const FormatException('Invalid TTS session snapshot.');
+    }
+    return CloudEngineSnapshot.fromJson(decoded.cast<String, Object?>());
   }
 
   CloudEngineSnapshot? _llmSnapshotFromJson(String? raw) {

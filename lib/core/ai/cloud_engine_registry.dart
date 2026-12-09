@@ -436,6 +436,17 @@ class _PinnedTtsEngine implements TtsEngine {
     CancelToken? cancelToken,
   }) async {
     _ensureSecureEndpoint(AiModality.tts);
+    if (snapshot.adapterType == CloudAdapterType.mimoTts &&
+        voice.sourceKind == VoiceSourceKind.clone &&
+        snapshot.endpoint.normalizedKey !=
+            CloudBuiltInConfigs.mimoEndpoint.normalizedKey) {
+      throw CloudEngineException(
+        modality: AiModality.tts,
+        providerLabel: snapshot.displayName,
+        kind: CloudFailureKind.configuration,
+        safeMessage: '声音克隆样本只能发送到内置 MiMo 地址',
+      );
+    }
     final key = await _readKey();
     try {
       return await switch (snapshot.adapterType) {

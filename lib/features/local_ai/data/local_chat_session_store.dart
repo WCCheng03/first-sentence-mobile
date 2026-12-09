@@ -78,6 +78,12 @@ class LocalChatSessionStore {
               ttsProvider: drift.Value(snapshot.ttsContext.provider.name),
               fishReferenceId: drift.Value(snapshot.fishReferenceId),
               fishModel: drift.Value(snapshot.fishModel?.wireId),
+              ttsSnapshotJson: drift.Value(
+                ttsContext.engineSnapshot == null
+                    ? null
+                    : jsonEncode(ttsContext.engineSnapshot!.toJson()),
+              ),
+              ttsConfigId: drift.Value(ttsContext.engineSnapshot?.ref.id),
               llmSnapshotJson: drift.Value(
                 llmSnapshot == null ? null : jsonEncode(llmSnapshot.toJson()),
               ),
