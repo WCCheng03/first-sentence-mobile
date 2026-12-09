@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
 import '../../local_ai/domain/local_ai_models.dart';
 import 'canonical_words.dart';
 
@@ -29,7 +30,13 @@ String pronunciationVoiceIdFor(String? languageCode) {
 
 /// Fingerprint of every request dimension that can change the generated audio
 /// for one preset voice.
-String pronunciationVoiceFingerprint({required String voiceId}) {
+String pronunciationVoiceFingerprint({
+  required String voiceId,
+  CloudEngineSnapshot? snapshot,
+}) {
+  if (snapshot != null && !_isLegacyMimoRecipe(snapshot, voiceId)) {
+    return _sha256Json({'voiceId': voiceId, 'snapshot': snapshot.toJson()});
+  }
   return _sha256Json({
     'voiceSourceKind': VoiceSourceKind.presetCopy.name,
     'voiceId': voiceId,
@@ -44,7 +51,18 @@ String pronunciationCacheKey({
   required String text,
   required String? languageCode,
   required String voiceId,
+  CloudEngineSnapshot? snapshot,
 }) {
+  if (snapshot != null && !_isLegacyMimoRecipe(snapshot, voiceId)) {
+    return _sha256Json({
+      'cacheFormat': 'langrage.word-pronunciation.v2',
+      'text': text.trim(),
+      'languageCode': normalizeLanguageCode(languageCode ?? ''),
+      'voiceId': voiceId,
+      'snapshot': snapshot.toJson(),
+      'audioFormat': 'mp3',
+    });
+  }
   return _sha256Json({
     'cacheFormat': pronunciationCacheFormat,
     'text': text.trim(),
@@ -87,4 +105,12 @@ class PronunciationAudioRecord {
   final String sha256;
   final DateTime createdAt;
   final DateTime lastUsedAt;
+}
+
+bool _isLegacyMimoRecipe(CloudEngineSnapshot snapshot, String voiceId) {
+  return snapshot.adapterType == CloudAdapterType.mimoTts &&
+      snapshot.endpoint.normalizedKey ==
+          CloudBuiltInConfigs.mimoEndpoint.normalizedKey &&
+      snapshot.modelName == pronunciationModelId &&
+      voiceId.isNotEmpty;
 }

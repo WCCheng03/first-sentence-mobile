@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/pronunciation_audio.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
 void main() {
   test('maps language families to fixed MiMo voices', () {
@@ -36,6 +38,47 @@ void main() {
     expect(base, matches(RegExp(r'^[0-9a-f]{64}$')));
   });
 
+  test(
+    'cache key changes across engine configuration and reuses legacy MiMo',
+    () {
+      final legacy = pronunciationCacheKey(
+        text: 'study',
+        languageCode: 'en',
+        voiceId: 'Mia',
+      );
+      final mimo = CloudEngineSnapshot.fromConfig(
+        CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
+      );
+      final fish = CloudEngineSnapshot.fromConfig(
+        CloudBuiltInConfigs.fishTts(SpaceId.guest()),
+      );
+
+      expect(
+        pronunciationCacheKey(
+          text: 'study',
+          languageCode: 'en',
+          voiceId: 'Mia',
+          snapshot: mimo,
+        ),
+        legacy,
+      );
+      expect(
+        pronunciationCacheKey(
+          text: 'study',
+          languageCode: 'en',
+          voiceId: 'fish-voice',
+          snapshot: fish,
+        ),
+        isNot(
+          pronunciationCacheKey(
+            text: 'study',
+            languageCode: 'en',
+            voiceId: 'fish-voice',
+          ),
+        ),
+      );
+    },
+  );
   test('voice fingerprint is stable per voice and request contract', () {
     final first = pronunciationVoiceFingerprint(voiceId: 'Mia');
     expect(pronunciationVoiceFingerprint(voiceId: 'Mia'), first);

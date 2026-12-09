@@ -6,6 +6,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_config_repository.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
@@ -20,6 +22,11 @@ void main() {
     'word pronouncer provider uses MiMo and one shared cache stack',
     () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final cloudConfigs = CloudConfigRepository(db);
+      final mimoTts = await cloudConfigs.save(
+        CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
+      );
+      await cloudConfigs.activate(mimoTts.ref);
       await FishTtsSettingsRepository(
         db,
       ).save(SpaceId.guest(), const FishTtsSettings(model: FishTtsModel.s3Pro));

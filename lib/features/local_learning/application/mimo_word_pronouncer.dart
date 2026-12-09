@@ -71,6 +71,8 @@ class MimoWordPronouncer implements WordPronouncer {
     required WordAudioPlayer player,
     required DateTime Function() clock,
     Future<void> Function(Duration duration)? delay,
+    PronunciationSelectionResolver? resolveSelection,
+    bool allowForegroundRetry = true,
   }) {
     return MimoWordPronouncer._(
       tts,
@@ -79,6 +81,8 @@ class MimoWordPronouncer implements WordPronouncer {
       player,
       clock,
       delay ?? _defaultDelay,
+      resolveSelection,
+      allowForegroundRetry,
     );
   }
 
@@ -89,6 +93,8 @@ class MimoWordPronouncer implements WordPronouncer {
     this._player,
     this._clock,
     this._delay,
+    this._resolveSelection,
+    this.allowForegroundRetry,
   );
 
   final TtsSynthesizer _tts;
@@ -97,6 +103,8 @@ class MimoWordPronouncer implements WordPronouncer {
   final WordAudioPlayer _player;
   final DateTime Function() _clock;
   final Future<void> Function(Duration duration) _delay;
+  final PronunciationSelectionResolver? _resolveSelection;
+  final bool allowForegroundRetry;
   final Map<String, Future<PronunciationAudioRecord>> _inFlight = {};
 
   int _playbackGeneration = 0;
@@ -116,11 +124,32 @@ class MimoWordPronouncer implements WordPronouncer {
     final generation = ++_playbackGeneration;
     await _stopPlayback();
 
-    final voiceId = pronunciationVoiceIdFor(languageCode);
+    PronunciationSelection? selection;
+    try {
+      final resolver = _resolveSelection;
+      selection = resolver == null
+          ? _legacySelection(languageCode)
+          : await resolver(languageCode);
+    } on TtsException catch (error) {
+      return WordPronunciationResult(
+        status: error.kind == TtsFailureKind.notConfigured
+            ? WordPronunciationStatus.missingKey
+            : WordPronunciationStatus.failed,
+        message: error.message,
+      );
+    }
+    if (selection == null) {
+      return const WordPronunciationResult(
+        status: WordPronunciationStatus.missingKey,
+        message: '请先在 AI 服务设置中选择默认语音合成服务',
+      );
+    }
+
     final cacheKey = pronunciationCacheKey(
       text: spokenText,
       languageCode: languageCode,
-      voiceId: voiceId,
+      voiceId: selection.voiceId,
+      snapshot: selection.snapshot,
     );
 
     try {
@@ -146,7 +175,7 @@ class MimoWordPronouncer implements WordPronouncer {
         cacheKey: cacheKey,
         text: spokenText,
         languageCode: languageCode,
-        voiceId: voiceId,
+        selection: selection,
       );
       return await _playIfCurrent(
         generation: generation,
@@ -183,7 +212,7 @@ class MimoWordPronouncer implements WordPronouncer {
     required String cacheKey,
     required String text,
     required String? languageCode,
-    required String voiceId,
+    required PronunciationSelection selection,
   }) {
     final existing = _inFlight[cacheKey];
     if (existing != null) {
@@ -194,7 +223,7 @@ class MimoWordPronouncer implements WordPronouncer {
       cacheKey: cacheKey,
       text: text,
       languageCode: languageCode,
-      voiceId: voiceId,
+      selection: selection,
     );
     _inFlight[cacheKey] = future;
     unawaited(
@@ -221,9 +250,9 @@ class MimoWordPronouncer implements WordPronouncer {
     required String cacheKey,
     required String text,
     required String? languageCode,
-    required String voiceId,
+    required PronunciationSelection selection,
   }) async {
-    final bytes = await _synthesizeWithRetry(voiceId: voiceId, text: text);
+    final bytes = await _synthesizeWithRetry(selection: selection, text: text);
     final sha256Hex = sha256.convert(bytes).toString();
     final relativePath = await _files.write(cacheKey: cacheKey, bytes: bytes);
     final now = _clock();
@@ -231,8 +260,11 @@ class MimoWordPronouncer implements WordPronouncer {
       cacheKey: cacheKey,
       text: text,
       languageCode: languageCode,
-      voiceId: voiceId,
-      voiceFingerprint: pronunciationVoiceFingerprint(voiceId: voiceId),
+      voiceId: selection.voiceId,
+      voiceFingerprint: pronunciationVoiceFingerprint(
+        voiceId: selection.voiceId,
+        snapshot: selection.snapshot,
+      ),
       relativePath: relativePath,
       byteSize: bytes.length,
       sha256: sha256Hex,
@@ -249,28 +281,32 @@ class MimoWordPronouncer implements WordPronouncer {
     return record;
   }
 
+  PronunciationSelection _legacySelection(String? languageCode) {
+    final voiceId = pronunciationVoiceIdFor(languageCode);
+    return PronunciationSelection(
+      context: const TtsExecutionContext.mimo(),
+      voice: VoiceSnapshot(
+        profileName: '单词发音',
+        sourceKind: VoiceSourceKind.presetCopy,
+        presetVoiceId: voiceId,
+        style: pronunciationVoiceStyle,
+      ),
+      voiceId: voiceId,
+      snapshot: null,
+    );
+  }
+
   Future<Uint8List> _synthesizeWithRetry({
-    required String voiceId,
+    required PronunciationSelection selection,
     required String text,
   }) async {
-    final voice = VoiceSnapshot(
-      profileName: '单词发音',
-      sourceKind: VoiceSourceKind.presetCopy,
-      presetVoiceId: voiceId,
-      style: pronunciationVoiceStyle,
-    );
+    if (!allowForegroundRetry) {
+      return _synthesizeOnce(selection: selection, text: text);
+    }
     var retries = 0;
     while (true) {
       try {
-        final bytes = await _tts.synthesize(
-          context: const TtsExecutionContext.mimo(),
-          voice: voice,
-          text: text,
-        );
-        if (bytes.isEmpty) {
-          throw const TtsException(TtsFailureKind.invalidResponse);
-        }
-        return bytes;
+        return await _synthesizeOnce(selection: selection, text: text);
       } on TtsException catch (error) {
         if (!_isRetryable(error.kind) || retries >= 2) {
           rethrow;
@@ -279,6 +315,21 @@ class MimoWordPronouncer implements WordPronouncer {
         retries++;
       }
     }
+  }
+
+  Future<Uint8List> _synthesizeOnce({
+    required PronunciationSelection selection,
+    required String text,
+  }) async {
+    final bytes = await _tts.synthesize(
+      context: selection.context,
+      voice: selection.voice,
+      text: text,
+    );
+    if (bytes.isEmpty) {
+      throw const TtsException(TtsFailureKind.invalidResponse);
+    }
+    return bytes;
   }
 
   Future<WordPronunciationResult> _playIfCurrent({
