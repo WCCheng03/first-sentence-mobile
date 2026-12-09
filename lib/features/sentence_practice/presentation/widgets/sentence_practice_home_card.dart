@@ -32,17 +32,17 @@ class SentencePracticeHomeCard extends ConsumerWidget {
     final historyButton = OutlinedButton(
       key: const Key('sentence-practice-history'),
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(0, 44),
+        minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       onPressed: () => context.push<void>(SentencePracticeHistoryScreen.route),
       child: const Text('查看记录'),
     );
-    final startButton = FilledButton(
+    final startButton = FilledButton.tonal(
       key: const Key('sentence-practice-start'),
       style: FilledButton.styleFrom(
-        minimumSize: const Size(0, 44),
+        minimumSize: const Size(0, 48),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),

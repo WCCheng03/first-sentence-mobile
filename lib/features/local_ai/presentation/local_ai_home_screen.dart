@@ -187,6 +187,7 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                           .read(localAiHomeControllerProvider(_space).notifier)
                           .load,
                       child: ListView.builder(
+                        physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.all(AppSpacing.lg),
                         itemCount: _itemCount(state),
                         itemBuilder: (context, index) {
@@ -205,36 +206,42 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                           if (index == historyHeadingIndex) {
                             return Padding(
                               padding: const EdgeInsets.only(
-                                top: AppSpacing.md,
-                                bottom: AppSpacing.md,
+                                top: AppSpacing.lg,
+                                bottom: AppSpacing.sm,
                               ),
-                              child: Row(
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: AppSpacing.sm,
                                 children: [
-                                  Expanded(
-                                    child: Text(
-                                      '本地历史',
-                                      style: AppType.headline,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${state.sessions.length} 个会话',
-                                    style: AppType.caption.copyWith(
-                                      color: tokens.inkSoft,
-                                    ),
-                                  ),
-                                  TextButton.icon(
-                                    key: const Key('ai-home-batch-delete'),
-                                    onPressed: state.sessions.isEmpty
-                                        ? null
-                                        : _toggleBatchMode,
-                                    icon: const Icon(Icons.checklist, size: 18),
-                                    label: Text(
-                                      _batchMode ? '退出批量' : '批量删除',
-                                      style: AppType.caption.copyWith(
-                                        color: tokens.primary,
+                                  Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: AppSpacing.sm,
+                                    children: [
+                                      const Text(
+                                        '本地历史',
+                                        style: AppType.headline,
                                       ),
-                                    ),
+                                      Text(
+                                        '${state.sessions.length} 个会话',
+                                        style: AppType.caption.copyWith(
+                                          color: tokens.inkSoft,
+                                          fontFeatures: AppType.numeric,
+                                        ),
+                                      ),
+                                    ],
                                   ),
+                                  if (state.sessions.isNotEmpty)
+                                    TextButton.icon(
+                                      key: const Key('ai-home-batch-delete'),
+                                      onPressed: _toggleBatchMode,
+                                      icon: const Icon(
+                                        Icons.checklist,
+                                        size: 18,
+                                      ),
+                                      label: Text(_batchMode ? '退出批量' : '批量删除'),
+                                    ),
                                 ],
                               ),
                             );
@@ -243,10 +250,8 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                               index < historyFirstIndex + historyRowCount) {
                             final sessionIndex = index - historyFirstIndex;
                             if (state.sessions.isEmpty) {
-                              return Padding(
-                                padding: const EdgeInsets.only(
-                                  top: AppSpacing.sm,
-                                ),
+                              return AppCard(
+                                muted: true,
                                 child: Text(
                                   '还没有本地对话',
                                   style: AppType.body.copyWith(
@@ -290,12 +295,17 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                       top: false,
                       child: Container(
                         key: const Key('ai-home-batch-action-bar'),
+                        width: double.infinity,
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
                           color: tokens.paper,
                           border: Border(top: BorderSide(color: tokens.line)),
                         ),
-                        child: Row(
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
                           children: [
                             TextButton.icon(
                               key: const Key('ai-home-select-all'),
@@ -308,7 +318,6 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                                     : '全选',
                               ),
                             ),
-                            const Spacer(),
                             FilledButton.icon(
                               key: const Key('ai-home-delete-selected'),
                               style: destructiveFilledButtonStyle(context),
@@ -339,7 +348,7 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
       physics: const NeverScrollableScrollPhysics(),
       padding: const EdgeInsets.all(AppSpacing.lg),
       children: [
-        const SkeletonCard(height: 180),
+        const SkeletonCard(height: 52),
         const SizedBox(height: AppSpacing.xl),
         const LoadingHint(key: Key('local-ai-home-loading-hint')),
         const SizedBox(height: AppSpacing.md),
@@ -362,36 +371,28 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
     AsyncValue<LlmTextReadiness> readiness,
   ) {
     final tokens = context.tokens;
+    final ready = readiness.valueOrNull == LlmTextReadiness.ready;
     final unreadable = readiness.valueOrNull == LlmTextReadiness.unreadable;
     final busy = readiness.isLoading || unreadable;
-    return OutlinedButton.icon(
-      key: Key(
-        readiness.valueOrNull == LlmTextReadiness.ready
-            ? 'ai-home-start-new'
-            : 'ai-home-config-cta',
-      ),
-      onPressed: readiness.valueOrNull == LlmTextReadiness.ready
+    return FilledButton.icon(
+      key: Key(ready ? 'ai-home-start-new' : 'ai-home-config-cta'),
+      onPressed: ready
           ? () => context.push('/local-ai/new')
           : busy
           ? null
           : _openSettings,
-      style: OutlinedButton.styleFrom(
-        backgroundColor: tokens.paper,
-        minimumSize: const Size.fromHeight(52),
-        side: BorderSide(color: tokens.line),
-      ),
       icon: unreadable
-          ? Icon(Icons.warning_amber_outlined, color: tokens.amber)
-          : const Icon(Icons.add),
+          ? Icon(Icons.warning_amber_outlined, color: tokens.amberText)
+          : Icon(ready ? Icons.add : Icons.tune),
       label: Text(
         unreadable
             ? '无法确认 AI 配置，请检查设置'
-            : readiness.valueOrNull == LlmTextReadiness.ready
+            : ready
             ? '开始新聊天'
             : readiness.isLoading
             ? '正在检查 AI 配置…'
             : '先配置 AI 服务',
-        style: AppType.body.copyWith(color: tokens.ink),
+        textAlign: TextAlign.center,
       ),
     );
   }

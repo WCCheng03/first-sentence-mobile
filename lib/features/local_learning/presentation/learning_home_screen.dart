@@ -50,103 +50,43 @@ class LearningHomeScreen extends ConsumerWidget {
       onRefresh: () => _refresh(ref),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.lg,
+        ),
         children: [
           ...home.when(
             skipLoadingOnReload: true,
             skipLoadingOnRefresh: true,
             loading: () => const [
-              Padding(
-                padding: EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.lg,
-                  AppSpacing.md,
-                  AppSpacing.md,
-                ),
-                child: SkeletonCard(height: 120),
-              ),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: LoadingHint(),
-              ),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: AppSpacing.md),
-                child: SkeletonCard(height: 160),
-              ),
+              SkeletonCard(height: 120),
+              SizedBox(height: AppSpacing.sm),
+              LoadingHint(),
+              SizedBox(height: AppSpacing.sm),
+              SkeletonCard(height: 160),
             ],
             error: (error, _) => [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.lg,
-                ),
-                child: ErrorView(
-                  message: learningErrorCopy(error),
-                  onRetry: () => _retry(ref),
-                ),
+              ErrorView(
+                message: learningErrorCopy(error),
+                onRetry: () => _retry(ref),
               ),
             ],
             data: (data) => data == null
-                ? const [_NoPlanHome()]
+                ? const [LearningSetupCard()]
                 : [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.md,
-                        AppSpacing.lg,
-                        AppSpacing.md,
-                        AppSpacing.md,
-                      ),
-                      child: _PlanOverviewCard(data: data),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.md,
-                        0,
-                        AppSpacing.md,
-                        AppSpacing.md,
-                      ),
-                      child: _TodayCard(data: data),
-                    ),
+                    _PlanOverviewCard(data: data),
+                    const SizedBox(height: AppSpacing.md),
+                    _TodayCard(data: data),
                   ],
           ),
-          const Padding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.md,
-              AppSpacing.md,
-              AppSpacing.lg,
-            ),
-            child: SentencePracticeHomeCard(),
-          ),
-          if (home.valueOrNull != null)
-            const Padding(
-              padding: EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                0,
-                AppSpacing.md,
-                AppSpacing.lg,
-              ),
-              child: LearningActivityCard(),
-            ),
+          const SizedBox(height: AppSpacing.md),
+          const SentencePracticeHomeCard(),
+          if (home.valueOrNull != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            const LearningActivityCard(),
+          ],
         ],
       ),
-    );
-  }
-}
-
-class _NoPlanHome extends StatelessWidget {
-  const _NoPlanHome();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.lg,
-        AppSpacing.md,
-        0,
-      ),
-      child: LearningSetupCard(),
     );
   }
 }
@@ -199,7 +139,7 @@ class _PlanOverviewCard extends StatelessWidget {
               ),
               TextButton(
                 style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 44),
+                  minimumSize: const Size(0, 48),
                   padding: const EdgeInsets.symmetric(
                     horizontal: AppSpacing.sm,
                   ),
@@ -210,52 +150,30 @@ class _PlanOverviewCard extends StatelessWidget {
               ),
             ],
           ),
-          if (largeText)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '$percent%',
-                      style: AppType.title.copyWith(
-                        color: tokens.ink,
-                        fontFeatures: AppType.numeric,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        '学习进度 · ${data.overview.totalCount} 词',
-                        style: AppType.caption.copyWith(color: tokens.inkSoft),
-                      ),
-                    ),
-                  ],
+          Row(
+            crossAxisAlignment: largeText
+                ? CrossAxisAlignment.start
+                : CrossAxisAlignment.center,
+            children: [
+              Text(
+                '$percent%',
+                style: AppType.title.copyWith(
+                  color: tokens.ink,
+                  fontFeatures: AppType.numeric,
                 ),
-              ],
-            )
-          else
-            Row(
-              children: [
-                Text(
-                  '$percent%',
-                  style: AppType.title.copyWith(
-                    color: tokens.ink,
-                    fontFeatures: AppType.numeric,
-                  ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  '学习进度 · ${data.overview.totalCount} 词',
+                  maxLines: largeText ? null : 1,
+                  overflow: largeText ? null : TextOverflow.ellipsis,
+                  style: AppType.caption.copyWith(color: tokens.inkSoft),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    '学习进度 · ${data.overview.totalCount} 词',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppType.caption.copyWith(color: tokens.inkSoft),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
           ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.pill),
             child: LinearProgressIndicator(
@@ -307,6 +225,7 @@ class _TodayCard extends StatelessWidget {
 
     return AppCard(
       key: const Key('today-task-card'),
+      backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
         AppSpacing.md,
@@ -362,14 +281,14 @@ class _TodayCard extends StatelessWidget {
             width: double.infinity,
             child: FilledButton(
               style: FilledButton.styleFrom(
-                minimumSize: const Size(0, 44),
+                minimumSize: const Size(0, 48),
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: data.isComplete || data.materials.isEmpty
                   ? null
                   : () => context.push('/session'),
-              child: Text(data.isComplete ? '今日任务已完成' : taskLabel),
+              child: Text(taskLabel, textAlign: TextAlign.center),
             ),
           ),
         ],
@@ -407,7 +326,7 @@ class _CompactMetricRow extends StatelessWidget {
             metric.value,
             maxLines: allowWrap ? null : 1,
             overflow: allowWrap ? null : TextOverflow.ellipsis,
-            style: AppType.label.copyWith(
+            style: (allowWrap ? AppType.label : AppType.headline).copyWith(
               color: tokens.semanticTextFor(metric.accent ?? tokens.ink),
               fontFeatures: AppType.numeric,
             ),

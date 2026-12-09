@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme.dart';
@@ -91,37 +92,44 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return ExitConfirmationScope(
-      child: Scaffold(
-        body: LayoutBuilder(
-          builder: (context, constraints) {
-            final expanded = constraints.maxWidth >= 840;
-            final content = SafeArea(
-              bottom: expanded,
-              child: Column(
-                children: [
-                  const LearningGenerationTaskBanner(),
-                  Expanded(
-                    child: IndexedStack(
-                      index: _index,
-                      children: [
-                        for (var index = 0; index < _pages.length; index++)
-                          _pages[index] ?? const SizedBox.shrink(),
-                      ],
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final scaffold = Scaffold(
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final expanded = constraints.maxWidth >= 840;
+          final content = SafeArea(
+            bottom: expanded,
+            child: Column(
+              children: [
+                const LearningGenerationTaskBanner(),
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 720),
+                      child: IndexedStack(
+                        sizing: StackFit.expand,
+                        index: _index,
+                        children: [
+                          for (var index = 0; index < _pages.length; index++)
+                            _pages[index] ?? const SizedBox.shrink(),
+                        ],
+                      ),
                     ),
                   ),
-                ],
-              ),
-            );
-            if (!expanded) {
-              return content;
-            }
-            return Row(
-              children: [
-                SafeArea(
+                ),
+              ],
+            ),
+          );
+          if (!expanded) {
+            return content;
+          }
+          return Row(
+            children: [
+              ColoredBox(
+                color: tokens.paper,
+                child: SafeArea(
                   right: false,
                   child: NavigationRail(
-                    backgroundColor: tokens.paper,
                     selectedIndex: _index,
                     onDestinationSelected: _selectTab,
                     labelType: NavigationRailLabelType.all,
@@ -144,15 +152,21 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     ],
                   ),
                 ),
-                VerticalDivider(width: 1, color: tokens.line),
-                Expanded(child: content),
-              ],
-            );
-          },
-        ),
-        bottomNavigationBar: MediaQuery.sizeOf(context).width >= 840
-            ? null
-            : NavigationBar(
+              ),
+              VerticalDivider(width: 1, color: tokens.line),
+              Expanded(child: content),
+            ],
+          );
+        },
+      ),
+      bottomNavigationBar: MediaQuery.sizeOf(context).width >= 840
+          ? null
+          : DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: tokens.line)),
+              ),
+              child: NavigationBar(
                 selectedIndex: _index,
                 onDestinationSelected: _selectTab,
                 destinations: const [
@@ -173,6 +187,18 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   ),
                 ],
               ),
+            ),
+    );
+    return ExitConfirmationScope(
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+          statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+          systemNavigationBarIconBrightness: dark
+              ? Brightness.light
+              : Brightness.dark,
+        ),
+        child: scaffold,
       ),
     );
   }

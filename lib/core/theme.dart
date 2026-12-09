@@ -22,7 +22,7 @@ abstract final class AppSpacing {
 abstract final class AppRadius {
   static const double sm = 10;
   static const double md = 14;
-  static const double lg = 20;
+  static const double lg = 18;
   static const double pill = 999;
 }
 
@@ -103,19 +103,17 @@ class AppTokens extends ThemeExtension<AppTokens> {
   final Color redText;
   final Color primaryText;
 
-  /// Text color for a *light* fill (e.g. a filled pill) in either theme. The
-  /// brand fills are light in both light and dark mode, so the on-fill ink must
-  /// stay dark — `ink` alone would be near-white in dark mode and vanish.
-  static const Color inkOnLight = Color(0xFF16212C);
+  /// Dark foreground for light semantic fills in either theme.
+  static const Color inkOnLight = Color(0xFF15243A);
 
   factory AppTokens.light() => const AppTokens(
-    canvas: Color(0xFFEEF2F6),
+    canvas: Color(0xFFF3F6FA),
     paper: Color(0xFFFFFFFF),
-    paperMuted: Color(0xFFF6F8FA),
-    line: Color(0xFFE1E7ED),
-    ink: Color(0xFF16212C),
-    inkSoft: Color(0xFF5A6B7B),
-    primary: Color(0xFF2F5D8A),
+    paperMuted: Color(0xFFEAF0F7),
+    line: Color(0xFFDCE4EE),
+    ink: inkOnLight,
+    inkSoft: Color(0xFF4E6075),
+    primary: Color(0xFF24568C),
     onPrimary: Color(0xFFFFFFFF),
     amber: Color(0xFFC97716),
     amberText: Color(0xFF7A4306),
@@ -124,18 +122,18 @@ class AppTokens extends ThemeExtension<AppTokens> {
     red: Color(0xFFBF4438),
     onRed: Color(0xFFFFFFFF),
     redText: Color(0xFFA83B31),
-    primaryText: Color(0xFF2F5D8A),
+    primaryText: Color(0xFF24568C),
   );
 
   factory AppTokens.dark() => const AppTokens(
-    canvas: Color(0xFF0E141B),
-    paper: Color(0xFF161F29),
-    paperMuted: Color(0xFF1C2733),
-    line: Color(0xFF27333F),
-    ink: Color(0xFFE9EFF5),
-    inkSoft: Color(0xFF98A8B8),
-    primary: Color(0xFF7FB2E0),
-    onPrimary: Color(0xFF0E141B),
+    canvas: Color(0xFF101822),
+    paper: Color(0xFF192433),
+    paperMuted: Color(0xFF233144),
+    line: Color(0xFF344356),
+    ink: Color(0xFFEEF3FB),
+    inkSoft: Color(0xFFB1BED0),
+    primary: Color(0xFFA4CCFF),
+    onPrimary: Color(0xFF122F4E),
     amber: Color(0xFFE0A252),
     amberText: Color(0xFFE0A252),
     green: Color(0xFF5FBF95),
@@ -143,7 +141,7 @@ class AppTokens extends ThemeExtension<AppTokens> {
     red: Color(0xFFE4837A),
     onRed: inkOnLight,
     redText: Color(0xFFE4837A),
-    primaryText: Color(0xFF7FB2E0),
+    primaryText: Color(0xFFA4CCFF),
   );
 
   @override
@@ -226,22 +224,51 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
   final tokens = brightness == Brightness.dark
       ? AppTokens.dark()
       : AppTokens.light();
-  final scheme =
-      ColorScheme.fromSeed(
-        seedColor: tokens.primary,
-        brightness: brightness,
-      ).copyWith(
-        primary: tokens.primary,
-        onPrimary: tokens.onPrimary,
-        surface: tokens.canvas,
-        onSurface: tokens.ink,
-        outline: tokens.line,
-        outlineVariant: tokens.line,
-      );
+  final seedScheme = ColorScheme.fromSeed(
+    seedColor: AppTokens.light().primary,
+    brightness: brightness,
+  );
+  final accentSurface = Color.alphaBlend(
+    tokens.primary.withValues(alpha: 0.12),
+    tokens.paper,
+  );
+  final controlOutline = Color.alphaBlend(
+    tokens.inkSoft.withValues(
+      alpha: brightness == Brightness.dark ? 0.60 : 0.82,
+    ),
+    tokens.paper,
+  );
+  final scheme = seedScheme.copyWith(
+    primary: tokens.primary,
+    onPrimary: tokens.onPrimary,
+    secondaryContainer: accentSurface,
+    onSecondaryContainer: tokens.primaryText,
+    surface: tokens.canvas,
+    onSurface: tokens.ink,
+    onSurfaceVariant: tokens.inkSoft,
+    surfaceContainerLowest: tokens.paper,
+    surfaceContainerLow: tokens.paper,
+    surfaceContainer: tokens.paperMuted,
+    surfaceContainerHigh: tokens.paperMuted,
+    outline: controlOutline,
+    outlineVariant: tokens.line,
+    error: tokens.redText,
+    onError: tokens.onRed,
+  );
 
+  final controlRadius = BorderRadius.circular(AppRadius.md);
+  final controlShape = RoundedRectangleBorder(borderRadius: controlRadius);
+  final surfaceShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(AppRadius.lg),
+  );
   final inputBorder = OutlineInputBorder(
-    borderRadius: BorderRadius.circular(AppRadius.md),
-    borderSide: BorderSide(color: tokens.line),
+    borderRadius: controlRadius,
+    borderSide: BorderSide(color: controlOutline),
+  );
+  final navigationLabel = AppType.caption.copyWith(color: tokens.inkSoft);
+  final selectedNavigationLabel = navigationLabel.copyWith(
+    color: tokens.primaryText,
+    fontWeight: FontWeight.w700,
   );
 
   return ThemeData(
@@ -249,10 +276,11 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
     colorScheme: scheme,
     scaffoldBackgroundColor: tokens.canvas,
     extensions: [tokens],
-    textTheme: const TextTheme().apply(
-      bodyColor: tokens.ink,
-      displayColor: tokens.ink,
-    ),
+    textTheme: const TextTheme(
+      titleLarge: AppType.title,
+      titleMedium: AppType.headline,
+      bodyLarge: AppType.body,
+    ).apply(bodyColor: tokens.ink, displayColor: tokens.ink),
     appBarTheme: AppBarTheme(
       backgroundColor: tokens.canvas,
       surfaceTintColor: Colors.transparent,
@@ -260,6 +288,18 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       elevation: 0,
       centerTitle: false,
       titleTextStyle: AppType.title.copyWith(color: tokens.ink),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: tokens.paper,
+      surfaceTintColor: Colors.transparent,
+      shape: surfaceShape,
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: tokens.paper,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.lg)),
+      ),
     ),
     dividerTheme: DividerThemeData(color: tokens.line, thickness: 1, space: 1),
     inputDecorationTheme: InputDecorationTheme(
@@ -282,20 +322,13 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.lg),
-        side: BorderSide(color: tokens.line),
-      ),
+      shape: surfaceShape.copyWith(side: BorderSide(color: tokens.line)),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: tokens.primary,
-        foregroundColor: tokens.onPrimary,
         minimumSize: const Size(0, 52),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-        textStyle: AppType.headline,
+        shape: controlShape,
+        textStyle: AppType.body.copyWith(fontWeight: FontWeight.w600),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
@@ -303,10 +336,8 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
         foregroundColor: tokens.ink,
         minimumSize: const Size(0, 52),
         side: BorderSide(color: tokens.line),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-        ),
-        textStyle: AppType.headline,
+        shape: controlShape,
+        textStyle: AppType.body.copyWith(fontWeight: FontWeight.w600),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
@@ -315,13 +346,16 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
         textStyle: AppType.label,
       ),
     ),
+    textSelectionTheme: TextSelectionThemeData(
+      cursorColor: tokens.primary,
+      selectionColor: tokens.primary.withValues(alpha: 0.26),
+      selectionHandleColor: tokens.primary,
+    ),
     snackBarTheme: SnackBarThemeData(
       backgroundColor: tokens.ink,
       contentTextStyle: AppType.body.copyWith(color: tokens.canvas),
       behavior: SnackBarBehavior.floating,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadius.md),
-      ),
+      shape: controlShape,
     ),
     chipTheme: ChipThemeData(
       side: BorderSide(color: tokens.line),
@@ -336,18 +370,13 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: tokens.paper,
       surfaceTintColor: Colors.transparent,
-      indicatorColor: tokens.primary.withValues(alpha: 0.14),
+      indicatorColor: accentSurface,
       elevation: 0,
       height: 68,
       labelTextStyle: WidgetStateProperty.resolveWith(
-        (states) => AppType.caption.copyWith(
-          color: states.contains(WidgetState.selected)
-              ? tokens.primary
-              : tokens.inkSoft,
-          fontWeight: states.contains(WidgetState.selected)
-              ? FontWeight.w700
-              : FontWeight.w500,
-        ),
+        (states) => states.contains(WidgetState.selected)
+            ? selectedNavigationLabel
+            : navigationLabel,
       ),
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
@@ -356,6 +385,15 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
               : tokens.inkSoft,
         ),
       ),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: tokens.paper,
+      useIndicator: true,
+      indicatorColor: accentSurface,
+      selectedLabelTextStyle: selectedNavigationLabel,
+      unselectedLabelTextStyle: navigationLabel,
+      selectedIconTheme: IconThemeData(color: tokens.primaryText),
+      unselectedIconTheme: IconThemeData(color: tokens.inkSoft),
     ),
   );
 }

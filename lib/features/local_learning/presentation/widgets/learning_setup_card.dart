@@ -98,7 +98,7 @@ class LearningSetupCard extends ConsumerWidget {
                 child: FilledButton.icon(
                   key: primaryKey,
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 44),
+                    minimumSize: const Size(0, 48),
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.md,
                     ),
@@ -118,7 +118,7 @@ class LearningSetupCard extends ConsumerWidget {
                     OutlinedButton.icon(
                       key: const Key('learning-setup-ai-generate'),
                       style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 44),
+                        minimumSize: const Size(0, 48),
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.md,
                         ),
@@ -131,7 +131,7 @@ class LearningSetupCard extends ConsumerWidget {
                   TextButton.icon(
                     key: const Key('learning-setup-import-config'),
                     style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 44),
+                      minimumSize: const Size(0, 48),
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.sm,
                       ),
@@ -176,7 +176,11 @@ class _SetupStep extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(
-          complete ? Icons.check_circle : Icons.radio_button_unchecked,
+          complete
+              ? Icons.check_circle_outline
+              : active
+              ? Icons.radio_button_checked
+              : Icons.radio_button_unchecked,
           color: color,
           size: 22,
         ),
@@ -185,7 +189,12 @@ class _SetupStep extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(title, style: AppType.label.copyWith(color: tokens.ink)),
+              Text(
+                title,
+                style: AppType.label.copyWith(
+                  color: active ? tokens.primaryText : tokens.ink,
+                ),
+              ),
               if (subtitle != null) ...[
                 const SizedBox(height: 2),
                 Text(

@@ -22,66 +22,66 @@ class ProfileScreen extends ConsumerWidget {
         .asData
         ?.value;
     return ListView(
-      padding: const EdgeInsets.only(bottom: AppSpacing.xxl),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.xxl,
+      ),
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.lg,
-            AppSpacing.lg,
-            0,
-          ),
-          child: Column(
-            children: [
+        _EntryGroup(
+          entries: [
+            _Entry(
+              icon: Icons.insights_outlined,
+              label: '学习统计',
+              onTap: () => context.push('/stats'),
+            ),
+            _Entry(
+              icon: Icons.notifications_outlined,
+              label: '学习提醒',
+              subtitle: _reminderSummary(reminderConfig),
+              onTap: () => context.push('/learning/reminder'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        _EntryGroup(
+          entries: [
+            _Entry(
+              icon: Icons.key_outlined,
+              label: 'AI 服务设置',
+              onTap: () => context.push('/local-ai/settings'),
+            ),
+            _Entry(
+              icon: Icons.translate,
+              label: '学习语言',
+              onTap: () => context.push('/learning/data/languages'),
+            ),
+            _Entry(
+              icon: Icons.tune,
+              label: '数据管理',
+              onTap: () => context.push('/learning/data'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        _EntryGroup(
+          entries: [
+            _Entry(
+              icon: Icons.menu_book_outlined,
+              label: '功能说明',
+              onTap: () => context.push('/features'),
+            ),
+            if (kDebugMode ||
+                const bool.fromEnvironment(
+                  'LANGRAGE_ENABLE_DIAGNOSTICS_EXPORT',
+                ))
               _Entry(
-                icon: Icons.insights_outlined,
-                label: '学习统计',
-                onTap: () => context.push('/stats'),
+                icon: Icons.bug_report_outlined,
+                label: '导出诊断信息',
+                onTap: () => exportDiagnostics(context, ref),
               ),
-              const SizedBox(height: AppSpacing.md),
-              _Entry(
-                icon: Icons.notifications_outlined,
-                label: '学习提醒',
-                trailing: _reminderSummary(reminderConfig),
-                onTap: () => context.push('/learning/reminder'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _Entry(
-                icon: Icons.key_outlined,
-                label: 'AI 服务设置',
-                onTap: () => context.push('/local-ai/settings'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _Entry(
-                icon: Icons.translate,
-                label: '学习语言',
-                onTap: () => context.push('/learning/data/languages'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _Entry(
-                icon: Icons.tune,
-                label: '数据管理',
-                onTap: () => context.push('/learning/data'),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              _Entry(
-                icon: Icons.menu_book_outlined,
-                label: '功能说明',
-                onTap: () => context.push('/features'),
-              ),
-              if (kDebugMode ||
-                  const bool.fromEnvironment(
-                    'LANGRAGE_ENABLE_DIAGNOSTICS_EXPORT',
-                  )) ...[
-                const SizedBox(height: AppSpacing.md),
-                _Entry(
-                  icon: Icons.bug_report_outlined,
-                  label: '导出诊断信息',
-                  onTap: () => exportDiagnostics(context, ref),
-                ),
-              ],
-            ],
-          ),
+          ],
         ),
         const SizedBox(height: AppSpacing.xl),
         Center(
@@ -95,44 +95,63 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
+class _EntryGroup extends StatelessWidget {
+  const _EntryGroup({required this.entries});
+
+  final List<Widget> entries;
+
+  @override
+  Widget build(BuildContext context) {
+    return AppCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (var index = 0; index < entries.length; index++) ...[
+            if (index > 0)
+              const Divider(indent: AppSpacing.lg, endIndent: AppSpacing.lg),
+            entries[index],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _Entry extends StatelessWidget {
   const _Entry({
     required this.icon,
     required this.label,
     required this.onTap,
-    this.trailing,
+    this.subtitle,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final String? trailing;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    return AppCard(
+    return ListTile(
       onTap: onTap,
-      child: Row(
-        children: [
-          Icon(icon, color: tokens.primary),
-          const SizedBox(width: AppSpacing.lg),
-          Expanded(
-            child: Text(
-              label,
-              style: AppType.headline.copyWith(color: tokens.ink),
-            ),
-          ),
-          if (trailing != null) ...[
-            Text(
-              trailing!,
+      minTileHeight: 56,
+      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+      leading: Icon(icon, size: 22, color: tokens.primaryText),
+      title: Text(
+        label,
+        style: AppType.body.copyWith(
+          color: tokens.ink,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+      subtitle: subtitle == null
+          ? null
+          : Text(
+              subtitle!,
               style: AppType.caption.copyWith(color: tokens.inkSoft),
             ),
-            const SizedBox(width: AppSpacing.xs),
-          ],
-          Icon(Icons.chevron_right, color: tokens.inkSoft),
-        ],
-      ),
+      trailing: Icon(Icons.chevron_right, size: 20, color: tokens.inkSoft),
     );
   }
 }
