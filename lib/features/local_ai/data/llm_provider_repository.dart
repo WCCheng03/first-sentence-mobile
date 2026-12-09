@@ -28,19 +28,20 @@ class LlmProviderRepository {
   final Uuid _uuid;
   final DateTime Function() _now;
 
-  Future<List<LlmProfile>> listProfiles(SpaceId space) async {
-    final rows =
-        await (_database.select(_database.llmProfiles)
-              ..where(
-                (table) =>
-                    table.spaceId.equals(space.value) &
-                    table.isArchived.equals(false),
-              )
-              ..orderBy([
-                (table) => drift.OrderingTerm(expression: table.createdAt),
-                (table) => drift.OrderingTerm(expression: table.id),
-              ]))
-            .get();
+  Future<List<LlmProfile>> listProfiles(
+    SpaceId space, {
+    bool includeArchived = false,
+  }) async {
+    final query = _database.select(_database.llmProfiles)
+      ..where((table) => table.spaceId.equals(space.value))
+      ..orderBy([
+        (table) => drift.OrderingTerm(expression: table.createdAt),
+        (table) => drift.OrderingTerm(expression: table.id),
+      ]);
+    if (!includeArchived) {
+      query.where((table) => table.isArchived.equals(false));
+    }
+    final rows = await query.get();
     return rows.map(_profileFromRow).toList(growable: false);
   }
 

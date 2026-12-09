@@ -36,12 +36,16 @@ class VoiceLibraryScreen extends ConsumerStatefulWidget {
 class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen>
     with WidgetsBindingObserver {
   late final SpaceId _space;
+  late final MimoVoiceAuditionController _auditionController;
   bool _mutating = false;
 
   @override
   void initState() {
     super.initState();
     _space = widget.space ?? ref.read(spaceIdProvider);
+    _auditionController = ref.read(
+      mimoVoiceAuditionControllerProvider(_space).notifier,
+    );
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -58,9 +62,8 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen>
 
   @override
   void deactivate() {
-    final audition = _audition;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(audition.stop());
+      unawaited(_auditionController.stop());
     });
     super.deactivate();
   }
@@ -432,7 +435,7 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen>
     VoiceKeyState keyState,
     MimoVoiceAuditionState auditionState,
   ) {
-    return keyState.usable && !auditionState.previewing && !_mutating;
+    return !auditionState.previewing && !_mutating;
   }
 
   String _sourceLabel(VoiceProfile profile) {

@@ -125,9 +125,15 @@ class CloudVoiceSettingsController
     _inFlight = true;
     state = state.copyWith(busy: true, notice: null);
     try {
+      final existing = await _repository.find(config.ref);
       final saved = await _repository.save(
         config.copyWith(isArchived: false, isReady: false),
       );
+      if (existing != null &&
+          saved.id == existing.id &&
+          existing.credentialTargetIdentity != saved.credentialTargetIdentity) {
+        await _credentials.clear(saved.ref);
+      }
       _changed = true;
       await _refresh(notice: '草稿已保存，尚未启用');
       return saved;

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
@@ -182,7 +183,10 @@ final class _RecordingFishVoicePreviewController
   String? lastReferenceId;
 
   @override
-  Future<bool> preview(String referenceId) async {
+  Future<bool> preview(
+    String referenceId, {
+    CloudEngineSnapshot? engineSnapshot,
+  }) async {
     lastReferenceId = referenceId;
     state = FishVoicePreviewState(succeededReferenceId: referenceId);
     return true;
@@ -363,6 +367,7 @@ Future<ProviderContainer> _pumpScreen(
   RecordingAudioOutput? audioOutput,
   bool failMimoVoiceLibrary = false,
   bool keepMimoVoiceLibraryLoading = false,
+  List<CloudProviderConfig>? ttsConfigs,
   List<Object> auditionTtsResponses = const [
     <int>[1, 2, 3],
   ],
@@ -406,6 +411,13 @@ Future<ProviderContainer> _pumpScreen(
       ),
       GoRoute(
         path: '/local-ai/settings',
+        builder: (_, state) {
+          onSettingsOpened?.call(state.uri);
+          return const Scaffold(body: Center(child: Text('设置页')));
+        },
+      ),
+      GoRoute(
+        path: '/local-ai/settings/voice',
         builder: (_, state) {
           onSettingsOpened?.call(state.uri);
           return const Scaffold(body: Center(child: Text('设置页')));
@@ -464,6 +476,18 @@ Future<ProviderContainer> _pumpScreen(
           .overrideWith((ref) => fixture.controller),
       llmTextReadinessProvider(SpaceId.guest())
           .overrideWith((ref) async => readiness),
+      cloudTtsConfigsProvider(SpaceId.guest()).overrideWith(
+        (ref) async =>
+            ttsConfigs ??
+            [
+              CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
+              CloudBuiltInConfigs.fishTts(
+                SpaceId.guest(),
+                modelName: FishTtsModel.s3ProFree.wireId,
+              ),
+            ],
+      ),
+
       mimoTtsClientProvider.overrideWithValue(FakeTtsSynthesizer([])),
       ttsGatewayProvider(SpaceId.guest()).overrideWithValue(
         FakeGatewayTtsSynthesizer([
@@ -992,24 +1016,25 @@ void main() {
     expect(await fixture.voices.getSelection(SpaceId.guest()), beforeDefault);
   });
 
-  testWidgets('missing key blocks next from the voice step only', (
+  testWidgets('missing voice config blocks at the provider step', (
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
     await _pumpScreen(
       tester,
       fixture: fixture,
-      mimoKeyState: VoiceKeyAvailability.missing,
+      ttsConfigs: const <CloudProviderConfig>[],
     );
-    await _openVoiceStep(tester, provider: TtsProviderKind.mimo);
+    await _selectRoleAndContinue(tester);
+    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
+    await tester.pumpAndSettle();
 
-    expect(find.text('缺少 MiMo Key'), findsOneWidget);
+    expect(find.textContaining('没有可用的语音配置'), findsOneWidget);
     expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
-          .onPressed,
-      isNull,
+      find.byKey(const Key('new-conversation-mimo-settings')),
+      findsOneWidget,
     );
+    expect(find.text('选择声音'), findsNothing);
   });
 
   testWidgets('MiMo load failure keeps presets without a default selection', (
@@ -1389,21 +1414,17 @@ void main() {
     await _pumpScreen(
       tester,
       fixture: fixture,
-      fishKeyState: VoiceKeyAvailability.missing,
+      ttsConfigs: const <CloudProviderConfig>[],
     );
 
     await _selectRoleAndContinue(tester);
-    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
 
+    expect(find.textContaining('没有可用的语音配置'), findsOneWidget);
     expect(
-      find.byKey(const Key('new-conversation-fish-not-configured')),
+      find.byKey(const Key('new-conversation-fish-settings')),
       findsOneWidget,
-    );
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
-          .onPressed,
-      isNull,
     );
     expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
   });
@@ -1416,19 +1437,20 @@ void main() {
     await _pumpScreen(
       tester,
       fixture: fixture,
-      fishKeyState: VoiceKeyAvailability.missing,
+      ttsConfigs: const <CloudProviderConfig>[],
       onSettingsOpened: opened.add,
     );
 
     await _selectRoleAndContinue(tester, roleName: '默认语伴');
-    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-fish-settings')));
     await tester.pumpAndSettle();
 
     expect(find.text('设置页'), findsOneWidget);
     expect(opened, hasLength(1));
-    expect(opened.single.path, '/local-ai/settings');
-    expect(opened.single.queryParameters['tab'], 'voice');
+    expect(opened.single.path, '/local-ai/settings/voice');
+    expect(opened.single.queryParameters['modality'], 'tts');
   });
 
   testWidgets('switching providers clears Fish warnings and keeps the role', (
@@ -1438,25 +1460,18 @@ void main() {
     await _pumpScreen(
       tester,
       fixture: fixture,
-      fishKeyState: VoiceKeyAvailability.missing,
+      ttsConfigs: [CloudBuiltInConfigs.mimoTts(SpaceId.guest())],
     );
 
     await _selectRoleAndContinue(tester);
-    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
-
-    expect(
-      find.byKey(const Key('new-conversation-fish-not-configured')),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('上一步'));
+    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
     await tester.pumpAndSettle();
+
+    expect(find.textContaining('没有可用的语音配置'), findsOneWidget);
     await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const Key('new-conversation-fish-not-configured')),
-      findsNothing,
-    );
+    expect(find.textContaining('没有可用的语音配置'), findsNothing);
     await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pumpAndSettle();
     expect(find.text('选择声音'), findsOneWidget);

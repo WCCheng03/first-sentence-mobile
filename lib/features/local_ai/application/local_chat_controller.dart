@@ -187,6 +187,7 @@ class LocalChatController extends StateNotifier<LocalChatState> {
   final LocalAiContextSummaryService? _summaryService;
   final CloudEngineRegistry? _engines;
   final Future<CloudEngineSnapshot?> Function()? _captureLlmSnapshot;
+  Future<bool> Function(CloudEngineSnapshot snapshot)? _confirmLegacyLlmBinding;
   final LocalAiPromptBuilder _promptBuilder;
   final AsyncTaskLimiter _ttsLimiter;
   final Duration writeInterval;
@@ -618,6 +619,12 @@ class LocalChatController extends StateNotifier<LocalChatState> {
     );
   }
 
+  void setLegacyLlmConfirmationHandler(
+    Future<bool> Function(CloudEngineSnapshot snapshot) handler,
+  ) {
+    _confirmLegacyLlmBinding = handler;
+  }
+
   @visibleForTesting
   void debugMarkRecordingMissing(String messageId) =>
       _setMissingRecording(messageId);
@@ -649,7 +656,7 @@ class LocalChatController extends StateNotifier<LocalChatState> {
     }
   }
 
-  Future<LocalSession> _ensureBoundLlm(LocalSession session) async {
+  Future<LocalSession?> _ensureBoundLlm(LocalSession session) async {
     if (session.llmSnapshot != null) {
       return session;
     }
@@ -657,13 +664,19 @@ class LocalChatController extends StateNotifier<LocalChatState> {
     if (capture == null) {
       return session;
     }
+    final confirm = _confirmLegacyLlmBinding;
+    if (confirm == null) {
+      return null;
+    }
     final captured = await capture();
     if (captured == null) {
       return session;
     }
+    if (!await confirm(captured)) {
+      return null;
+    }
     await _sessions.bindLlmIfAbsent(space, session.id, captured);
-    final updated = await _sessions.getSession(space, session.id);
-    return updated ?? session;
+    return await _sessions.getSession(space, session.id) ?? session;
   }
 
   LlmClient _llmFor(LocalSession session) {
@@ -684,6 +697,17 @@ class LocalChatController extends StateNotifier<LocalChatState> {
     required LocalMessage assistant,
     required int operation,
   }) async {
+    final boundSession = await _ensureBoundLlm(session);
+    if (boundSession == null) {
+      if (operation == _operation) {
+        state = state.copyWith(
+          generating: false,
+          errorCode: LocalAiFailureCode.configuration.name,
+          errorMessage: '请先确认当前文本模型后再继续此会话',
+        );
+      }
+      return;
+    }
     _speech.beginMessage(
       assistantId: assistant.id,
       coalesceSpeech:
@@ -697,7 +721,6 @@ class LocalChatController extends StateNotifier<LocalChatState> {
       _appendStateMessage(assistant);
     }
     await _incrementalPlayback.beginMessage(assistant.id);
-    final boundSession = await _ensureBoundLlm(session);
     final reply = await _llmFor(
       boundSession,
     ).completeReply(space: space, messages: prompt, cancelToken: _cancelToken);

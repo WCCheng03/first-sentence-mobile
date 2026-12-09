@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/local_voice_repository.dart';
 import '../data/voice_asset_repository.dart';
+import '../../../core/ai/cloud_engine_config.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_exception.dart';
@@ -60,6 +61,7 @@ class MimoVoiceAuditionController
     required VoiceAssetRepository assets,
     required TtsSynthesizer tts,
     required AudioOutput audioOutput,
+    Future<CloudEngineSnapshot?> Function()? resolveSnapshot,
     Directory Function()? tempDirectory,
     DateTime Function()? clock,
   }) : _space = space,
@@ -67,6 +69,7 @@ class MimoVoiceAuditionController
        _assets = assets,
        _tts = tts,
        _audioOutput = audioOutput,
+       _resolveSnapshot = resolveSnapshot,
        _tempDirectory = tempDirectory ?? (() => Directory.systemTemp),
        _clock = clock ?? (() => DateTime.now().toUtc()),
        super(const MimoVoiceAuditionState());
@@ -79,6 +82,7 @@ class MimoVoiceAuditionController
   final VoiceAssetRepository _assets;
   final TtsSynthesizer _tts;
   final AudioOutput _audioOutput;
+  final Future<CloudEngineSnapshot?> Function()? _resolveSnapshot;
   final Directory Function() _tempDirectory;
   final DateTime Function() _clock;
 
@@ -88,7 +92,10 @@ class MimoVoiceAuditionController
   File? _currentFile;
   CancelToken? _cancelToken;
 
-  Future<bool> preview(VoiceSelection selection) async {
+  Future<bool> preview(
+    VoiceSelection selection, {
+    CloudEngineSnapshot? engineSnapshot,
+  }) async {
     if (_disposed || state.previewing) {
       return false;
     }
@@ -107,8 +114,16 @@ class MimoVoiceAuditionController
       if (_disposed || generation != _generation) {
         return false;
       }
+      final snapshot = engineSnapshot ?? await _resolveSnapshot?.call();
+      if (snapshot != null &&
+          snapshot.adapterType != CloudAdapterType.mimoTts) {
+        throw const TtsException(
+          TtsFailureKind.notConfigured,
+          message: '请先启用 MiMo 语音合成配置',
+        );
+      }
       final bytes = await _tts.synthesize(
-        context: const TtsExecutionContext.mimo(),
+        context: TtsExecutionContext.mimo().copyWith(engineSnapshot: snapshot),
         voice: voice,
         text: previewText,
         cloneSampleBase64: cloneSampleBase64,

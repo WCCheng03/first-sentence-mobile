@@ -15,6 +15,7 @@ import '../application/sentence_practice_providers.dart';
 import '../application/sentence_practice_session_controller.dart';
 import '../domain/sentence_practice_models.dart';
 import '../../local_ai/presentation/widgets/asr_recipient_consent_dialog.dart';
+import '../../local_ai/presentation/widgets/legacy_llm_confirmation_dialog.dart';
 import 'widgets/sentence_practice_attempt_timeline.dart';
 import 'widgets/sentence_practice_composer.dart';
 import 'widgets/sentence_practice_feedback_card.dart';
@@ -46,6 +47,13 @@ class _SentencePracticeScreenState
   void initState() {
     super.initState();
     _answerController = TextEditingController();
+    ref
+        .read(
+          sentencePracticeSessionControllerProvider(widget.sessionId).notifier,
+        )
+        .setLegacyLlmConfirmationHandler(
+          (snapshot) => confirmLegacyLlmBinding(context, snapshot),
+        );
   }
 
   @override

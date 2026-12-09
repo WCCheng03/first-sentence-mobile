@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/app.dart';
 import 'package:go_router/go_router.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/db/database_snapshot_service.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
@@ -1347,6 +1348,9 @@ void main() {
           llmClientProvider.overrideWithValue(llm),
           cloudLlmSnapshotProvider(SpaceId.guest())
               .overrideWith((ref) async => null),
+          cloudTtsConfigsProvider(SpaceId.guest()).overrideWith(
+            (ref) async => [CloudBuiltInConfigs.mimoTts(SpaceId.guest())],
+          ),
           ttsGatewayProvider(SpaceId.guest()).overrideWithValue(guardTts),
           mimoAsrClientProvider.overrideWithValue(transcriber),
           voiceRecorderProvider.overrideWithValue(recorder),

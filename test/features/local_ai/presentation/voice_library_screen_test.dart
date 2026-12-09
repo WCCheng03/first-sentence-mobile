@@ -224,7 +224,7 @@ void main() {
     expect(find.text('设为默认'), findsOneWidget);
   });
 
-  testWidgets('missing key keeps management available and disables preview', (
+  testWidgets('missing legacy key keeps management and preview available', (
     tester,
   ) async {
     await seedDesignVoice();
@@ -234,7 +234,7 @@ void main() {
     expect(find.text('新建声音'), findsOneWidget);
     expect(find.byType(VoiceManagementCard), findsWidgets);
     final preview = find.widgetWithText(TextButton, '试听').first;
-    expect(tester.widget<TextButton>(preview).onPressed, isNull);
+    expect(tester.widget<TextButton>(preview).onPressed, isNotNull);
   });
 
   testWidgets('voice library switches the default to a system preset', (

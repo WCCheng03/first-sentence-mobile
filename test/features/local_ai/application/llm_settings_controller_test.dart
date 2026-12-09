@@ -168,4 +168,32 @@ void main() {
     expect(await keys.read(SpaceId.guest(), profile.id), isNull);
     expect(await repo.findProfile(SpaceId.guest(), profile.id), isNotNull);
   });
+  test(
+    'draft destination change clears the old key before later reuse',
+    () async {
+      final profile = await repo.createProfile(SpaceId.guest(), input());
+      await keys.write(SpaceId.guest(), profile.id, 'old-secret');
+
+      await controller.saveProfile(
+        profileId: profile.id,
+        input: input(
+          name: 'Draft moved',
+          baseUrl: 'https://moved.example.com/v1',
+        ),
+      );
+
+      expect(await keys.read(SpaceId.guest(), profile.id), isNull);
+
+      await controller.saveProfile(
+        profileId: profile.id,
+        input: input(
+          name: 'Draft moved',
+          baseUrl: 'https://moved.example.com/v1',
+        ),
+        makeActive: true,
+      );
+
+      expect(controller.state.notice, contains('API Key'));
+    },
+  );
 }

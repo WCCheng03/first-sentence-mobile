@@ -1,15 +1,21 @@
+// ignore_for_file: prefer_initializing_formals
+
 import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
 import '../data/fish_tts_client.dart';
 import '../data/fish_tts_key_store.dart';
 import '../data/fish_tts_settings_repository.dart';
+import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_provider.dart';
 import '../domain/tts_exception.dart';
 import 'audio_pipeline.dart';
+import 'tts_gateway.dart';
 
 const Object _unset = Object();
 
@@ -53,9 +59,13 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
     required this._keyStore,
     required this._client,
     required this._audioOutput,
+    TtsSynthesizer? cloudTts,
+    Future<CloudEngineSnapshot?> Function()? resolveSnapshot,
     Directory Function()? tempDirectory,
     DateTime Function()? clock,
-  }) : _tempDirectory = tempDirectory ?? (() => Directory.systemTemp),
+  }) : _cloudTts = cloudTts,
+       _resolveSnapshot = resolveSnapshot,
+       _tempDirectory = tempDirectory ?? (() => Directory.systemTemp),
        _clock = clock ?? (() => DateTime.now().toUtc()),
        super(const FishVoicePreviewState());
 
@@ -71,6 +81,8 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
   final FishTtsKeyStore _keyStore;
   final FishTtsClient _client;
   final AudioOutput _audioOutput;
+  final TtsSynthesizer? _cloudTts;
+  final Future<CloudEngineSnapshot?> Function()? _resolveSnapshot;
   final Directory Function() _tempDirectory;
   final DateTime Function() _clock;
 
@@ -81,7 +93,10 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
   File? _currentFile;
   CancelToken? _cancelToken;
 
-  Future<bool> preview(String referenceId) async {
+  Future<bool> preview(
+    String referenceId, {
+    CloudEngineSnapshot? engineSnapshot,
+  }) async {
     if (_disposed || _operationInFlight) {
       return false;
     }
@@ -106,6 +121,48 @@ class FishVoicePreviewController extends StateNotifier<FishVoicePreviewState> {
         succeededReferenceId: null,
         errorMessage: null,
       );
+
+      final snapshot = engineSnapshot ?? await _resolveSnapshot?.call();
+      if (snapshot != null) {
+        final tts = _cloudTts;
+        if (tts == null || snapshot.adapterType != CloudAdapterType.fishTts) {
+          _setError('请先启用 Fish Audio 语音合成配置');
+          return false;
+        }
+        final model =
+            FishTtsModel.tryParse(snapshot.modelName) ?? FishTtsModel.s3Pro;
+        final bytes = await tts.synthesize(
+          context: TtsExecutionContext.fish(
+            model: model,
+            referenceId: normalizedReferenceId,
+          ).copyWith(engineSnapshot: snapshot),
+          voice: VoiceSnapshot.fishAudioCompatibility(
+            normalizedReferenceId,
+            profileName: snapshot.displayName,
+          ),
+          text: previewText,
+          cancelToken: cancelToken,
+        );
+        if (_isStale(generation)) {
+          return false;
+        }
+        final file = await _writeTempFile(bytes);
+        if (_isStale(generation)) {
+          await _deleteFile(file);
+          return false;
+        }
+        _currentFile = file;
+        await _audioOutput.playFile(file.path, speed: 1);
+        if (_isStale(generation)) {
+          return false;
+        }
+        state = state.copyWith(
+          previewingReferenceId: null,
+          succeededReferenceId: normalizedReferenceId,
+          errorMessage: null,
+        );
+        return true;
+      }
 
       final apiKey = await _keyStore.read(_space);
       if (_isStale(generation)) {

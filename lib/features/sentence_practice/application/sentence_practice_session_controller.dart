@@ -159,9 +159,15 @@ class SentencePracticeSessionController
   final SpaceId space;
   final CloudEngineRegistry? engines;
   final Future<CloudEngineSnapshot?> Function()? captureLlmSnapshot;
+  Future<bool> Function(CloudEngineSnapshot snapshot)? _confirmLegacyLlmBinding;
 
   String? _sessionId;
   bool _busy = false;
+  void setLegacyLlmConfirmationHandler(
+    Future<bool> Function(CloudEngineSnapshot snapshot) handler,
+  ) {
+    _confirmLegacyLlmBinding = handler;
+  }
 
   /// Loads and validates one persisted session. A missing session is reported
   /// through [SentencePracticeSessionState.errorMessage].
@@ -388,6 +394,10 @@ class SentencePracticeSessionController
       try {
         final source = await resolver.resolve(config);
         final pinnedSession = await _ensureBoundLlm(session);
+        if (pinnedSession == null) {
+          _setError('请先确认当前文本模型后再继续练习');
+          return;
+        }
         prompt = await _generatorFor(pinnedSession).replaceOne(
           space: space,
           config: config,
@@ -470,6 +480,10 @@ class SentencePracticeSessionController
     SentencePracticeFeedback feedback;
     final originalSession = _requireSnapshot().session;
     final session = await _ensureBoundLlm(originalSession);
+    if (session == null) {
+      _setError('请先确认当前文本模型后再继续练习');
+      return;
+    }
     try {
       feedback = await _evaluatorFor(session).evaluate(
         space: space,
@@ -504,7 +518,7 @@ class SentencePracticeSessionController
     }
   }
 
-  Future<SentencePracticeSession> _ensureBoundLlm(
+  Future<SentencePracticeSession?> _ensureBoundLlm(
     SentencePracticeSession session,
   ) async {
     final existing = session.llmSnapshot;
@@ -515,9 +529,16 @@ class SentencePracticeSessionController
     if (capture == null) {
       return session;
     }
+    final confirm = _confirmLegacyLlmBinding;
+    if (confirm == null) {
+      return null;
+    }
     final captured = await capture();
     if (captured == null) {
       return session;
+    }
+    if (!await confirm(captured)) {
+      return null;
     }
     await repository.bindLlmIfAbsent(space, session.id, captured);
     await _refreshSnapshot();

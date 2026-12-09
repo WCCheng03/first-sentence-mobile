@@ -22,6 +22,7 @@ import 'llm_provider_settings_screen.dart';
 import 'widgets/asr_recipient_consent_dialog.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/conversation_type_tag.dart';
+import 'widgets/legacy_llm_confirmation_dialog.dart';
 import 'widgets/fish_voice_display.dart';
 import 'widgets/local_message_bubble.dart';
 import 'widgets/voice_message_bubble.dart';
@@ -74,6 +75,9 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
     _space = widget.space ?? ref.read(spaceIdProvider);
     _args = (space: _space, sessionId: widget.sessionId);
     _controller = ref.read(localChatControllerProvider(_args).notifier);
+    _controller.setLegacyLlmConfirmationHandler(
+      (snapshot) => confirmLegacyLlmBinding(context, snapshot),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && ref.read(localChatControllerProvider(_args)).loading) {
         ref.read(localChatControllerProvider(_args).notifier).load();

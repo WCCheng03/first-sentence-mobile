@@ -143,16 +143,19 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     final existingId = profileId?.trim();
     try {
       final draftInput = input.copyWith(isReady: makeActive, isArchived: false);
+      final existing = existingId == null || existingId.isEmpty
+          ? null
+          : await _repository.findProfile(_space, existingId);
+      final targetChanged =
+          existing != null &&
+          _credentialTargetIdentity(existing.toInput()) !=
+              _credentialTargetIdentity(draftInput);
       if (makeActive && _requiresCredential(draftInput)) {
         var reusable = false;
         if (trimmedKey == null || trimmedKey.isEmpty) {
-          final existing = existingId == null || existingId.isEmpty
-              ? null
-              : await _repository.findProfile(_space, existingId);
           reusable =
               existing != null &&
-              _credentialTargetIdentity(existing.toInput()) ==
-                  _credentialTargetIdentity(draftInput) &&
+              !targetChanged &&
               (await _keyStore.hasKey(_space, existing.id));
         }
         if (!reusable && (trimmedKey == null || trimmedKey.isEmpty)) {
@@ -164,6 +167,9 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
       final profile = existingId == null || existingId.isEmpty
           ? await _repository.createProfile(_space, draftInput)
           : await _repository.updateProfile(_space, existingId, draftInput);
+      if (targetChanged && !makeActive && profile.id == existing.id) {
+        await _keyStore.delete(_space, profile.id);
+      }
       _markDataChanged();
       if (trimmedKey != null && trimmedKey.isNotEmpty) {
         await _keyStore.write(_space, profile.id, trimmedKey);
@@ -202,6 +208,16 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     _operationInFlight = true;
     state = state.copyWith(loading: false, busy: true, notice: null);
     try {
+      final profile = await _repository.findProfile(_space, id);
+      if (profile == null || profile.isArchived || !profile.isReady) {
+        await _fail(_profileMissingNotice);
+        return;
+      }
+      if (_requiresCredential(profile.toInput()) &&
+          !await _keyStore.hasKey(_space, id)) {
+        await _fail('请先填写该地址所需的 API Key');
+        return;
+      }
       await _repository.setActiveProfile(_space, id);
       _markDataChanged();
       final snapshot = await _readSnapshot();

@@ -168,4 +168,43 @@ void main() {
       saved.id,
     );
   });
+  test('voice draft destination change clears the old key', () async {
+    await asr.saveAndActivate(_asrConfig(), apiKey: 'old-secret');
+
+    await asr.saveDraft(
+      _asrConfig(baseUrl: 'https://moved.example.com/v1', ready: false),
+    );
+
+    expect(
+      await secure.read(
+        CloudCredentialStore.credentialStorageKey(
+          SpaceId.guest(),
+          AiModality.asr,
+          'voice-a',
+        ),
+      ),
+      isNull,
+    );
+
+    final enabled = await asr.saveAndActivate(
+      _asrConfig(baseUrl: 'https://moved.example.com/v1'),
+    );
+    expect(enabled, isNull);
+    expect(asr.state.notice, contains('凭证'));
+  });
+
+  test('voice header auth must reference the stored credential', () async {
+    final literal = _asrConfig().copyWith(
+      auth: const CloudAuthConfig.header(
+        headerName: 'Authorization',
+        valueTemplate: 'Bearer literal-secret',
+      ),
+    );
+
+    final saved = await asr.saveAndActivate(literal, apiKey: 'secret');
+
+    expect(saved, isNull);
+    expect(await repository.find(literal.ref), isNull);
+    expect(asr.state.notice, contains('不完整'));
+  });
 }

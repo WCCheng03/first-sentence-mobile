@@ -130,6 +130,10 @@ class FishVoiceRepository {
     required String voiceId,
   }) async {
     await _database.transaction(() async {
+      final voice = await _findVoiceRow(space, voiceId);
+      if (voice == null) {
+        return;
+      }
       final configs =
           await (_database.select(_database.voiceProviderProfiles)..where(
                 (row) =>
@@ -140,7 +144,7 @@ class FishVoiceRepository {
               .get();
       for (final config in configs) {
         final decoded = jsonDecode(config.extraParamsJson);
-        if (decoded is! Map || decoded['defaultVoiceId'] != voiceId) {
+        if (decoded is! Map || decoded['defaultVoiceId'] != voice.referenceId) {
           continue;
         }
         final updated = <String, Object?>{

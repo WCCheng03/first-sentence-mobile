@@ -294,6 +294,24 @@ void main() {
       expect(snapshotText, isNot(contains('fish-transfer-secret')));
     });
 
+    test(
+      'readApiKeys includes archived profiles referenced by history',
+      () async {
+        final archived = await repo.createProfile(
+          space,
+          _openAiInput(name: 'Archived transfer profile'),
+        );
+        await keyStore.write(space, archived.id, 'archived-secret');
+        await repo.archiveProfile(space, archived.id);
+
+        final keys = await transfer.readApiKeys(space);
+        final profileIds = await transfer.snapshotProfileIds(space);
+
+        expect(keys.llmProfiles[archived.id], 'archived-secret');
+        expect(profileIds, contains(archived.id));
+      },
+    );
+
     test('older bundled keys without Fish remain readable', () {
       final keys = TransferApiKeys.fromJson(const <String, Object?>{
         'llmProfiles': <String, String>{'legacy-profile': 'legacy-text'},

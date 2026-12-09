@@ -201,7 +201,7 @@ class AiSettingsTransferStore {
       _profiles.snapshotAiSettings(space);
 
   Future<TransferApiKeys> readApiKeys(SpaceId space) async {
-    final profiles = await _profiles.listProfiles(space);
+    final profiles = await _profiles.listProfiles(space, includeArchived: true);
     final llmKeys = await _llmKeys.readAll(
       space,
       profiles.map((profile) => profile.id),
@@ -219,7 +219,7 @@ class AiSettingsTransferStore {
 
   /// Captures profile ids whose secure-storage keys belong to this space.
   Future<Set<String>> snapshotProfileIds(SpaceId space) async {
-    final profiles = await _profiles.listProfiles(space);
+    final profiles = await _profiles.listProfiles(space, includeArchived: true);
     return Set<String>.unmodifiable(profiles.map((profile) => profile.id));
   }
 

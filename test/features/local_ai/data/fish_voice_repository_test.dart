@@ -212,7 +212,7 @@ void main() {
             baseUrl: 'https://api.fish.audio',
             endpointPath: 'v1/tts',
             modelName: 's3-pro',
-            extraParamsJson: Value('{"defaultVoiceId":"${voice.id}"}'),
+            extraParamsJson: Value('{"defaultVoiceId":"${voice.referenceId}"}'),
             createdAt: now,
             updatedAt: now,
           ),

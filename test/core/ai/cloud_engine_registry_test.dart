@@ -132,13 +132,8 @@ void main() {
             messages: const [LlmMessage(LlmRole.user, 'hello')],
           ),
       throwsA(
-        isA<CloudEngineException>()
-            .having((error) => error.modality, 'modality', AiModality.llm)
-            .having(
-              (error) => error.kind,
-              'kind',
-              CloudFailureKind.unauthorized,
-            )
+        isA<LlmException>()
+            .having((error) => error.kind, 'kind', LlmFailureKind.unauthorized)
             .having(
               (error) => error.toString(),
               'safe',

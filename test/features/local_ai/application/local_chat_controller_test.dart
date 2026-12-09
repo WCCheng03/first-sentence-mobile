@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/application/audio_pipeline.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_chat_controller.dart';
@@ -29,6 +30,27 @@ import 'package:first_sentence_mobile/features/local_ai/domain/tts_exception.dar
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
 
 import '../../../support/local_ai_fakes.dart';
+
+CloudEngineSnapshot _legacySnapshot() => CloudEngineSnapshot.fromConfig(
+  CloudProviderConfig(
+    ref: CloudConfigRef(
+      space: SpaceId.guest(),
+      modality: AiModality.llm,
+      id: 'legacy-llm',
+    ),
+    adapterType: CloudAdapterType.openAiChatCompletions,
+    displayName: 'Legacy LLM',
+    endpoint: const CloudEndpoint(
+      baseUrl: 'https://legacy.example.com/v1',
+      path: 'chat/completions',
+    ),
+    modelName: 'legacy-model',
+    auth: const CloudAuthConfig.header(
+      headerName: 'Authorization',
+      valueTemplate: 'Bearer {{apiKey}}',
+    ),
+  ),
+);
 
 Future<void> _waitUntil(bool Function() predicate) async {
   for (var i = 0; i < 1000; i++) {
@@ -401,6 +423,7 @@ void main() {
     FakeGatewayTtsSynthesizer? tts,
     RecordingAudioOutput? output,
     String? sessionId,
+    Future<CloudEngineSnapshot?> Function()? captureLlmSnapshot,
   }) {
     final audio = output ?? RecordingAudioOutput();
     return LocalChatController(
@@ -418,6 +441,7 @@ void main() {
       files: fixture.files,
       incrementalPlayback: IncrementalPlaybackQueue(audio),
       playbackQueue: AudioPlaybackQueue(audio),
+      captureLlmSnapshot: captureLlmSnapshot,
     );
   }
 
@@ -2800,5 +2824,33 @@ void main() {
         expect(chat.state.errorMessage, contains('AI 服务设置'));
       });
     });
+  });
+  test('legacy llm binding waits for explicit confirmation', () async {
+    final llm = RecordingLlmClient('should not run');
+    final controller = generalChatController(
+      llm: llm,
+      captureLlmSnapshot: () async => _legacySnapshot(),
+    );
+    addTearDown(controller.dispose);
+    await controller.load();
+    var confirmations = 0;
+    controller.setLegacyLlmConfirmationHandler((snapshot) async {
+      confirmations++;
+      expect(snapshot.modelName, 'legacy-model');
+      return false;
+    });
+
+    await controller.send('Continue this old chat.');
+
+    expect(confirmations, 1);
+    expect(llm.calls, 0);
+    expect(controller.state.errorCode, LocalAiFailureCode.configuration.name);
+    expect(
+      (await fixture.sessions.getSession(
+        SpaceId.guest(),
+        fixture.session.id,
+      ))!.llmSnapshot,
+      isNull,
+    );
   });
 }

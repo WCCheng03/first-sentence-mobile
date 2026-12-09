@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
@@ -362,6 +363,15 @@ Future<void> _pumpHomeWithRouter(
         secureValueStoreProvider.overrideWithValue(secureStore),
         llmTextReadinessProvider(SpaceId.guest())
             .overrideWith((ref) async => readiness),
+        cloudTtsConfigsProvider(SpaceId.guest()).overrideWith(
+          (ref) async => [
+            CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
+            CloudBuiltInConfigs.fishTts(
+              SpaceId.guest(),
+              modelName: 's3-pro-free',
+            ),
+          ],
+        ),
         localAiFileStoreProvider.overrideWithValue(files),
         mimoTtsClientProvider.overrideWithValue(FakeTtsSynthesizer([])),
         audioOutputProvider.overrideWithValue(RecordingAudioOutput()),
@@ -649,10 +659,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('选择声音'), findsOneWidget);
-    expect(
-      find.byKey(const Key('new-conversation-fish-settings')),
-      findsOneWidget,
-    );
+    expect(find.textContaining('当前配置：'), findsOneWidget);
     expect(find.text('参考音频 · Fish 语音'), findsNothing);
     expect(find.text('使用已保存的参考音频聊天。'), findsNothing);
     expect(find.text('和选定的角色自由聊。'), findsNothing);

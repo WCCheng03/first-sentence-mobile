@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -17,6 +18,27 @@ import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence
 import 'package:flutter_test/flutter_test.dart';
 
 final DateTime _now = DateTime.utc(2026, 12, 7, 9);
+
+CloudEngineSnapshot _legacySnapshot() => CloudEngineSnapshot.fromConfig(
+  CloudProviderConfig(
+    ref: CloudConfigRef(
+      space: SpaceId.guest(),
+      modality: AiModality.llm,
+      id: 'practice-legacy-llm',
+    ),
+    adapterType: CloudAdapterType.openAiChatCompletions,
+    displayName: 'Legacy Practice LLM',
+    endpoint: const CloudEndpoint(
+      baseUrl: 'https://legacy.example.com/v1',
+      path: 'chat/completions',
+    ),
+    modelName: 'legacy-model',
+    auth: const CloudAuthConfig.header(
+      headerName: 'Authorization',
+      valueTemplate: 'Bearer {{apiKey}}',
+    ),
+  ),
+);
 
 void main() {
   late AppDatabase db;
@@ -498,6 +520,32 @@ void main() {
     expect(await db.select(db.sentencePracticeAttempts).get(), isEmpty);
     expect(controller.state.errorMessage, contains('保存作答失败'));
   });
+
+  test('legacy practice llm binding waits for explicit confirmation', () async {
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+      captureLlmSnapshot: () async => _legacySnapshot(),
+    );
+    await controller.load(session.session.id);
+    var confirmations = 0;
+    controller.setLegacyLlmConfirmationHandler((snapshot) async {
+      confirmations++;
+      expect(snapshot.modelName, 'legacy-model');
+      return false;
+    });
+
+    await controller.submit('I was late.');
+
+    expect(confirmations, 1);
+    expect(llm.feedbackCalls, 0);
+    expect(controller.state.errorMessage, contains('确认当前文本模型'));
+    expect(
+      (await repository.loadSession(session.session.id))!.session.llmSnapshot,
+      isNull,
+    );
+  });
 }
 
 SentencePracticeSessionController _controller({
@@ -505,6 +553,7 @@ SentencePracticeSessionController _controller({
   required SentencePracticeGenerator generator,
   required SentencePracticeEvaluator evaluator,
   SentencePracticeContentResolver? resolver,
+  Future<CloudEngineSnapshot?> Function()? captureLlmSnapshot,
 }) {
   return SentencePracticeSessionController(
     repository: repository,
@@ -514,6 +563,7 @@ SentencePracticeSessionController _controller({
         resolver ??
         SentencePracticeContentResolver(const _EmptyCandidateReader()),
     space: SpaceId.guest(),
+    captureLlmSnapshot: captureLlmSnapshot,
   );
 }
 

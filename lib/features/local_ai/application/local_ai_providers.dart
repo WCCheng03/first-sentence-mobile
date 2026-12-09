@@ -217,6 +217,13 @@ final fishVoicePreviewControllerProvider = StateNotifierProvider.autoDispose
         keyStore: ref.watch(fishTtsKeyStoreProvider),
         client: ref.watch(fishTtsClientProvider),
         audioOutput: ref.watch(audioOutputProvider),
+        cloudTts: ref.watch(ttsGatewayProvider(space)),
+        resolveSnapshot: () async {
+          final config = await ref
+              .read(cloudConfigRepositoryProvider)
+              .active(space, AiModality.tts);
+          return config == null ? null : CloudEngineSnapshot.fromConfig(config);
+        },
       );
     });
 final ttsGatewayProvider = Provider.family<gateway.TtsSynthesizer, SpaceId>((
@@ -282,6 +289,12 @@ final mimoVoiceAuditionControllerProvider = StateNotifierProvider.autoDispose
         assets: ref.watch(voiceAssetRepositoryProvider),
         tts: ref.watch(ttsGatewayProvider(space)),
         audioOutput: ref.watch(audioOutputProvider),
+        resolveSnapshot: () async {
+          final config = await ref
+              .read(cloudConfigRepositoryProvider)
+              .active(space, AiModality.tts);
+          return config == null ? null : CloudEngineSnapshot.fromConfig(config);
+        },
       );
     });
 final conversationRoleRepositoryProvider = Provider<ConversationRoleRepository>(
@@ -424,9 +437,10 @@ final contextSummaryServiceProvider = Provider<LocalAiContextSummaryService>(
     llm: ref.watch(llmClientProvider),
     llmForSession: (session) {
       final snapshot = session.llmSnapshot;
-      return snapshot == null
-          ? ref.read(llmClientProvider)
-          : ref.read(cloudEngineRegistryProvider).llm(snapshot);
+      if (snapshot == null) {
+        throw StateError('legacy session requires confirmed llm binding');
+      }
+      return ref.read(cloudEngineRegistryProvider).llm(snapshot);
     },
     onTrace: (event, context) {
       ref
@@ -691,6 +705,16 @@ final llmModelCatalogServiceProvider = Provider<LlmModelCatalogService>(
     profiles: ref.watch(llmProviderRepositoryProvider),
   ),
 );
+
+final cloudTtsConfigsProvider =
+    FutureProvider.family<List<CloudProviderConfig>, SpaceId>((
+      ref,
+      space,
+    ) async {
+      return ref
+          .watch(cloudConfigRepositoryProvider)
+          .list(space, AiModality.tts);
+    });
 
 final cloudVoiceSettingsControllerProvider = StateNotifierProvider.autoDispose
     .family<

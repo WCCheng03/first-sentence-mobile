@@ -290,17 +290,13 @@ class _PinnedLlmEngine implements LlmEngine {
       if (tail.isNotEmpty) {
         yield tail;
       }
-    } on LlmException catch (error) {
-      throw _map(error);
+    } on LlmException {
+      rethrow;
     } catch (_) {
       if (cancelToken?.isCancelled ?? false) {
-        throw const CloudEngineException(
-          modality: AiModality.llm,
-          providerLabel: '文本模型',
-          kind: CloudFailureKind.cancelled,
-        );
+        throw const LlmException(LlmFailureKind.cancelled);
       }
-      rethrow;
+      throw const LlmException(LlmFailureKind.invalidResponse);
     }
   }
 
@@ -323,10 +319,10 @@ class _PinnedLlmEngine implements LlmEngine {
         throw const LlmException(LlmFailureKind.invalidResponse);
       }
       return visible;
-    } on LlmException catch (error) {
-      throw _map(error);
+    } on LlmException {
+      rethrow;
     } catch (_) {
-      throw _mapUnexpected(cancelToken);
+      throw _unexpectedLlmException(cancelToken);
     }
   }
 
@@ -354,10 +350,10 @@ class _PinnedLlmEngine implements LlmEngine {
         onCall: onCall,
         modeCache: cache,
       );
-    } on LlmException catch (error) {
-      throw _map(error);
+    } on LlmException {
+      rethrow;
     } catch (_) {
-      throw _mapUnexpected(cancelToken);
+      throw _unexpectedLlmException(cancelToken);
     }
   }
 
@@ -371,38 +367,20 @@ class _PinnedLlmEngine implements LlmEngine {
 
   Future<String?> _readKey(SpaceId space) async {
     if (space != snapshot.ref.space) {
-      throw CloudEngineException(
-        modality: AiModality.llm,
-        providerLabel: snapshot.displayName,
-        kind: CloudFailureKind.configuration,
-      );
+      throw const LlmException(LlmFailureKind.configuration);
     }
     try {
       return await credentials.readFor(snapshot);
     } catch (_) {
-      throw CloudEngineException(
-        modality: AiModality.llm,
-        providerLabel: snapshot.displayName,
-        kind: CloudFailureKind.configuration,
-      );
+      throw const LlmException(LlmFailureKind.configuration);
     }
   }
 
-  CloudEngineException _map(LlmException error) => CloudEngineException(
-    modality: AiModality.llm,
-    providerLabel: snapshot.displayName,
-    kind: _llmKind(error),
-    statusCode: error.statusCode,
-    safeMessage: error.safeMessage,
-  );
-
-  CloudEngineException _mapUnexpected(CancelToken? cancelToken) =>
-      CloudEngineException(
-        modality: AiModality.llm,
-        providerLabel: snapshot.displayName,
-        kind: cancelToken?.isCancelled ?? false
-            ? CloudFailureKind.cancelled
-            : CloudFailureKind.invalidResponse,
+  LlmException _unexpectedLlmException(CancelToken? cancelToken) =>
+      LlmException(
+        cancelToken?.isCancelled ?? false
+            ? LlmFailureKind.cancelled
+            : LlmFailureKind.invalidResponse,
       );
 }
 

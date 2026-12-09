@@ -526,6 +526,17 @@ class CloudConfigRepository {
         );
       }
       config.endpoint.uri;
+      if (config.auth.mode == CloudAuthMode.header) {
+        final header = config.auth.headerName?.trim() ?? '';
+        final template = config.auth.valueTemplate ?? '';
+        if (header.isEmpty || !template.contains('{{apiKey}}')) {
+          throw ArgumentError.value(
+            config.auth.valueTemplate,
+            'authValueTemplate',
+            'must contain {{apiKey}}',
+          );
+        }
+      }
       config.auth.buildHeaders(
         config.auth.requiresCredential ? 'validation-placeholder' : null,
       );
