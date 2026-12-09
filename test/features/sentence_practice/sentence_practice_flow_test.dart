@@ -73,9 +73,13 @@ void main() {
       final voice = VoiceInputController(
         space: SpaceId.guest(),
         languageCode: _english.code,
-        keyStore: MimoKeyStore(secureStore),
+        resolver: legacyVoiceAsrResolver(
+          space: SpaceId.guest(),
+          keyStore: MimoKeyStore(secureStore),
+          transcriber: transcriber,
+        ),
+        consentStore: consentedLegacyVoiceConsentStore(space: SpaceId.guest()),
         recorder: recorder,
-        transcriber: transcriber,
         minimumDuration: Duration.zero,
       );
       final fileStore = _ObservingLocalAiFileStore(root);

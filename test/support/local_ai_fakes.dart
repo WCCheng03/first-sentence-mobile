@@ -2,7 +2,12 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_exception.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_registry.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/asr_recipient_consent_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/audio_pipeline.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.dart'
     as gateway;
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
@@ -436,5 +441,88 @@ class FakeSpeechTranscriber implements SpeechTranscriber {
       throw error;
     }
     return result;
+  }
+}
+
+VoiceAsrSessionResolver legacyVoiceAsrResolver({
+  required SpaceId space,
+  required MimoKeyStore keyStore,
+  required SpeechTranscriber transcriber,
+}) {
+  return _LegacyVoiceAsrResolver(
+    space: space,
+    keyStore: keyStore,
+    transcriber: transcriber,
+  );
+}
+
+AsrRecipientConsentStore consentedLegacyVoiceConsentStore({SpaceId? space}) {
+  final target = space ?? SpaceId.guest();
+  final backend = MemorySecureValueStore();
+  final endpoint = CloudBuiltInConfigs.mimoAsr(target).endpoint.uri;
+  backend.values[AsrRecipientConsentStore.storageKey(endpoint)] = 'true';
+  return AsrRecipientConsentStore(backend);
+}
+
+class _LegacyVoiceAsrResolver implements VoiceAsrSessionResolver {
+  const _LegacyVoiceAsrResolver({
+    required this.space,
+    required this.keyStore,
+    required this.transcriber,
+  });
+
+  final SpaceId space;
+  final MimoKeyStore keyStore;
+  final SpeechTranscriber transcriber;
+
+  @override
+  Future<VoiceAsrSession?> resolve() async {
+    final config = CloudBuiltInConfigs.mimoAsr(space);
+    final snapshot = CloudEngineSnapshot.fromConfig(config);
+    return VoiceAsrSession(
+      snapshot: snapshot,
+      engine: _LegacyVoiceAsrEngine(
+        space: space,
+        keyStore: keyStore,
+        transcriber: transcriber,
+      ),
+    );
+  }
+}
+
+class _LegacyVoiceAsrEngine implements AsrEngine {
+  const _LegacyVoiceAsrEngine({
+    required this.space,
+    required this.keyStore,
+    required this.transcriber,
+  });
+
+  final SpaceId space;
+  final MimoKeyStore keyStore;
+  final SpeechTranscriber transcriber;
+
+  @override
+  Future<String> transcribe({
+    required Uint8List audio,
+    required String mimeType,
+    String? language,
+    CancelToken? cancelToken,
+  }) async {
+    final key = await keyStore.read(space);
+    if (key == null || key.trim().isEmpty) {
+      throw const CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: 'MiMo ASR',
+        kind: CloudFailureKind.configuration,
+        safeMessage: '请先配置语音识别凭证',
+      );
+    }
+    return transcriber.transcribe(
+      apiKey: key,
+      audio: audio,
+      mimeType: mimeType,
+      language: language ?? 'auto',
+      cancelToken: cancelToken,
+    );
   }
 }

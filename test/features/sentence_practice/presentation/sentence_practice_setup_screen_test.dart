@@ -84,7 +84,7 @@ void main() {
 
       expect(find.textContaining('题材、难度、语言'), findsOneWidget);
       expect(find.textContaining('评价会把题目和答案发送'), findsOneWidget);
-      expect(find.textContaining('MiMo ASR'), findsOneWidget);
+      expect(find.textContaining('当前选择的语音识别服务'), findsOneWidget);
       expect(find.textContaining('原录音不会被保存'), findsOneWidget);
     },
   );

@@ -19,6 +19,7 @@ import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
 import 'chat_error_action.dart';
 import 'llm_provider_settings_screen.dart';
+import 'widgets/asr_recipient_consent_dialog.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/conversation_type_tag.dart';
 import 'widgets/fish_voice_display.dart';
@@ -65,6 +66,7 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
   /// Serial of the last voice result already routed to a send; guards the
   /// listener against replaying one ASR result into two messages.
   int _lastHandledVoiceSerial = 0;
+  bool _voiceConsentDialogOpen = false;
 
   @override
   void initState() {
@@ -255,6 +257,24 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
     final voiceController = ref.read(voiceProvider.notifier);
 
     ref.listen<VoiceInputState>(voiceProvider, (previous, next) {
+      if (next.needsRecipientConsent && !_voiceConsentDialogOpen) {
+        _voiceConsentDialogOpen = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) {
+            _voiceConsentDialogOpen = false;
+            return;
+          }
+          final accepted = await showAsrRecipientConsentDialog(context, next);
+          if (mounted) {
+            if (accepted) {
+              await voiceController.confirmRecipient();
+            } else {
+              await voiceController.declineRecipient();
+            }
+          }
+          _voiceConsentDialogOpen = false;
+        });
+      }
       final result = next.result;
       if (result == null || next.resultSerial == _lastHandledVoiceSerial) {
         return;
@@ -345,7 +365,9 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
         : switch (voiceState.status) {
             VoiceInputStatus.requestingPermission => '正在请求麦克风权限…',
             VoiceInputStatus.recording => '正在录音，松开后转写…',
-            VoiceInputStatus.transcribing => 'MiMo 正在识别语音…',
+            VoiceInputStatus.awaitingConsent => '等待确认音频接收方…',
+            VoiceInputStatus.transcribing =>
+              '${voiceState.recipientProvider ?? '语音识别服务'} 正在识别语音…',
             VoiceInputStatus.idle =>
               state.generating
                   ? '对方正在回复…'
@@ -536,6 +558,11 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                         voiceState.status ==
                             VoiceInputStatus.requestingPermission
                     ? voiceController.cancelRecording
+                    : null,
+                onSettings:
+                    voiceState.failureAction ==
+                        VoiceInputFailureAction.openSettings
+                    ? () => context.go(LlmProviderSettingsScreen.voiceRoute)
                     : null,
               ),
             // A user-first opening hint is pre-dialogue guidance. Remove it
@@ -762,10 +789,11 @@ class _PlaybackBar extends StatelessWidget {
 }
 
 class _VoiceStatusBar extends StatelessWidget {
-  const _VoiceStatusBar({required this.state, this.onCancel});
+  const _VoiceStatusBar({required this.state, this.onCancel, this.onSettings});
 
   final VoiceInputState state;
   final VoidCallback? onCancel;
+  final VoidCallback? onSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -790,13 +818,16 @@ class _VoiceStatusBar extends StatelessWidget {
         message = state.maximumReached
             ? '已达最长录音时长，松开手指后按所选区域处理'
             : '正在录音 ${_formatDuration(state.elapsed)} · 松开后处理';
+      case VoiceInputStatus.awaitingConsent:
+        leading = const Icon(Icons.privacy_tip_outlined, size: 18);
+        message = '等待确认音频接收方…';
       case VoiceInputStatus.transcribing:
         leading = SizedBox(
           width: 18,
           height: 18,
           child: CircularProgressIndicator(strokeWidth: 2, color: color),
         );
-        message = 'MiMo 正在识别语音…';
+        message = '${state.recipientProvider ?? '语音识别服务'} 正在识别语音…';
       case VoiceInputStatus.idle:
         leading = const Icon(Icons.error_outline, size: 18);
         message = state.errorMessage ?? '';
@@ -825,6 +856,8 @@ class _VoiceStatusBar extends StatelessWidget {
           ),
           if (onCancel != null)
             TextButton(onPressed: onCancel, child: const Text('取消')),
+          if (onSettings != null)
+            TextButton(onPressed: onSettings, child: const Text('打开设置')),
         ],
       ),
     );

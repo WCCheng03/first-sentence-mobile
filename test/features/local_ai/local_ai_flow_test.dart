@@ -1184,8 +1184,12 @@ void main() {
       space: SpaceId.guest(),
       languageCode: null,
       recorder: recorder,
-      transcriber: transcriber,
-      keyStore: keyStore,
+      resolver: legacyVoiceAsrResolver(
+        space: SpaceId.guest(),
+        keyStore: keyStore,
+        transcriber: transcriber,
+      ),
+      consentStore: consentedLegacyVoiceConsentStore(space: SpaceId.guest()),
       minimumDuration: Duration.zero,
     );
 
@@ -1345,8 +1349,12 @@ void main() {
               space: args.space,
               languageCode: args.languageCode,
               recorder: recorder,
-              transcriber: transcriber,
-              keyStore: ref.watch(mimoKeyStoreProvider),
+              resolver: legacyVoiceAsrResolver(
+                space: args.space,
+                keyStore: ref.watch(mimoKeyStoreProvider),
+                transcriber: transcriber,
+              ),
+              consentStore: consentedLegacyVoiceConsentStore(space: args.space),
               minimumDuration: Duration.zero,
             );
           }),

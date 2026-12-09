@@ -166,26 +166,26 @@ void main() {
     expect(find.textContaining('识别准确率可能有限'), findsOneWidget);
   });
 
-  testWidgets('missing MiMo key disables recording but leaves text available', (
-    tester,
-  ) async {
-    useTallSurface(tester);
-    final harness = await _PracticeHarness.create(hasVoiceKey: false);
+  testWidgets(
+    'missing legacy MiMo key still permits recording and keeps text available',
+    (tester) async {
+      useTallSurface(tester);
+      final harness = await _PracticeHarness.create(hasVoiceKey: false);
 
-    await _pumpPractice(tester, harness);
-    await tester.tap(find.byKey(const Key('sentence-practice-voice-mode')));
-    await tester.pumpAndSettle();
+      await _pumpPractice(tester, harness);
+      await tester.tap(find.byKey(const Key('sentence-practice-voice-mode')));
+      await tester.pumpAndSettle();
 
-    final record = tester.widget<OutlinedButton>(
-      find.byKey(const Key('sentence-practice-record-voice')),
-    );
-    final answer = tester.widget<TextField>(
-      find.byKey(const Key('sentence-practice-answer')),
-    );
-    expect(record.onPressed, isNull);
-    expect(answer.enabled, isTrue);
-    expect(find.textContaining('仍可文字作答'), findsOneWidget);
-  });
+      final record = tester.widget<OutlinedButton>(
+        find.byKey(const Key('sentence-practice-record-voice')),
+      );
+      final answer = tester.widget<TextField>(
+        find.byKey(const Key('sentence-practice-answer')),
+      );
+      expect(record.onPressed, isNotNull);
+      expect(answer.enabled, isTrue);
+    },
+  );
 
   testWidgets('next stays gated until graded or skipped', (tester) async {
     useTallSurface(tester);
@@ -873,9 +873,13 @@ class _PracticeHarness {
     final voice = VoiceInputController(
       space: SpaceId.guest(),
       languageCode: languageCode,
-      keyStore: MimoKeyStore(secureValues),
+      resolver: legacyVoiceAsrResolver(
+        space: SpaceId.guest(),
+        keyStore: MimoKeyStore(secureValues),
+        transcriber: resolvedTranscriber,
+      ),
+      consentStore: consentedLegacyVoiceConsentStore(space: SpaceId.guest()),
       recorder: FakeVoiceRecorder(),
-      transcriber: resolvedTranscriber,
       minimumDuration: Duration.zero,
     );
     addTearDown(() async {

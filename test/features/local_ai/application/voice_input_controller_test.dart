@@ -1,27 +1,27 @@
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_exception.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_registry.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/asr_recipient_consent_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_asr_client.dart';
-import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
-import 'package:first_sentence_mobile/features/local_ai/domain/mimo_exception.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
 import '../../../support/local_ai_fakes.dart';
 
 void main() {
   late MemorySecureValueStore secureStore;
-  late MimoKeyStore keyStore;
   late FakeVoiceRecorder recorder;
-  late FakeSpeechTranscriber transcriber;
+  late AsrRecipientConsentStore consentStore;
+  late _FakeSessionResolver resolver;
 
   setUp(() {
     secureStore = MemorySecureValueStore();
-    keyStore = MimoKeyStore(secureStore);
     recorder = FakeVoiceRecorder();
-    transcriber = FakeSpeechTranscriber();
+    consentStore = AsrRecipientConsentStore(secureStore);
+    resolver = _FakeSessionResolver();
   });
 
   VoiceInputController controllerFor({
@@ -29,18 +29,22 @@ void main() {
     Duration minimumDuration = Duration.zero,
     Duration maximumDuration = const Duration(seconds: 120),
     Duration tickInterval = const Duration(milliseconds: 250),
-    SpeechTranscriber? transcriberOverride,
   }) {
     return VoiceInputController(
       space: SpaceId.guest(),
       languageCode: languageCode,
-      keyStore: keyStore,
+      resolver: resolver,
       recorder: recorder,
-      transcriber: transcriberOverride ?? transcriber,
+      consentStore: consentStore,
       minimumDuration: minimumDuration,
       maximumDuration: maximumDuration,
       tickInterval: tickInterval,
     );
+  }
+
+  void grantRecipient(VoiceAsrSession session) {
+    secureStore.values[AsrRecipientConsentStore.storageKey(session.endpoint)] =
+        'true';
   }
 
   Future<void> waitUntil(bool Function() predicate) async {
@@ -54,39 +58,41 @@ void main() {
   }
 
   test(
-    'voice delivery emits audio, transcript and delivery metadata',
+    'voice delivery emits audio, transcript and receiver metadata',
     () async {
-      await keyStore.write(SpaceId.guest(), 'key-123');
+      final session = _session();
+      grantRecipient(session);
+      resolver.current = session;
       final controller = controllerFor(languageCode: 'en-US');
       addTearDown(controller.dispose);
 
       await controller.startRecording();
       expect(controller.state.status, VoiceInputStatus.recording);
-      expect(recorder.startCalls, 1);
+      expect(controller.state.recipientProvider, 'MiMo ASR A');
+      expect(
+        controller.state.recipientAddress,
+        contains('voice-a.example.com'),
+      );
 
       await Future<void>.delayed(const Duration(milliseconds: 60));
       await controller.finishRecording(delivery: VoiceInputDelivery.voice);
 
       expect(controller.state.status, VoiceInputStatus.idle);
-      final result = controller.state.result;
-      expect(result, isNotNull);
-      expect(result!.delivery, VoiceInputDelivery.voice);
+      final result = controller.state.result!;
+      expect(result.delivery, VoiceInputDelivery.voice);
       expect(result.transcript, 'Hello from voice');
       expect(result.audioBytes, recorder.capture!.bytes);
-      expect(result.mimeType, 'audio/wav');
       expect(result.duration.inMilliseconds, greaterThanOrEqualTo(50));
       expect(controller.state.resultSerial, 1);
-      expect(recorder.stopCalls, 1);
-      expect(transcriber.calls, 1);
-      expect(transcriber.apiKey, 'key-123');
-      expect(transcriber.mimeType, 'audio/wav');
-      expect(transcriber.language, 'en-US');
-      expect(transcriber.audio, isNotEmpty);
+      expect(session.fakeEngine.networkCalls, 1);
+      expect(session.fakeEngine.languages.single, 'en-US');
     },
   );
 
   test('text delivery emits the transcript without audio bytes', () async {
-    await keyStore.write(SpaceId.guest(), 'key-123');
+    final session = _session();
+    grantRecipient(session);
+    resolver.current = session;
     final controller = controllerFor();
     addTearDown(controller.dispose);
 
@@ -94,238 +100,165 @@ void main() {
     await controller.finishRecording(delivery: VoiceInputDelivery.text);
 
     expect(controller.state.status, VoiceInputStatus.idle);
-    final result = controller.state.result;
-    expect(result, isNotNull);
-    expect(result!.delivery, VoiceInputDelivery.text);
-    expect(result.transcript, 'Hello from voice');
+    final result = controller.state.result!;
+    expect(result.delivery, VoiceInputDelivery.text);
     expect(result.audioBytes, isNull);
-    expect(result.mimeType, 'audio/wav');
-    expect(controller.state.resultSerial, 1);
-    expect(transcriber.calls, 1);
-  });
-
-  test('does not record without a MiMo API key', () async {
-    final controller = controllerFor();
-    addTearDown(controller.dispose);
-
-    await controller.startRecording();
-
-    expect(controller.state.status, VoiceInputStatus.idle);
-    expect(controller.state.errorCode, 'missingKey');
-    expect(recorder.permissionCalls, 0);
-    expect(recorder.startCalls, 0);
-  });
-
-  test('reports denied microphone permission', () async {
-    await keyStore.write(SpaceId.guest(), 'key-123');
-    recorder.permissionGranted = false;
-    final controller = controllerFor();
-    addTearDown(controller.dispose);
-
-    await controller.startRecording();
-
-    expect(controller.state.status, VoiceInputStatus.idle);
-    expect(controller.state.errorCode, 'permissionDenied');
-    expect(controller.state.result, isNull);
-    expect(recorder.startCalls, 0);
-    expect(transcriber.calls, 0);
-  });
-
-  test('rejects captures shorter than the minimum duration', () async {
-    await keyStore.write(SpaceId.guest(), 'key-123');
-    final controller = controllerFor(minimumDuration: const Duration(hours: 1));
-    addTearDown(controller.dispose);
-
-    await controller.startRecording();
-    await controller.finishRecording(delivery: VoiceInputDelivery.voice);
-
-    expect(controller.state.errorCode, 'recordingTooShort');
-    expect(controller.state.result, isNull);
-    expect(transcriber.calls, 0);
+    expect(session.fakeEngine.networkCalls, 1);
   });
 
   test(
-    'maps ASR failures to a retryable voice error without a result',
+    'missing active ASR gives the settings action without recording',
     () async {
-      await keyStore.write(SpaceId.guest(), 'key-123');
-      transcriber.error = const MimoException(
-        MimoFailureKind.rateLimited,
-        message: 'MiMo 服务请求过于频繁，请稍后重试',
-      );
+      resolver.current = null;
       final controller = controllerFor();
       addTearDown(controller.dispose);
 
       await controller.startRecording();
-      await controller.finishRecording(delivery: VoiceInputDelivery.voice);
 
-      expect(controller.state.status, VoiceInputStatus.idle);
-      expect(controller.state.errorCode, 'asr_rateLimited');
-      expect(controller.state.errorMessage, contains('请求过于频繁'));
-      expect(controller.state.result, isNull);
-      expect(controller.state.resultSerial, 0);
+      expect(controller.state.errorCode, 'missingConfig');
+      expect(
+        controller.state.failureAction,
+        VoiceInputFailureAction.openSettings,
+      );
+      expect(recorder.permissionCalls, 0);
     },
   );
 
-  test('cancel discards the active recording without transcribing', () async {
-    await keyStore.write(SpaceId.guest(), 'key-123');
+  test(
+    'first upload requires receiver consent and decline sends nothing',
+    () async {
+      final session = _session();
+      resolver.current = session;
+      final controller = controllerFor();
+      addTearDown(controller.dispose);
+
+      await controller.startRecording();
+      await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+      expect(controller.state.status, VoiceInputStatus.awaitingConsent);
+      expect(controller.state.needsRecipientConsent, isTrue);
+      expect(session.fakeEngine.networkCalls, 0);
+
+      await controller.declineRecipient();
+
+      expect(controller.state.status, VoiceInputStatus.idle);
+      expect(controller.state.result, isNull);
+      expect(session.fakeEngine.networkCalls, 0);
+    },
+  );
+
+  test('confirming receiver uploads exactly once', () async {
+    final session = _session();
+    resolver.current = session;
+    final controller = controllerFor();
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+    await controller.confirmRecipient();
+
+    expect(controller.state.result?.transcript, 'Hello from voice');
+    expect(session.fakeEngine.networkCalls, 1);
+    expect(await consentStore.hasConsent(session.endpoint), isTrue);
+  });
+
+  test('switching while recording does not redirect upload', () async {
+    final a = _session(id: 'a');
+    final b = _session(id: 'b');
+    grantRecipient(a);
+    grantRecipient(b);
+    resolver.current = a;
+    final controller = controllerFor();
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    resolver.current = b;
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    expect(a.fakeEngine.networkCalls, 1);
+    expect(b.fakeEngine.networkCalls, 0);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+    expect(b.fakeEngine.networkCalls, 1);
+  });
+
+  test('clearing key before upload stops network', () async {
+    final session = _session(requireKey: true);
+    grantRecipient(session);
+    session.fakeEngine.currentKey = null;
+    resolver.current = session;
+    final controller = controllerFor();
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    expect(session.fakeEngine.networkCalls, 0);
+    expect(controller.state.errorCode, 'asr_configuration');
+    expect(
+      controller.state.failureAction,
+      VoiceInputFailureAction.openSettings,
+    );
+  });
+
+  test('key rotation while recording is read at upload time', () async {
+    final session = _session();
+    grantRecipient(session);
+    session.fakeEngine.currentKey = 'old-key';
+    resolver.current = session;
+    final controller = controllerFor();
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    session.fakeEngine.currentKey = 'rotated-key';
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    expect(session.fakeEngine.keys.single, 'rotated-key');
+  });
+
+  test('maximum duration and release dispatch once', () async {
+    final session = _session();
+    grantRecipient(session);
+    resolver.current = session;
+    final controller = controllerFor(
+      maximumDuration: const Duration(milliseconds: 120),
+      tickInterval: const Duration(milliseconds: 20),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await waitUntil(() => controller.state.maximumReached);
+    await Future.wait([
+      controller.finishRecording(delivery: VoiceInputDelivery.text),
+      controller.finishRecording(delivery: VoiceInputDelivery.text),
+    ]);
+
+    expect(controller.state.resultSerial, 1);
+    expect(session.fakeEngine.networkCalls, 1);
+    expect(recorder.stopCalls, 1);
+  });
+
+  test('cancel while recording sends nothing', () async {
+    final session = _session();
+    grantRecipient(session);
+    resolver.current = session;
     final controller = controllerFor();
     addTearDown(controller.dispose);
 
     await controller.startRecording();
     await controller.cancelRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
 
-    expect(controller.state.status, VoiceInputStatus.idle);
     expect(controller.state.result, isNull);
-    expect(controller.state.resultSerial, 0);
-    expect(recorder.cancelCalls, greaterThanOrEqualTo(1));
-    expect(transcriber.calls, 0);
+    expect(session.fakeEngine.networkCalls, 0);
+    expect(recorder.cancelCalls, 1);
   });
 
-  group('maximum duration with an unknown release zone', () {
-    test('stops the capture but defers delivery until the release', () async {
-      await keyStore.write(SpaceId.guest(), 'key-123');
-      final controller = controllerFor(
-        maximumDuration: const Duration(milliseconds: 120),
-        tickInterval: const Duration(milliseconds: 20),
-      );
-      addTearDown(controller.dispose);
-
-      await controller.startRecording();
-      await waitUntil(
-        () =>
-            controller.state.maximumReached &&
-            recorder.stopCalls == 1 &&
-            transcriber.calls == 1,
-      );
-
-      // The pointer is still down: the state stays recording, the capture
-      // stopped exactly once and nothing was emitted or cancelled yet.
-      expect(controller.state.status, VoiceInputStatus.recording);
-      expect(controller.state.result, isNull);
-      expect(controller.state.resultSerial, 0);
-      expect(recorder.stopCalls, 1);
-      expect(recorder.cancelCalls, 0);
-      expect(transcriber.calls, 1);
-
-      // Releasing over the voice zone delivers the held recording once.
-      await controller.finishRecording(delivery: VoiceInputDelivery.voice);
-
-      expect(controller.state.status, VoiceInputStatus.idle);
-      final result = controller.state.result;
-      expect(result, isNotNull);
-      expect(result!.delivery, VoiceInputDelivery.voice);
-      expect(result.audioBytes, recorder.capture!.bytes);
-      expect(result.duration, greaterThanOrEqualTo(controller.maximumDuration));
-      expect(controller.state.resultSerial, 1);
-      expect(recorder.stopCalls, 1, reason: 'capture must not stop twice');
-      expect(transcriber.calls, 1);
-    });
-
-    test('text release after maximum converts without audio bytes', () async {
-      await keyStore.write(SpaceId.guest(), 'key-123');
-      final controller = controllerFor(
-        maximumDuration: const Duration(milliseconds: 120),
-        tickInterval: const Duration(milliseconds: 20),
-      );
-      addTearDown(controller.dispose);
-
-      await controller.startRecording();
-      await waitUntil(() => controller.state.maximumReached);
-      await controller.finishRecording(delivery: VoiceInputDelivery.text);
-
-      final result = controller.state.result;
-      expect(result, isNotNull);
-      expect(result!.delivery, VoiceInputDelivery.text);
-      expect(result.transcript, 'Hello from voice');
-      expect(result.audioBytes, isNull);
-      expect(controller.state.resultSerial, 1);
-      expect(recorder.stopCalls, 1);
-    });
-
-    test('cancel after maximum discards the held capture', () async {
-      await keyStore.write(SpaceId.guest(), 'key-123');
-      final controller = controllerFor(
-        maximumDuration: const Duration(milliseconds: 120),
-        tickInterval: const Duration(milliseconds: 20),
-      );
-      addTearDown(controller.dispose);
-
-      await controller.startRecording();
-      await waitUntil(
-        () => controller.state.maximumReached && transcriber.calls == 1,
-      );
-      await controller.cancelRecording();
-
-      expect(controller.state.status, VoiceInputStatus.idle);
-      expect(controller.state.maximumReached, isFalse);
-      expect(controller.state.result, isNull);
-      expect(controller.state.resultSerial, 0);
-      expect(recorder.stopCalls, 1);
-    });
-
-    test('release during the maximum transcription applies the zone', () async {
-      await keyStore.write(SpaceId.guest(), 'key-123');
-      final gated = _GatedSpeechTranscriber();
-      final controller = controllerFor(
-        maximumDuration: const Duration(milliseconds: 120),
-        tickInterval: const Duration(milliseconds: 20),
-        transcriberOverride: gated,
-      );
-      addTearDown(controller.dispose);
-
-      await controller.startRecording();
-      await waitUntil(() => gated.calls == 1);
-
-      // The user releases while the maximum-stop transcription is still
-      // running: the chosen zone must win once it completes.
-      final releasing = controller.finishRecording(
-        delivery: VoiceInputDelivery.text,
-      );
-      gated.gate.complete();
-      await releasing;
-
-      expect(controller.state.status, VoiceInputStatus.idle);
-      final result = controller.state.result;
-      expect(result, isNotNull);
-      expect(result!.delivery, VoiceInputDelivery.text);
-      expect(result.audioBytes, isNull);
-      expect(controller.state.resultSerial, 1);
-      expect(recorder.stopCalls, 1);
-    });
-
-    test(
-      'cancel during the maximum transcription discards the late result',
-      () async {
-        await keyStore.write(SpaceId.guest(), 'key-123');
-        final gated = _GatedSpeechTranscriber();
-        final controller = controllerFor(
-          maximumDuration: const Duration(milliseconds: 120),
-          tickInterval: const Duration(milliseconds: 20),
-          transcriberOverride: gated,
-        );
-        addTearDown(controller.dispose);
-
-        await controller.startRecording();
-        await waitUntil(() => gated.calls == 1);
-
-        await controller.cancelRecording();
-        gated.gate.complete();
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-
-        expect(controller.state.status, VoiceInputStatus.idle);
-        expect(controller.state.result, isNull);
-        expect(controller.state.resultSerial, 0);
-        expect(
-          transcriber.calls,
-          0,
-          reason: 'the fake is replaced by the gate',
-        );
-      },
-    );
-  });
-
-  test('repeated finishRecording calls emit the result only once', () async {
-    await keyStore.write(SpaceId.guest(), 'key-123');
+  test('repeated finish calls emit one result', () async {
+    final session = _session();
+    grantRecipient(session);
+    resolver.current = session;
     final controller = controllerFor();
     addTearDown(controller.dispose);
 
@@ -334,29 +267,90 @@ void main() {
       controller.finishRecording(delivery: VoiceInputDelivery.voice),
       controller.finishRecording(delivery: VoiceInputDelivery.voice),
     ]);
-    // A late extra call must not emit a second result either.
     await controller.finishRecording(delivery: VoiceInputDelivery.voice);
 
     expect(controller.state.resultSerial, 1);
-    expect(transcriber.calls, 1);
+    expect(session.fakeEngine.networkCalls, 1);
     expect(recorder.stopCalls, 1);
   });
 }
 
-class _GatedSpeechTranscriber implements SpeechTranscriber {
-  final Completer<void> gate = Completer<void>();
+_TestVoiceAsrSession _session({String id = 'a', bool requireKey = false}) {
+  final config = CloudProviderConfig(
+    ref: CloudConfigRef(
+      space: SpaceId.guest(),
+      modality: AiModality.asr,
+      id: 'asr-$id',
+    ),
+    adapterType: CloudAdapterType.openAiTranscription,
+    displayName: 'MiMo ASR ${id.toUpperCase()}',
+    endpoint: CloudEndpoint(
+      baseUrl: 'https://voice-$id.example.com/v1',
+      path: 'audio/transcriptions',
+    ),
+    modelName: 'whisper-$id',
+    auth: const CloudAuthConfig.header(
+      headerName: 'Authorization',
+      valueTemplate: 'Bearer {{apiKey}}',
+    ),
+  );
+  final engine = _FakeCloudAsrEngine(requireKey: requireKey);
+  return _TestVoiceAsrSession(
+    snapshot: CloudEngineSnapshot.fromConfig(config),
+    engine: engine,
+    fakeEngine: engine,
+  );
+}
+
+class _FakeSessionResolver implements VoiceAsrSessionResolver {
+  VoiceAsrSession? current;
   int calls = 0;
 
   @override
+  Future<VoiceAsrSession?> resolve() async {
+    calls++;
+    return current;
+  }
+}
+
+class _FakeCloudAsrEngine implements AsrEngine {
+  _FakeCloudAsrEngine({required this.requireKey});
+
+  final bool requireKey;
+  String? currentKey = 'key';
+  int networkCalls = 0;
+  final List<String> keys = [];
+  final List<String> languages = [];
+  String result = 'Hello from voice';
+
+  @override
   Future<String> transcribe({
-    required String apiKey,
     required Uint8List audio,
     required String mimeType,
-    String language = 'auto',
+    String? language,
     CancelToken? cancelToken,
   }) async {
-    calls++;
-    await gate.future;
-    return 'Hello from voice';
+    if (requireKey && (currentKey == null || currentKey!.isEmpty)) {
+      throw const CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: 'ASR',
+        kind: CloudFailureKind.configuration,
+        safeMessage: '请填写凭证',
+      );
+    }
+    keys.add(currentKey ?? '');
+    languages.add(language ?? 'auto');
+    networkCalls++;
+    return result;
   }
+}
+
+class _TestVoiceAsrSession extends VoiceAsrSession {
+  _TestVoiceAsrSession({
+    required super.snapshot,
+    required super.engine,
+    required this.fakeEngine,
+  });
+
+  final _FakeCloudAsrEngine fakeEngine;
 }

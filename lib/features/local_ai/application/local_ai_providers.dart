@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/ai/cloud_config_repository.dart';
+import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/ai/cloud_credential_store.dart';
 import '../../../core/ai/cloud_engine_registry.dart';
 import '../../../core/db/app_database_provider.dart';
@@ -45,6 +46,7 @@ import 'llm_model_catalog_service.dart';
 import 'local_chat_controller.dart';
 import 'voice_library_controller.dart';
 import 'voice_profile_editor_controller.dart';
+import 'asr_recipient_consent_store.dart';
 import 'voice_input_controller.dart';
 import 'voice_key_controller.dart';
 import 'local_ai_bootstrap.dart';
@@ -353,14 +355,22 @@ final localChatControllerProvider = StateNotifierProvider.autoDispose
     });
 typedef VoiceInputArgs = ({SpaceId space, String? languageCode});
 
+final asrRecipientConsentStoreProvider = Provider<AsrRecipientConsentStore>(
+  (ref) => AsrRecipientConsentStore(ref.watch(secureValueStoreProvider)),
+);
+
 final voiceInputControllerProvider = StateNotifierProvider.autoDispose
     .family<VoiceInputController, VoiceInputState, VoiceInputArgs>((ref, args) {
       return VoiceInputController(
         space: args.space,
         languageCode: args.languageCode,
-        keyStore: ref.watch(mimoKeyStoreProvider),
+        resolver: ActiveCloudAsrSessionResolver(
+          space: args.space,
+          configs: ref.watch(cloudConfigRepositoryProvider),
+          engines: ref.watch(cloudEngineRegistryProvider),
+        ),
         recorder: ref.watch(voiceRecorderProvider),
-        transcriber: ref.watch(mimoAsrClientProvider),
+        consentStore: ref.watch(asrRecipientConsentStoreProvider),
       );
     });
 final segmentAudioServiceProvider =
@@ -665,3 +675,25 @@ final llmSettingsControllerProvider = StateNotifierProvider.autoDispose
         },
       );
     });
+
+class ActiveCloudAsrSessionResolver implements VoiceAsrSessionResolver {
+  const ActiveCloudAsrSessionResolver({
+    required this.space,
+    required this.configs,
+    required this.engines,
+  });
+
+  final SpaceId space;
+  final CloudConfigRepository configs;
+  final CloudEngineRegistry engines;
+
+  @override
+  Future<VoiceAsrSession?> resolve() async {
+    final config = await configs.active(space, AiModality.asr);
+    if (config == null) {
+      return null;
+    }
+    final snapshot = CloudEngineSnapshot.fromConfig(config);
+    return VoiceAsrSession(snapshot: snapshot, engine: engines.asr(snapshot));
+  }
+}

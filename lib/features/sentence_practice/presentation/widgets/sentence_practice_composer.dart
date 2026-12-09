@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
 import '../../../local_ai/application/voice_input_controller.dart';
-import '../../../local_ai/application/voice_key_controller.dart';
 import '../../domain/sentence_practice_models.dart';
 
 /// Text-first answer editor with a voice capture that always lands back in the
@@ -15,40 +14,34 @@ class SentencePracticeComposer extends StatelessWidget {
     required this.mode,
     required this.editable,
     required this.voiceState,
-    required this.voiceKeyState,
     required this.showBestEffortNotice,
     required this.onChanged,
     required this.onModeChanged,
     required this.onStartRecording,
     required this.onFinishRecording,
     required this.onCancelRecording,
+    this.onOpenSettings,
   });
 
   final TextEditingController textController;
   final SentencePracticeInputMode mode;
   final bool editable;
   final VoiceInputState voiceState;
-  final VoiceKeyState voiceKeyState;
   final bool showBestEffortNotice;
   final ValueChanged<String> onChanged;
   final ValueChanged<SentencePracticeInputMode> onModeChanged;
   final VoidCallback onStartRecording;
   final VoidCallback onFinishRecording;
   final VoidCallback onCancelRecording;
+  final VoidCallback? onOpenSettings;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final keyReady =
-        voiceKeyState.availability == VoiceKeyAvailability.ready &&
-        !voiceKeyState.busy;
-    final keyLoading =
-        voiceKeyState.availability == VoiceKeyAvailability.loading ||
-        voiceKeyState.busy;
     final recording = voiceState.status == VoiceInputStatus.recording;
     final transcribing = voiceState.busy;
     final voiceModeLocked = recording || transcribing;
-    final canUseRecording = editable && keyReady && !transcribing;
+    final canUseRecording = editable && !transcribing;
 
     return AppCard(
       child: Column(
@@ -109,24 +102,12 @@ class SentencePracticeComposer extends StatelessWidget {
           ],
           const SizedBox(height: AppSpacing.md),
           if (mode == SentencePracticeInputMode.voice) ...[
-            if (keyLoading)
+            if (voiceState.recipientProvider != null)
               Text(
-                '正在检查 MiMo 语音 Key…',
+                '${recording ? '录音将发送给' : '语音接收方'}：'
+                '${voiceState.recipientProvider} · '
+                '${voiceState.recipientAddress ?? ''}',
                 style: AppType.caption.copyWith(color: tokens.inkSoft),
-              )
-            else if (!keyReady)
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.key_off_outlined, size: 18, color: tokens.amber),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      '未配置 MiMo 语音 Key，录音暂不可用，仍可文字作答。',
-                      style: AppType.caption.copyWith(color: tokens.inkSoft),
-                    ),
-                  ),
-                ],
               ),
             const SizedBox(height: AppSpacing.sm),
             Row(
@@ -168,6 +149,14 @@ class SentencePracticeComposer extends StatelessWidget {
                 voiceState.errorMessage!,
                 style: AppType.caption.copyWith(color: tokens.redText),
               ),
+              if (voiceState.failureAction ==
+                      VoiceInputFailureAction.openSettings &&
+                  onOpenSettings != null)
+                TextButton(
+                  key: const Key('sentence-practice-voice-settings'),
+                  onPressed: onOpenSettings,
+                  child: const Text('打开语音识别设置'),
+                ),
             ],
           ],
         ],

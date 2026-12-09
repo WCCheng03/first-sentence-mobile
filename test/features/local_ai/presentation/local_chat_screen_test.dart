@@ -1012,8 +1012,12 @@ void main() {
       space: SpaceId.guest(),
       languageCode: null,
       recorder: recorder,
-      transcriber: transcriber,
-      keyStore: voiceKeys,
+      resolver: legacyVoiceAsrResolver(
+        space: SpaceId.guest(),
+        keyStore: voiceKeys,
+        transcriber: transcriber,
+      ),
+      consentStore: consentedLegacyVoiceConsentStore(space: SpaceId.guest()),
       minimumDuration: Duration.zero,
     );
     final args = (space: SpaceId.guest(), sessionId: _fixture.session.id);
@@ -1168,8 +1172,12 @@ void main() {
         space: SpaceId.guest(),
         languageCode: null,
         recorder: recorder,
-        transcriber: transcriber,
-        keyStore: voiceKeys,
+        resolver: legacyVoiceAsrResolver(
+          space: SpaceId.guest(),
+          keyStore: voiceKeys,
+          transcriber: transcriber,
+        ),
+        consentStore: consentedLegacyVoiceConsentStore(space: SpaceId.guest()),
         minimumDuration: Duration.zero,
         maximumDuration: const Duration(milliseconds: 150),
         tickInterval: const Duration(milliseconds: 25),

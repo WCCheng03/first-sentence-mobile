@@ -2,17 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
 import '../../../../core/ui/state_views.dart';
 import '../../local_ai/application/local_ai_providers.dart';
 import '../../local_ai/application/voice_input_controller.dart';
-import '../../local_ai/application/voice_key_controller.dart';
+import '../../local_ai/presentation/llm_provider_settings_screen.dart';
 import '../../local_ai/domain/space_id.dart';
 import '../application/sentence_practice_providers.dart';
 import '../application/sentence_practice_session_controller.dart';
 import '../domain/sentence_practice_models.dart';
+import '../../local_ai/presentation/widgets/asr_recipient_consent_dialog.dart';
 import 'widgets/sentence_practice_attempt_timeline.dart';
 import 'widgets/sentence_practice_composer.dart';
 import 'widgets/sentence_practice_feedback_card.dart';
@@ -38,17 +40,12 @@ class _SentencePracticeScreenState
   bool _discardDialogOpen = false;
   VoiceInputStatus? _lastVoiceStatus;
   String? _voiceCaptureItemId;
+  bool _voiceConsentDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
     _answerController = TextEditingController();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) {
-        return;
-      }
-      ref.read(mimoVoiceKeyControllerProvider(SpaceId.guest()).notifier).load();
-    });
   }
 
   @override
@@ -63,7 +60,6 @@ class _SentencePracticeScreenState
       widget.sessionId,
     );
     final state = ref.watch(provider);
-    final keyState = ref.watch(mimoVoiceKeyControllerProvider(SpaceId.guest()));
     final session = state.snapshot?.session;
     final voiceArgs = (
       space: SpaceId.guest(),
@@ -82,6 +78,27 @@ class _SentencePracticeScreenState
       next,
     ) {
       _observeVoiceState(next);
+      if (next.needsRecipientConsent && !_voiceConsentDialogOpen) {
+        _voiceConsentDialogOpen = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) {
+            _voiceConsentDialogOpen = false;
+            return;
+          }
+          final controller = ref.read(
+            voiceInputControllerProvider(voiceArgs).notifier,
+          );
+          final accepted = await showAsrRecipientConsentDialog(context, next);
+          if (mounted) {
+            if (accepted) {
+              await controller.confirmRecipient();
+            } else {
+              await controller.declineRecipient();
+            }
+          }
+          _voiceConsentDialogOpen = false;
+        });
+      }
     });
     ref.listen<int>(
       voiceInputControllerProvider(voiceArgs)
@@ -112,7 +129,7 @@ class _SentencePracticeScreenState
               ? const LoadingView(message: '正在读取练习…')
               : state.snapshot == null
               ? _missingSession(state)
-              : _sessionBody(state, keyState, voiceState, voiceArgs),
+              : _sessionBody(state, voiceState, voiceArgs),
         ),
       ),
     );
@@ -134,7 +151,6 @@ class _SentencePracticeScreenState
 
   Widget _sessionBody(
     SentencePracticeSessionState state,
-    VoiceKeyState keyState,
     VoiceInputState voiceState,
     VoiceInputArgs voiceArgs,
   ) {
@@ -264,7 +280,6 @@ class _SentencePracticeScreenState
           mode: state.inputMode,
           editable: editable,
           voiceState: voiceState,
-          voiceKeyState: keyState,
           showBestEffortNotice: _needsBestEffortNotice(
             snapshot.session.languageCode,
           ),
@@ -285,6 +300,8 @@ class _SentencePracticeScreenState
                   .cancelRecording,
             ),
           ),
+          onOpenSettings: () =>
+              context.go(LlmProviderSettingsScreen.voiceRoute),
         ),
         if (!state.isCompleted) ...[
           const SizedBox(height: AppSpacing.md),
