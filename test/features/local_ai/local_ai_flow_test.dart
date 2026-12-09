@@ -256,7 +256,12 @@ Future<List<LocalMessage>> _waitForSettledMessages(
       () => Future<void>.delayed(const Duration(milliseconds: 10)),
     );
   }
-  fail('messages were not settled');
+  final messages = await sessions.listMessages(SpaceId.guest(), sessionId);
+  final statusNames = messages.map((message) => message.status.name).toList();
+  fail(
+    'messages were not settled: expected $count, got ${messages.length}, '
+    'statuses $statusNames',
+  );
 }
 
 void main() {
@@ -1340,6 +1345,8 @@ void main() {
           secureValueStoreProvider.overrideWithValue(secureStore),
           mimoKeyStoreProvider.overrideWithValue(keyStore),
           llmClientProvider.overrideWithValue(llm),
+          cloudLlmSnapshotProvider(SpaceId.guest())
+              .overrideWith((ref) async => null),
           ttsGatewayProvider(SpaceId.guest()).overrideWithValue(guardTts),
           mimoAsrClientProvider.overrideWithValue(transcriber),
           voiceRecorderProvider.overrideWithValue(recorder),

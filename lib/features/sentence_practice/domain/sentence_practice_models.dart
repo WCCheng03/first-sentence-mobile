@@ -1,3 +1,4 @@
+import '../../../core/ai/cloud_engine_config.dart';
 import 'sentence_practice_errors.dart';
 
 const int sentencePracticeMinQuestionCount = 1;
@@ -535,6 +536,7 @@ class SentencePracticeSession {
     required this.contentSource,
     required this.sourcePlanId,
     required this.questionCount,
+    this.llmSnapshot,
     required this.status,
     required this.createdAt,
     required this.updatedAt,
@@ -550,6 +552,7 @@ class SentencePracticeSession {
   final SentencePracticeContentSource contentSource;
   final String? sourcePlanId;
   final int questionCount;
+  final CloudEngineSnapshot? llmSnapshot;
   final SentencePracticeSessionStatus status;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -569,6 +572,7 @@ class SentencePracticeSession {
     String? sourcePlanId,
     bool clearSourcePlanId = false,
     int? questionCount,
+    CloudEngineSnapshot? llmSnapshot,
     SentencePracticeSessionStatus? status,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -587,6 +591,7 @@ class SentencePracticeSession {
           ? null
           : (sourcePlanId ?? this.sourcePlanId),
       questionCount: questionCount ?? this.questionCount,
+      llmSnapshot: llmSnapshot ?? this.llmSnapshot,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -604,6 +609,7 @@ class SentencePracticeSession {
     'contentSource': contentSource.wireValue,
     'sourcePlanId': sourcePlanId,
     'questionCount': questionCount,
+    if (llmSnapshot != null) 'llmSnapshot': llmSnapshot!.toJson(),
     'status': status.wireValue,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
@@ -625,6 +631,11 @@ class SentencePracticeSession {
       ),
       sourcePlanId: _optionalString(json, 'sourcePlanId'),
       questionCount: _requiredInt(json, 'questionCount'),
+      llmSnapshot: json['llmSnapshot'] is Map
+          ? CloudEngineSnapshot.fromJson(
+              (json['llmSnapshot'] as Map).cast<String, Object?>(),
+            )
+          : null,
       status: SentencePracticeSessionStatus.fromWireValue(json['status']),
       createdAt: _requiredDateTime(json, 'createdAt'),
       updatedAt: _requiredDateTime(json, 'updatedAt'),
@@ -645,6 +656,8 @@ class SentencePracticeSession {
           other.contentSource == contentSource &&
           other.sourcePlanId == sourcePlanId &&
           other.questionCount == questionCount &&
+          other.llmSnapshot?.toJson().toString() ==
+              llmSnapshot?.toJson().toString() &&
           other.status == status &&
           other.createdAt == createdAt &&
           other.updatedAt == updatedAt &&
@@ -661,6 +674,7 @@ class SentencePracticeSession {
     contentSource,
     sourcePlanId,
     questionCount,
+    llmSnapshot?.toJson().toString(),
     status,
     createdAt,
     updatedAt,
@@ -963,6 +977,7 @@ class SentencePracticeSessionSummary {
     required this.difficulty,
     required this.topic,
     required this.questionCount,
+    this.llmSnapshot,
     required this.status,
     required this.createdAt,
     required this.updatedAt,
@@ -979,6 +994,7 @@ class SentencePracticeSessionSummary {
   final SentencePracticeDifficulty difficulty;
   final String? topic;
   final int questionCount;
+  final CloudEngineSnapshot? llmSnapshot;
   final SentencePracticeSessionStatus status;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -996,6 +1012,7 @@ class SentencePracticeSessionSummary {
     String? topic,
     bool clearTopic = false,
     int? questionCount,
+    CloudEngineSnapshot? llmSnapshot,
     SentencePracticeSessionStatus? status,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -1012,6 +1029,7 @@ class SentencePracticeSessionSummary {
       difficulty: difficulty ?? this.difficulty,
       topic: clearTopic ? null : (topic ?? this.topic),
       questionCount: questionCount ?? this.questionCount,
+      llmSnapshot: llmSnapshot ?? this.llmSnapshot,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -1030,6 +1048,7 @@ class SentencePracticeSessionSummary {
     'difficulty': difficulty.wireValue,
     'topic': topic,
     'questionCount': questionCount,
+    if (llmSnapshot != null) 'llmSnapshot': llmSnapshot!.toJson(),
     'status': status.wireValue,
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
@@ -1050,6 +1069,11 @@ class SentencePracticeSessionSummary {
       difficulty: SentencePracticeDifficulty.fromWireValue(json['difficulty']),
       topic: _optionalString(json, 'topic'),
       questionCount: _requiredInt(json, 'questionCount'),
+      llmSnapshot: json['llmSnapshot'] is Map
+          ? CloudEngineSnapshot.fromJson(
+              (json['llmSnapshot'] as Map).cast<String, Object?>(),
+            )
+          : null,
       status: SentencePracticeSessionStatus.fromWireValue(json['status']),
       createdAt: _requiredDateTime(json, 'createdAt'),
       updatedAt: _requiredDateTime(json, 'updatedAt'),
@@ -1071,6 +1095,8 @@ class SentencePracticeSessionSummary {
           other.difficulty == difficulty &&
           other.topic == topic &&
           other.questionCount == questionCount &&
+          other.llmSnapshot?.toJson().toString() ==
+              llmSnapshot?.toJson().toString() &&
           other.status == status &&
           other.createdAt == createdAt &&
           other.updatedAt == updatedAt &&
@@ -1088,6 +1114,7 @@ class SentencePracticeSessionSummary {
     difficulty,
     topic,
     questionCount,
+    llmSnapshot?.toJson().toString(),
     status,
     createdAt,
     updatedAt,

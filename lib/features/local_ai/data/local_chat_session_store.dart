@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart' as drift;
 
+import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/db/app_database.dart' as app_db;
 import '../domain/conversation_role.dart';
 import '../domain/fish_voice.dart';
@@ -36,6 +37,7 @@ class LocalChatSessionStore {
     String? languageName,
     String? level,
     String? topic,
+    CloudEngineSnapshot? llmSnapshot,
     required bool autoPlay,
   }) async {
     final snapshot = _resolveSnapshot(
@@ -76,6 +78,10 @@ class LocalChatSessionStore {
               ttsProvider: drift.Value(snapshot.ttsContext.provider.name),
               fishReferenceId: drift.Value(snapshot.fishReferenceId),
               fishModel: drift.Value(snapshot.fishModel?.wireId),
+              llmSnapshotJson: drift.Value(
+                llmSnapshot == null ? null : jsonEncode(llmSnapshot.toJson()),
+              ),
+              llmConfigId: drift.Value(llmSnapshot?.ref.id),
               conversationNumber: drift.Value(conversationNumber),
               sceneJson: scene == null
                   ? const drift.Value.absent()
@@ -98,6 +104,7 @@ class LocalChatSessionStore {
         roleSnapshot: snapshot.roleSnapshot,
         voiceSnapshot: snapshot.voiceSnapshot,
         ttsContext: snapshot.ttsContext,
+        llmSnapshot: llmSnapshot,
         snapshotVoiceAssetId: snapshot.voiceSnapshot.sampleAssetId,
         autoPlay: autoPlay,
         status: 'active',

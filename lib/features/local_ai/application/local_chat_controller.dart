@@ -7,6 +7,9 @@ import '../../../core/diagnostics/performance_tracker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
+import '../../../core/ai/cloud_engine_registry.dart';
+
 import '../data/context_summary_repository.dart';
 import '../data/local_ai_file_store.dart';
 import '../data/local_session_repository.dart';
@@ -161,6 +164,8 @@ class LocalChatController extends StateNotifier<LocalChatState> {
     required this._playbackQueue,
     this._summaries,
     this._summaryService,
+    this._engines,
+    this._captureLlmSnapshot,
     LocalAiPromptBuilder? promptBuilder,
     AsyncTaskLimiter? ttsLimiter,
     this.writeInterval = const Duration(milliseconds: 250),
@@ -180,6 +185,8 @@ class LocalChatController extends StateNotifier<LocalChatState> {
   final AudioPlaybackQueue _playbackQueue;
   final ContextSummaryRepository? _summaries;
   final LocalAiContextSummaryService? _summaryService;
+  final CloudEngineRegistry? _engines;
+  final Future<CloudEngineSnapshot?> Function()? _captureLlmSnapshot;
   final LocalAiPromptBuilder _promptBuilder;
   final AsyncTaskLimiter _ttsLimiter;
   final Duration writeInterval;
@@ -642,6 +649,29 @@ class LocalChatController extends StateNotifier<LocalChatState> {
     }
   }
 
+  Future<LocalSession> _ensureBoundLlm(LocalSession session) async {
+    if (session.llmSnapshot != null) {
+      return session;
+    }
+    final capture = _captureLlmSnapshot;
+    if (capture == null) {
+      return session;
+    }
+    final captured = await capture();
+    if (captured == null) {
+      return session;
+    }
+    await _sessions.bindLlmIfAbsent(space, session.id, captured);
+    final updated = await _sessions.getSession(space, session.id);
+    return updated ?? session;
+  }
+
+  LlmClient _llmFor(LocalSession session) {
+    final snapshot = session.llmSnapshot;
+    final engines = _engines;
+    return snapshot != null && engines != null ? engines.llm(snapshot) : _llm;
+  }
+
   void _resetStreamState() {
     _speech.reset();
   }
@@ -667,11 +697,10 @@ class LocalChatController extends StateNotifier<LocalChatState> {
       _appendStateMessage(assistant);
     }
     await _incrementalPlayback.beginMessage(assistant.id);
-    final reply = await _llm.completeReply(
-      space: space,
-      messages: prompt,
-      cancelToken: _cancelToken,
-    );
+    final boundSession = await _ensureBoundLlm(session);
+    final reply = await _llmFor(
+      boundSession,
+    ).completeReply(space: space, messages: prompt, cancelToken: _cancelToken);
 
     try {
       await _speech.appendReply(reply, operation);

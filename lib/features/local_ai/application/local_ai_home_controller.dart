@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
+import '../../../core/ai/cloud_engine_registry.dart';
+
 import '../../local_learning/data/learning_library_repository.dart';
 import '../../local_learning/domain/learning_models.dart';
 import '../data/conversation_role_repository.dart';
@@ -82,8 +85,10 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     required this._assets,
     this._learning,
     this._sceneDesigner,
-  }) : super(const LocalAiHomeState());
-
+    Future<CloudEngineSnapshot?> Function()? captureLlmSnapshot,
+    this._engines,
+  }) : _captureSnapshot = captureLlmSnapshot,
+       super(const LocalAiHomeState());
   static const _levels = {'A1', 'A2', 'B1', 'B2', 'C1'};
   static const _optionMismatch = '选项已更新，请重新选择';
   static const _roleVoiceMismatch = '所选角色或声音已更新，请重新选择';
@@ -101,6 +106,8 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
   final VoiceAssetRepository _assets;
   final LearningLibraryRepository? _learning;
   final StructuredChatSceneDesigner? _sceneDesigner;
+  final Future<CloudEngineSnapshot?> Function()? _captureSnapshot;
+  final CloudEngineRegistry? _engines;
 
   Future<void> load() async {
     state = state.copyWith(loading: true, errorMessage: null);
@@ -141,6 +148,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     final role = await _resolveRole(roleId);
     final voice = await _resolveVoice(ttsContext, voiceSelection);
     final fishVoice = await _resolveFishVoice(ttsContext, fishVoiceId);
+    final llmSnapshot = await _captureSnapshot?.call();
     final session = await _sessions.createSession(
       space: space,
       mode: LocalChatMode.general,
@@ -148,6 +156,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
       role: role,
       voice: voice,
       fishVoice: fishVoice,
+      llmSnapshot: llmSnapshot,
       autoPlay: true,
     );
     await load();
@@ -182,7 +191,10 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
     if (!_levels.contains(draft.level)) {
       throw ArgumentError(_optionMismatch);
     }
-    final designer = _sceneDesigner;
+    final llmSnapshot = await _captureSnapshot?.call();
+    final designer = llmSnapshot != null && _engines != null
+        ? StructuredChatSceneDesigner(llm: _engines.llm(llmSnapshot))
+        : _sceneDesigner;
     if (designer == null) {
       // Production always supplies the designer; tests that skip the scene
       // flow never reach structured creation.
@@ -232,6 +244,7 @@ class LocalAiHomeController extends StateNotifier<LocalAiHomeState> {
         languageName: language.name,
         level: draft.level,
         topic: topic.isEmpty ? null : topic,
+        llmSnapshot: llmSnapshot,
         autoPlay: true,
       );
       state = state.copyWith(designingScene: false);

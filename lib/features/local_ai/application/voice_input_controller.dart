@@ -194,11 +194,12 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     final operation = ++_operation;
     _resetCaptureState();
     _pressed = true;
-    state = const VoiceInputState(
+    state = VoiceInputState(
       status: VoiceInputStatus.requestingPermission,
+      resultSerial: state.resultSerial,
     );
-
     try {
+
       final session = await resolver.resolve();
       if (!_isCurrent(operation)) {
         return;
@@ -320,7 +321,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     _cancelToken?.cancel('recipient-declined');
     _cancelToken = null;
     if (!_disposed) {
-      state = const VoiceInputState();
+      state = VoiceInputState(resultSerial: state.resultSerial);
     }
   }
 
@@ -335,7 +336,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     _cancelToken?.cancel('cancelled');
     _cancelToken = null;
     if (!_disposed) {
-      state = const VoiceInputState();
+      state = VoiceInputState(resultSerial: state.resultSerial);
     }
     try {
       await recorder.cancel();
@@ -556,6 +557,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     state = VoiceInputState(
       errorCode: code,
       errorMessage: message,
+      resultSerial: state.resultSerial,
       failureAction: action,
       recipientProvider: recipientProvider,
       recipientAddress: recipientAddress,
@@ -593,3 +595,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     super.dispose();
   }
 }
+
+
+
+

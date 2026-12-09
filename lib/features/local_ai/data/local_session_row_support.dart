@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' as drift;
 import 'package:uuid/uuid.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/db/app_database.dart' as app_db;
 import '../domain/conversation_role.dart';
 import '../domain/local_ai_models.dart';
@@ -115,6 +116,7 @@ class LocalSessionRowSupport {
         fishModel: row.fishModel,
         fishReferenceId: row.fishReferenceId,
       ),
+      llmSnapshot: _llmSnapshotFromJson(row.llmSnapshotJson),
       snapshotVoiceAssetId: row.snapshotVoiceAssetId,
       autoPlay: row.autoPlay,
       status: row.status,
@@ -129,6 +131,17 @@ class LocalSessionRowSupport {
       sceneConfirmedAt: row.sceneConfirmedAt,
       sceneOpeningMessageId: row.sceneOpeningMessageId,
     );
+  }
+
+  CloudEngineSnapshot? _llmSnapshotFromJson(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      throw const FormatException('Invalid LLM session snapshot.');
+    }
+    return CloudEngineSnapshot.fromJson(decoded.cast<String, Object?>());
   }
 
   /// Older schema rows stored an empty `{}` voice snapshot before the current

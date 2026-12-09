@@ -1,5 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
+import '../../../core/ai/cloud_engine_registry.dart';
+
 import '../../local_ai/domain/space_id.dart';
 import '../data/sentence_practice_evaluator.dart';
 import '../data/sentence_practice_generator.dart';
@@ -145,6 +148,8 @@ class SentencePracticeSessionController
     required this.evaluator,
     required this.resolver,
     required this.space,
+    this.engines,
+    this.captureLlmSnapshot,
   }) : super(const SentencePracticeSessionState());
 
   final SentencePracticeRepository repository;
@@ -152,6 +157,8 @@ class SentencePracticeSessionController
   final SentencePracticeEvaluator evaluator;
   final SentencePracticeContentResolver resolver;
   final SpaceId space;
+  final CloudEngineRegistry? engines;
+  final Future<CloudEngineSnapshot?> Function()? captureLlmSnapshot;
 
   String? _sessionId;
   bool _busy = false;
@@ -380,7 +387,8 @@ class SentencePracticeSessionController
       SentencePracticeQuestionPrompt prompt;
       try {
         final source = await resolver.resolve(config);
-        prompt = await generator.replaceOne(
+        final pinnedSession = await _ensureBoundLlm(session);
+        prompt = await _generatorFor(pinnedSession).replaceOne(
           space: space,
           config: config,
           source: source,
@@ -460,9 +468,10 @@ class SentencePracticeSessionController
     required SentencePracticeItem item,
   }) async {
     SentencePracticeFeedback feedback;
-    final session = _requireSnapshot().session;
+    final originalSession = _requireSnapshot().session;
+    final session = await _ensureBoundLlm(originalSession);
     try {
-      feedback = await evaluator.evaluate(
+      feedback = await _evaluatorFor(session).evaluate(
         space: space,
         item: item,
         languageCode: session.languageCode,
@@ -493,6 +502,42 @@ class SentencePracticeSessionController
     } on Object {
       _setError('评价结果保存失败，请重试');
     }
+  }
+
+  Future<SentencePracticeSession> _ensureBoundLlm(
+    SentencePracticeSession session,
+  ) async {
+    final existing = session.llmSnapshot;
+    if (existing != null) {
+      return session;
+    }
+    final capture = captureLlmSnapshot;
+    if (capture == null) {
+      return session;
+    }
+    final captured = await capture();
+    if (captured == null) {
+      return session;
+    }
+    await repository.bindLlmIfAbsent(space, session.id, captured);
+    await _refreshSnapshot();
+    return _requireSnapshot().session;
+  }
+
+  SentencePracticeEvaluator _evaluatorFor(SentencePracticeSession session) {
+    final snapshot = session.llmSnapshot;
+    final registry = engines;
+    return snapshot != null && registry != null
+        ? SentencePracticeEvaluator(llm: registry.llm(snapshot))
+        : evaluator;
+  }
+
+  SentencePracticeGenerator _generatorFor(SentencePracticeSession session) {
+    final snapshot = session.llmSnapshot;
+    final registry = engines;
+    return snapshot != null && registry != null
+        ? SentencePracticeGenerator(llm: registry.llm(snapshot))
+        : generator;
   }
 
   Future<void> _refreshSnapshot() async {

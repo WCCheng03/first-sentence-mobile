@@ -1,7 +1,10 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:drift/drift.dart' as drift;
 import 'package:uuid/uuid.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/db/app_database.dart' as app_db;
 import '../domain/conversation_role.dart';
 import '../domain/fish_voice.dart';
@@ -62,6 +65,7 @@ class LocalSessionRepository {
     String? languageName,
     String? level,
     String? topic,
+    CloudEngineSnapshot? llmSnapshot,
     required bool autoPlay,
   }) => _sessions.createSession(
     space: space,
@@ -75,8 +79,58 @@ class LocalSessionRepository {
     languageName: languageName,
     level: level,
     topic: topic,
+    llmSnapshot: llmSnapshot,
     autoPlay: autoPlay,
   );
+
+  Future<CloudEngineSnapshot> bindLlmIfAbsent(
+    SpaceId space,
+    String sessionId,
+    CloudEngineSnapshot snapshot,
+  ) {
+    if (snapshot.ref.space != space) {
+      throw ArgumentError.value(snapshot, 'snapshot', 'space mismatch');
+    }
+    return _support.database.transaction(() async {
+      final row = await _support.findSessionRow(space, sessionId);
+      if (row == null) {
+        throw ArgumentError.value(sessionId, 'sessionId', 'does not exist');
+      }
+      final existing = _decodeLlmSnapshot(row.llmSnapshotJson);
+      if (existing != null) {
+        return existing;
+      }
+      await (_support.database.update(_support.database.chatSessions)..where(
+            (table) =>
+                table.id.equals(sessionId) &
+                table.spaceId.equals(space.value) &
+                table.llmConfigId.isNull(),
+          ))
+          .write(
+            app_db.ChatSessionsCompanion(
+              llmSnapshotJson: drift.Value(jsonEncode(snapshot.toJson())),
+              llmConfigId: drift.Value(snapshot.ref.id),
+            ),
+          );
+      final updated = await _support.findSessionRow(space, sessionId);
+      final saved = _decodeLlmSnapshot(updated?.llmSnapshotJson);
+      if (saved == null) {
+        throw StateError('LLM session binding did not persist.');
+      }
+      return saved;
+    });
+  }
+
+  CloudEngineSnapshot? _decodeLlmSnapshot(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      throw const FormatException('Invalid LLM session snapshot.');
+    }
+    return CloudEngineSnapshot.fromJson(decoded.cast<String, Object?>());
+  }
 
   /// Renames a session. Titles are trimmed, must be non-empty, and stay
   /// within 80 characters.

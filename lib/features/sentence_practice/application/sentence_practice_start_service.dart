@@ -1,5 +1,8 @@
 import 'package:dio/dio.dart';
 
+import '../../../core/ai/cloud_config_repository.dart';
+import '../../../core/ai/cloud_engine_config.dart';
+import '../../../core/ai/cloud_engine_registry.dart';
 import '../../local_ai/domain/space_id.dart';
 import '../../local_learning/data/learning_library_repository.dart';
 import '../../local_learning/domain/canonical_words.dart';
@@ -19,6 +22,8 @@ class SentencePracticeStartService {
     required this.generator,
     required this.repository,
     required this.settingsStore,
+    this.cloudConfigs,
+    this.engines,
   });
 
   final SpaceId space;
@@ -27,6 +32,8 @@ class SentencePracticeStartService {
   final SentencePracticeGenerator generator;
   final SentencePracticeRepository repository;
   final SentencePracticeSettingsStore settingsStore;
+  final CloudConfigRepository? cloudConfigs;
+  final CloudEngineRegistry? engines;
 
   Future<SentencePracticeSessionSnapshot> start({
     required SentencePracticeConfig config,
@@ -42,10 +49,14 @@ class SentencePracticeStartService {
     }
 
     _throwIfCancelled(cancelToken);
+    final llmSnapshot = await _captureLlmSnapshot();
     final source = await resolver.resolve(config);
     _throwIfCancelled(cancelToken);
 
-    final prompts = await generator.generate(
+    final activeGenerator = llmSnapshot != null && engines != null
+        ? SentencePracticeGenerator(llm: engines!.llm(llmSnapshot))
+        : generator;
+    final prompts = await activeGenerator.generate(
       space: space,
       config: config,
       source: source,
@@ -60,6 +71,7 @@ class SentencePracticeStartService {
       config: config,
       contentSource: source.contentSource,
       sourcePlanId: source.sourcePlanId,
+      llmSnapshot: llmSnapshot,
       prompts: prompts,
     );
 
@@ -73,6 +85,15 @@ class SentencePracticeStartService {
       _throwIfCancelled(cancelToken);
     }
     return snapshot;
+  }
+
+  Future<CloudEngineSnapshot?> _captureLlmSnapshot() async {
+    final configs = cloudConfigs;
+    if (configs == null) {
+      return null;
+    }
+    final config = await configs.active(space, AiModality.llm);
+    return config == null ? null : CloudEngineSnapshot.fromConfig(config);
   }
 
   void _throwIfCancelled(CancelToken? cancelToken) {

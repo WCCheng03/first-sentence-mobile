@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import '../../../core/ai/cloud_engine_config.dart';
 import 'conversation_role.dart';
 import 'space_id.dart';
 import 'structured_chat.dart';
@@ -433,6 +434,7 @@ class LocalSession {
     this.roleSnapshot,
     required this.voiceSnapshot,
     this.ttsContext = const TtsExecutionContext.mimo(),
+    this.llmSnapshot,
     this.snapshotVoiceAssetId,
     required this.autoPlay,
     required this.status,
@@ -455,6 +457,7 @@ class LocalSession {
   final ConversationRoleSnapshot? roleSnapshot;
   final VoiceSnapshot voiceSnapshot;
   final TtsExecutionContext ttsContext;
+  final CloudEngineSnapshot? llmSnapshot;
   final String? snapshotVoiceAssetId;
   final bool autoPlay;
   final String status;

@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/async/watch_latest_snapshot.dart';
 import '../../../core/db/app_database.dart';
+import '../../local_ai/domain/space_id.dart';
 import '../domain/sentence_practice_errors.dart';
 import '../domain/sentence_practice_models.dart';
 
@@ -35,6 +37,7 @@ class SentencePracticeRepository {
     required SentencePracticeConfig config,
     required SentencePracticeContentSource contentSource,
     String? sourcePlanId,
+    CloudEngineSnapshot? llmSnapshot,
     required List<SentencePracticeQuestionPrompt> prompts,
   }) async {
     validateSentencePracticeConfig(config);
@@ -68,6 +71,10 @@ class SentencePracticeRepository {
                     : normalizedSourcePlanId,
               ),
               questionCount: config.questionCount,
+              llmSnapshotJson: Value(
+                llmSnapshot == null ? null : jsonEncode(llmSnapshot.toJson()),
+              ),
+              llmConfigId: Value(llmSnapshot?.ref.id),
               status: Value(SentencePracticeSessionStatus.inProgress.wireValue),
               createdAt: now,
               updatedAt: now,
@@ -98,6 +105,56 @@ class SentencePracticeRepository {
       throw StateError('Created sentence-practice session is missing.');
     }
     return snapshot;
+  }
+
+  Future<CloudEngineSnapshot> bindLlmIfAbsent(
+    SpaceId space,
+    String sessionId,
+    CloudEngineSnapshot snapshot,
+  ) {
+    if (snapshot.ref.space != space) {
+      throw ArgumentError.value(snapshot, 'snapshot', 'space mismatch');
+    }
+    return _database.transaction(() async {
+      final row = await (_database.select(
+        _database.sentencePracticeSessions,
+      )..where((row) => row.id.equals(sessionId))).getSingleOrNull();
+      if (row == null) {
+        throw ArgumentError.value(sessionId, 'sessionId', 'does not exist');
+      }
+      final existing = _decodeLlmSnapshot(row.llmSnapshotJson);
+      if (existing != null) {
+        return existing;
+      }
+      await (_database.update(_database.sentencePracticeSessions)..where(
+            (row) => row.id.equals(sessionId) & row.llmConfigId.isNull(),
+          ))
+          .write(
+            SentencePracticeSessionsCompanion(
+              llmSnapshotJson: Value(jsonEncode(snapshot.toJson())),
+              llmConfigId: Value(snapshot.ref.id),
+            ),
+          );
+      final updated = await (_database.select(
+        _database.sentencePracticeSessions,
+      )..where((row) => row.id.equals(sessionId))).getSingleOrNull();
+      final saved = _decodeLlmSnapshot(updated?.llmSnapshotJson);
+      if (saved == null) {
+        throw StateError('LLM practice binding did not persist.');
+      }
+      return saved;
+    });
+  }
+
+  CloudEngineSnapshot? _decodeLlmSnapshot(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return null;
+    }
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) {
+      throw const FormatException('Invalid LLM practice snapshot.');
+    }
+    return CloudEngineSnapshot.fromJson(decoded.cast<String, Object?>());
   }
 
   Future<SentencePracticeSessionSnapshot?> loadSession(String sessionId) {
@@ -645,6 +702,11 @@ class SentencePracticeRepository {
       ),
       sourcePlanId: row.sourcePlanId,
       questionCount: row.questionCount,
+      llmSnapshot: row.llmSnapshotJson == null
+          ? null
+          : CloudEngineSnapshot.fromJson(
+              (jsonDecode(row.llmSnapshotJson!) as Map).cast<String, Object?>(),
+            ),
       status: SentencePracticeSessionStatus.fromWireValue(row.status),
       createdAt: row.createdAt.toUtc(),
       updatedAt: row.updatedAt.toUtc(),

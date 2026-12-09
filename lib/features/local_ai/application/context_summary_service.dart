@@ -15,6 +15,7 @@ class LocalAiContextSummaryService {
     required this._sessions,
     required this._summaries,
     required this._llm,
+    this.llmForSession,
     this._onTrace,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
@@ -35,6 +36,7 @@ class LocalAiContextSummaryService {
   final LocalSessionRepository _sessions;
   final ContextSummaryRepository _summaries;
   final LlmClient _llm;
+  final LlmClient Function(LocalSession session)? llmForSession;
   final void Function(String event, Map<String, Object?> context)? _onTrace;
   final DateTime Function() _clock;
   final Set<String> _running = <String>{};
@@ -106,6 +108,7 @@ class LocalAiContextSummaryService {
         previousSummary: existing?.summary,
         messages: candidates,
         provider: session.ttsContext.provider,
+        llm: llmForSession?.call(session) ?? _llm,
       );
       final bounded = normalizeContextSummaryText(
         summary,
@@ -202,6 +205,7 @@ class LocalAiContextSummaryService {
     required String? previousSummary,
     required List<LocalMessage> messages,
     required TtsProviderKind provider,
+    required LlmClient llm,
   }) async {
     final transcript = messages
         .map(
@@ -218,7 +222,7 @@ class LocalAiContextSummaryService {
       ..writeln(transcript)
       ..writeln('</transcript>');
     final buffer = StringBuffer();
-    await for (final delta in _llm.streamReply(
+    await for (final delta in llm.streamReply(
       space: space,
       messages: [
         const LlmMessage(LlmRole.system, summaryPrompt),

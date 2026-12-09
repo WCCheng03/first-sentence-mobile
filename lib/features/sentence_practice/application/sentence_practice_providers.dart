@@ -136,6 +136,10 @@ final sentencePracticeSessionControllerProvider = StateNotifierProvider
         evaluator: ref.watch(sentencePracticeEvaluatorProvider),
         resolver: ref.watch(sentencePracticeContentResolverProvider),
         space: ref.watch(spaceIdProvider),
+        engines: ref.watch(cloudEngineRegistryProvider),
+        captureLlmSnapshot: () => ref.read(
+          cloudLlmSnapshotProvider(ref.read(spaceIdProvider)).future,
+        ),
       );
       unawaited(controller.load(sessionId));
       return controller;
@@ -151,6 +155,8 @@ final sentencePracticeStartServiceProvider =
         generator: ref.watch(sentencePracticeGeneratorProvider),
         repository: ref.watch(sentencePracticeRepositoryProvider),
         settingsStore: ref.watch(sentencePracticeSettingsStoreProvider),
+        cloudConfigs: ref.watch(cloudConfigRepositoryProvider),
+        engines: ref.watch(cloudEngineRegistryProvider),
       );
     });
 

@@ -73,6 +73,14 @@ final cloudConfigRepositoryProvider = Provider<CloudConfigRepository>(
   (ref) => CloudConfigRepository(ref.watch(appDatabaseProvider)),
 );
 
+final cloudLlmSnapshotProvider =
+    FutureProvider.family<CloudEngineSnapshot?, SpaceId>((ref, space) async {
+      final config = await ref
+          .watch(cloudConfigRepositoryProvider)
+          .active(space, AiModality.llm);
+      return config == null ? null : CloudEngineSnapshot.fromConfig(config);
+    });
+
 final cloudCredentialStoreProvider = Provider<CloudCredentialStore>((ref) {
   return CloudCredentialStore(
     ref.watch(appDatabaseProvider),
@@ -348,6 +356,9 @@ final localChatControllerProvider = StateNotifierProvider.autoDispose
         playbackQueue: ref.watch(audioPlaybackQueueProvider.notifier),
         summaries: ref.watch(contextSummaryRepositoryProvider),
         summaryService: ref.watch(contextSummaryServiceProvider),
+        engines: ref.watch(cloudEngineRegistryProvider),
+        captureLlmSnapshot: () =>
+            ref.read(cloudLlmSnapshotProvider(args.space).future),
         onTrace: (name, context) => ref
             .read(performanceTrackerProvider)
             .startTrace(name, context: context),
@@ -400,6 +411,12 @@ final contextSummaryServiceProvider = Provider<LocalAiContextSummaryService>(
     sessions: ref.watch(localSessionRepositoryProvider),
     summaries: ref.watch(contextSummaryRepositoryProvider),
     llm: ref.watch(llmClientProvider),
+    llmForSession: (session) {
+      final snapshot = session.llmSnapshot;
+      return snapshot == null
+          ? ref.read(llmClientProvider)
+          : ref.read(cloudEngineRegistryProvider).llm(snapshot);
+    },
     onTrace: (event, context) {
       ref
           .read(performanceTrackerProvider)
@@ -544,6 +561,9 @@ final localAiHomeControllerProvider = StateNotifierProvider.autoDispose
         sceneDesigner: StructuredChatSceneDesigner(
           llm: ref.watch(llmClientProvider),
         ),
+        captureLlmSnapshot: () =>
+            ref.read(cloudLlmSnapshotProvider(space).future),
+        engines: ref.watch(cloudEngineRegistryProvider),
       );
     });
 final llmProviderRepositoryProvider = Provider<LlmProviderRepository>(
