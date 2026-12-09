@@ -9,7 +9,6 @@ import '../../local_ai/application/local_ai_providers.dart';
 import '../../local_ai/domain/space_id.dart';
 import '../../local_ai/presentation/llm_provider_settings_screen.dart';
 import '../../local_learning/application/local_learning_providers.dart';
-import '../../local_learning/domain/learning_models.dart';
 import '../application/sentence_practice_config_controller.dart';
 import '../application/sentence_practice_providers.dart';
 import '../domain/sentence_practice_models.dart';
@@ -40,21 +39,17 @@ class SentencePracticeSetupScreen extends ConsumerWidget {
               ref.invalidate(learningCurrentPlanProvider);
             },
           ),
-          data: (installedLanguages) {
-            if (plan.isLoading && !plan.hasValue && !plan.hasError) {
-              return const LoadingView(message: '正在读取当前学习计划…');
-            }
-            return _SentencePracticeSetupBody(
-              languages: installedLanguages,
-              planLanguageCode: plan.hasError
-                  ? null
-                  : plan.valueOrNull?.languageCode,
-              planReadFailed: plan.hasError,
-              onRetryPlan: () {
-                ref.invalidate(learningCurrentPlanProvider);
-              },
-            );
-          },
+          data: (_) => plan.when(
+            loading: () => const LoadingView(message: '正在读取当前学习计划…'),
+            error: (_, _) => ErrorView(
+              message: '无法读取当前学习计划',
+              onRetry: () => ref.invalidate(learningCurrentPlanProvider),
+            ),
+            data: (currentPlan) => _SentencePracticeSetupBody(
+              hasPlan: currentPlan != null,
+              languageReady: !plan.isLoading && !languages.isLoading,
+            ),
+          ),
         ),
       ),
     );
@@ -63,16 +58,12 @@ class SentencePracticeSetupScreen extends ConsumerWidget {
 
 class _SentencePracticeSetupBody extends ConsumerStatefulWidget {
   const _SentencePracticeSetupBody({
-    required this.languages,
-    required this.planLanguageCode,
-    required this.planReadFailed,
-    required this.onRetryPlan,
+    required this.hasPlan,
+    required this.languageReady,
   });
 
-  final List<LearningLanguage> languages;
-  final String? planLanguageCode;
-  final bool planReadFailed;
-  final VoidCallback onRetryPlan;
+  final bool hasPlan;
+  final bool languageReady;
 
   @override
   ConsumerState<_SentencePracticeSetupBody> createState() =>
@@ -95,7 +86,6 @@ class _SentencePracticeSetupBodyState
       if (!mounted) {
         return;
       }
-      _configController.reconcileLanguages(widget.languages);
       _configController.load();
     });
   }
@@ -128,7 +118,8 @@ class _SentencePracticeSetupBodyState
     final canStart =
         !state.loading &&
         !state.starting &&
-        state.hasInstalledLanguages &&
+        widget.languageReady &&
+        state.hasPracticeLanguage &&
         textReady;
 
     return Column(
@@ -142,10 +133,6 @@ class _SentencePracticeSetupBodyState
               AppSpacing.xl,
             ),
             children: [
-              if (widget.planReadFailed) ...[
-                _PlanFallbackCard(onRetry: widget.onRetryPlan),
-                const SizedBox(height: AppSpacing.md),
-              ],
               if (state.privacyNoticeVisible) ...[
                 _PrivacyNoticeCard(
                   onAcknowledge: () {
@@ -163,11 +150,7 @@ class _SentencePracticeSetupBodyState
                   state: state,
                   readiness: readiness,
                   topicController: _topicController,
-                  onLanguage: (language) {
-                    ref
-                        .read(sentencePracticeConfigControllerProvider.notifier)
-                        .selectLanguage(language);
-                  },
+                  hasPlan: widget.hasPlan,
                   onManageLanguages: () =>
                       context.push('/learning/data/languages'),
                   onMode: (mode) {
@@ -248,7 +231,7 @@ class _PracticeSettingsCard extends StatelessWidget {
     required this.state,
     required this.readiness,
     required this.topicController,
-    required this.onLanguage,
+    required this.hasPlan,
     required this.onManageLanguages,
     required this.onMode,
     required this.onTopic,
@@ -261,7 +244,7 @@ class _PracticeSettingsCard extends StatelessWidget {
   final SentencePracticeConfigState state;
   final AsyncValue<LlmTextReadiness> readiness;
   final TextEditingController topicController;
-  final ValueChanged<LearningLanguage> onLanguage;
+  final bool hasPlan;
   final VoidCallback onManageLanguages;
   final ValueChanged<SentencePracticeExerciseMode> onMode;
   final ValueChanged<String> onTopic;
@@ -279,7 +262,7 @@ class _PracticeSettingsCard extends StatelessWidget {
         children: [
           _LanguageCard(
             state: state,
-            onSelected: onLanguage,
+            hasPlan: hasPlan,
             onManageLanguages: onManageLanguages,
           ),
           const Divider(height: AppSpacing.xxl),
@@ -371,44 +354,6 @@ class _SetupBottomActions extends StatelessWidget {
   }
 }
 
-class _PlanFallbackCard extends StatelessWidget {
-  const _PlanFallbackCard({required this.onRetry});
-
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return AppCard(
-      muted: true,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline, color: tokens.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '当前计划读取失败',
-                  style: AppType.label.copyWith(color: tokens.ink),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Text(
-                  '本次将使用英语或第一门已安装语言，仍可正常生成练习。',
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
-                ),
-                TextButton(onPressed: onRetry, child: const Text('重试读取计划')),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _PrivacyNoticeCard extends StatelessWidget {
   const _PrivacyNoticeCard({required this.onAcknowledge});
 
@@ -446,38 +391,31 @@ class _PrivacyNoticeCard extends StatelessWidget {
 class _LanguageCard extends StatelessWidget {
   const _LanguageCard({
     required this.state,
-    required this.onSelected,
+    required this.hasPlan,
     required this.onManageLanguages,
   });
 
   final SentencePracticeConfigState state;
-  final ValueChanged<LearningLanguage> onSelected;
+  final bool hasPlan;
   final VoidCallback onManageLanguages;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    if (state.hasPracticeLanguage) {
+      return Text(
+        '练习语言 · ${state.config.languageName}',
+        style: AppType.label.copyWith(color: tokens.inkSoft),
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (state.languages.isEmpty)
-          Text(
-            '还没有已安装语言。添加语言后才能生成练习。',
-            style: AppType.body.copyWith(color: tokens.amberText),
-          )
-        else
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (final language in state.languages)
-                ChoiceChip(
-                  label: Text(language.name),
-                  selected: language.code == state.config.languageCode,
-                  onSelected: (_) => onSelected(language),
-                ),
-            ],
-          ),
+        Text(
+          hasPlan ? '当前学习计划的语言尚未安装。' : '添加学习语言后即可生成练习。',
+          style: AppType.body.copyWith(color: tokens.amberText),
+        ),
         const SizedBox(height: AppSpacing.xs),
         Align(
           alignment: Alignment.centerRight,
@@ -504,6 +442,11 @@ class _ModeCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Semantics(
+          header: true,
+          child: Text('题型', style: AppType.label.copyWith(color: tokens.ink)),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         Wrap(
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
@@ -549,6 +492,14 @@ class _TopicCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Semantics(
+          header: true,
+          child: Text(
+            '场景造题',
+            style: AppType.label.copyWith(color: context.tokens.ink),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         TextField(
           key: const Key('sentence-practice-topic'),
           controller: topicController,

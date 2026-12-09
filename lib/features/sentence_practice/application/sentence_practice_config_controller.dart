@@ -59,7 +59,6 @@ class SentencePracticeConfigState {
   const SentencePracticeConfigState({
     required this.languages,
     required this.config,
-    required this.defaultLanguageCode,
     required this.loading,
     required this.starting,
     required this.privacyNoticeVisible,
@@ -71,9 +70,6 @@ class SentencePracticeConfigState {
   final List<LearningLanguage> languages;
   final SentencePracticeConfig config;
 
-  /// Plan language when installed, otherwise English. Kept for reconciliation.
-  final String defaultLanguageCode;
-
   final bool loading;
   final bool starting;
   final bool privacyNoticeVisible;
@@ -81,12 +77,11 @@ class SentencePracticeConfigState {
   final String? errorMessage;
   final String? lastSessionId;
 
-  bool get hasInstalledLanguages => languages.isNotEmpty;
+  bool get hasPracticeLanguage => config.languageCode.isNotEmpty;
 
   SentencePracticeConfigState copyWith({
     List<LearningLanguage>? languages,
     SentencePracticeConfig? config,
-    String? defaultLanguageCode,
     bool? loading,
     bool? starting,
     bool? privacyNoticeVisible,
@@ -99,7 +94,6 @@ class SentencePracticeConfigState {
     return SentencePracticeConfigState(
       languages: languages ?? this.languages,
       config: config ?? this.config,
-      defaultLanguageCode: defaultLanguageCode ?? this.defaultLanguageCode,
       loading: loading ?? this.loading,
       starting: starting ?? this.starting,
       privacyNoticeVisible: privacyNoticeVisible ?? this.privacyNoticeVisible,
@@ -178,57 +172,29 @@ class SentencePracticeConfigController
     );
   }
 
-  /// Selects one of the installed catalog entries only.
-  void selectLanguage(LearningLanguage language) {
-    final installed = _findLanguage(state.languages, language.code);
-    if (installed == null) {
-      return;
-    }
-    _selectInstalledLanguage(installed, clearError: true);
-  }
-
-  /// Applies a plan-language change without replacing an installed selection.
-  ///
-  /// The latest plan language is retained for a later fallback if the user's
-  /// selected language is eventually removed from the installed catalog.
+  /// Keeps the practice language in sync with the active plan.
   void reconcilePlanLanguage(String? planLanguageCode) {
     _planLanguageCode = _normalizeOptionalLanguageCode(planLanguageCode);
-    final fallback = _fallbackLanguage(
-      state.languages,
-      planLanguageCode: _planLanguageCode,
-    );
-    if (_findLanguage(state.languages, state.config.languageCode) != null) {
-      state = state.copyWith(defaultLanguageCode: fallback?.code);
-      return;
-    }
-    reconcileLanguages(state.languages);
+    _applyLanguage(state.languages);
   }
 
-  /// Replaces the selectable catalog and falls back to plan language, then English.
   void reconcileLanguages(List<LearningLanguage> languages) {
-    final reconciled = _normalizeLanguages(languages);
-    final selected = _findLanguage(reconciled, state.config.languageCode);
-    final language =
-        selected ??
-        _fallbackLanguage(reconciled, planLanguageCode: _planLanguageCode);
-    final mode = _safeMode(language?.code ?? '', state.config.exerciseMode);
+    _applyLanguage(_normalizeLanguages(languages));
+  }
+
+  void _applyLanguage(List<LearningLanguage> languages) {
+    final language = _practiceLanguage(languages, _planLanguageCode);
+    final code = language?.code ?? '';
 
     state = state.copyWith(
-      languages: reconciled,
-      defaultLanguageCode:
-          _fallbackLanguage(
-            reconciled,
-            planLanguageCode: _planLanguageCode,
-          )?.code ??
-          state.defaultLanguageCode,
+      languages: languages,
       config: state.config.copyWith(
-        languageCode: language?.code ?? '',
+        languageCode: code,
         languageName: language?.name ?? '',
-        exerciseMode: mode,
+        exerciseMode: _safeMode(code, state.config.exerciseMode),
       ),
-      modeRestrictionVisible: isChineseSentencePracticeLanguage(
-        language?.code ?? '',
-      ),
+      modeRestrictionVisible: isChineseSentencePracticeLanguage(code),
+      clearError: code != state.config.languageCode,
     );
   }
 
@@ -304,8 +270,8 @@ class SentencePracticeConfigController
     if (_starting) {
       return null;
     }
-    if (!state.hasInstalledLanguages) {
-      state = state.copyWith(errorMessage: '请先添加并选择一种学习语言');
+    if (!state.hasPracticeLanguage) {
+      state = state.copyWith(errorMessage: '请先添加练习所需的学习语言');
       return null;
     }
 
@@ -326,7 +292,6 @@ class SentencePracticeConfigController
       if (mounted) {
         state = state.copyWith(
           starting: false,
-          config: config,
           lastSessionId: snapshot.session.id,
           clearError: true,
         );
@@ -372,22 +337,6 @@ class SentencePracticeConfigController
       state = state.copyWith(starting: false, errorMessage: message);
     }
   }
-
-  void _selectInstalledLanguage(
-    LearningLanguage language, {
-    required bool clearError,
-  }) {
-    final mode = _safeMode(language.code, state.config.exerciseMode);
-    state = state.copyWith(
-      config: state.config.copyWith(
-        languageCode: language.code,
-        languageName: language.name,
-        exerciseMode: mode,
-      ),
-      modeRestrictionVisible: isChineseSentencePracticeLanguage(language.code),
-      clearError: clearError,
-    );
-  }
 }
 
 bool isChineseSentencePracticeLanguage(String languageCode) {
@@ -401,9 +350,11 @@ SentencePracticeConfigState _initialState({
 }) {
   final installed = _normalizeLanguages(languages);
   final language =
-      _fallbackLanguage(installed, planLanguageCode: planLanguageCode) ??
+      _practiceLanguage(
+        installed,
+        _normalizeOptionalLanguageCode(planLanguageCode),
+      ) ??
       const LearningLanguage(code: '', name: '');
-  final defaultLanguageCode = language.code;
   return SentencePracticeConfigState(
     languages: installed,
     config: SentencePracticeConfig(
@@ -414,7 +365,6 @@ SentencePracticeConfigState _initialState({
       difficulty: SentencePracticeDifficulty.a1,
       questionCount: 5,
     ),
-    defaultLanguageCode: defaultLanguageCode,
     loading: true,
     starting: false,
     privacyNoticeVisible: false,
@@ -422,16 +372,12 @@ SentencePracticeConfigState _initialState({
   );
 }
 
-LearningLanguage? _fallbackLanguage(
-  List<LearningLanguage> languages, {
-  required String? planLanguageCode,
-}) {
-  final planCode = _normalizeOptionalLanguageCode(planLanguageCode);
-  if (planCode != null) {
-    final planLanguage = _findLanguage(languages, planCode);
-    if (planLanguage != null) {
-      return planLanguage;
-    }
+LearningLanguage? _practiceLanguage(
+  List<LearningLanguage> languages,
+  String? planLanguageCode,
+) {
+  if (planLanguageCode != null) {
+    return _findLanguage(languages, planLanguageCode);
   }
   return _findLanguage(languages, 'en') ??
       (languages.isEmpty ? null : languages.first);

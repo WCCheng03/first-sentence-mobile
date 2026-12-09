@@ -41,8 +41,10 @@ void main() {
           findsNothing,
         );
       }
-      expect(find.text('英语'), findsOneWidget);
-      expect(find.text('管理学习语言'), findsOneWidget);
+      expect(find.text('题型'), findsOneWidget);
+      expect(find.text('场景造题'), findsOneWidget);
+      expect(find.text('练习语言 · 英语'), findsOneWidget);
+      expect(find.text('管理学习语言'), findsNothing);
       expect(
         find.byKey(const Key('sentence-practice-bottom-actions')),
         findsOneWidget,
@@ -51,21 +53,26 @@ void main() {
     },
   );
 
-  testWidgets('setup defaults to plan language and installed languages only', (
+  testWidgets('generation uses the plan language without a language selector', (
     tester,
   ) async {
     useTallSurface(tester);
+    final starter = _RecordingStart();
     await tester.pumpWidget(
       _setupScreen(
         planLanguage: 'fr',
         installedLanguages: const [_english, _french],
+        start: starter,
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('法语'), findsOneWidget);
-    expect(find.text('日语'), findsNothing);
-    expect(find.textContaining('发送给'), findsOneWidget);
+    expect(find.text('练习语言 · 法语'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '法语'), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, '英语'), findsNothing);
+    await tester.tap(find.text('生成练习'));
+    await tester.pumpAndSettle();
+    expect(starter.lastConfig?.languageCode, 'fr');
   });
 
   testWidgets(
@@ -86,13 +93,10 @@ void main() {
     useTallSurface(tester);
     await tester.pumpWidget(
       _setupScreen(
-        planLanguage: 'en',
+        planLanguage: 'zh',
         installedLanguages: const [_english, _chinese],
       ),
     );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('中文'));
     await tester.pumpAndSettle();
 
     final translation = tester.widget<ChoiceChip>(
@@ -145,13 +149,21 @@ void main() {
     );
   });
 
-  testWidgets('language management link opens installed-language management', (
+  testWidgets('missing plan language opens installed-language management', (
     tester,
   ) async {
     useTallSurface(tester);
-    await tester.pumpWidget(_setupScreen());
+    await tester.pumpWidget(
+      _setupScreen(planLanguage: 'fr', installedLanguages: const [_english]),
+    );
     await tester.pumpAndSettle();
 
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '生成练习'))
+          .onPressed,
+      isNull,
+    );
     await tester.ensureVisible(find.text('管理学习语言'));
     await tester.tap(find.text('管理学习语言'));
     await tester.pumpAndSettle();
@@ -331,10 +343,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('正在读取练习配置…'), findsNothing);
-      final chinese = tester.widget<ChoiceChip>(
-        find.widgetWithText(ChoiceChip, '中文'),
-      );
-      expect(chinese.selected, isTrue);
+      expect(find.text('练习语言 · 中文'), findsOneWidget);
       expect(find.textContaining('中文目标语言'), findsOneWidget);
       expect(
         tester
@@ -346,7 +355,7 @@ void main() {
     },
   );
 
-  testWidgets('plan read failure falls back to English and remains usable', (
+  testWidgets('plan read failure shows retry and prevents generation', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -363,20 +372,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('无法读取当前学习计划'), findsNothing);
-    final english = tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, '英语'),
-    );
-    expect(english.selected, isTrue);
-    await tester.ensureVisible(find.text('生成练习'));
-    await tester.tap(find.text('生成练习'));
-    await tester.pumpAndSettle();
-
-    expect(starter.lastConfig?.languageCode, 'en');
-    expect(
-      find.textContaining('/learning/sentence-practice/session?sessionId='),
-      findsOneWidget,
-    );
+    expect(find.text('无法读取当前学习计划'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('生成练习'), findsNothing);
+    expect(starter.calls, 0);
   });
 }
 

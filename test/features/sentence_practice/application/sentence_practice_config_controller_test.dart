@@ -27,11 +27,8 @@ void main() {
     ]);
   });
 
-  test('defaults to English when the plan language is unavailable', () async {
-    final controller = _controller(
-      languages: const [_chinese, _english],
-      planLanguageCode: 'fr',
-    );
+  test('defaults to English when there is no active plan', () async {
+    final controller = _controller(languages: const [_chinese, _english]);
 
     await controller.load();
 
@@ -40,16 +37,21 @@ void main() {
   });
 
   test(
-    'deleting the selected language falls back to plan language or English',
+    'a plan change during generation controls the next exercise language',
     () async {
+      final gate = Completer<SentencePracticeSessionSnapshot>();
       final controller = _controller(
         languages: const [_english, _french],
         planLanguageCode: 'fr',
+        startSession: ({required config, cancelToken}) => gate.future,
       );
       await controller.load();
-      controller.selectLanguage(_french);
+      final config = controller.state.config;
+      final pending = controller.start();
 
-      controller.reconcileLanguages(const [_english]);
+      controller.reconcilePlanLanguage('en');
+      gate.complete(_snapshot(config, id: 'session.old-language'));
+      await pending;
 
       expect(controller.state.config.languageCode, 'en');
       expect(controller.state.config.languageName, '英语');
