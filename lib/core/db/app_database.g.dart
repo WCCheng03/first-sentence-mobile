@@ -4994,6 +4994,50 @@ class $ChatSessionsTable extends ChatSessions
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _llmSnapshotJsonMeta = const VerificationMeta(
+    'llmSnapshotJson',
+  );
+  @override
+  late final GeneratedColumn<String> llmSnapshotJson = GeneratedColumn<String>(
+    'llm_snapshot_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _llmConfigIdMeta = const VerificationMeta(
+    'llmConfigId',
+  );
+  @override
+  late final GeneratedColumn<String> llmConfigId = GeneratedColumn<String>(
+    'llm_config_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _ttsSnapshotJsonMeta = const VerificationMeta(
+    'ttsSnapshotJson',
+  );
+  @override
+  late final GeneratedColumn<String> ttsSnapshotJson = GeneratedColumn<String>(
+    'tts_snapshot_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _ttsConfigIdMeta = const VerificationMeta(
+    'ttsConfigId',
+  );
+  @override
+  late final GeneratedColumn<String> ttsConfigId = GeneratedColumn<String>(
+    'tts_config_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -5048,6 +5092,10 @@ class $ChatSessionsTable extends ChatSessions
     ttsProvider,
     fishReferenceId,
     fishModel,
+    llmSnapshotJson,
+    llmConfigId,
+    ttsSnapshotJson,
+    ttsConfigId,
     status,
     createdAt,
     updatedAt,
@@ -5229,6 +5277,42 @@ class $ChatSessionsTable extends ChatSessions
         fishModel.isAcceptableOrUnknown(data['fish_model']!, _fishModelMeta),
       );
     }
+    if (data.containsKey('llm_snapshot_json')) {
+      context.handle(
+        _llmSnapshotJsonMeta,
+        llmSnapshotJson.isAcceptableOrUnknown(
+          data['llm_snapshot_json']!,
+          _llmSnapshotJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('llm_config_id')) {
+      context.handle(
+        _llmConfigIdMeta,
+        llmConfigId.isAcceptableOrUnknown(
+          data['llm_config_id']!,
+          _llmConfigIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('tts_snapshot_json')) {
+      context.handle(
+        _ttsSnapshotJsonMeta,
+        ttsSnapshotJson.isAcceptableOrUnknown(
+          data['tts_snapshot_json']!,
+          _ttsSnapshotJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('tts_config_id')) {
+      context.handle(
+        _ttsConfigIdMeta,
+        ttsConfigId.isAcceptableOrUnknown(
+          data['tts_config_id']!,
+          _ttsConfigIdMeta,
+        ),
+      );
+    }
     if (data.containsKey('status')) {
       context.handle(
         _statusMeta,
@@ -5346,6 +5430,22 @@ class $ChatSessionsTable extends ChatSessions
         DriftSqlType.string,
         data['${effectivePrefix}fish_model'],
       ),
+      llmSnapshotJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}llm_snapshot_json'],
+      ),
+      llmConfigId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}llm_config_id'],
+      ),
+      ttsSnapshotJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tts_snapshot_json'],
+      ),
+      ttsConfigId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tts_config_id'],
+      ),
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}status'],
@@ -5389,6 +5489,13 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
   final String ttsProvider;
   final String? fishReferenceId;
   final String? fishModel;
+
+  /// Immutable cloud targets used by this conversation. Only credential
+  /// references are persisted; secrets stay in secure storage.
+  final String? llmSnapshotJson;
+  final String? llmConfigId;
+  final String? ttsSnapshotJson;
+  final String? ttsConfigId;
   final String status;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -5414,6 +5521,10 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     required this.ttsProvider,
     this.fishReferenceId,
     this.fishModel,
+    this.llmSnapshotJson,
+    this.llmConfigId,
+    this.ttsSnapshotJson,
+    this.ttsConfigId,
     required this.status,
     required this.createdAt,
     required this.updatedAt,
@@ -5469,6 +5580,18 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     }
     if (!nullToAbsent || fishModel != null) {
       map['fish_model'] = Variable<String>(fishModel);
+    }
+    if (!nullToAbsent || llmSnapshotJson != null) {
+      map['llm_snapshot_json'] = Variable<String>(llmSnapshotJson);
+    }
+    if (!nullToAbsent || llmConfigId != null) {
+      map['llm_config_id'] = Variable<String>(llmConfigId);
+    }
+    if (!nullToAbsent || ttsSnapshotJson != null) {
+      map['tts_snapshot_json'] = Variable<String>(ttsSnapshotJson);
+    }
+    if (!nullToAbsent || ttsConfigId != null) {
+      map['tts_config_id'] = Variable<String>(ttsConfigId);
     }
     map['status'] = Variable<String>(status);
     map['created_at'] = Variable<DateTime>(createdAt);
@@ -5527,6 +5650,18 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
       fishModel: fishModel == null && nullToAbsent
           ? const Value.absent()
           : Value(fishModel),
+      llmSnapshotJson: llmSnapshotJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(llmSnapshotJson),
+      llmConfigId: llmConfigId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(llmConfigId),
+      ttsSnapshotJson: ttsSnapshotJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ttsSnapshotJson),
+      ttsConfigId: ttsConfigId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(ttsConfigId),
       status: Value(status),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
@@ -5566,6 +5701,10 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
       ttsProvider: serializer.fromJson<String>(json['ttsProvider']),
       fishReferenceId: serializer.fromJson<String?>(json['fishReferenceId']),
       fishModel: serializer.fromJson<String?>(json['fishModel']),
+      llmSnapshotJson: serializer.fromJson<String?>(json['llmSnapshotJson']),
+      llmConfigId: serializer.fromJson<String?>(json['llmConfigId']),
+      ttsSnapshotJson: serializer.fromJson<String?>(json['ttsSnapshotJson']),
+      ttsConfigId: serializer.fromJson<String?>(json['ttsConfigId']),
       status: serializer.fromJson<String>(json['status']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -5598,6 +5737,10 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
       'ttsProvider': serializer.toJson<String>(ttsProvider),
       'fishReferenceId': serializer.toJson<String?>(fishReferenceId),
       'fishModel': serializer.toJson<String?>(fishModel),
+      'llmSnapshotJson': serializer.toJson<String?>(llmSnapshotJson),
+      'llmConfigId': serializer.toJson<String?>(llmConfigId),
+      'ttsSnapshotJson': serializer.toJson<String?>(ttsSnapshotJson),
+      'ttsConfigId': serializer.toJson<String?>(ttsConfigId),
       'status': serializer.toJson<String>(status),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -5626,6 +5769,10 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     String? ttsProvider,
     Value<String?> fishReferenceId = const Value.absent(),
     Value<String?> fishModel = const Value.absent(),
+    Value<String?> llmSnapshotJson = const Value.absent(),
+    Value<String?> llmConfigId = const Value.absent(),
+    Value<String?> ttsSnapshotJson = const Value.absent(),
+    Value<String?> ttsConfigId = const Value.absent(),
     String? status,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -5663,6 +5810,14 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
         ? fishReferenceId.value
         : this.fishReferenceId,
     fishModel: fishModel.present ? fishModel.value : this.fishModel,
+    llmSnapshotJson: llmSnapshotJson.present
+        ? llmSnapshotJson.value
+        : this.llmSnapshotJson,
+    llmConfigId: llmConfigId.present ? llmConfigId.value : this.llmConfigId,
+    ttsSnapshotJson: ttsSnapshotJson.present
+        ? ttsSnapshotJson.value
+        : this.ttsSnapshotJson,
+    ttsConfigId: ttsConfigId.present ? ttsConfigId.value : this.ttsConfigId,
     status: status ?? this.status,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -5714,6 +5869,18 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
           ? data.fishReferenceId.value
           : this.fishReferenceId,
       fishModel: data.fishModel.present ? data.fishModel.value : this.fishModel,
+      llmSnapshotJson: data.llmSnapshotJson.present
+          ? data.llmSnapshotJson.value
+          : this.llmSnapshotJson,
+      llmConfigId: data.llmConfigId.present
+          ? data.llmConfigId.value
+          : this.llmConfigId,
+      ttsSnapshotJson: data.ttsSnapshotJson.present
+          ? data.ttsSnapshotJson.value
+          : this.ttsSnapshotJson,
+      ttsConfigId: data.ttsConfigId.present
+          ? data.ttsConfigId.value
+          : this.ttsConfigId,
       status: data.status.present ? data.status.value : this.status,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -5744,6 +5911,10 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
           ..write('ttsProvider: $ttsProvider, ')
           ..write('fishReferenceId: $fishReferenceId, ')
           ..write('fishModel: $fishModel, ')
+          ..write('llmSnapshotJson: $llmSnapshotJson, ')
+          ..write('llmConfigId: $llmConfigId, ')
+          ..write('ttsSnapshotJson: $ttsSnapshotJson, ')
+          ..write('ttsConfigId: $ttsConfigId, ')
           ..write('status: $status, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
@@ -5774,6 +5945,10 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
     ttsProvider,
     fishReferenceId,
     fishModel,
+    llmSnapshotJson,
+    llmConfigId,
+    ttsSnapshotJson,
+    ttsConfigId,
     status,
     createdAt,
     updatedAt,
@@ -5803,6 +5978,10 @@ class ChatSession extends DataClass implements Insertable<ChatSession> {
           other.ttsProvider == this.ttsProvider &&
           other.fishReferenceId == this.fishReferenceId &&
           other.fishModel == this.fishModel &&
+          other.llmSnapshotJson == this.llmSnapshotJson &&
+          other.llmConfigId == this.llmConfigId &&
+          other.ttsSnapshotJson == this.ttsSnapshotJson &&
+          other.ttsConfigId == this.ttsConfigId &&
           other.status == this.status &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
@@ -5830,6 +6009,10 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
   final Value<String> ttsProvider;
   final Value<String?> fishReferenceId;
   final Value<String?> fishModel;
+  final Value<String?> llmSnapshotJson;
+  final Value<String?> llmConfigId;
+  final Value<String?> ttsSnapshotJson;
+  final Value<String?> ttsConfigId;
   final Value<String> status;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -5856,6 +6039,10 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     this.ttsProvider = const Value.absent(),
     this.fishReferenceId = const Value.absent(),
     this.fishModel = const Value.absent(),
+    this.llmSnapshotJson = const Value.absent(),
+    this.llmConfigId = const Value.absent(),
+    this.ttsSnapshotJson = const Value.absent(),
+    this.ttsConfigId = const Value.absent(),
     this.status = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -5883,6 +6070,10 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     this.ttsProvider = const Value.absent(),
     this.fishReferenceId = const Value.absent(),
     this.fishModel = const Value.absent(),
+    this.llmSnapshotJson = const Value.absent(),
+    this.llmConfigId = const Value.absent(),
+    this.ttsSnapshotJson = const Value.absent(),
+    this.ttsConfigId = const Value.absent(),
     required String status,
     required DateTime createdAt,
     required DateTime updatedAt,
@@ -5918,6 +6109,10 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     Expression<String>? ttsProvider,
     Expression<String>? fishReferenceId,
     Expression<String>? fishModel,
+    Expression<String>? llmSnapshotJson,
+    Expression<String>? llmConfigId,
+    Expression<String>? ttsSnapshotJson,
+    Expression<String>? ttsConfigId,
     Expression<String>? status,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -5947,6 +6142,10 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
       if (ttsProvider != null) 'tts_provider': ttsProvider,
       if (fishReferenceId != null) 'fish_reference_id': fishReferenceId,
       if (fishModel != null) 'fish_model': fishModel,
+      if (llmSnapshotJson != null) 'llm_snapshot_json': llmSnapshotJson,
+      if (llmConfigId != null) 'llm_config_id': llmConfigId,
+      if (ttsSnapshotJson != null) 'tts_snapshot_json': ttsSnapshotJson,
+      if (ttsConfigId != null) 'tts_config_id': ttsConfigId,
       if (status != null) 'status': status,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -5976,6 +6175,10 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     Value<String>? ttsProvider,
     Value<String?>? fishReferenceId,
     Value<String?>? fishModel,
+    Value<String?>? llmSnapshotJson,
+    Value<String?>? llmConfigId,
+    Value<String?>? ttsSnapshotJson,
+    Value<String?>? ttsConfigId,
     Value<String>? status,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
@@ -6004,6 +6207,10 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
       ttsProvider: ttsProvider ?? this.ttsProvider,
       fishReferenceId: fishReferenceId ?? this.fishReferenceId,
       fishModel: fishModel ?? this.fishModel,
+      llmSnapshotJson: llmSnapshotJson ?? this.llmSnapshotJson,
+      llmConfigId: llmConfigId ?? this.llmConfigId,
+      ttsSnapshotJson: ttsSnapshotJson ?? this.ttsSnapshotJson,
+      ttsConfigId: ttsConfigId ?? this.ttsConfigId,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -6081,6 +6288,18 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
     if (fishModel.present) {
       map['fish_model'] = Variable<String>(fishModel.value);
     }
+    if (llmSnapshotJson.present) {
+      map['llm_snapshot_json'] = Variable<String>(llmSnapshotJson.value);
+    }
+    if (llmConfigId.present) {
+      map['llm_config_id'] = Variable<String>(llmConfigId.value);
+    }
+    if (ttsSnapshotJson.present) {
+      map['tts_snapshot_json'] = Variable<String>(ttsSnapshotJson.value);
+    }
+    if (ttsConfigId.present) {
+      map['tts_config_id'] = Variable<String>(ttsConfigId.value);
+    }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
@@ -6120,6 +6339,10 @@ class ChatSessionsCompanion extends UpdateCompanion<ChatSession> {
           ..write('ttsProvider: $ttsProvider, ')
           ..write('fishReferenceId: $fishReferenceId, ')
           ..write('fishModel: $fishModel, ')
+          ..write('llmSnapshotJson: $llmSnapshotJson, ')
+          ..write('llmConfigId: $llmConfigId, ')
+          ..write('ttsSnapshotJson: $ttsSnapshotJson, ')
+          ..write('ttsConfigId: $ttsConfigId, ')
           ..write('status: $status, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -17291,6 +17514,36 @@ class $LlmProfilesTable extends LlmProfiles
     requiredDuringInsert: false,
     defaultValue: const Constant('{}'),
   );
+  static const VerificationMeta _isArchivedMeta = const VerificationMeta(
+    'isArchived',
+  );
+  @override
+  late final GeneratedColumn<bool> isArchived = GeneratedColumn<bool>(
+    'is_archived',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_archived" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _isReadyMeta = const VerificationMeta(
+    'isReady',
+  );
+  @override
+  late final GeneratedColumn<bool> isReady = GeneratedColumn<bool>(
+    'is_ready',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_ready" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -17328,6 +17581,8 @@ class $LlmProfilesTable extends LlmProfiles
     maxOutputTokens,
     extraHeadersJson,
     extraQueryJson,
+    isArchived,
+    isReady,
     createdAt,
     updatedAt,
   ];
@@ -17456,6 +17711,18 @@ class $LlmProfilesTable extends LlmProfiles
         ),
       );
     }
+    if (data.containsKey('is_archived')) {
+      context.handle(
+        _isArchivedMeta,
+        isArchived.isAcceptableOrUnknown(data['is_archived']!, _isArchivedMeta),
+      );
+    }
+    if (data.containsKey('is_ready')) {
+      context.handle(
+        _isReadyMeta,
+        isReady.isAcceptableOrUnknown(data['is_ready']!, _isReadyMeta),
+      );
+    }
     if (data.containsKey('created_at')) {
       context.handle(
         _createdAtMeta,
@@ -17533,6 +17800,14 @@ class $LlmProfilesTable extends LlmProfiles
         DriftSqlType.string,
         data['${effectivePrefix}extra_query_json'],
       )!,
+      isArchived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_archived'],
+      )!,
+      isReady: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_ready'],
+      )!,
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -17564,6 +17839,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
   final int maxOutputTokens;
   final String extraHeadersJson;
   final String extraQueryJson;
+  final bool isArchived;
+  final bool isReady;
   final DateTime createdAt;
   final DateTime updatedAt;
   const LlmProfile({
@@ -17580,6 +17857,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
     required this.maxOutputTokens,
     required this.extraHeadersJson,
     required this.extraQueryJson,
+    required this.isArchived,
+    required this.isReady,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -17605,6 +17884,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
     map['max_output_tokens'] = Variable<int>(maxOutputTokens);
     map['extra_headers_json'] = Variable<String>(extraHeadersJson);
     map['extra_query_json'] = Variable<String>(extraQueryJson);
+    map['is_archived'] = Variable<bool>(isArchived);
+    map['is_ready'] = Variable<bool>(isReady);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
@@ -17631,6 +17912,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
       maxOutputTokens: Value(maxOutputTokens),
       extraHeadersJson: Value(extraHeadersJson),
       extraQueryJson: Value(extraQueryJson),
+      isArchived: Value(isArchived),
+      isReady: Value(isReady),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
     );
@@ -17657,6 +17940,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
       maxOutputTokens: serializer.fromJson<int>(json['maxOutputTokens']),
       extraHeadersJson: serializer.fromJson<String>(json['extraHeadersJson']),
       extraQueryJson: serializer.fromJson<String>(json['extraQueryJson']),
+      isArchived: serializer.fromJson<bool>(json['isArchived']),
+      isReady: serializer.fromJson<bool>(json['isReady']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
@@ -17678,6 +17963,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
       'maxOutputTokens': serializer.toJson<int>(maxOutputTokens),
       'extraHeadersJson': serializer.toJson<String>(extraHeadersJson),
       'extraQueryJson': serializer.toJson<String>(extraQueryJson),
+      'isArchived': serializer.toJson<bool>(isArchived),
+      'isReady': serializer.toJson<bool>(isReady),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
@@ -17697,6 +17984,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
     int? maxOutputTokens,
     String? extraHeadersJson,
     String? extraQueryJson,
+    bool? isArchived,
+    bool? isReady,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) => LlmProfile(
@@ -17719,6 +18008,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
     maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
     extraHeadersJson: extraHeadersJson ?? this.extraHeadersJson,
     extraQueryJson: extraQueryJson ?? this.extraQueryJson,
+    isArchived: isArchived ?? this.isArchived,
+    isReady: isReady ?? this.isReady,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -17753,6 +18044,10 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
       extraQueryJson: data.extraQueryJson.present
           ? data.extraQueryJson.value
           : this.extraQueryJson,
+      isArchived: data.isArchived.present
+          ? data.isArchived.value
+          : this.isArchived,
+      isReady: data.isReady.present ? data.isReady.value : this.isReady,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -17774,6 +18069,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
           ..write('maxOutputTokens: $maxOutputTokens, ')
           ..write('extraHeadersJson: $extraHeadersJson, ')
           ..write('extraQueryJson: $extraQueryJson, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('isReady: $isReady, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -17795,6 +18092,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
     maxOutputTokens,
     extraHeadersJson,
     extraQueryJson,
+    isArchived,
+    isReady,
     createdAt,
     updatedAt,
   );
@@ -17815,6 +18114,8 @@ class LlmProfile extends DataClass implements Insertable<LlmProfile> {
           other.maxOutputTokens == this.maxOutputTokens &&
           other.extraHeadersJson == this.extraHeadersJson &&
           other.extraQueryJson == this.extraQueryJson &&
+          other.isArchived == this.isArchived &&
+          other.isReady == this.isReady &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt);
 }
@@ -17833,6 +18134,8 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
   final Value<int> maxOutputTokens;
   final Value<String> extraHeadersJson;
   final Value<String> extraQueryJson;
+  final Value<bool> isArchived;
+  final Value<bool> isReady;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
@@ -17850,6 +18153,8 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
     this.maxOutputTokens = const Value.absent(),
     this.extraHeadersJson = const Value.absent(),
     this.extraQueryJson = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.isReady = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -17868,6 +18173,8 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
     this.maxOutputTokens = const Value.absent(),
     this.extraHeadersJson = const Value.absent(),
     this.extraQueryJson = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.isReady = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
@@ -17894,6 +18201,8 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
     Expression<int>? maxOutputTokens,
     Expression<String>? extraHeadersJson,
     Expression<String>? extraQueryJson,
+    Expression<bool>? isArchived,
+    Expression<bool>? isReady,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
@@ -17912,6 +18221,8 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
       if (maxOutputTokens != null) 'max_output_tokens': maxOutputTokens,
       if (extraHeadersJson != null) 'extra_headers_json': extraHeadersJson,
       if (extraQueryJson != null) 'extra_query_json': extraQueryJson,
+      if (isArchived != null) 'is_archived': isArchived,
+      if (isReady != null) 'is_ready': isReady,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -17932,6 +18243,8 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
     Value<int>? maxOutputTokens,
     Value<String>? extraHeadersJson,
     Value<String>? extraQueryJson,
+    Value<bool>? isArchived,
+    Value<bool>? isReady,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
@@ -17950,6 +18263,8 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
       maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
       extraHeadersJson: extraHeadersJson ?? this.extraHeadersJson,
       extraQueryJson: extraQueryJson ?? this.extraQueryJson,
+      isArchived: isArchived ?? this.isArchived,
+      isReady: isReady ?? this.isReady,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -17998,6 +18313,12 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
     if (extraQueryJson.present) {
       map['extra_query_json'] = Variable<String>(extraQueryJson.value);
     }
+    if (isArchived.present) {
+      map['is_archived'] = Variable<bool>(isArchived.value);
+    }
+    if (isReady.present) {
+      map['is_ready'] = Variable<bool>(isReady.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -18026,6 +18347,8 @@ class LlmProfilesCompanion extends UpdateCompanion<LlmProfile> {
           ..write('maxOutputTokens: $maxOutputTokens, ')
           ..write('extraHeadersJson: $extraHeadersJson, ')
           ..write('extraQueryJson: $extraQueryJson, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('isReady: $isReady, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -19042,6 +19365,28 @@ class $SentencePracticeSessionsTable extends SentencePracticeSessions
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _llmSnapshotJsonMeta = const VerificationMeta(
+    'llmSnapshotJson',
+  );
+  @override
+  late final GeneratedColumn<String> llmSnapshotJson = GeneratedColumn<String>(
+    'llm_snapshot_json',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _llmConfigIdMeta = const VerificationMeta(
+    'llmConfigId',
+  );
+  @override
+  late final GeneratedColumn<String> llmConfigId = GeneratedColumn<String>(
+    'llm_config_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _statusMeta = const VerificationMeta('status');
   @override
   late final GeneratedColumn<String> status = GeneratedColumn<String>(
@@ -19096,6 +19441,8 @@ class $SentencePracticeSessionsTable extends SentencePracticeSessions
     contentSource,
     sourcePlanId,
     questionCount,
+    llmSnapshotJson,
+    llmConfigId,
     status,
     createdAt,
     updatedAt,
@@ -19196,6 +19543,24 @@ class $SentencePracticeSessionsTable extends SentencePracticeSessions
     } else if (isInserting) {
       context.missing(_questionCountMeta);
     }
+    if (data.containsKey('llm_snapshot_json')) {
+      context.handle(
+        _llmSnapshotJsonMeta,
+        llmSnapshotJson.isAcceptableOrUnknown(
+          data['llm_snapshot_json']!,
+          _llmSnapshotJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('llm_config_id')) {
+      context.handle(
+        _llmConfigIdMeta,
+        llmConfigId.isAcceptableOrUnknown(
+          data['llm_config_id']!,
+          _llmConfigIdMeta,
+        ),
+      );
+    }
     if (data.containsKey('status')) {
       context.handle(
         _statusMeta,
@@ -19275,6 +19640,14 @@ class $SentencePracticeSessionsTable extends SentencePracticeSessions
         DriftSqlType.int,
         data['${effectivePrefix}question_count'],
       )!,
+      llmSnapshotJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}llm_snapshot_json'],
+      ),
+      llmConfigId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}llm_config_id'],
+      ),
       status: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}status'],
@@ -19314,6 +19687,11 @@ class SentencePracticeSessionRow extends DataClass
   /// deleting or replacing the learning plan never removes practice history.
   final String? sourcePlanId;
   final int questionCount;
+
+  /// LLM target captured before the first questions are generated.
+  /// Secrets are referenced from secure storage and never persisted here.
+  final String? llmSnapshotJson;
+  final String? llmConfigId;
   final String status;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -19328,6 +19706,8 @@ class SentencePracticeSessionRow extends DataClass
     required this.contentSource,
     this.sourcePlanId,
     required this.questionCount,
+    this.llmSnapshotJson,
+    this.llmConfigId,
     required this.status,
     required this.createdAt,
     required this.updatedAt,
@@ -19349,6 +19729,12 @@ class SentencePracticeSessionRow extends DataClass
       map['source_plan_id'] = Variable<String>(sourcePlanId);
     }
     map['question_count'] = Variable<int>(questionCount);
+    if (!nullToAbsent || llmSnapshotJson != null) {
+      map['llm_snapshot_json'] = Variable<String>(llmSnapshotJson);
+    }
+    if (!nullToAbsent || llmConfigId != null) {
+      map['llm_config_id'] = Variable<String>(llmConfigId);
+    }
     map['status'] = Variable<String>(status);
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -19373,6 +19759,12 @@ class SentencePracticeSessionRow extends DataClass
           ? const Value.absent()
           : Value(sourcePlanId),
       questionCount: Value(questionCount),
+      llmSnapshotJson: llmSnapshotJson == null && nullToAbsent
+          ? const Value.absent()
+          : Value(llmSnapshotJson),
+      llmConfigId: llmConfigId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(llmConfigId),
       status: Value(status),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
@@ -19397,6 +19789,8 @@ class SentencePracticeSessionRow extends DataClass
       contentSource: serializer.fromJson<String>(json['contentSource']),
       sourcePlanId: serializer.fromJson<String?>(json['sourcePlanId']),
       questionCount: serializer.fromJson<int>(json['questionCount']),
+      llmSnapshotJson: serializer.fromJson<String?>(json['llmSnapshotJson']),
+      llmConfigId: serializer.fromJson<String?>(json['llmConfigId']),
       status: serializer.fromJson<String>(json['status']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -19416,6 +19810,8 @@ class SentencePracticeSessionRow extends DataClass
       'contentSource': serializer.toJson<String>(contentSource),
       'sourcePlanId': serializer.toJson<String?>(sourcePlanId),
       'questionCount': serializer.toJson<int>(questionCount),
+      'llmSnapshotJson': serializer.toJson<String?>(llmSnapshotJson),
+      'llmConfigId': serializer.toJson<String?>(llmConfigId),
       'status': serializer.toJson<String>(status),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -19433,6 +19829,8 @@ class SentencePracticeSessionRow extends DataClass
     String? contentSource,
     Value<String?> sourcePlanId = const Value.absent(),
     int? questionCount,
+    Value<String?> llmSnapshotJson = const Value.absent(),
+    Value<String?> llmConfigId = const Value.absent(),
     String? status,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -19447,6 +19845,10 @@ class SentencePracticeSessionRow extends DataClass
     contentSource: contentSource ?? this.contentSource,
     sourcePlanId: sourcePlanId.present ? sourcePlanId.value : this.sourcePlanId,
     questionCount: questionCount ?? this.questionCount,
+    llmSnapshotJson: llmSnapshotJson.present
+        ? llmSnapshotJson.value
+        : this.llmSnapshotJson,
+    llmConfigId: llmConfigId.present ? llmConfigId.value : this.llmConfigId,
     status: status ?? this.status,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -19479,6 +19881,12 @@ class SentencePracticeSessionRow extends DataClass
       questionCount: data.questionCount.present
           ? data.questionCount.value
           : this.questionCount,
+      llmSnapshotJson: data.llmSnapshotJson.present
+          ? data.llmSnapshotJson.value
+          : this.llmSnapshotJson,
+      llmConfigId: data.llmConfigId.present
+          ? data.llmConfigId.value
+          : this.llmConfigId,
       status: data.status.present ? data.status.value : this.status,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -19500,6 +19908,8 @@ class SentencePracticeSessionRow extends DataClass
           ..write('contentSource: $contentSource, ')
           ..write('sourcePlanId: $sourcePlanId, ')
           ..write('questionCount: $questionCount, ')
+          ..write('llmSnapshotJson: $llmSnapshotJson, ')
+          ..write('llmConfigId: $llmConfigId, ')
           ..write('status: $status, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -19519,6 +19929,8 @@ class SentencePracticeSessionRow extends DataClass
     contentSource,
     sourcePlanId,
     questionCount,
+    llmSnapshotJson,
+    llmConfigId,
     status,
     createdAt,
     updatedAt,
@@ -19537,6 +19949,8 @@ class SentencePracticeSessionRow extends DataClass
           other.contentSource == this.contentSource &&
           other.sourcePlanId == this.sourcePlanId &&
           other.questionCount == this.questionCount &&
+          other.llmSnapshotJson == this.llmSnapshotJson &&
+          other.llmConfigId == this.llmConfigId &&
           other.status == this.status &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
@@ -19554,6 +19968,8 @@ class SentencePracticeSessionsCompanion
   final Value<String> contentSource;
   final Value<String?> sourcePlanId;
   final Value<int> questionCount;
+  final Value<String?> llmSnapshotJson;
+  final Value<String?> llmConfigId;
   final Value<String> status;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -19569,6 +19985,8 @@ class SentencePracticeSessionsCompanion
     this.contentSource = const Value.absent(),
     this.sourcePlanId = const Value.absent(),
     this.questionCount = const Value.absent(),
+    this.llmSnapshotJson = const Value.absent(),
+    this.llmConfigId = const Value.absent(),
     this.status = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -19585,6 +20003,8 @@ class SentencePracticeSessionsCompanion
     required String contentSource,
     this.sourcePlanId = const Value.absent(),
     required int questionCount,
+    this.llmSnapshotJson = const Value.absent(),
+    this.llmConfigId = const Value.absent(),
     this.status = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
@@ -19609,6 +20029,8 @@ class SentencePracticeSessionsCompanion
     Expression<String>? contentSource,
     Expression<String>? sourcePlanId,
     Expression<int>? questionCount,
+    Expression<String>? llmSnapshotJson,
+    Expression<String>? llmConfigId,
     Expression<String>? status,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -19625,6 +20047,8 @@ class SentencePracticeSessionsCompanion
       if (contentSource != null) 'content_source': contentSource,
       if (sourcePlanId != null) 'source_plan_id': sourcePlanId,
       if (questionCount != null) 'question_count': questionCount,
+      if (llmSnapshotJson != null) 'llm_snapshot_json': llmSnapshotJson,
+      if (llmConfigId != null) 'llm_config_id': llmConfigId,
       if (status != null) 'status': status,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -19643,6 +20067,8 @@ class SentencePracticeSessionsCompanion
     Value<String>? contentSource,
     Value<String?>? sourcePlanId,
     Value<int>? questionCount,
+    Value<String?>? llmSnapshotJson,
+    Value<String?>? llmConfigId,
     Value<String>? status,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
@@ -19659,6 +20085,8 @@ class SentencePracticeSessionsCompanion
       contentSource: contentSource ?? this.contentSource,
       sourcePlanId: sourcePlanId ?? this.sourcePlanId,
       questionCount: questionCount ?? this.questionCount,
+      llmSnapshotJson: llmSnapshotJson ?? this.llmSnapshotJson,
+      llmConfigId: llmConfigId ?? this.llmConfigId,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -19697,6 +20125,12 @@ class SentencePracticeSessionsCompanion
     if (questionCount.present) {
       map['question_count'] = Variable<int>(questionCount.value);
     }
+    if (llmSnapshotJson.present) {
+      map['llm_snapshot_json'] = Variable<String>(llmSnapshotJson.value);
+    }
+    if (llmConfigId.present) {
+      map['llm_config_id'] = Variable<String>(llmConfigId.value);
+    }
     if (status.present) {
       map['status'] = Variable<String>(status.value);
     }
@@ -19727,6 +20161,8 @@ class SentencePracticeSessionsCompanion
           ..write('contentSource: $contentSource, ')
           ..write('sourcePlanId: $sourcePlanId, ')
           ..write('questionCount: $questionCount, ')
+          ..write('llmSnapshotJson: $llmSnapshotJson, ')
+          ..write('llmConfigId: $llmConfigId, ')
           ..write('status: $status, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -20914,6 +21350,1222 @@ class SentencePracticeAttemptsCompanion
   }
 }
 
+class $VoiceProviderProfilesTable extends VoiceProviderProfiles
+    with TableInfo<$VoiceProviderProfilesTable, VoiceProviderProfileRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $VoiceProviderProfilesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _spaceIdMeta = const VerificationMeta(
+    'spaceId',
+  );
+  @override
+  late final GeneratedColumn<String> spaceId = GeneratedColumn<String>(
+    'space_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modalityMeta = const VerificationMeta(
+    'modality',
+  );
+  @override
+  late final GeneratedColumn<String> modality = GeneratedColumn<String>(
+    'modality',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _adapterTypeMeta = const VerificationMeta(
+    'adapterType',
+  );
+  @override
+  late final GeneratedColumn<String> adapterType = GeneratedColumn<String>(
+    'adapter_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _displayNameMeta = const VerificationMeta(
+    'displayName',
+  );
+  @override
+  late final GeneratedColumn<String> displayName = GeneratedColumn<String>(
+    'display_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _baseUrlMeta = const VerificationMeta(
+    'baseUrl',
+  );
+  @override
+  late final GeneratedColumn<String> baseUrl = GeneratedColumn<String>(
+    'base_url',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _endpointPathMeta = const VerificationMeta(
+    'endpointPath',
+  );
+  @override
+  late final GeneratedColumn<String> endpointPath = GeneratedColumn<String>(
+    'endpoint_path',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelNameMeta = const VerificationMeta(
+    'modelName',
+  );
+  @override
+  late final GeneratedColumn<String> modelName = GeneratedColumn<String>(
+    'model_name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _authModeMeta = const VerificationMeta(
+    'authMode',
+  );
+  @override
+  late final GeneratedColumn<String> authMode = GeneratedColumn<String>(
+    'auth_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('header'),
+  );
+  static const VerificationMeta _authHeaderNameMeta = const VerificationMeta(
+    'authHeaderName',
+  );
+  @override
+  late final GeneratedColumn<String> authHeaderName = GeneratedColumn<String>(
+    'auth_header_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _authValueTemplateMeta = const VerificationMeta(
+    'authValueTemplate',
+  );
+  @override
+  late final GeneratedColumn<String> authValueTemplate =
+      GeneratedColumn<String>(
+        'auth_value_template',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _extraParamsJsonMeta = const VerificationMeta(
+    'extraParamsJson',
+  );
+  @override
+  late final GeneratedColumn<String> extraParamsJson = GeneratedColumn<String>(
+    'extra_params_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('{}'),
+  );
+  static const VerificationMeta _isArchivedMeta = const VerificationMeta(
+    'isArchived',
+  );
+  @override
+  late final GeneratedColumn<bool> isArchived = GeneratedColumn<bool>(
+    'is_archived',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_archived" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _isReadyMeta = const VerificationMeta(
+    'isReady',
+  );
+  @override
+  late final GeneratedColumn<bool> isReady = GeneratedColumn<bool>(
+    'is_ready',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_ready" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    spaceId,
+    modality,
+    adapterType,
+    displayName,
+    baseUrl,
+    endpointPath,
+    modelName,
+    authMode,
+    authHeaderName,
+    authValueTemplate,
+    extraParamsJson,
+    isArchived,
+    isReady,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'voice_provider_profiles';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<VoiceProviderProfileRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('space_id')) {
+      context.handle(
+        _spaceIdMeta,
+        spaceId.isAcceptableOrUnknown(data['space_id']!, _spaceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_spaceIdMeta);
+    }
+    if (data.containsKey('modality')) {
+      context.handle(
+        _modalityMeta,
+        modality.isAcceptableOrUnknown(data['modality']!, _modalityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modalityMeta);
+    }
+    if (data.containsKey('adapter_type')) {
+      context.handle(
+        _adapterTypeMeta,
+        adapterType.isAcceptableOrUnknown(
+          data['adapter_type']!,
+          _adapterTypeMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_adapterTypeMeta);
+    }
+    if (data.containsKey('display_name')) {
+      context.handle(
+        _displayNameMeta,
+        displayName.isAcceptableOrUnknown(
+          data['display_name']!,
+          _displayNameMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_displayNameMeta);
+    }
+    if (data.containsKey('base_url')) {
+      context.handle(
+        _baseUrlMeta,
+        baseUrl.isAcceptableOrUnknown(data['base_url']!, _baseUrlMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_baseUrlMeta);
+    }
+    if (data.containsKey('endpoint_path')) {
+      context.handle(
+        _endpointPathMeta,
+        endpointPath.isAcceptableOrUnknown(
+          data['endpoint_path']!,
+          _endpointPathMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_endpointPathMeta);
+    }
+    if (data.containsKey('model_name')) {
+      context.handle(
+        _modelNameMeta,
+        modelName.isAcceptableOrUnknown(data['model_name']!, _modelNameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modelNameMeta);
+    }
+    if (data.containsKey('auth_mode')) {
+      context.handle(
+        _authModeMeta,
+        authMode.isAcceptableOrUnknown(data['auth_mode']!, _authModeMeta),
+      );
+    }
+    if (data.containsKey('auth_header_name')) {
+      context.handle(
+        _authHeaderNameMeta,
+        authHeaderName.isAcceptableOrUnknown(
+          data['auth_header_name']!,
+          _authHeaderNameMeta,
+        ),
+      );
+    }
+    if (data.containsKey('auth_value_template')) {
+      context.handle(
+        _authValueTemplateMeta,
+        authValueTemplate.isAcceptableOrUnknown(
+          data['auth_value_template']!,
+          _authValueTemplateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('extra_params_json')) {
+      context.handle(
+        _extraParamsJsonMeta,
+        extraParamsJson.isAcceptableOrUnknown(
+          data['extra_params_json']!,
+          _extraParamsJsonMeta,
+        ),
+      );
+    }
+    if (data.containsKey('is_archived')) {
+      context.handle(
+        _isArchivedMeta,
+        isArchived.isAcceptableOrUnknown(data['is_archived']!, _isArchivedMeta),
+      );
+    }
+    if (data.containsKey('is_ready')) {
+      context.handle(
+        _isReadyMeta,
+        isReady.isAcceptableOrUnknown(data['is_ready']!, _isReadyMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {spaceId, modality, id};
+  @override
+  VoiceProviderProfileRow map(
+    Map<String, dynamic> data, {
+    String? tablePrefix,
+  }) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return VoiceProviderProfileRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      spaceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}space_id'],
+      )!,
+      modality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}modality'],
+      )!,
+      adapterType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}adapter_type'],
+      )!,
+      displayName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}display_name'],
+      )!,
+      baseUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}base_url'],
+      )!,
+      endpointPath: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}endpoint_path'],
+      )!,
+      modelName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model_name'],
+      )!,
+      authMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auth_mode'],
+      )!,
+      authHeaderName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auth_header_name'],
+      ),
+      authValueTemplate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}auth_value_template'],
+      ),
+      extraParamsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}extra_params_json'],
+      )!,
+      isArchived: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_archived'],
+      )!,
+      isReady: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_ready'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $VoiceProviderProfilesTable createAlias(String alias) {
+    return $VoiceProviderProfilesTable(attachedDatabase, alias);
+  }
+}
+
+class VoiceProviderProfileRow extends DataClass
+    implements Insertable<VoiceProviderProfileRow> {
+  final String id;
+  final String spaceId;
+  final String modality;
+  final String adapterType;
+  final String displayName;
+  final String baseUrl;
+  final String endpointPath;
+  final String modelName;
+  final String authMode;
+  final String? authHeaderName;
+  final String? authValueTemplate;
+  final String extraParamsJson;
+  final bool isArchived;
+  final bool isReady;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  const VoiceProviderProfileRow({
+    required this.id,
+    required this.spaceId,
+    required this.modality,
+    required this.adapterType,
+    required this.displayName,
+    required this.baseUrl,
+    required this.endpointPath,
+    required this.modelName,
+    required this.authMode,
+    this.authHeaderName,
+    this.authValueTemplate,
+    required this.extraParamsJson,
+    required this.isArchived,
+    required this.isReady,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['space_id'] = Variable<String>(spaceId);
+    map['modality'] = Variable<String>(modality);
+    map['adapter_type'] = Variable<String>(adapterType);
+    map['display_name'] = Variable<String>(displayName);
+    map['base_url'] = Variable<String>(baseUrl);
+    map['endpoint_path'] = Variable<String>(endpointPath);
+    map['model_name'] = Variable<String>(modelName);
+    map['auth_mode'] = Variable<String>(authMode);
+    if (!nullToAbsent || authHeaderName != null) {
+      map['auth_header_name'] = Variable<String>(authHeaderName);
+    }
+    if (!nullToAbsent || authValueTemplate != null) {
+      map['auth_value_template'] = Variable<String>(authValueTemplate);
+    }
+    map['extra_params_json'] = Variable<String>(extraParamsJson);
+    map['is_archived'] = Variable<bool>(isArchived);
+    map['is_ready'] = Variable<bool>(isReady);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    return map;
+  }
+
+  VoiceProviderProfilesCompanion toCompanion(bool nullToAbsent) {
+    return VoiceProviderProfilesCompanion(
+      id: Value(id),
+      spaceId: Value(spaceId),
+      modality: Value(modality),
+      adapterType: Value(adapterType),
+      displayName: Value(displayName),
+      baseUrl: Value(baseUrl),
+      endpointPath: Value(endpointPath),
+      modelName: Value(modelName),
+      authMode: Value(authMode),
+      authHeaderName: authHeaderName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(authHeaderName),
+      authValueTemplate: authValueTemplate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(authValueTemplate),
+      extraParamsJson: Value(extraParamsJson),
+      isArchived: Value(isArchived),
+      isReady: Value(isReady),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory VoiceProviderProfileRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return VoiceProviderProfileRow(
+      id: serializer.fromJson<String>(json['id']),
+      spaceId: serializer.fromJson<String>(json['spaceId']),
+      modality: serializer.fromJson<String>(json['modality']),
+      adapterType: serializer.fromJson<String>(json['adapterType']),
+      displayName: serializer.fromJson<String>(json['displayName']),
+      baseUrl: serializer.fromJson<String>(json['baseUrl']),
+      endpointPath: serializer.fromJson<String>(json['endpointPath']),
+      modelName: serializer.fromJson<String>(json['modelName']),
+      authMode: serializer.fromJson<String>(json['authMode']),
+      authHeaderName: serializer.fromJson<String?>(json['authHeaderName']),
+      authValueTemplate: serializer.fromJson<String?>(
+        json['authValueTemplate'],
+      ),
+      extraParamsJson: serializer.fromJson<String>(json['extraParamsJson']),
+      isArchived: serializer.fromJson<bool>(json['isArchived']),
+      isReady: serializer.fromJson<bool>(json['isReady']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'spaceId': serializer.toJson<String>(spaceId),
+      'modality': serializer.toJson<String>(modality),
+      'adapterType': serializer.toJson<String>(adapterType),
+      'displayName': serializer.toJson<String>(displayName),
+      'baseUrl': serializer.toJson<String>(baseUrl),
+      'endpointPath': serializer.toJson<String>(endpointPath),
+      'modelName': serializer.toJson<String>(modelName),
+      'authMode': serializer.toJson<String>(authMode),
+      'authHeaderName': serializer.toJson<String?>(authHeaderName),
+      'authValueTemplate': serializer.toJson<String?>(authValueTemplate),
+      'extraParamsJson': serializer.toJson<String>(extraParamsJson),
+      'isArchived': serializer.toJson<bool>(isArchived),
+      'isReady': serializer.toJson<bool>(isReady),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+    };
+  }
+
+  VoiceProviderProfileRow copyWith({
+    String? id,
+    String? spaceId,
+    String? modality,
+    String? adapterType,
+    String? displayName,
+    String? baseUrl,
+    String? endpointPath,
+    String? modelName,
+    String? authMode,
+    Value<String?> authHeaderName = const Value.absent(),
+    Value<String?> authValueTemplate = const Value.absent(),
+    String? extraParamsJson,
+    bool? isArchived,
+    bool? isReady,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => VoiceProviderProfileRow(
+    id: id ?? this.id,
+    spaceId: spaceId ?? this.spaceId,
+    modality: modality ?? this.modality,
+    adapterType: adapterType ?? this.adapterType,
+    displayName: displayName ?? this.displayName,
+    baseUrl: baseUrl ?? this.baseUrl,
+    endpointPath: endpointPath ?? this.endpointPath,
+    modelName: modelName ?? this.modelName,
+    authMode: authMode ?? this.authMode,
+    authHeaderName: authHeaderName.present
+        ? authHeaderName.value
+        : this.authHeaderName,
+    authValueTemplate: authValueTemplate.present
+        ? authValueTemplate.value
+        : this.authValueTemplate,
+    extraParamsJson: extraParamsJson ?? this.extraParamsJson,
+    isArchived: isArchived ?? this.isArchived,
+    isReady: isReady ?? this.isReady,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  VoiceProviderProfileRow copyWithCompanion(
+    VoiceProviderProfilesCompanion data,
+  ) {
+    return VoiceProviderProfileRow(
+      id: data.id.present ? data.id.value : this.id,
+      spaceId: data.spaceId.present ? data.spaceId.value : this.spaceId,
+      modality: data.modality.present ? data.modality.value : this.modality,
+      adapterType: data.adapterType.present
+          ? data.adapterType.value
+          : this.adapterType,
+      displayName: data.displayName.present
+          ? data.displayName.value
+          : this.displayName,
+      baseUrl: data.baseUrl.present ? data.baseUrl.value : this.baseUrl,
+      endpointPath: data.endpointPath.present
+          ? data.endpointPath.value
+          : this.endpointPath,
+      modelName: data.modelName.present ? data.modelName.value : this.modelName,
+      authMode: data.authMode.present ? data.authMode.value : this.authMode,
+      authHeaderName: data.authHeaderName.present
+          ? data.authHeaderName.value
+          : this.authHeaderName,
+      authValueTemplate: data.authValueTemplate.present
+          ? data.authValueTemplate.value
+          : this.authValueTemplate,
+      extraParamsJson: data.extraParamsJson.present
+          ? data.extraParamsJson.value
+          : this.extraParamsJson,
+      isArchived: data.isArchived.present
+          ? data.isArchived.value
+          : this.isArchived,
+      isReady: data.isReady.present ? data.isReady.value : this.isReady,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VoiceProviderProfileRow(')
+          ..write('id: $id, ')
+          ..write('spaceId: $spaceId, ')
+          ..write('modality: $modality, ')
+          ..write('adapterType: $adapterType, ')
+          ..write('displayName: $displayName, ')
+          ..write('baseUrl: $baseUrl, ')
+          ..write('endpointPath: $endpointPath, ')
+          ..write('modelName: $modelName, ')
+          ..write('authMode: $authMode, ')
+          ..write('authHeaderName: $authHeaderName, ')
+          ..write('authValueTemplate: $authValueTemplate, ')
+          ..write('extraParamsJson: $extraParamsJson, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('isReady: $isReady, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    spaceId,
+    modality,
+    adapterType,
+    displayName,
+    baseUrl,
+    endpointPath,
+    modelName,
+    authMode,
+    authHeaderName,
+    authValueTemplate,
+    extraParamsJson,
+    isArchived,
+    isReady,
+    createdAt,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is VoiceProviderProfileRow &&
+          other.id == this.id &&
+          other.spaceId == this.spaceId &&
+          other.modality == this.modality &&
+          other.adapterType == this.adapterType &&
+          other.displayName == this.displayName &&
+          other.baseUrl == this.baseUrl &&
+          other.endpointPath == this.endpointPath &&
+          other.modelName == this.modelName &&
+          other.authMode == this.authMode &&
+          other.authHeaderName == this.authHeaderName &&
+          other.authValueTemplate == this.authValueTemplate &&
+          other.extraParamsJson == this.extraParamsJson &&
+          other.isArchived == this.isArchived &&
+          other.isReady == this.isReady &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class VoiceProviderProfilesCompanion
+    extends UpdateCompanion<VoiceProviderProfileRow> {
+  final Value<String> id;
+  final Value<String> spaceId;
+  final Value<String> modality;
+  final Value<String> adapterType;
+  final Value<String> displayName;
+  final Value<String> baseUrl;
+  final Value<String> endpointPath;
+  final Value<String> modelName;
+  final Value<String> authMode;
+  final Value<String?> authHeaderName;
+  final Value<String?> authValueTemplate;
+  final Value<String> extraParamsJson;
+  final Value<bool> isArchived;
+  final Value<bool> isReady;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<int> rowid;
+  const VoiceProviderProfilesCompanion({
+    this.id = const Value.absent(),
+    this.spaceId = const Value.absent(),
+    this.modality = const Value.absent(),
+    this.adapterType = const Value.absent(),
+    this.displayName = const Value.absent(),
+    this.baseUrl = const Value.absent(),
+    this.endpointPath = const Value.absent(),
+    this.modelName = const Value.absent(),
+    this.authMode = const Value.absent(),
+    this.authHeaderName = const Value.absent(),
+    this.authValueTemplate = const Value.absent(),
+    this.extraParamsJson = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.isReady = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  VoiceProviderProfilesCompanion.insert({
+    required String id,
+    required String spaceId,
+    required String modality,
+    required String adapterType,
+    required String displayName,
+    required String baseUrl,
+    required String endpointPath,
+    required String modelName,
+    this.authMode = const Value.absent(),
+    this.authHeaderName = const Value.absent(),
+    this.authValueTemplate = const Value.absent(),
+    this.extraParamsJson = const Value.absent(),
+    this.isArchived = const Value.absent(),
+    this.isReady = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       spaceId = Value(spaceId),
+       modality = Value(modality),
+       adapterType = Value(adapterType),
+       displayName = Value(displayName),
+       baseUrl = Value(baseUrl),
+       endpointPath = Value(endpointPath),
+       modelName = Value(modelName),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<VoiceProviderProfileRow> custom({
+    Expression<String>? id,
+    Expression<String>? spaceId,
+    Expression<String>? modality,
+    Expression<String>? adapterType,
+    Expression<String>? displayName,
+    Expression<String>? baseUrl,
+    Expression<String>? endpointPath,
+    Expression<String>? modelName,
+    Expression<String>? authMode,
+    Expression<String>? authHeaderName,
+    Expression<String>? authValueTemplate,
+    Expression<String>? extraParamsJson,
+    Expression<bool>? isArchived,
+    Expression<bool>? isReady,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (spaceId != null) 'space_id': spaceId,
+      if (modality != null) 'modality': modality,
+      if (adapterType != null) 'adapter_type': adapterType,
+      if (displayName != null) 'display_name': displayName,
+      if (baseUrl != null) 'base_url': baseUrl,
+      if (endpointPath != null) 'endpoint_path': endpointPath,
+      if (modelName != null) 'model_name': modelName,
+      if (authMode != null) 'auth_mode': authMode,
+      if (authHeaderName != null) 'auth_header_name': authHeaderName,
+      if (authValueTemplate != null) 'auth_value_template': authValueTemplate,
+      if (extraParamsJson != null) 'extra_params_json': extraParamsJson,
+      if (isArchived != null) 'is_archived': isArchived,
+      if (isReady != null) 'is_ready': isReady,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  VoiceProviderProfilesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? spaceId,
+    Value<String>? modality,
+    Value<String>? adapterType,
+    Value<String>? displayName,
+    Value<String>? baseUrl,
+    Value<String>? endpointPath,
+    Value<String>? modelName,
+    Value<String>? authMode,
+    Value<String?>? authHeaderName,
+    Value<String?>? authValueTemplate,
+    Value<String>? extraParamsJson,
+    Value<bool>? isArchived,
+    Value<bool>? isReady,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return VoiceProviderProfilesCompanion(
+      id: id ?? this.id,
+      spaceId: spaceId ?? this.spaceId,
+      modality: modality ?? this.modality,
+      adapterType: adapterType ?? this.adapterType,
+      displayName: displayName ?? this.displayName,
+      baseUrl: baseUrl ?? this.baseUrl,
+      endpointPath: endpointPath ?? this.endpointPath,
+      modelName: modelName ?? this.modelName,
+      authMode: authMode ?? this.authMode,
+      authHeaderName: authHeaderName ?? this.authHeaderName,
+      authValueTemplate: authValueTemplate ?? this.authValueTemplate,
+      extraParamsJson: extraParamsJson ?? this.extraParamsJson,
+      isArchived: isArchived ?? this.isArchived,
+      isReady: isReady ?? this.isReady,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (spaceId.present) {
+      map['space_id'] = Variable<String>(spaceId.value);
+    }
+    if (modality.present) {
+      map['modality'] = Variable<String>(modality.value);
+    }
+    if (adapterType.present) {
+      map['adapter_type'] = Variable<String>(adapterType.value);
+    }
+    if (displayName.present) {
+      map['display_name'] = Variable<String>(displayName.value);
+    }
+    if (baseUrl.present) {
+      map['base_url'] = Variable<String>(baseUrl.value);
+    }
+    if (endpointPath.present) {
+      map['endpoint_path'] = Variable<String>(endpointPath.value);
+    }
+    if (modelName.present) {
+      map['model_name'] = Variable<String>(modelName.value);
+    }
+    if (authMode.present) {
+      map['auth_mode'] = Variable<String>(authMode.value);
+    }
+    if (authHeaderName.present) {
+      map['auth_header_name'] = Variable<String>(authHeaderName.value);
+    }
+    if (authValueTemplate.present) {
+      map['auth_value_template'] = Variable<String>(authValueTemplate.value);
+    }
+    if (extraParamsJson.present) {
+      map['extra_params_json'] = Variable<String>(extraParamsJson.value);
+    }
+    if (isArchived.present) {
+      map['is_archived'] = Variable<bool>(isArchived.value);
+    }
+    if (isReady.present) {
+      map['is_ready'] = Variable<bool>(isReady.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('VoiceProviderProfilesCompanion(')
+          ..write('id: $id, ')
+          ..write('spaceId: $spaceId, ')
+          ..write('modality: $modality, ')
+          ..write('adapterType: $adapterType, ')
+          ..write('displayName: $displayName, ')
+          ..write('baseUrl: $baseUrl, ')
+          ..write('endpointPath: $endpointPath, ')
+          ..write('modelName: $modelName, ')
+          ..write('authMode: $authMode, ')
+          ..write('authHeaderName: $authHeaderName, ')
+          ..write('authValueTemplate: $authValueTemplate, ')
+          ..write('extraParamsJson: $extraParamsJson, ')
+          ..write('isArchived: $isArchived, ')
+          ..write('isReady: $isReady, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CloudActiveProvidersTable extends CloudActiveProviders
+    with TableInfo<$CloudActiveProvidersTable, CloudActiveProvider> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CloudActiveProvidersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _spaceIdMeta = const VerificationMeta(
+    'spaceId',
+  );
+  @override
+  late final GeneratedColumn<String> spaceId = GeneratedColumn<String>(
+    'space_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modalityMeta = const VerificationMeta(
+    'modality',
+  );
+  @override
+  late final GeneratedColumn<String> modality = GeneratedColumn<String>(
+    'modality',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _providerIdMeta = const VerificationMeta(
+    'providerId',
+  );
+  @override
+  late final GeneratedColumn<String> providerId = GeneratedColumn<String>(
+    'provider_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [spaceId, modality, providerId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cloud_active_providers';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CloudActiveProvider> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('space_id')) {
+      context.handle(
+        _spaceIdMeta,
+        spaceId.isAcceptableOrUnknown(data['space_id']!, _spaceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_spaceIdMeta);
+    }
+    if (data.containsKey('modality')) {
+      context.handle(
+        _modalityMeta,
+        modality.isAcceptableOrUnknown(data['modality']!, _modalityMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_modalityMeta);
+    }
+    if (data.containsKey('provider_id')) {
+      context.handle(
+        _providerIdMeta,
+        providerId.isAcceptableOrUnknown(data['provider_id']!, _providerIdMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {spaceId, modality};
+  @override
+  CloudActiveProvider map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CloudActiveProvider(
+      spaceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}space_id'],
+      )!,
+      modality: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}modality'],
+      )!,
+      providerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}provider_id'],
+      ),
+    );
+  }
+
+  @override
+  $CloudActiveProvidersTable createAlias(String alias) {
+    return $CloudActiveProvidersTable(attachedDatabase, alias);
+  }
+}
+
+class CloudActiveProvider extends DataClass
+    implements Insertable<CloudActiveProvider> {
+  final String spaceId;
+  final String modality;
+  final String? providerId;
+  const CloudActiveProvider({
+    required this.spaceId,
+    required this.modality,
+    this.providerId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['space_id'] = Variable<String>(spaceId);
+    map['modality'] = Variable<String>(modality);
+    if (!nullToAbsent || providerId != null) {
+      map['provider_id'] = Variable<String>(providerId);
+    }
+    return map;
+  }
+
+  CloudActiveProvidersCompanion toCompanion(bool nullToAbsent) {
+    return CloudActiveProvidersCompanion(
+      spaceId: Value(spaceId),
+      modality: Value(modality),
+      providerId: providerId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(providerId),
+    );
+  }
+
+  factory CloudActiveProvider.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CloudActiveProvider(
+      spaceId: serializer.fromJson<String>(json['spaceId']),
+      modality: serializer.fromJson<String>(json['modality']),
+      providerId: serializer.fromJson<String?>(json['providerId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'spaceId': serializer.toJson<String>(spaceId),
+      'modality': serializer.toJson<String>(modality),
+      'providerId': serializer.toJson<String?>(providerId),
+    };
+  }
+
+  CloudActiveProvider copyWith({
+    String? spaceId,
+    String? modality,
+    Value<String?> providerId = const Value.absent(),
+  }) => CloudActiveProvider(
+    spaceId: spaceId ?? this.spaceId,
+    modality: modality ?? this.modality,
+    providerId: providerId.present ? providerId.value : this.providerId,
+  );
+  CloudActiveProvider copyWithCompanion(CloudActiveProvidersCompanion data) {
+    return CloudActiveProvider(
+      spaceId: data.spaceId.present ? data.spaceId.value : this.spaceId,
+      modality: data.modality.present ? data.modality.value : this.modality,
+      providerId: data.providerId.present
+          ? data.providerId.value
+          : this.providerId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CloudActiveProvider(')
+          ..write('spaceId: $spaceId, ')
+          ..write('modality: $modality, ')
+          ..write('providerId: $providerId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(spaceId, modality, providerId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CloudActiveProvider &&
+          other.spaceId == this.spaceId &&
+          other.modality == this.modality &&
+          other.providerId == this.providerId);
+}
+
+class CloudActiveProvidersCompanion
+    extends UpdateCompanion<CloudActiveProvider> {
+  final Value<String> spaceId;
+  final Value<String> modality;
+  final Value<String?> providerId;
+  final Value<int> rowid;
+  const CloudActiveProvidersCompanion({
+    this.spaceId = const Value.absent(),
+    this.modality = const Value.absent(),
+    this.providerId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CloudActiveProvidersCompanion.insert({
+    required String spaceId,
+    required String modality,
+    this.providerId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : spaceId = Value(spaceId),
+       modality = Value(modality);
+  static Insertable<CloudActiveProvider> custom({
+    Expression<String>? spaceId,
+    Expression<String>? modality,
+    Expression<String>? providerId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (spaceId != null) 'space_id': spaceId,
+      if (modality != null) 'modality': modality,
+      if (providerId != null) 'provider_id': providerId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CloudActiveProvidersCompanion copyWith({
+    Value<String>? spaceId,
+    Value<String>? modality,
+    Value<String?>? providerId,
+    Value<int>? rowid,
+  }) {
+    return CloudActiveProvidersCompanion(
+      spaceId: spaceId ?? this.spaceId,
+      modality: modality ?? this.modality,
+      providerId: providerId ?? this.providerId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (spaceId.present) {
+      map['space_id'] = Variable<String>(spaceId.value);
+    }
+    if (modality.present) {
+      map['modality'] = Variable<String>(modality.value);
+    }
+    if (providerId.present) {
+      map['provider_id'] = Variable<String>(providerId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CloudActiveProvidersCompanion(')
+          ..write('spaceId: $spaceId, ')
+          ..write('modality: $modality, ')
+          ..write('providerId: $providerId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -20970,6 +22622,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
       $SentencePracticeItemsTable(this);
   late final $SentencePracticeAttemptsTable sentencePracticeAttempts =
       $SentencePracticeAttemptsTable(this);
+  late final $VoiceProviderProfilesTable voiceProviderProfiles =
+      $VoiceProviderProfilesTable(this);
+  late final $CloudActiveProvidersTable cloudActiveProviders =
+      $CloudActiveProvidersTable(this);
   late final Index voiceProfilesSpaceUpdated = Index(
     'voice_profiles_space_updated',
     'CREATE INDEX voice_profiles_space_updated ON voice_profiles (space_id, updated_at)',
@@ -21074,6 +22730,10 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     'sentence_practice_attempts_item_attempt',
     'CREATE UNIQUE INDEX sentence_practice_attempts_item_attempt ON sentence_practice_attempts (item_id, attempt_number)',
   );
+  late final Index voiceProviderProfilesSpaceModalityUpdated = Index(
+    'voice_provider_profiles_space_modality_updated',
+    'CREATE INDEX voice_provider_profiles_space_modality_updated ON voice_provider_profiles (space_id, modality, updated_at)',
+  );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -21114,6 +22774,8 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     sentencePracticeSessions,
     sentencePracticeItems,
     sentencePracticeAttempts,
+    voiceProviderProfiles,
+    cloudActiveProviders,
     voiceProfilesSpaceUpdated,
     conversationRolesSpaceUpdated,
     fishVoicesSpaceUpdated,
@@ -21140,6 +22802,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     sentencePracticeSessionsCreated,
     sentencePracticeItemsSessionSort,
     sentencePracticeAttemptsItemAttempt,
+    voiceProviderProfilesSpaceModalityUpdated,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -23802,6 +25465,10 @@ typedef $$ChatSessionsTableCreateCompanionBuilder =
       Value<String> ttsProvider,
       Value<String?> fishReferenceId,
       Value<String?> fishModel,
+      Value<String?> llmSnapshotJson,
+      Value<String?> llmConfigId,
+      Value<String?> ttsSnapshotJson,
+      Value<String?> ttsConfigId,
       required String status,
       required DateTime createdAt,
       required DateTime updatedAt,
@@ -23830,6 +25497,10 @@ typedef $$ChatSessionsTableUpdateCompanionBuilder =
       Value<String> ttsProvider,
       Value<String?> fishReferenceId,
       Value<String?> fishModel,
+      Value<String?> llmSnapshotJson,
+      Value<String?> llmConfigId,
+      Value<String?> ttsSnapshotJson,
+      Value<String?> ttsConfigId,
       Value<String> status,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
@@ -24008,6 +25679,26 @@ class $$ChatSessionsTableFilterComposer
 
   ColumnFilters<String> get fishModel => $composableBuilder(
     column: $table.fishModel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get llmSnapshotJson => $composableBuilder(
+    column: $table.llmSnapshotJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get llmConfigId => $composableBuilder(
+    column: $table.llmConfigId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ttsSnapshotJson => $composableBuilder(
+    column: $table.ttsSnapshotJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get ttsConfigId => $composableBuilder(
+    column: $table.ttsConfigId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -24216,6 +25907,26 @@ class $$ChatSessionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get llmSnapshotJson => $composableBuilder(
+    column: $table.llmSnapshotJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get llmConfigId => $composableBuilder(
+    column: $table.llmConfigId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ttsSnapshotJson => $composableBuilder(
+    column: $table.ttsSnapshotJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get ttsConfigId => $composableBuilder(
+    column: $table.ttsConfigId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -24327,6 +26038,26 @@ class $$ChatSessionsTableAnnotationComposer
 
   GeneratedColumn<String> get fishModel =>
       $composableBuilder(column: $table.fishModel, builder: (column) => column);
+
+  GeneratedColumn<String> get llmSnapshotJson => $composableBuilder(
+    column: $table.llmSnapshotJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get llmConfigId => $composableBuilder(
+    column: $table.llmConfigId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get ttsSnapshotJson => $composableBuilder(
+    column: $table.ttsSnapshotJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get ttsConfigId => $composableBuilder(
+    column: $table.ttsConfigId,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
@@ -24466,6 +26197,10 @@ class $$ChatSessionsTableTableManager
                 Value<String> ttsProvider = const Value.absent(),
                 Value<String?> fishReferenceId = const Value.absent(),
                 Value<String?> fishModel = const Value.absent(),
+                Value<String?> llmSnapshotJson = const Value.absent(),
+                Value<String?> llmConfigId = const Value.absent(),
+                Value<String?> ttsSnapshotJson = const Value.absent(),
+                Value<String?> ttsConfigId = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -24492,6 +26227,10 @@ class $$ChatSessionsTableTableManager
                 ttsProvider: ttsProvider,
                 fishReferenceId: fishReferenceId,
                 fishModel: fishModel,
+                llmSnapshotJson: llmSnapshotJson,
+                llmConfigId: llmConfigId,
+                ttsSnapshotJson: ttsSnapshotJson,
+                ttsConfigId: ttsConfigId,
                 status: status,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -24520,6 +26259,10 @@ class $$ChatSessionsTableTableManager
                 Value<String> ttsProvider = const Value.absent(),
                 Value<String?> fishReferenceId = const Value.absent(),
                 Value<String?> fishModel = const Value.absent(),
+                Value<String?> llmSnapshotJson = const Value.absent(),
+                Value<String?> llmConfigId = const Value.absent(),
+                Value<String?> ttsSnapshotJson = const Value.absent(),
+                Value<String?> ttsConfigId = const Value.absent(),
                 required String status,
                 required DateTime createdAt,
                 required DateTime updatedAt,
@@ -24546,6 +26289,10 @@ class $$ChatSessionsTableTableManager
                 ttsProvider: ttsProvider,
                 fishReferenceId: fishReferenceId,
                 fishModel: fishModel,
+                llmSnapshotJson: llmSnapshotJson,
+                llmConfigId: llmConfigId,
+                ttsSnapshotJson: ttsSnapshotJson,
+                ttsConfigId: ttsConfigId,
                 status: status,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -32874,6 +34621,8 @@ typedef $$LlmProfilesTableCreateCompanionBuilder =
       Value<int> maxOutputTokens,
       Value<String> extraHeadersJson,
       Value<String> extraQueryJson,
+      Value<bool> isArchived,
+      Value<bool> isReady,
       required DateTime createdAt,
       required DateTime updatedAt,
       Value<int> rowid,
@@ -32893,6 +34642,8 @@ typedef $$LlmProfilesTableUpdateCompanionBuilder =
       Value<int> maxOutputTokens,
       Value<String> extraHeadersJson,
       Value<String> extraQueryJson,
+      Value<bool> isArchived,
+      Value<bool> isReady,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<int> rowid,
@@ -32995,6 +34746,16 @@ class $$LlmProfilesTableFilterComposer
 
   ColumnFilters<String> get extraQueryJson => $composableBuilder(
     column: $table.extraQueryJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isArchived => $composableBuilder(
+    column: $table.isArchived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isReady => $composableBuilder(
+    column: $table.isReady,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -33108,6 +34869,16 @@ class $$LlmProfilesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get isArchived => $composableBuilder(
+    column: $table.isArchived,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isReady => $composableBuilder(
+    column: $table.isReady,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -33183,6 +34954,14 @@ class $$LlmProfilesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get isArchived => $composableBuilder(
+    column: $table.isArchived,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isReady =>
+      $composableBuilder(column: $table.isReady, builder: (column) => column);
+
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
@@ -33257,6 +35036,8 @@ class $$LlmProfilesTableTableManager
                 Value<int> maxOutputTokens = const Value.absent(),
                 Value<String> extraHeadersJson = const Value.absent(),
                 Value<String> extraQueryJson = const Value.absent(),
+                Value<bool> isArchived = const Value.absent(),
+                Value<bool> isReady = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -33274,6 +35055,8 @@ class $$LlmProfilesTableTableManager
                 maxOutputTokens: maxOutputTokens,
                 extraHeadersJson: extraHeadersJson,
                 extraQueryJson: extraQueryJson,
+                isArchived: isArchived,
+                isReady: isReady,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -33293,6 +35076,8 @@ class $$LlmProfilesTableTableManager
                 Value<int> maxOutputTokens = const Value.absent(),
                 Value<String> extraHeadersJson = const Value.absent(),
                 Value<String> extraQueryJson = const Value.absent(),
+                Value<bool> isArchived = const Value.absent(),
+                Value<bool> isReady = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -33310,6 +35095,8 @@ class $$LlmProfilesTableTableManager
                 maxOutputTokens: maxOutputTokens,
                 extraHeadersJson: extraHeadersJson,
                 extraQueryJson: extraQueryJson,
+                isArchived: isArchived,
+                isReady: isReady,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -34004,6 +35791,8 @@ typedef $$SentencePracticeSessionsTableCreateCompanionBuilder =
       required String contentSource,
       Value<String?> sourcePlanId,
       required int questionCount,
+      Value<String?> llmSnapshotJson,
+      Value<String?> llmConfigId,
       Value<String> status,
       required DateTime createdAt,
       required DateTime updatedAt,
@@ -34021,6 +35810,8 @@ typedef $$SentencePracticeSessionsTableUpdateCompanionBuilder =
       Value<String> contentSource,
       Value<String?> sourcePlanId,
       Value<int> questionCount,
+      Value<String?> llmSnapshotJson,
+      Value<String?> llmConfigId,
       Value<String> status,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
@@ -34120,6 +35911,16 @@ class $$SentencePracticeSessionsTableFilterComposer
 
   ColumnFilters<int> get questionCount => $composableBuilder(
     column: $table.questionCount,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get llmSnapshotJson => $composableBuilder(
+    column: $table.llmSnapshotJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get llmConfigId => $composableBuilder(
+    column: $table.llmConfigId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -34224,6 +36025,16 @@ class $$SentencePracticeSessionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get llmSnapshotJson => $composableBuilder(
+    column: $table.llmSnapshotJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get llmConfigId => $composableBuilder(
+    column: $table.llmConfigId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -34292,6 +36103,16 @@ class $$SentencePracticeSessionsTableAnnotationComposer
 
   GeneratedColumn<int> get questionCount => $composableBuilder(
     column: $table.questionCount,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get llmSnapshotJson => $composableBuilder(
+    column: $table.llmSnapshotJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get llmConfigId => $composableBuilder(
+    column: $table.llmConfigId,
     builder: (column) => column,
   );
 
@@ -34387,6 +36208,8 @@ class $$SentencePracticeSessionsTableTableManager
                 Value<String> contentSource = const Value.absent(),
                 Value<String?> sourcePlanId = const Value.absent(),
                 Value<int> questionCount = const Value.absent(),
+                Value<String?> llmSnapshotJson = const Value.absent(),
+                Value<String?> llmConfigId = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -34402,6 +36225,8 @@ class $$SentencePracticeSessionsTableTableManager
                 contentSource: contentSource,
                 sourcePlanId: sourcePlanId,
                 questionCount: questionCount,
+                llmSnapshotJson: llmSnapshotJson,
+                llmConfigId: llmConfigId,
                 status: status,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -34419,6 +36244,8 @@ class $$SentencePracticeSessionsTableTableManager
                 required String contentSource,
                 Value<String?> sourcePlanId = const Value.absent(),
                 required int questionCount,
+                Value<String?> llmSnapshotJson = const Value.absent(),
+                Value<String?> llmConfigId = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
@@ -34434,6 +36261,8 @@ class $$SentencePracticeSessionsTableTableManager
                 contentSource: contentSource,
                 sourcePlanId: sourcePlanId,
                 questionCount: questionCount,
+                llmSnapshotJson: llmSnapshotJson,
+                llmConfigId: llmConfigId,
                 status: status,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -35473,6 +37302,651 @@ typedef $$SentencePracticeAttemptsTableProcessedTableManager =
       SentencePracticeAttemptRow,
       PrefetchHooks Function({bool itemId})
     >;
+typedef $$VoiceProviderProfilesTableCreateCompanionBuilder =
+    VoiceProviderProfilesCompanion Function({
+      required String id,
+      required String spaceId,
+      required String modality,
+      required String adapterType,
+      required String displayName,
+      required String baseUrl,
+      required String endpointPath,
+      required String modelName,
+      Value<String> authMode,
+      Value<String?> authHeaderName,
+      Value<String?> authValueTemplate,
+      Value<String> extraParamsJson,
+      Value<bool> isArchived,
+      Value<bool> isReady,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      Value<int> rowid,
+    });
+typedef $$VoiceProviderProfilesTableUpdateCompanionBuilder =
+    VoiceProviderProfilesCompanion Function({
+      Value<String> id,
+      Value<String> spaceId,
+      Value<String> modality,
+      Value<String> adapterType,
+      Value<String> displayName,
+      Value<String> baseUrl,
+      Value<String> endpointPath,
+      Value<String> modelName,
+      Value<String> authMode,
+      Value<String?> authHeaderName,
+      Value<String?> authValueTemplate,
+      Value<String> extraParamsJson,
+      Value<bool> isArchived,
+      Value<bool> isReady,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$VoiceProviderProfilesTableFilterComposer
+    extends Composer<_$AppDatabase, $VoiceProviderProfilesTable> {
+  $$VoiceProviderProfilesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get spaceId => $composableBuilder(
+    column: $table.spaceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modality => $composableBuilder(
+    column: $table.modality,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get adapterType => $composableBuilder(
+    column: $table.adapterType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get baseUrl => $composableBuilder(
+    column: $table.baseUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get endpointPath => $composableBuilder(
+    column: $table.endpointPath,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modelName => $composableBuilder(
+    column: $table.modelName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get authMode => $composableBuilder(
+    column: $table.authMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get authHeaderName => $composableBuilder(
+    column: $table.authHeaderName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get authValueTemplate => $composableBuilder(
+    column: $table.authValueTemplate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get extraParamsJson => $composableBuilder(
+    column: $table.extraParamsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isArchived => $composableBuilder(
+    column: $table.isArchived,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isReady => $composableBuilder(
+    column: $table.isReady,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$VoiceProviderProfilesTableOrderingComposer
+    extends Composer<_$AppDatabase, $VoiceProviderProfilesTable> {
+  $$VoiceProviderProfilesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get spaceId => $composableBuilder(
+    column: $table.spaceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modality => $composableBuilder(
+    column: $table.modality,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get adapterType => $composableBuilder(
+    column: $table.adapterType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get baseUrl => $composableBuilder(
+    column: $table.baseUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get endpointPath => $composableBuilder(
+    column: $table.endpointPath,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modelName => $composableBuilder(
+    column: $table.modelName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get authMode => $composableBuilder(
+    column: $table.authMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get authHeaderName => $composableBuilder(
+    column: $table.authHeaderName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get authValueTemplate => $composableBuilder(
+    column: $table.authValueTemplate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get extraParamsJson => $composableBuilder(
+    column: $table.extraParamsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isArchived => $composableBuilder(
+    column: $table.isArchived,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isReady => $composableBuilder(
+    column: $table.isReady,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$VoiceProviderProfilesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $VoiceProviderProfilesTable> {
+  $$VoiceProviderProfilesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get spaceId =>
+      $composableBuilder(column: $table.spaceId, builder: (column) => column);
+
+  GeneratedColumn<String> get modality =>
+      $composableBuilder(column: $table.modality, builder: (column) => column);
+
+  GeneratedColumn<String> get adapterType => $composableBuilder(
+    column: $table.adapterType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get displayName => $composableBuilder(
+    column: $table.displayName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get baseUrl =>
+      $composableBuilder(column: $table.baseUrl, builder: (column) => column);
+
+  GeneratedColumn<String> get endpointPath => $composableBuilder(
+    column: $table.endpointPath,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get modelName =>
+      $composableBuilder(column: $table.modelName, builder: (column) => column);
+
+  GeneratedColumn<String> get authMode =>
+      $composableBuilder(column: $table.authMode, builder: (column) => column);
+
+  GeneratedColumn<String> get authHeaderName => $composableBuilder(
+    column: $table.authHeaderName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get authValueTemplate => $composableBuilder(
+    column: $table.authValueTemplate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get extraParamsJson => $composableBuilder(
+    column: $table.extraParamsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isArchived => $composableBuilder(
+    column: $table.isArchived,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isReady =>
+      $composableBuilder(column: $table.isReady, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$VoiceProviderProfilesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $VoiceProviderProfilesTable,
+          VoiceProviderProfileRow,
+          $$VoiceProviderProfilesTableFilterComposer,
+          $$VoiceProviderProfilesTableOrderingComposer,
+          $$VoiceProviderProfilesTableAnnotationComposer,
+          $$VoiceProviderProfilesTableCreateCompanionBuilder,
+          $$VoiceProviderProfilesTableUpdateCompanionBuilder,
+          (
+            VoiceProviderProfileRow,
+            BaseReferences<
+              _$AppDatabase,
+              $VoiceProviderProfilesTable,
+              VoiceProviderProfileRow
+            >,
+          ),
+          VoiceProviderProfileRow,
+          PrefetchHooks Function()
+        > {
+  $$VoiceProviderProfilesTableTableManager(
+    _$AppDatabase db,
+    $VoiceProviderProfilesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$VoiceProviderProfilesTableFilterComposer(
+                $db: db,
+                $table: table,
+              ),
+          createOrderingComposer: () =>
+              $$VoiceProviderProfilesTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$VoiceProviderProfilesTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> spaceId = const Value.absent(),
+                Value<String> modality = const Value.absent(),
+                Value<String> adapterType = const Value.absent(),
+                Value<String> displayName = const Value.absent(),
+                Value<String> baseUrl = const Value.absent(),
+                Value<String> endpointPath = const Value.absent(),
+                Value<String> modelName = const Value.absent(),
+                Value<String> authMode = const Value.absent(),
+                Value<String?> authHeaderName = const Value.absent(),
+                Value<String?> authValueTemplate = const Value.absent(),
+                Value<String> extraParamsJson = const Value.absent(),
+                Value<bool> isArchived = const Value.absent(),
+                Value<bool> isReady = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => VoiceProviderProfilesCompanion(
+                id: id,
+                spaceId: spaceId,
+                modality: modality,
+                adapterType: adapterType,
+                displayName: displayName,
+                baseUrl: baseUrl,
+                endpointPath: endpointPath,
+                modelName: modelName,
+                authMode: authMode,
+                authHeaderName: authHeaderName,
+                authValueTemplate: authValueTemplate,
+                extraParamsJson: extraParamsJson,
+                isArchived: isArchived,
+                isReady: isReady,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String spaceId,
+                required String modality,
+                required String adapterType,
+                required String displayName,
+                required String baseUrl,
+                required String endpointPath,
+                required String modelName,
+                Value<String> authMode = const Value.absent(),
+                Value<String?> authHeaderName = const Value.absent(),
+                Value<String?> authValueTemplate = const Value.absent(),
+                Value<String> extraParamsJson = const Value.absent(),
+                Value<bool> isArchived = const Value.absent(),
+                Value<bool> isReady = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => VoiceProviderProfilesCompanion.insert(
+                id: id,
+                spaceId: spaceId,
+                modality: modality,
+                adapterType: adapterType,
+                displayName: displayName,
+                baseUrl: baseUrl,
+                endpointPath: endpointPath,
+                modelName: modelName,
+                authMode: authMode,
+                authHeaderName: authHeaderName,
+                authValueTemplate: authValueTemplate,
+                extraParamsJson: extraParamsJson,
+                isArchived: isArchived,
+                isReady: isReady,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<
+                    $VoiceProviderProfilesTable,
+                    VoiceProviderProfileRow
+                  >(table),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $VoiceProviderProfilesTable,
+                    VoiceProviderProfileRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$VoiceProviderProfilesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $VoiceProviderProfilesTable,
+      VoiceProviderProfileRow,
+      $$VoiceProviderProfilesTableFilterComposer,
+      $$VoiceProviderProfilesTableOrderingComposer,
+      $$VoiceProviderProfilesTableAnnotationComposer,
+      $$VoiceProviderProfilesTableCreateCompanionBuilder,
+      $$VoiceProviderProfilesTableUpdateCompanionBuilder,
+      (
+        VoiceProviderProfileRow,
+        BaseReferences<
+          _$AppDatabase,
+          $VoiceProviderProfilesTable,
+          VoiceProviderProfileRow
+        >,
+      ),
+      VoiceProviderProfileRow,
+      PrefetchHooks Function()
+    >;
+typedef $$CloudActiveProvidersTableCreateCompanionBuilder =
+    CloudActiveProvidersCompanion Function({
+      required String spaceId,
+      required String modality,
+      Value<String?> providerId,
+      Value<int> rowid,
+    });
+typedef $$CloudActiveProvidersTableUpdateCompanionBuilder =
+    CloudActiveProvidersCompanion Function({
+      Value<String> spaceId,
+      Value<String> modality,
+      Value<String?> providerId,
+      Value<int> rowid,
+    });
+
+class $$CloudActiveProvidersTableFilterComposer
+    extends Composer<_$AppDatabase, $CloudActiveProvidersTable> {
+  $$CloudActiveProvidersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get spaceId => $composableBuilder(
+    column: $table.spaceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get modality => $composableBuilder(
+    column: $table.modality,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CloudActiveProvidersTableOrderingComposer
+    extends Composer<_$AppDatabase, $CloudActiveProvidersTable> {
+  $$CloudActiveProvidersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get spaceId => $composableBuilder(
+    column: $table.spaceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get modality => $composableBuilder(
+    column: $table.modality,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CloudActiveProvidersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $CloudActiveProvidersTable> {
+  $$CloudActiveProvidersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get spaceId =>
+      $composableBuilder(column: $table.spaceId, builder: (column) => column);
+
+  GeneratedColumn<String> get modality =>
+      $composableBuilder(column: $table.modality, builder: (column) => column);
+
+  GeneratedColumn<String> get providerId => $composableBuilder(
+    column: $table.providerId,
+    builder: (column) => column,
+  );
+}
+
+class $$CloudActiveProvidersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $CloudActiveProvidersTable,
+          CloudActiveProvider,
+          $$CloudActiveProvidersTableFilterComposer,
+          $$CloudActiveProvidersTableOrderingComposer,
+          $$CloudActiveProvidersTableAnnotationComposer,
+          $$CloudActiveProvidersTableCreateCompanionBuilder,
+          $$CloudActiveProvidersTableUpdateCompanionBuilder,
+          (
+            CloudActiveProvider,
+            BaseReferences<
+              _$AppDatabase,
+              $CloudActiveProvidersTable,
+              CloudActiveProvider
+            >,
+          ),
+          CloudActiveProvider,
+          PrefetchHooks Function()
+        > {
+  $$CloudActiveProvidersTableTableManager(
+    _$AppDatabase db,
+    $CloudActiveProvidersTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CloudActiveProvidersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CloudActiveProvidersTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$CloudActiveProvidersTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> spaceId = const Value.absent(),
+                Value<String> modality = const Value.absent(),
+                Value<String?> providerId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CloudActiveProvidersCompanion(
+                spaceId: spaceId,
+                modality: modality,
+                providerId: providerId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String spaceId,
+                required String modality,
+                Value<String?> providerId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CloudActiveProvidersCompanion.insert(
+                spaceId: spaceId,
+                modality: modality,
+                providerId: providerId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CloudActiveProvidersTable, CloudActiveProvider>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$AppDatabase,
+                    $CloudActiveProvidersTable,
+                    CloudActiveProvider
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CloudActiveProvidersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $CloudActiveProvidersTable,
+      CloudActiveProvider,
+      $$CloudActiveProvidersTableFilterComposer,
+      $$CloudActiveProvidersTableOrderingComposer,
+      $$CloudActiveProvidersTableAnnotationComposer,
+      $$CloudActiveProvidersTableCreateCompanionBuilder,
+      $$CloudActiveProvidersTableUpdateCompanionBuilder,
+      (
+        CloudActiveProvider,
+        BaseReferences<
+          _$AppDatabase,
+          $CloudActiveProvidersTable,
+          CloudActiveProvider
+        >,
+      ),
+      CloudActiveProvider,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -35559,4 +38033,8 @@ class $AppDatabaseManager {
         _db,
         _db.sentencePracticeAttempts,
       );
+  $$VoiceProviderProfilesTableTableManager get voiceProviderProfiles =>
+      $$VoiceProviderProfilesTableTableManager(_db, _db.voiceProviderProfiles);
+  $$CloudActiveProvidersTableTableManager get cloudActiveProviders =>
+      $$CloudActiveProvidersTableTableManager(_db, _db.cloudActiveProviders);
 }

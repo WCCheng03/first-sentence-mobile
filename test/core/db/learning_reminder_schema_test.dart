@@ -7,7 +7,7 @@ void main() {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
 
-    expect(db.schemaVersion, 25);
+    expect(db.schemaVersion, 26);
     expect(await db.select(db.learningReminderSettings).get(), isEmpty);
     expect(await db.select(db.localAiActivityDays).get(), isEmpty);
   });
@@ -23,7 +23,7 @@ void main() {
     addTearDown(db.close);
 
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 25);
+    expect(db.schemaVersion, 26);
     final rows = await db
         .customSelect(
           "SELECT name FROM sqlite_master WHERE type = 'table' "

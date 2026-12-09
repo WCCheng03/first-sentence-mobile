@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ai/cloud_config_repository.dart';
+import '../../../core/ai/cloud_credential_store.dart';
 import '../../../core/db/app_database_provider.dart';
 import '../../../core/diagnostics/diagnostics_providers.dart';
 import '../../../core/state/app_data_change.dart';
@@ -63,6 +65,18 @@ import 'llm_settings_controller.dart';
 final secureValueStoreProvider = Provider<SecureValueStore>(
   (ref) => FlutterSecureValueStore(),
 );
+
+final cloudConfigRepositoryProvider = Provider<CloudConfigRepository>(
+  (ref) => CloudConfigRepository(ref.watch(appDatabaseProvider)),
+);
+
+final cloudCredentialStoreProvider = Provider<CloudCredentialStore>((ref) {
+  return CloudCredentialStore(
+    ref.watch(appDatabaseProvider),
+    secureStore: ref.watch(secureValueStoreProvider),
+    repository: () => ref.read(cloudConfigRepositoryProvider),
+  );
+});
 
 final mimoKeyStoreProvider = Provider<MimoKeyStore>(
   (ref) => MimoKeyStore(ref.watch(secureValueStoreProvider)),
@@ -404,6 +418,18 @@ final localAiBootstrapProvider = FutureProvider<LocalRecoveryReport>((
     ref
         .read(appDiagnosticsProvider)
         .record(error, stackTrace, source: 'llm-provider-migration');
+  }
+
+  // Voice credentials depend on the legacy MiMo migration above. Each slot
+  // records its own claim/completion so a retry can never restore a cleared key.
+  try {
+    await ref
+        .read(cloudCredentialStoreProvider)
+        .migrateLegacyVoiceCredentials(ref.read(spaceIdProvider));
+  } catch (error, stackTrace) {
+    ref
+        .read(appDiagnosticsProvider)
+        .record(error, stackTrace, source: 'cloud-credential-migration');
   }
 
   final bootstrap = LocalAiBootstrap(

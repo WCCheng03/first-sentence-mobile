@@ -163,6 +163,13 @@ class ChatSessions extends Table {
   TextColumn get ttsProvider => text().withDefault(const Constant('mimo'))();
   TextColumn get fishReferenceId => text().nullable()();
   TextColumn get fishModel => text().nullable()();
+
+  /// Immutable cloud targets used by this conversation. Only credential
+  /// references are persisted; secrets stay in secure storage.
+  TextColumn get llmSnapshotJson => text().nullable()();
+  TextColumn get llmConfigId => text().nullable()();
+  TextColumn get ttsSnapshotJson => text().nullable()();
+  TextColumn get ttsConfigId => text().nullable()();
   TextColumn get status => text()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();

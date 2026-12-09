@@ -30,7 +30,11 @@ class LlmProviderRepository {
   Future<List<LlmProfile>> listProfiles(SpaceId space) async {
     final rows =
         await (_database.select(_database.llmProfiles)
-              ..where((table) => table.spaceId.equals(space.value))
+              ..where(
+                (table) =>
+                    table.spaceId.equals(space.value) &
+                    table.isArchived.equals(false),
+              )
               ..orderBy([
                 (table) => drift.OrderingTerm(expression: table.createdAt),
                 (table) => drift.OrderingTerm(expression: table.id),
@@ -50,7 +54,10 @@ class LlmProviderRepository {
     if (profileId == null) {
       return null;
     }
-    return findProfile(space, profileId);
+    final profile = await findProfile(space, profileId);
+    return profile == null || profile.isArchived || !profile.isReady
+        ? null
+        : profile;
   }
 
   Future<LlmProfile> createProfile(
@@ -149,8 +156,8 @@ class LlmProviderRepository {
   Future<void> setActiveProfile(SpaceId space, String id) {
     return _database.transaction(() async {
       final profile = await _findProfileRow(space, id);
-      if (profile == null) {
-        throw ArgumentError.value(id, 'id', 'profile does not exist');
+      if (profile == null || profile.isArchived || !profile.isReady) {
+        throw ArgumentError.value(id, 'id', 'profile is not ready');
       }
       await _writeActive(space, id);
     });
@@ -699,6 +706,8 @@ class LlmProviderRepository {
       maxOutputTokens: input.maxOutputTokens,
       extraHeaders: extraHeaders,
       extraQuery: extraQuery,
+      isArchived: input.isArchived,
+      isReady: input.isReady,
     );
   }
 
@@ -722,6 +731,8 @@ class LlmProviderRepository {
       maxOutputTokens: drift.Value(input.maxOutputTokens),
       extraHeadersJson: drift.Value(jsonEncode(input.extraHeaders)),
       extraQueryJson: drift.Value(jsonEncode(input.extraQuery)),
+      isArchived: drift.Value(input.isArchived),
+      isReady: drift.Value(input.isReady),
       createdAt: now,
       updatedAt: now,
     );
@@ -743,6 +754,8 @@ class LlmProviderRepository {
       maxOutputTokens: drift.Value(input.maxOutputTokens),
       extraHeadersJson: drift.Value(jsonEncode(input.extraHeaders)),
       extraQueryJson: drift.Value(jsonEncode(input.extraQuery)),
+      isArchived: drift.Value(input.isArchived),
+      isReady: drift.Value(input.isReady),
       updatedAt: drift.Value(now),
     );
   }
@@ -762,6 +775,8 @@ class LlmProviderRepository {
       maxOutputTokens: row.maxOutputTokens,
       extraHeaders: _decodeStringMap(row.extraHeadersJson, 'extraHeaders'),
       extraQuery: _decodeStringMap(row.extraQueryJson, 'extraQuery'),
+      isArchived: row.isArchived,
+      isReady: row.isReady,
       createdAt: row.createdAt.toUtc(),
       updatedAt: row.updatedAt.toUtc(),
     );
@@ -788,6 +803,8 @@ class LlmProviderRepository {
       maxOutputTokens: input.maxOutputTokens,
       extraHeaders: Map.unmodifiable(input.extraHeaders),
       extraQuery: Map.unmodifiable(input.extraQuery),
+      isArchived: input.isArchived,
+      isReady: input.isReady,
       createdAt: createdAt,
       updatedAt: updatedAt,
     );
@@ -853,6 +870,8 @@ class _ValidatedLlmProfileInput {
     required this.maxOutputTokens,
     required this.extraHeaders,
     required this.extraQuery,
+    required this.isArchived,
+    required this.isReady,
   });
 
   final String displayName;
@@ -867,4 +886,6 @@ class _ValidatedLlmProfileInput {
   final int maxOutputTokens;
   final Map<String, String> extraHeaders;
   final Map<String, String> extraQuery;
+  final bool isArchived;
+  final bool isReady;
 }

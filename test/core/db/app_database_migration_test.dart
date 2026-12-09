@@ -26,7 +26,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 25);
+        expect(db.schemaVersion, 26);
         final dailyItems = await db.select(db.dailyItems).get();
         expect(dailyItems, hasLength(1));
         expect(dailyItems.single.canonicalWordKey, 'preserved-word');
@@ -63,12 +63,73 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 25);
+      expect(retry.schemaVersion, 26);
       expect(await retry.select(retry.dailyItems).get(), hasLength(1));
       expect(await retry.select(retry.sentencePracticeSessions).get(), isEmpty);
       expect(await retry.select(retry.sentencePracticeItems).get(), isEmpty);
       expect(await retry.select(retry.sentencePracticeAttempts).get(), isEmpty);
     });
+  });
+  group('v25 to v26 unified cloud AI migration', () {
+    test(
+      'retains original llm and voice data and initializes voice profiles',
+      () async {
+        final db = AppDatabase.forTesting(
+          NativeDatabase.memory(
+            setup: (database) {
+              for (final statement in [
+                ..._v25UnifiedCloudMigrationFixture,
+                'PRAGMA user_version = 25',
+              ]) {
+                database.execute(statement);
+              }
+            },
+          ),
+        );
+        addTearDown(db.close);
+
+        await db.customSelect('SELECT 1').get();
+
+        expect(db.schemaVersion, 26);
+        final llm = await db.select(db.llmProfiles).getSingle();
+        expect(llm.id, 'legacy-llm');
+        expect(llm.isArchived, isFalse);
+        expect(llm.isReady, isTrue);
+        expect(
+          (await db.select(db.llmActiveProfiles).getSingle()).profileId,
+          'legacy-llm',
+        );
+
+        final voiceProfiles = await db.select(db.voiceProviderProfiles).get();
+        expect(
+          voiceProfiles.map((row) => '${row.modality}:${row.id}').toSet(),
+          containsAll(<String>{
+            'asr:builtin-mimo-asr',
+            'tts:builtin-mimo-tts',
+            'tts:builtin-fish-tts',
+          }),
+        );
+        final fish = voiceProfiles.singleWhere(
+          (row) => row.id == 'builtin-fish-tts',
+        );
+        expect(fish.modelName, 's1');
+        final activeModalities =
+            (await db.select(db.cloudActiveProviders).get())
+                .map((row) => row.modality)
+                .toSet();
+        expect(activeModalities, contains('asr'));
+        expect(activeModalities, contains('tts'));
+
+        final chat = await db.select(db.chatSessions).getSingle();
+        expect(chat.llmSnapshotJson, isNull);
+        expect(chat.ttsSnapshotJson, isNotNull);
+        expect(chat.ttsConfigId, 'builtin-fish-tts');
+        final practice = await db
+            .select(db.sentencePracticeSessions)
+            .getSingle();
+        expect(practice.llmSnapshotJson, isNull);
+      },
+    );
   });
   group('v13 to v14 learning migration', () {
     test('mixed-domain candidates leave the plan unselected', () async {
@@ -105,7 +166,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 25);
+      expect(db.schemaVersion, 26);
       expect(await db.select(db.learningPlanMaterials).get(), isEmpty);
       expect(
         await db
@@ -595,7 +656,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 25);
+      expect(db.schemaVersion, 26);
       final table = await db
           .customSelect(
             "SELECT name FROM sqlite_master "
@@ -650,7 +711,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 25);
+        expect(db.schemaVersion, 26);
         expect(await db.select(db.pronunciationAudio).get(), isEmpty);
         expect(await db.select(db.learningPacks).get(), hasLength(1));
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
@@ -726,7 +787,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 25);
+      expect(retry.schemaVersion, 26);
       expect(
         await retry
             .customSelect(
@@ -778,7 +839,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 25);
+      expect(db.schemaVersion, 26);
       final packs = await db.select(db.learningPacks).get();
       expect(packs, hasLength(1));
       expect(packs.single.id, 'ext.pack');
@@ -824,7 +885,7 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 25);
+      expect(db.schemaVersion, 26);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -844,7 +905,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 25);
+      expect(db.schemaVersion, 26);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -960,7 +1021,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 25);
+        expect(db.schemaVersion, 26);
         final row = await db.select(db.dailyItems).getSingle();
         expect(row.learningDictationPassedAt, isNull);
         expect(row.learningCorrectCount, 2);
@@ -978,7 +1039,7 @@ void main() {
     final row = await db.select(db.chatSessions).getSingle();
     final session = LocalSessionRowSupport(db).sessionFromRow(row);
 
-    expect(db.schemaVersion, 25);
+    expect(db.schemaVersion, 26);
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
     expect(session.ttsContext.fishReferenceId, isNull);
     expect(session.ttsContext.fishModel, isNull);
@@ -1028,9 +1089,9 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 25);
+      expect(db.schemaVersion, 26);
       final version = await db.customSelect('PRAGMA user_version').get();
-      expect(version.single.read<int>('user_version'), 25);
+      expect(version.single.read<int>('user_version'), 26);
 
       final voices = await db.select(db.fishVoices).get();
       expect(voices, hasLength(2));
@@ -1085,13 +1146,111 @@ void main() {
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 25);
+    expect(db.schemaVersion, 26);
     expect(await db.select(db.fishVoices).get(), hasLength(1));
     final voice = await db.select(db.fishVoices).getSingle();
     expect(voice.name, '默认 Fish 声音');
     expect(voice.referenceId, 'legacy-fish-ref');
   });
 }
+
+const List<String> _v25UnifiedCloudMigrationFixture = [
+  '''
+    CREATE TABLE llm_profiles (
+      id TEXT NOT NULL PRIMARY KEY,
+      space_id TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      protocol TEXT NOT NULL,
+      base_url TEXT NOT NULL,
+      endpoint_path TEXT NOT NULL,
+      model_id TEXT NOT NULL,
+      auth_header_name TEXT,
+      auth_value_template TEXT,
+      anthropic_version TEXT,
+      max_output_tokens INTEGER NOT NULL DEFAULT 4096,
+      extra_headers_json TEXT NOT NULL DEFAULT '{}',
+      extra_query_json TEXT NOT NULL DEFAULT '{}',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )
+  ''',
+  '''
+    CREATE TABLE llm_active_profiles (
+      space_id TEXT NOT NULL PRIMARY KEY,
+      profile_id TEXT REFERENCES llm_profiles(id) ON DELETE SET NULL
+    )
+  ''',
+  '''INSERT INTO llm_profiles VALUES ('legacy-llm', 'guest', 'Legacy', 'openai_chat_completions', 'https://legacy.example.com/v1', 'chat/completions', 'legacy-model', 'Authorization', 'Bearer {{apiKey}}', NULL, 4096, '{}', '{}', 1782864000, 1782864000)''',
+  '''INSERT INTO llm_active_profiles VALUES ('guest', 'legacy-llm')''',
+  '''
+    CREATE TABLE tts_settings (
+      space_id TEXT NOT NULL PRIMARY KEY,
+      fish_reference_id TEXT,
+      fish_model TEXT,
+      updated_at INTEGER NOT NULL
+    )
+  ''',
+  '''INSERT INTO tts_settings VALUES ('guest', 'legacy-fish-ref', 's1', 1782864000)''',
+  '''
+    CREATE TABLE fish_voices (
+      id TEXT NOT NULL PRIMARY KEY,
+      space_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      reference_id TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE (space_id, reference_id)
+    )
+  ''',
+  '''INSERT INTO fish_voices VALUES ('fish-voice', 'guest', 'Default', 'legacy-fish-ref', 1782864000, 1782864000)''',
+  '''
+    CREATE TABLE chat_sessions (
+      id TEXT NOT NULL PRIMARY KEY,
+      space_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      mode TEXT NOT NULL,
+      language_code TEXT,
+      language_name TEXT,
+      level TEXT,
+      domain_code TEXT,
+      domain_name TEXT,
+      topic TEXT,
+      voice_snapshot_json TEXT NOT NULL,
+      role_snapshot_json TEXT,
+      snapshot_voice_asset_id TEXT,
+      auto_play INTEGER NOT NULL,
+      conversation_number INTEGER,
+      scene_json TEXT,
+      scene_confirmed_at INTEGER,
+      scene_opening_message_id TEXT,
+      tts_provider TEXT NOT NULL DEFAULT 'mimo',
+      fish_reference_id TEXT,
+      fish_model TEXT,
+      status TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    )
+  ''',
+  '''INSERT INTO chat_sessions VALUES ('chat-a', 'guest', 'A', 'general', 'en', 'English', NULL, NULL, NULL, NULL, '{}', NULL, NULL, 0, 1, NULL, NULL, NULL, 'fish', 'legacy-fish-ref', 's1', 'complete', 1782864000, 1782864000)''',
+  '''
+    CREATE TABLE sentence_practice_sessions (
+      id TEXT NOT NULL PRIMARY KEY,
+      language_code TEXT NOT NULL,
+      language_name TEXT NOT NULL,
+      exercise_mode TEXT NOT NULL,
+      difficulty TEXT NOT NULL,
+      topic TEXT,
+      content_source TEXT NOT NULL,
+      source_plan_id TEXT,
+      question_count INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'inProgress',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      completed_at INTEGER
+    )
+  ''',
+  '''INSERT INTO sentence_practice_sessions VALUES ('practice-a', 'en', 'English', 'sentence', 'a1', NULL, 'ai', NULL, 5, 'inProgress', 1782864000, 1782864000, NULL)''',
+];
 
 const List<String> _v24PracticeMigrationFixture = [
   '''

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart';
@@ -14,6 +15,9 @@ import '../../features/local_learning/data/learning_reminder_tables.dart';
 import '../../features/local_learning/data/local_learning_tables.dart';
 import '../../features/local_learning/data/pronunciation_audio_tables.dart';
 import '../../features/sentence_practice/data/sentence_practice_tables.dart';
+import '../../features/local_ai/domain/space_id.dart';
+import '../ai/cloud_engine_config.dart';
+import 'cloud_provider_tables.dart';
 import 'learning_materials_migration_v14.dart';
 import 'llm_provider_tables.dart';
 import 'local_ai_tables.dart';
@@ -75,6 +79,8 @@ const String learningV3ResetNoticeKey = 'learning.v3.resetNotice';
     SentencePracticeSessions,
     SentencePracticeItems,
     SentencePracticeAttempts,
+    VoiceProviderProfiles,
+    CloudActiveProviders,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -143,7 +149,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 25;
+  int get schemaVersion => 26;
 
   @override
   MigrationStrategy get migration {
@@ -547,6 +553,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 25) {
           await _addSentencePracticeTables(this, m);
         }
+        if (from < 26) {
+          await _addUnifiedCloudAiStorage(this, m);
+        }
       },
     );
   }
@@ -796,4 +805,209 @@ Future<void> _addFishVoiceStorage(AppDatabase db, Migrator m) async {
           mode: InsertMode.insertOrIgnore,
         );
   }
+}
+
+Future<void> _addUnifiedCloudAiStorage(AppDatabase db, Migrator m) async {
+  final tableRows = await db
+      .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .get();
+  final tableNames = tableRows.map((row) => row.read<String>('name')).toSet();
+
+  if (!tableNames.contains('voice_provider_profiles')) {
+    await m.createTable(db.voiceProviderProfiles);
+  }
+  if (!tableNames.contains('cloud_active_providers')) {
+    await m.createTable(db.cloudActiveProviders);
+  }
+
+  final indexRows = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'index' "
+        "AND name = 'voice_provider_profiles_space_modality_updated'",
+      )
+      .get();
+  if (indexRows.isEmpty) {
+    await m.createIndex(db.voiceProviderProfilesSpaceModalityUpdated);
+  }
+
+  Future<Set<String>> columns(String table) async {
+    if (!tableNames.contains(table)) {
+      return <String>{};
+    }
+    final rows = await db.customSelect('PRAGMA table_info($table)').get();
+    return rows.map((row) => row.read<String>('name')).toSet();
+  }
+
+  final llmColumns = await columns('llm_profiles');
+  if (llmColumns.isNotEmpty) {
+    if (!llmColumns.contains('is_archived')) {
+      await m.addColumn(db.llmProfiles, db.llmProfiles.isArchived);
+    }
+    if (!llmColumns.contains('is_ready')) {
+      await m.addColumn(db.llmProfiles, db.llmProfiles.isReady);
+    }
+  }
+
+  final chatColumns = await columns('chat_sessions');
+  if (chatColumns.isNotEmpty) {
+    if (!chatColumns.contains('llm_snapshot_json')) {
+      await m.addColumn(db.chatSessions, db.chatSessions.llmSnapshotJson);
+    }
+    if (!chatColumns.contains('llm_config_id')) {
+      await m.addColumn(db.chatSessions, db.chatSessions.llmConfigId);
+    }
+    if (!chatColumns.contains('tts_snapshot_json')) {
+      await m.addColumn(db.chatSessions, db.chatSessions.ttsSnapshotJson);
+    }
+    if (!chatColumns.contains('tts_config_id')) {
+      await m.addColumn(db.chatSessions, db.chatSessions.ttsConfigId);
+    }
+  } else {
+    await m.createTable(db.chatSessions);
+  }
+
+  final practiceColumns = await columns('sentence_practice_sessions');
+  if (practiceColumns.isNotEmpty) {
+    if (!practiceColumns.contains('llm_snapshot_json')) {
+      await m.addColumn(
+        db.sentencePracticeSessions,
+        db.sentencePracticeSessions.llmSnapshotJson,
+      );
+    }
+    if (!practiceColumns.contains('llm_config_id')) {
+      await m.addColumn(
+        db.sentencePracticeSessions,
+        db.sentencePracticeSessions.llmConfigId,
+      );
+    }
+  } else {
+    await m.createTable(db.sentencePracticeSessions);
+  }
+
+  final spaceSelects = <String>[];
+  for (final table in const [
+    'llm_profiles',
+    'llm_active_profiles',
+    'chat_sessions',
+    'tts_settings',
+    'fish_voices',
+  ]) {
+    if (tableNames.contains(table)) {
+      spaceSelects.add('SELECT space_id FROM $table');
+    }
+  }
+  if (spaceSelects.isEmpty) {
+    return;
+  }
+  final spaceRows = await db.customSelect(spaceSelects.join(' UNION ')).get();
+
+  final fishModels = <String, String>{};
+  if (tableNames.contains('tts_settings')) {
+    final modelRows = await db
+        .customSelect(
+          "SELECT space_id, fish_model FROM tts_settings "
+          "WHERE fish_model IS NOT NULL AND TRIM(fish_model) != ''",
+        )
+        .get();
+    for (final row in modelRows) {
+      fishModels[row.read<String>('space_id')] = row
+          .read<String>('fish_model')
+          .trim();
+    }
+  }
+
+  final now = DateTime.now().toUtc();
+  for (final row in spaceRows) {
+    final spaceId = row.read<String>('space_id');
+    final space = SpaceId.parse(spaceId);
+    final fishModel = fishModels[spaceId] ?? 's3-pro';
+    for (final config in <CloudProviderConfig>[
+      CloudBuiltInConfigs.mimoAsr(space),
+      CloudBuiltInConfigs.mimoTts(space),
+      CloudBuiltInConfigs.fishTts(space, modelName: fishModel),
+    ]) {
+      await db
+          .into(db.voiceProviderProfiles)
+          .insert(
+            _voiceProviderCompanion(config, now),
+            mode: InsertMode.insertOrIgnore,
+          );
+    }
+
+    await db
+        .into(db.cloudActiveProviders)
+        .insert(
+          CloudActiveProvidersCompanion.insert(
+            spaceId: spaceId,
+            modality: AiModality.asr.name,
+            providerId: const Value(CloudBuiltInConfigs.mimoAsrId),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+    await db
+        .into(db.cloudActiveProviders)
+        .insert(
+          CloudActiveProvidersCompanion.insert(
+            spaceId: spaceId,
+            modality: AiModality.tts.name,
+            providerId: const Value(null),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+  }
+
+  if (tableNames.contains('chat_sessions')) {
+    final sessionRows = await db
+        .customSelect(
+          'SELECT id, space_id, tts_provider, fish_model FROM chat_sessions',
+        )
+        .get();
+    for (final row in sessionRows) {
+      final space = SpaceId.parse(row.read<String>('space_id'));
+      final provider = row.read<String?>('tts_provider') ?? 'mimo';
+      final fishModel = row.read<String?>('fish_model');
+      final config = provider == 'fish'
+          ? CloudBuiltInConfigs.fishTts(
+              space,
+              modelName: fishModel == null || fishModel.trim().isEmpty
+                  ? 's3-pro'
+                  : fishModel.trim(),
+            )
+          : CloudBuiltInConfigs.mimoTts(space);
+      await (db.update(
+        db.chatSessions,
+      )..where((session) => session.id.equals(row.read<String>('id')))).write(
+        ChatSessionsCompanion(
+          ttsSnapshotJson: Value(
+            jsonEncode(CloudEngineSnapshot.fromConfig(config).toJson()),
+          ),
+          ttsConfigId: Value(config.id),
+        ),
+      );
+    }
+  }
+}
+
+VoiceProviderProfilesCompanion _voiceProviderCompanion(
+  CloudProviderConfig config,
+  DateTime now,
+) {
+  return VoiceProviderProfilesCompanion.insert(
+    id: config.id,
+    spaceId: config.space.value,
+    modality: config.modality.name,
+    adapterType: config.adapterType.wire,
+    displayName: config.displayName,
+    baseUrl: config.endpoint.baseUrl,
+    endpointPath: config.endpoint.path,
+    modelName: config.modelName,
+    authMode: Value(config.auth.mode.name),
+    authHeaderName: Value(config.auth.headerName),
+    authValueTemplate: Value(config.auth.valueTemplate),
+    extraParamsJson: Value(jsonEncode(config.extraParams)),
+    isArchived: Value(config.isArchived),
+    isReady: Value(config.isReady),
+    createdAt: now,
+    updatedAt: now,
+  );
 }

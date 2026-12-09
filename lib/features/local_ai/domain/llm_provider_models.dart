@@ -60,6 +60,8 @@ class LlmProfile {
     this.maxOutputTokens = defaultMaxOutputTokens,
     this.extraHeaders = const {},
     this.extraQuery = const {},
+    this.isArchived = false,
+    this.isReady = true,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -83,6 +85,8 @@ class LlmProfile {
   final int maxOutputTokens;
   final Map<String, String> extraHeaders;
   final Map<String, String> extraQuery;
+  final bool isArchived;
+  final bool isReady;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -100,6 +104,8 @@ class LlmProfile {
       maxOutputTokens: maxOutputTokens,
       extraHeaders: extraHeaders,
       extraQuery: extraQuery,
+      isArchived: isArchived,
+      isReady: isReady,
     );
   }
 
@@ -117,6 +123,8 @@ class LlmProfile {
     int? maxOutputTokens,
     Map<String, String>? extraHeaders,
     Map<String, String>? extraQuery,
+    bool? isArchived,
+    bool? isReady,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -134,6 +142,8 @@ class LlmProfile {
       maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
       extraHeaders: extraHeaders ?? this.extraHeaders,
       extraQuery: extraQuery ?? this.extraQuery,
+      isArchived: isArchived ?? this.isArchived,
+      isReady: isReady ?? this.isReady,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -155,6 +165,8 @@ class LlmProfileInput {
     this.maxOutputTokens = defaultMaxOutputTokens,
     this.extraHeaders = const {},
     this.extraQuery = const {},
+    this.isArchived = false,
+    this.isReady = true,
   });
 
   final String displayName;
@@ -168,6 +180,8 @@ class LlmProfileInput {
   final int maxOutputTokens;
   final Map<String, String> extraHeaders;
   final Map<String, String> extraQuery;
+  final bool isArchived;
+  final bool isReady;
 
   /// Drafts edits for connection tests and form updates without touching the
   /// profile the draft came from.
@@ -183,6 +197,8 @@ class LlmProfileInput {
     int? maxOutputTokens,
     Map<String, String>? extraHeaders,
     Map<String, String>? extraQuery,
+    bool? isArchived,
+    bool? isReady,
   }) {
     return LlmProfileInput(
       displayName: displayName ?? this.displayName,
@@ -196,6 +212,8 @@ class LlmProfileInput {
       maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
       extraHeaders: extraHeaders ?? this.extraHeaders,
       extraQuery: extraQuery ?? this.extraQuery,
+      isArchived: isArchived ?? this.isArchived,
+      isReady: isReady ?? this.isReady,
     );
   }
 }

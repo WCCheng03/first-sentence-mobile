@@ -15,6 +15,11 @@ class SentencePracticeSessions extends Table {
   /// deleting or replacing the learning plan never removes practice history.
   TextColumn get sourcePlanId => text().nullable()();
   IntColumn get questionCount => integer()();
+
+  /// LLM target captured before the first questions are generated.
+  /// Secrets are referenced from secure storage and never persisted here.
+  TextColumn get llmSnapshotJson => text().nullable()();
+  TextColumn get llmConfigId => text().nullable()();
   TextColumn get status => text().withDefault(const Constant('inProgress'))();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();

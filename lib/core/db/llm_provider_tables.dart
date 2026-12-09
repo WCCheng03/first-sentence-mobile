@@ -17,6 +17,8 @@ class LlmProfiles extends Table {
       integer().withDefault(const Constant(4096))();
   TextColumn get extraHeadersJson => text().withDefault(const Constant('{}'))();
   TextColumn get extraQueryJson => text().withDefault(const Constant('{}'))();
+  BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
+  BoolColumn get isReady => boolean().withDefault(const Constant(true))();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 
