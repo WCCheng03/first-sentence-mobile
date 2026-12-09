@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/app_info.dart';
 import '../../../core/diagnostics/diagnostics_export.dart';
+import '../../../core/state/app_theme_mode.dart';
 import '../../../core/theme.dart';
 import '../../../core/ui/app_card.dart';
 import '../../local_learning/application/learning_reminder_providers.dart';
@@ -17,6 +18,8 @@ class ProfileScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = context.tokens;
+    final theme = ref.watch(appThemeModeProvider);
+    final themeMode = theme.valueOrNull ?? ThemeMode.system;
     final reminderConfig = ref
         .watch(learningReminderConfigProvider)
         .asData
@@ -47,6 +50,14 @@ class ProfileScreen extends ConsumerWidget {
         const SizedBox(height: AppSpacing.md),
         _EntryGroup(
           entries: [
+            _Entry(
+              icon: Icons.palette_outlined,
+              label: '界面风格',
+              subtitle: _themeName(themeMode),
+              onTap: theme.isLoading
+                  ? null
+                  : () => _chooseTheme(context, ref, themeMode),
+            ),
             _Entry(
               icon: Icons.key_outlined,
               label: 'AI 服务设置',
@@ -95,6 +106,63 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
+String _themeName(ThemeMode mode) => switch (mode) {
+  ThemeMode.system => '跟随系统',
+  ThemeMode.light => '浅色',
+  ThemeMode.dark => '深色',
+};
+
+Future<void> _chooseTheme(
+  BuildContext context,
+  WidgetRef ref,
+  ThemeMode current,
+) async {
+  final mode = await showDialog<ThemeMode>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('界面风格'),
+      scrollable: true,
+      contentPadding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+      content: SizedBox(
+        width: 320,
+        child: RadioGroup<ThemeMode>(
+          groupValue: current,
+          onChanged: (mode) => Navigator.of(dialogContext).pop(mode),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final mode in ThemeMode.values)
+                RadioListTile<ThemeMode>(
+                  value: mode,
+                  selected: mode == current,
+                  title: Text(_themeName(mode)),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xl,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('取消'),
+        ),
+      ],
+    ),
+  );
+  if (mode == null || !context.mounted) return;
+
+  try {
+    await ref.read(appThemeModeProvider.notifier).select(mode);
+  } catch (_) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('界面风格保存失败，请重试')));
+  }
+}
+
 class _EntryGroup extends StatelessWidget {
   const _EntryGroup({required this.entries});
 
@@ -127,7 +195,7 @@ class _Entry extends StatelessWidget {
 
   final IconData icon;
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final String? subtitle;
 
   @override
@@ -135,6 +203,7 @@ class _Entry extends StatelessWidget {
     final tokens = context.tokens;
     return ListTile(
       onTap: onTap,
+      enabled: onTap != null,
       minTileHeight: 56,
       contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
       leading: Icon(icon, size: 22, color: tokens.primaryText),

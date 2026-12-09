@@ -11,6 +11,7 @@ import 'core/diagnostics/diagnostics_handlers.dart';
 import 'core/diagnostics/app_diagnostics.dart';
 import 'core/diagnostics/diagnostics_providers.dart';
 import 'core/diagnostics/performance_tracker.dart';
+import 'core/state/app_theme_mode.dart';
 import 'features/local_ai/application/local_ai_providers.dart';
 import 'features/local_ai/domain/space_id.dart';
 import 'features/local_learning/application/word_pronouncer.dart';
@@ -49,6 +50,7 @@ Future<void> main() async {
     ],
   );
   installGlobalDiagnosticsHandlers(diagnostics);
+  await container.read(appThemeModeProvider.future);
   runApp(
     UncontrolledProviderScope(
       container: container,

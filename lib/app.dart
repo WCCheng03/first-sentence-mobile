@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'app_router.dart';
 import 'core/diagnostics/performance_tracker.dart';
 import 'core/state/app_data_change.dart';
+import 'core/state/app_theme_mode.dart';
 import 'core/theme.dart';
 import 'features/learning_generation/application/learning_generation_task_providers.dart';
 import 'features/local_ai/presentation/widgets/startup_recovery_banner.dart';
@@ -92,6 +93,11 @@ class _FirstSentenceAppState extends ConsumerState<FirstSentenceApp> {
       ref.watch(learningGenerationAppLifecycleDraftFlusherProvider);
     }
     final router = ref.watch(routerProvider);
+    final themeMode = ref.watch(
+      appThemeModeProvider.select(
+        (value) => value.valueOrNull ?? ThemeMode.system,
+      ),
+    );
     return LearningGenerationNotificationRouteListener(
       router: router,
       child: LearningReminderNotificationRouteListener(
@@ -100,7 +106,7 @@ class _FirstSentenceAppState extends ConsumerState<FirstSentenceApp> {
           title: '第一句',
           theme: buildAppTheme(),
           darkTheme: buildAppTheme(Brightness.dark),
-          themeMode: ThemeMode.system,
+          themeMode: themeMode,
           routerConfig: router,
           builder: (context, child) =>
               StartupRecoveryBanner(child: child ?? const SizedBox.shrink()),

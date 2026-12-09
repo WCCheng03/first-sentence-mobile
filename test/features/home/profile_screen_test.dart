@@ -1,9 +1,12 @@
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:first_sentence_mobile/core/diagnostics/app_diagnostics.dart';
 import 'package:first_sentence_mobile/core/diagnostics/diagnostics_providers.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
 import 'package:first_sentence_mobile/features/home/presentation/profile_screen.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/learning_reminder_providers.dart';
@@ -13,12 +16,26 @@ import '../../support/fakes.dart';
 import '../../support/harness.dart';
 
 void main() {
+  late AppDatabase db;
+
+  setUp(() {
+    db = AppDatabase.forTesting(NativeDatabase.memory());
+  });
+  tearDown(() => db.close());
+
+  List<Override> overrides() => [
+    appDatabaseProvider.overrideWithValue(db),
+    learningReminderConfigProvider.overrideWith(
+      (_) => Stream.value(LearningReminderConfig.defaults),
+    ),
+  ];
+
   testWidgets('renders the local data hub without account actions', (
     tester,
   ) async {
     useTallSurface(tester, size: const Size(1000, 1800));
     await tester.pumpWidget(
-      wrapApp(const ProfileScreen(), overrides: [_reminderConfigOverride()]),
+      wrapApp(const ProfileScreen(), overrides: overrides()),
     );
     await tester.pumpAndSettle();
 
@@ -51,7 +68,7 @@ void main() {
       wrapApp(
         const ProfileScreen(),
         overrides: [
-          _reminderConfigOverride(),
+          ...overrides(),
           appDiagnosticsProvider.overrideWithValue(diagnostics),
           deviceFileGatewayProvider.overrideWithValue(gateway),
         ],
@@ -89,7 +106,7 @@ void main() {
           ),
       ],
     );
-    await pumpRouted(tester, router, overrides: [_reminderConfigOverride()]);
+    await pumpRouted(tester, router, overrides: overrides());
 
     final orderedDestinations = const [
       ('学习统计', '/stats'),
@@ -114,10 +131,4 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
-}
-
-Override _reminderConfigOverride() {
-  return learningReminderConfigProvider.overrideWith(
-    (ref) => Stream.value(LearningReminderConfig.defaults),
-  );
 }
