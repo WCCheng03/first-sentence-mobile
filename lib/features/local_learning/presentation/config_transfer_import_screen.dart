@@ -291,17 +291,6 @@ class _ConfigTransferImportScreenState
 
     final restoresApiKeys =
         !_importPartial || sections.contains(SnapshotSection.aiServices);
-    var previousKeyProfileIds = const <String>{};
-    if (restoresApiKeys) {
-      try {
-        previousKeyProfileIds = await ref
-            .read(configTransferServiceProvider)
-            .snapshotApiKeyProfileIds(space);
-      } on Object {
-        setState(() => _pickError = '读取本机 API Key 配置失败，请重试。');
-        return;
-      }
-    }
     final needsPassword = preview.hasEncryptedApiKeys && restoresApiKeys;
     final envelope = preview.encryptedApiKeyEnvelopeJson;
     String? password;
@@ -367,10 +356,6 @@ class _ConfigTransferImportScreenState
       if (restoresApiKeys) {
         try {
           final configService = ref.read(configTransferServiceProvider);
-          await configService.clearApiKeysForSnapshot(
-            space,
-            profileIds: previousKeyProfileIds,
-          );
           final keys = envelope == null
               ? const TransferApiKeys()
               : await configService.decryptApiKeysFromSnapshot(
@@ -381,6 +366,7 @@ class _ConfigTransferImportScreenState
             space,
             keys: keys,
             mode: TransferConflictMode.replaceCategory,
+            configResult: controller.lastAiConfigRestoreResult,
           );
         } on Object catch (error) {
           keyErrorMessage =

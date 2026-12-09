@@ -116,9 +116,15 @@ class ConfigTransferService {
     SpaceId space, {
     required TransferApiKeys keys,
     required TransferConflictMode mode,
+    AiConfigRestoreResult? configResult,
   }) async {
     try {
-      await _aiSettings.restoreApiKeys(space: space, keys: keys, mode: mode);
+      await _aiSettings.restoreApiKeys(
+        space: space,
+        keys: keys,
+        mode: mode,
+        configResult: configResult,
+      );
     } on Object {
       throw const ConfigTransferServiceException(
         ConfigTransferServiceException.apiKeyStorageFailedCode,

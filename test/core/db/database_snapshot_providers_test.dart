@@ -7,6 +7,7 @@ import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/core/db/database_snapshot_providers.dart';
 import 'package:first_sentence_mobile/core/db/database_snapshot_service.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/io/snapshot_file_gateway.dart';
 
@@ -65,18 +66,22 @@ final class _FakeSnapshotService extends DatabaseSnapshotService {
   }
 
   @override
-  Future<void> importPartialSnapshot(
+  Future<AiConfigRestoreResult?> importPartialSnapshot(
     Uint8List bytes,
     Set<SnapshotSection> sections,
   ) async {
     partialRestoreCalls++;
     restoredSections = Set<SnapshotSection>.unmodifiable(sections);
+    return null;
   }
 
   @override
-  Future<void> importConfigurationSnapshot(Uint8List bytes) async {
+  Future<AiConfigRestoreResult?> importConfigurationSnapshot(
+    Uint8List bytes,
+  ) async {
     configurationRestoreCalls++;
     callOrder.add('merge-config');
+    return null;
   }
 
   @override

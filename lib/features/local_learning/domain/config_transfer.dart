@@ -1,5 +1,39 @@
+import '../../../core/ai/cloud_engine_config.dart';
+
 /// Conflict handling used when restoring API keys from a snapshot.
 enum TransferConflictMode { mergeKeepLocal, mergeUseImport, replaceCategory }
+
+/// Database-level decisions made while restoring cloud AI configuration.
+///
+/// Secure storage is updated only after the database transaction commits, so
+/// this result records the exact refs that the credential pass may write or
+/// clear. [retainedRefs] are still referenced by local history and must keep
+/// their existing credentials even when the snapshot omitted keys.
+class AiConfigRestoreResult {
+  const AiConfigRestoreResult({
+    this.importedRefMap = const <CloudConfigRef, CloudConfigRef>{},
+    this.retainedRefs = const <CloudConfigRef>{},
+    this.credentialRefsToDelete = const <CloudConfigRef>{},
+    this.importedCredentialTargets = const <CloudConfigRef, String>{},
+  });
+
+  /// Incoming snapshot ref to the ref that was actually persisted locally.
+  final Map<CloudConfigRef, CloudConfigRef> importedRefMap;
+
+  /// Local refs that remain referenced and whose credentials must be kept.
+  final Set<CloudConfigRef> retainedRefs;
+
+  /// Local refs whose old credential slots are safe to clear after the import.
+  final Set<CloudConfigRef> credentialRefsToDelete;
+
+  /// Credential identity of each incoming config before any id remapping.
+  final Map<CloudConfigRef, String> importedCredentialTargets;
+
+  bool get isEmpty =>
+      importedRefMap.isEmpty &&
+      retainedRefs.isEmpty &&
+      credentialRefsToDelete.isEmpty;
+}
 
 /// AI profile records restored through the repository layer.
 class TransferAiSettings {
@@ -53,16 +87,26 @@ class TransferApiKeys {
     this.llmProfiles = const <String, String>{},
     this.voiceApiKey,
     this.fishApiKey,
+    this.cloudCredentials = const <String, String>{},
   });
 
   final Map<String, String> llmProfiles;
   final String? voiceApiKey;
   final String? fishApiKey;
 
+  /// Keys are modality/configId; values never include a space from another
+  /// account. Missing entries mean the credential was intentionally omitted.
+  final Map<String, String> cloudCredentials;
+
   factory TransferApiKeys.fromJson(Map<String, Object?> json) {
     _rejectUnknownKeys(
       json,
-      const <String>{'llmProfiles', 'voiceApiKey', 'fishApiKey'},
+      const <String>{
+        'llmProfiles',
+        'voiceApiKey',
+        'fishApiKey',
+        'cloudCredentials',
+      },
       'invalidApiKeys',
       r'$.apiKeys.keys',
     );
@@ -96,6 +140,27 @@ class TransferApiKeys {
       );
     }
 
+    final rawCloudCredentials = json['cloudCredentials'];
+    final cloudCredentials = <String, String>{};
+    if (rawCloudCredentials != null) {
+      final cloudMap = _stringKeyedMap(
+        rawCloudCredentials,
+        'invalidApiKeys',
+        r'$.apiKeys.keys.cloudCredentials',
+      );
+      for (final entry in cloudMap.entries) {
+        final value = entry.value;
+        if (value is! String) {
+          throw ConfigTransferFormatException(
+            ConfigTransferFormatException.invalidApiKeysCode,
+            'Cloud credentials must be strings.',
+            path: '\$.apiKeys.keys.cloudCredentials.',
+          );
+        }
+        cloudCredentials[entry.key] = value;
+      }
+    }
+
     final fishApiKey = json['fishApiKey'];
     if (fishApiKey != null && fishApiKey is! String) {
       throw const ConfigTransferFormatException(
@@ -109,6 +174,7 @@ class TransferApiKeys {
       llmProfiles: Map<String, String>.unmodifiable(profiles),
       fishApiKey: fishApiKey as String?,
       voiceApiKey: voiceApiKey as String?,
+      cloudCredentials: Map<String, String>.unmodifiable(cloudCredentials),
     );
   }
 
@@ -116,6 +182,7 @@ class TransferApiKeys {
     'llmProfiles': llmProfiles,
     'fishApiKey': fishApiKey,
     'voiceApiKey': voiceApiKey,
+    'cloudCredentials': cloudCredentials,
   };
 }
 

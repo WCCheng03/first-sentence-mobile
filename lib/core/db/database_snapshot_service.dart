@@ -4,12 +4,16 @@ import 'dart:io';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:sqlite3/sqlite3.dart';
+import 'package:uuid/uuid.dart';
 
+import '../ai/cloud_engine_config.dart';
 import 'app_database.dart';
 import '../io/snapshot_file_gateway.dart';
 import '../io/transfer_file_limits.dart';
 import '../../features/local_ai/domain/conversation_style.dart';
+import '../../features/local_ai/domain/space_id.dart';
 import '../../features/local_ai/domain/voice_preset_catalog.dart';
+import '../../features/local_learning/domain/config_transfer.dart';
 
 /// Thrown when a picked snapshot file is not a usable app database.
 class SnapshotFormatException implements Exception {
@@ -124,12 +128,15 @@ class DatabaseSnapshotService {
     required this._database,
     required this._gateway,
     DateTime Function()? clock,
+    String Function()? newId,
     this.maxBytes = maxSnapshotTransferFileBytes,
-  }) : _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now,
+       _newId = newId ?? const Uuid().v4;
 
   final AppDatabase _database;
   final SnapshotFileGateway _gateway;
   final DateTime Function() _clock;
+  final String Function() _newId;
   final int maxBytes;
 
   /// Test hook: overrides the two renames of [replaceDatabaseFile]
@@ -371,8 +378,9 @@ class DatabaseSnapshotService {
         );
       }
       final canMigrateLegacy =
-          currentSchemaVersion == 25 &&
-          (sourceVersion == 23 || sourceVersion == 24);
+          currentSchemaVersion == 26 &&
+          sourceVersion >= 23 &&
+          sourceVersion < currentSchemaVersion;
       if (sourceVersion != currentSchemaVersion && !canMigrateLegacy) {
         throw SnapshotFormatException(
           SnapshotFormatException.notAppSnapshotCode,
@@ -510,7 +518,9 @@ class DatabaseSnapshotService {
   }
 
   /// Atomically merges all five non-chat configuration sections.
-  Future<void> importConfigurationSnapshot(Uint8List bytes) async {
+  Future<AiConfigRestoreResult?> importConfigurationSnapshot(
+    Uint8List bytes,
+  ) async {
     final preview = await inspectSnapshot(
       bytes,
       currentSchemaVersion: _database.schemaVersion,
@@ -521,7 +531,7 @@ class DatabaseSnapshotService {
         '该快照仅包含部分配置，请使用部分类别恢复。',
       );
     }
-    await importPartialSnapshot(
+    return importPartialSnapshot(
       bytes,
       Set<SnapshotSection>.of(preview.availableSections),
     );
@@ -639,10 +649,12 @@ class DatabaseSnapshotService {
 
   /// Replaces every selected category with the rows from a partial snapshot.
   ///
-  /// Validation runs first; the snapshot is then `ATTACH`ed (outside the
-  /// transaction — SQLite forbids ATTACH inside one) and each category is
-  /// deleted and copied back in FK-safe order inside a single transaction.
-  Future<void> importPartialSnapshot(
+  /// Validation runs first; the snapshot is then migrated to the current
+  /// schema and `ATTACH`ed (outside the transaction — SQLite forbids ATTACH
+  /// inside one). AI configuration ids are remapped inside the same
+  /// transaction so local history keeps resolvable refs and no stale key can
+  /// be read through a changed destination.
+  Future<AiConfigRestoreResult?> importPartialSnapshot(
     Uint8List bytes,
     Set<SnapshotSection> sections,
   ) async {
@@ -667,15 +679,28 @@ class DatabaseSnapshotService {
     await _deleteIfExists(snapFile);
     await snapFile.writeAsBytes(bytes, flush: true);
     try {
+      await _migrateSnapshotFile(snapFile, preview.schemaVersion);
       // Same SQLite >= 3.45 note as the partial-export ATTACH above.
       await _database.customStatement('ATTACH DATABASE ? AS snapshot_restore', [
         snapPath,
       ]);
       try {
-        await _database.transaction(() async {
+        return await _database.transaction(() async {
+          final aiPlan = sections.contains(SnapshotSection.aiServices)
+              ? await _planAiConfigRestore(
+                  sections,
+                  sourceLackedFishVoicesTable:
+                      preview.sourceLackedFishVoicesTable,
+                )
+              : null;
+
           // Children first on delete.
           for (final section in SnapshotSection.values.reversed) {
             if (!sections.contains(section)) {
+              continue;
+            }
+            if (section == SnapshotSection.aiServices) {
+              await _clearAiServices(aiPlan!);
               continue;
             }
             final tables = _tablesFor(section).reversed.toList();
@@ -718,6 +743,10 @@ class DatabaseSnapshotService {
             if (!sections.contains(section)) {
               continue;
             }
+            if (section == SnapshotSection.aiServices) {
+              await _copyAiServices(aiPlan!);
+              continue;
+            }
             for (final table in _tablesFor(section)) {
               final name = table.actualTableName;
               if (!await _snapshotHasTable(name)) {
@@ -740,6 +769,10 @@ class DatabaseSnapshotService {
               );
             }
           }
+          if (aiPlan != null) {
+            await _rewriteImportedSessionReferences(aiPlan, sections);
+          }
+          return aiPlan?.toResult();
         });
       } finally {
         // Never let a DETACH failure mask the transaction result: a
@@ -755,6 +788,488 @@ class DatabaseSnapshotService {
       if (await snapFile.exists()) {
         await snapFile.delete();
       }
+    }
+  }
+
+  Future<void> _migrateSnapshotFile(File file, int sourceVersion) async {
+    if (sourceVersion == _database.schemaVersion) {
+      return;
+    }
+    final migrated = AppDatabase.forTesting(NativeDatabase(file));
+    try {
+      await migrated.customSelect('SELECT 1').get();
+    } finally {
+      await migrated.close();
+    }
+  }
+
+  Future<_AiRestorePlan> _planAiConfigRestore(
+    Set<SnapshotSection> sections, {
+    required bool sourceLackedFishVoicesTable,
+  }) async {
+    final incoming = await _readCloudConfigs('snapshot_restore.');
+    final local = await _readCloudConfigs('main.');
+    final incomingByRef = {for (final record in incoming) record.ref: record};
+    final localByRef = {for (final record in local) record.ref: record};
+    final retained = await _findProtectedCloudRefs(
+      sections: sections,
+      localByRef: localByRef,
+    );
+    final orderedIncoming = incoming.toList()
+      ..sort((a, b) => a.ref.toString().compareTo(b.ref.toString()));
+    final used = <CloudConfigRef>{...localByRef.keys, ...incomingByRef.keys};
+    final refMap = <CloudConfigRef, CloudConfigRef>{};
+    final targetIdentities = <CloudConfigRef, String>{};
+    for (final record in orderedIncoming) {
+      final localRecord = localByRef[record.ref];
+      var target = record.ref;
+      if (localRecord != null &&
+          localRecord.credentialTargetIdentity !=
+              record.credentialTargetIdentity) {
+        do {
+          final suffix = _newId().trim();
+          if (suffix.isEmpty) {
+            throw StateError('generated cloud provider id is empty');
+          }
+          target = record.ref.copyWith(id: '${record.ref.id}-import-$suffix');
+        } while (used.contains(target));
+      }
+      used.add(target);
+      refMap[record.ref] = target;
+      targetIdentities[record.ref] = record.credentialTargetIdentity;
+    }
+
+    final compatibleIncomingSameRef = <CloudConfigRef>{
+      for (final record in incoming)
+        if (refMap[record.ref] == record.ref &&
+            localByRef[record.ref]?.credentialTargetIdentity ==
+                record.credentialTargetIdentity)
+          record.ref,
+    };
+    final preserved = <CloudConfigRef>{
+      for (final ref in retained)
+        if (!compatibleIncomingSameRef.contains(ref) &&
+            localByRef.containsKey(ref))
+          ref,
+    };
+    final delete = <CloudConfigRef>{
+      for (final record in local)
+        if (!compatibleIncomingSameRef.contains(record.ref) &&
+            !preserved.contains(record.ref))
+          record.ref,
+    };
+    return _AiRestorePlan(
+      incoming: orderedIncoming,
+      local: local,
+      refMap: refMap,
+      retainedRefs: retained,
+      preservedRefs: preserved,
+      credentialRefsToDelete: delete,
+      targetIdentities: targetIdentities,
+      sourceLackedFishVoicesTable: sourceLackedFishVoicesTable,
+    );
+  }
+
+  Future<Set<CloudConfigRef>> _findProtectedCloudRefs({
+    required Set<SnapshotSection> sections,
+    required Map<CloudConfigRef, _CloudConfigRecord> localByRef,
+  }) async {
+    final protected = <CloudConfigRef>{};
+    if (!sections.contains(SnapshotSection.chatRecords)) {
+      final sessions = await _database.select(_database.chatSessions).get();
+      for (final session in sessions) {
+        final space = SpaceId.parse(session.spaceId);
+        final llmId = session.llmConfigId?.trim();
+        if (llmId != null && llmId.isNotEmpty) {
+          protected.add(
+            CloudConfigRef(space: space, modality: AiModality.llm, id: llmId),
+          );
+        }
+        final ttsId = session.ttsConfigId?.trim();
+        if (ttsId != null && ttsId.isNotEmpty) {
+          protected.add(
+            CloudConfigRef(space: space, modality: AiModality.tts, id: ttsId),
+          );
+        }
+      }
+    }
+    if (!sections.contains(SnapshotSection.learningMaterials)) {
+      final practices = await _database
+          .select(_database.sentencePracticeSessions)
+          .get();
+      final llmRefsById = <String, List<CloudConfigRef>>{};
+      for (final ref in localByRef.keys) {
+        if (ref.modality == AiModality.llm) {
+          llmRefsById.putIfAbsent(ref.id, () => <CloudConfigRef>[]).add(ref);
+        }
+      }
+      for (final practice in practices) {
+        final id = practice.llmConfigId?.trim();
+        if (id == null || id.isEmpty) {
+          continue;
+        }
+        protected.addAll(llmRefsById[id] ?? const <CloudConfigRef>[]);
+      }
+    }
+    return <CloudConfigRef>{
+      for (final ref in protected)
+        if (localByRef.containsKey(ref)) ref,
+    };
+  }
+
+  Future<List<_CloudConfigRecord>> _readCloudConfigs(String prefix) async {
+    final records = <_CloudConfigRecord>[];
+    await _collectCloudConfigs(
+      prefix: prefix,
+      tableName: _database.llmProfiles.actualTableName,
+      modality: AiModality.llm,
+      records: records,
+    );
+    for (final modality in const [AiModality.asr, AiModality.tts]) {
+      await _collectCloudConfigs(
+        prefix: prefix,
+        tableName: _database.voiceProviderProfiles.actualTableName,
+        modality: modality,
+        records: records,
+      );
+    }
+    return records;
+  }
+
+  Future<void> _collectCloudConfigs({
+    required String prefix,
+    required String tableName,
+    required AiModality modality,
+    required List<_CloudConfigRecord> records,
+  }) async {
+    final where = modality == AiModality.llm
+        ? ''
+        : " WHERE modality = '${modality.name}'";
+    final rows = await _database
+        .customSelect(
+          'SELECT * FROM $prefix${_quoteIdentifier(tableName)}$where',
+        )
+        .get();
+    for (final row in rows) {
+      final data = Map<String, Object?>.of(row.data);
+      final id = data['id'];
+      final spaceId = data['space_id'];
+      if (id is! String || id.trim().isEmpty || spaceId is! String) {
+        throw const SnapshotFormatException(
+          SnapshotFormatException.corruptCode,
+          '快照中的云端模型配置已损坏。',
+        );
+      }
+      final ref = CloudConfigRef(
+        space: SpaceId.parse(spaceId),
+        modality: modality,
+        id: id,
+      );
+      final endpoint = CloudEndpoint(
+        baseUrl: data['base_url'] as String? ?? '',
+        path: modality == AiModality.llm
+            ? data['endpoint_path'] as String? ?? ''
+            : data['endpoint_path'] as String? ?? '',
+      );
+      final CloudAuthConfig auth;
+      if (modality == AiModality.llm) {
+        final header = data['auth_header_name'];
+        final template = data['auth_value_template'];
+        auth =
+            header is String && header.trim().isNotEmpty && template is String
+            ? CloudAuthConfig.header(
+                headerName: header,
+                valueTemplate: template,
+              )
+            : const CloudAuthConfig.none();
+      } else {
+        auth = CloudAuthConfig.fromJson(<String, Object?>{
+          'mode': data['auth_mode'] ?? 'header',
+          'headerName': data['auth_header_name'],
+          'valueTemplate': data['auth_value_template'],
+        });
+      }
+      records.add(
+        _CloudConfigRecord(
+          ref: ref,
+          tableName: tableName,
+          credentialTargetIdentity:
+              '${endpoint.normalizedKey}|${auth.normalizedKey}',
+          data: data,
+        ),
+      );
+    }
+  }
+
+  Future<void> _clearAiServices(_AiRestorePlan plan) async {
+    final tables = <TableInfo<Table, dynamic>>[
+      _database.llmProfiles,
+      _database.llmActiveProfiles,
+      _database.voiceProviderProfiles,
+      _database.cloudActiveProviders,
+      _database.fishVoices,
+      _database.ttsSettings,
+    ];
+    for (final table in tables) {
+      await _database.customUpdate(
+        'DELETE FROM ${_quoteIdentifier(table.actualTableName)}',
+        updates: {table},
+      );
+    }
+    for (final record in plan.local) {
+      if (!plan.preservedRefs.contains(record.ref)) {
+        continue;
+      }
+      final data = Map<String, Object?>.of(record.data)..['is_archived'] = 1;
+      final table = _tableForCloudConfig(record.ref.modality);
+      await _insertMainRows(table, [data]);
+    }
+  }
+
+  Future<void> _copyAiServices(_AiRestorePlan plan) async {
+    final llmRows = <Map<String, Object?>>[];
+    final voiceRows = <Map<String, Object?>>[];
+    for (final record in plan.incoming) {
+      final target = plan.refMap[record.ref]!;
+      final data = Map<String, Object?>.of(record.data)..['id'] = target.id;
+      if (record.ref.modality == AiModality.llm) {
+        llmRows.add(data);
+      } else {
+        voiceRows.add(data);
+      }
+    }
+    await _insertMainRows(_database.llmProfiles, llmRows);
+    await _copyAiActiveRows(plan);
+    await _insertMainRows(_database.voiceProviderProfiles, voiceRows);
+    await _copyCloudActiveRows(plan);
+    if (!plan.sourceLackedFishVoicesTable &&
+        await _snapshotHasTable(_database.fishVoices.actualTableName)) {
+      await _insertSnapshotRows(_database.fishVoices);
+    }
+    if (await _snapshotHasTable(_database.ttsSettings.actualTableName)) {
+      await _insertSnapshotRows(_database.ttsSettings);
+    }
+  }
+
+  Future<void> _copyAiActiveRows(_AiRestorePlan plan) async {
+    final table = _database.llmActiveProfiles;
+    if (!await _snapshotHasTable(table.actualTableName)) {
+      return;
+    }
+    final rows = await _database
+        .customSelect(
+          'SELECT * FROM snapshot_restore.${_quoteIdentifier(table.actualTableName)}',
+        )
+        .get();
+    final projected = <Map<String, Object?>>[];
+    for (final row in rows) {
+      final data = Map<String, Object?>.of(row.data);
+      final spaceId = data['space_id'];
+      final profileId = data['profile_id'];
+      if (spaceId is String && profileId is String) {
+        final source = CloudConfigRef(
+          space: SpaceId.parse(spaceId),
+          modality: AiModality.llm,
+          id: profileId,
+        );
+        data['profile_id'] = plan.refMap[source]?.id ?? profileId;
+      }
+      projected.add(data);
+    }
+    await _insertMainRows(table, projected);
+  }
+
+  Future<void> _copyCloudActiveRows(_AiRestorePlan plan) async {
+    final table = _database.cloudActiveProviders;
+    if (!await _snapshotHasTable(table.actualTableName)) {
+      return;
+    }
+    final rows = await _database
+        .customSelect(
+          'SELECT * FROM snapshot_restore.${_quoteIdentifier(table.actualTableName)}',
+        )
+        .get();
+    final projected = <Map<String, Object?>>[];
+    for (final row in rows) {
+      final data = Map<String, Object?>.of(row.data);
+      final spaceId = data['space_id'];
+      final modalityValue = data['modality'];
+      final providerId = data['provider_id'];
+      if (spaceId is String &&
+          modalityValue is String &&
+          providerId is String) {
+        final source = CloudConfigRef(
+          space: SpaceId.parse(spaceId),
+          modality: AiModality.fromWire(modalityValue),
+          id: providerId,
+        );
+        data['provider_id'] = plan.refMap[source]?.id ?? providerId;
+      }
+      projected.add(data);
+    }
+    await _insertMainRows(table, projected);
+  }
+
+  Future<void> _insertSnapshotRows(TableInfo<Table, dynamic> table) async {
+    final rows = await _database
+        .customSelect(
+          'SELECT * FROM snapshot_restore.${_quoteIdentifier(table.actualTableName)}',
+        )
+        .get();
+    await _insertMainRows(table, [for (final row in rows) row.data]);
+  }
+
+  Future<void> _insertMainRows(
+    TableInfo<Table, dynamic> table,
+    Iterable<Map<String, Object?>> rows,
+  ) async {
+    final liveColumns = table.$columns.map((column) => column.name).toSet();
+    for (final row in rows) {
+      final columns = row.keys
+          .where(liveColumns.contains)
+          .toList(growable: false);
+      if (columns.isEmpty) {
+        continue;
+      }
+      final quoted = columns.map(_quoteIdentifier).join(', ');
+      final placeholders = List.filled(columns.length, '?').join(', ');
+      await _database.customUpdate(
+        'INSERT INTO ${_quoteIdentifier(table.actualTableName)} '
+        '($quoted) VALUES ($placeholders)',
+        variables: [for (final column in columns) Variable(row[column])],
+        updates: {table},
+      );
+    }
+  }
+
+  TableInfo<Table, dynamic> _tableForCloudConfig(AiModality modality) =>
+      modality == AiModality.llm
+      ? _database.llmProfiles
+      : _database.voiceProviderProfiles;
+
+  Future<void> _rewriteImportedSessionReferences(
+    _AiRestorePlan plan,
+    Set<SnapshotSection> sections,
+  ) async {
+    if (sections.contains(SnapshotSection.chatRecords)) {
+      final sessions = await _database.select(_database.chatSessions).get();
+      for (final session in sessions) {
+        final space = SpaceId.parse(session.spaceId);
+        final llmId = session.llmConfigId?.trim();
+        final ttsId = session.ttsConfigId?.trim();
+        final mappedLlmId = llmId == null || llmId.isEmpty
+            ? null
+            : plan
+                  .refMap[CloudConfigRef(
+                    space: space,
+                    modality: AiModality.llm,
+                    id: llmId,
+                  )]
+                  ?.id;
+        final mappedTtsId = ttsId == null || ttsId.isEmpty
+            ? null
+            : plan
+                  .refMap[CloudConfigRef(
+                    space: space,
+                    modality: AiModality.tts,
+                    id: ttsId,
+                  )]
+                  ?.id;
+        final llmSnapshot = _rewriteSnapshotJson(
+          session.llmSnapshotJson,
+          AiModality.llm,
+          plan,
+        );
+        final ttsSnapshot = _rewriteSnapshotJson(
+          session.ttsSnapshotJson,
+          AiModality.tts,
+          plan,
+        );
+        if (mappedLlmId == llmId &&
+            mappedTtsId == ttsId &&
+            llmSnapshot == session.llmSnapshotJson &&
+            ttsSnapshot == session.ttsSnapshotJson) {
+          continue;
+        }
+        await (_database.update(
+          _database.chatSessions,
+        )..where((row) => row.id.equals(session.id))).write(
+          ChatSessionsCompanion(
+            llmConfigId: Value(mappedLlmId),
+            ttsConfigId: Value(mappedTtsId),
+            llmSnapshotJson: Value(llmSnapshot),
+            ttsSnapshotJson: Value(ttsSnapshot),
+          ),
+        );
+      }
+    }
+    if (sections.contains(SnapshotSection.learningMaterials)) {
+      final sessions = await _database
+          .select(_database.sentencePracticeSessions)
+          .get();
+      for (final session in sessions) {
+        final id = session.llmConfigId?.trim();
+        final source = id == null || id.isEmpty
+            ? null
+            : plan.incoming
+                  .where(
+                    (record) =>
+                        record.ref.modality == AiModality.llm &&
+                        record.ref.id == id,
+                  )
+                  .map((record) => record.ref)
+                  .firstOrNull;
+        final mappedId = source == null ? id : plan.refMap[source]?.id;
+        final snapshot = _rewriteSnapshotJson(
+          session.llmSnapshotJson,
+          AiModality.llm,
+          plan,
+        );
+        if (mappedId == id && snapshot == session.llmSnapshotJson) {
+          continue;
+        }
+        await (_database.update(
+          _database.sentencePracticeSessions,
+        )..where((row) => row.id.equals(session.id))).write(
+          SentencePracticeSessionsCompanion(
+            llmConfigId: Value(mappedId),
+            llmSnapshotJson: Value(snapshot),
+          ),
+        );
+      }
+    }
+  }
+
+  String? _rewriteSnapshotJson(
+    String? source,
+    AiModality modality,
+    _AiRestorePlan plan,
+  ) {
+    if (source == null || source.trim().isEmpty) {
+      return source;
+    }
+    try {
+      final decoded = jsonDecode(source);
+      if (decoded is! Map) {
+        return source;
+      }
+      final json = Map<String, Object?>.from(decoded);
+      final refValue = json['ref'];
+      if (refValue is! Map) {
+        return source;
+      }
+      final ref = CloudConfigRef.fromJson(Map<String, Object?>.from(refValue));
+      if (ref.modality != modality) {
+        return source;
+      }
+      final target = plan.refMap[ref];
+      if (target == null || target == ref) {
+        return source;
+      }
+      json['ref'] = target.toJson();
+      return jsonEncode(json);
+    } on Object {
+      return source;
     }
   }
 
@@ -1123,6 +1638,8 @@ class DatabaseSnapshotService {
       SnapshotSection.aiServices => [
         db.llmProfiles,
         db.llmActiveProfiles,
+        db.voiceProviderProfiles,
+        db.cloudActiveProviders,
         db.fishVoices,
         db.ttsSettings,
       ],
@@ -1339,6 +1856,53 @@ class DatabaseSnapshotService {
         '${utc.year}${two(utc.month)}${two(utc.day)}'
         '-${two(utc.hour)}${two(utc.minute)}${two(utc.second)}.sqlite';
   }
+}
+
+class _CloudConfigRecord {
+  const _CloudConfigRecord({
+    required this.ref,
+    required this.tableName,
+    required this.credentialTargetIdentity,
+    required this.data,
+  });
+
+  final CloudConfigRef ref;
+  final String tableName;
+  final String credentialTargetIdentity;
+  final Map<String, Object?> data;
+}
+
+class _AiRestorePlan {
+  const _AiRestorePlan({
+    required this.incoming,
+    required this.local,
+    required this.refMap,
+    required this.retainedRefs,
+    required this.preservedRefs,
+    required this.credentialRefsToDelete,
+    required this.targetIdentities,
+    required this.sourceLackedFishVoicesTable,
+  });
+
+  final List<_CloudConfigRecord> incoming;
+  final List<_CloudConfigRecord> local;
+  final Map<CloudConfigRef, CloudConfigRef> refMap;
+  final Set<CloudConfigRef> retainedRefs;
+  final Set<CloudConfigRef> preservedRefs;
+  final Set<CloudConfigRef> credentialRefsToDelete;
+  final Map<CloudConfigRef, String> targetIdentities;
+  final bool sourceLackedFishVoicesTable;
+
+  AiConfigRestoreResult toResult() => AiConfigRestoreResult(
+    importedRefMap: Map<CloudConfigRef, CloudConfigRef>.unmodifiable(refMap),
+    retainedRefs: Set<CloudConfigRef>.unmodifiable(retainedRefs),
+    credentialRefsToDelete: Set<CloudConfigRef>.unmodifiable(
+      credentialRefsToDelete,
+    ),
+    importedCredentialTargets: Map<CloudConfigRef, String>.unmodifiable(
+      targetIdentities,
+    ),
+  );
 }
 
 /// Chinese labels for the snapshot section picker.

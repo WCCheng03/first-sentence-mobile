@@ -15,6 +15,8 @@ final configTransferServiceProvider = Provider<ConfigTransferService>((ref) {
       llmKeys: ref.watch(llmProviderKeyStoreProvider),
       voiceKeys: ref.watch(mimoKeyStoreProvider),
       fishKeys: ref.watch(fishTtsKeyStoreProvider),
+      cloudConfigs: ref.watch(cloudConfigRepositoryProvider),
+      cloudCredentials: ref.watch(cloudCredentialStoreProvider),
     ),
     cipher: ConfigTransferCipher(),
   );

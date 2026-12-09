@@ -65,6 +65,10 @@ final class _FakeSnapshotController extends DatabaseSnapshotController {
   int fullRestoreCalls = 0;
   int partialRestoreCalls = 0;
   Set<SnapshotSection>? restoredSections;
+  AiConfigRestoreResult? aiConfigRestoreResult;
+
+  @override
+  AiConfigRestoreResult? get lastAiConfigRestoreResult => aiConfigRestoreResult;
 
   @override
   Future<bool> previewSnapshot(PickedDeviceFile file) async {
@@ -98,6 +102,7 @@ class _FakeConfigTransferService implements ConfigTransferService {
   Object? decryptError;
   TransferConflictMode? restoreMode;
   TransferApiKeys? restoredKeys;
+  AiConfigRestoreResult? restoreConfigResult;
   Set<String> profileIdsToSnapshot = const {'stale-profile'};
   Set<String>? clearedProfileIds;
   List<int>? serviceBuildCounter;
@@ -124,10 +129,12 @@ class _FakeConfigTransferService implements ConfigTransferService {
     SpaceId space, {
     required TransferApiKeys keys,
     required TransferConflictMode mode,
+    AiConfigRestoreResult? configResult,
   }) async {
     restoreCalls++;
     restoreMode = mode;
     restoredKeys = keys;
+    restoreConfigResult = configResult;
   }
 
   @override
@@ -524,23 +531,25 @@ void main() {
     expect(service.restoredKeys?.voiceApiKey, isNull);
   });
 
-  testWidgets('full restore clears stale key profile ids before writing keys', (
+  testWidgets('full restore passes exact config result without clearing keys', (
     tester,
   ) async {
-    final service = _FakeConfigTransferService()
-      ..profileIdsToSnapshot = const {'old-profile'};
-    await _pumpScreen(
+    final restoreResult = const AiConfigRestoreResult();
+    final service = _FakeConfigTransferService();
+    final harness = await _pumpScreen(
       tester,
       pickedFile: _sqliteFile(),
       preview: _snapshotPreview(),
       service: service,
     );
+    harness.snapshotController.aiConfigRestoreResult = restoreResult;
     await _pickFile(tester);
 
     await _confirm(tester);
 
-    expect(service.clearedProfileIds, {'old-profile'});
+    expect(service.clearedProfileIds, isNull);
     expect(service.restoreCalls, 1);
+    expect(service.restoreConfigResult, same(restoreResult));
     expect(service.restoredKeys?.llmProfiles, isEmpty);
   });
 

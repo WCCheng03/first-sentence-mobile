@@ -6,6 +6,7 @@ import '../io/device_file_gateway.dart';
 import '../io/snapshot_file_gateway.dart';
 import '../io/transfer_file_limits.dart';
 import 'database_snapshot_service.dart';
+import '../../features/local_learning/domain/config_transfer.dart';
 
 import 'app_database_provider.dart';
 
@@ -97,6 +98,11 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
 
   final Ref _ref;
   final PerformanceTraceStarter? _onTrace;
+  AiConfigRestoreResult? _lastAiConfigRestoreResult;
+
+  /// Database decisions from the most recent successful AI-services import.
+  AiConfigRestoreResult? get lastAiConfigRestoreResult =>
+      _lastAiConfigRestoreResult;
 
   String _safeError(Object error, String fallback) =>
       error is SnapshotFormatException
@@ -206,7 +212,9 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
     try {
       final service = _ref.read(databaseSnapshotServiceProvider);
       final preservedCloneVoices = await service.countCloneVoicesForExport();
-      await service.importConfigurationSnapshot(file.bytes);
+      _lastAiConfigRestoreResult = await service.importConfigurationSnapshot(
+        file.bytes,
+      );
       state = state.copyWith(
         busy: false,
         successMessage: _importSuccessMessage(
@@ -277,7 +285,10 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
           currentSchemaVersion: _ref.read(appDatabaseProvider).schemaVersion,
         );
       }
-      await service.importPartialSnapshot(file.bytes, sections);
+      _lastAiConfigRestoreResult = await service.importPartialSnapshot(
+        file.bytes,
+        sections,
+      );
       state = state.copyWith(
         busy: false,
         successMessage: _importSuccessMessage(
@@ -321,6 +332,7 @@ class DatabaseSnapshotController extends StateNotifier<DatabaseSnapshotState> {
   }
 
   void reset() {
+    _lastAiConfigRestoreResult = null;
     state = const DatabaseSnapshotState(pendingFile: null, preview: null);
   }
 }

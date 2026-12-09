@@ -298,6 +298,7 @@ class _FakeConfigTransferService implements ConfigTransferService {
     SpaceId space, {
     required TransferApiKeys keys,
     required TransferConflictMode mode,
+    AiConfigRestoreResult? configResult,
   }) async {}
 
   @override
