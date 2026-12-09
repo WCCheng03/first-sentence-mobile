@@ -1084,5 +1084,3 @@ class _EmptyConversation extends StatelessWidget {
     );
   }
 }
-
-

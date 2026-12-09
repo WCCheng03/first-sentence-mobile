@@ -199,7 +199,6 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
       resultSerial: state.resultSerial,
     );
     try {
-
       final session = await resolver.resolve();
       if (!_isCurrent(operation)) {
         return;
@@ -595,7 +594,3 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     super.dispose();
   }
 }
-
-
-
-

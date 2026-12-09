@@ -74,7 +74,8 @@ class FeatureGuideScreen extends StatelessWidget {
               items: [
                 _GuideItem(
                   title: '模型配置',
-                  body: '支持 OpenAI / Anthropic 兼容端点；没有已选文本模型时，文本 AI 会停用。',
+                  body:
+                      '文本模型与语音识别、语音合成分开切换；新对话、造句和学习材料生成读取当前文本模型，已有会话继续使用自己的快照。',
                 ),
                 _GuideItem(
                   title: '两种模式',
@@ -96,33 +97,33 @@ class FeatureGuideScreen extends StatelessWidget {
             const SizedBox(height: AppSpacing.md),
             const _FeatureCard(
               icon: Icons.graphic_eq,
-              title: '语音服务',
-              summary: '语音输入使用 MiMo；回复朗读按会话选择 MiMo 或 Fish Audio。',
+              title: '云端语音',
+              summary: '语音识别与语音合成独立切换，新建请求读取当前默认配置，已有对话保留自己的快照。',
               items: [
                 _GuideItem(
-                  title: '选择服务',
-                  body: '新建对话时固定选择 MiMo 或 Fish Audio；已有对话不会自动切换服务。',
+                  title: '切换时机',
+                  body:
+                      '语音识别在开始录音时锁定，录音中切换从下一次录音生效；'
+                      '语音合成在新建对话时锁定，已有对话继续使用原配置和音色。',
                 ),
                 _GuideItem(
-                  title: 'MiMo',
+                  title: '录音接收方',
                   body:
-                      'MiMo 使用对话角色；系统预设和自定义声音都可在管理和新建对话时试听。'
-                      '语音 Key 用于合成、识别和声音克隆，不影响文本模型。',
+                      '首次向一个完整地址上传前会显示接收方并请求确认；'
+                      '自定义语音地址只允许 HTTPS，上传遇到重定向会直接失败。',
                 ),
                 _GuideItem(
-                  title: 'Fish Audio',
+                  title: '试听与音色',
                   body:
-                      'Fish 与 MiMo 使用一致的声音卡片、试听、空态和更多菜单；'
-                      'Fish 声音可命名并独立保存，新建 Fish 对话时从声音库选择，'
-                      '选择后的 reference_id 和名称会固定在对话中。'
-                      'Fish Key 读取失败不会隐藏声音列表，但会禁用试听和继续创建对话。',
+                      '保留用户主动获取模型列表、MiMo 声音库和 Fish 声音试听；'
+                      'Fish 配置可指定独立朗读默认音色，清除默认不会删除历史音色。',
                 ),
                 _GuideItem(
                   title: '失败与 Key',
                   body:
-                      '服务失败时不会自动改用另一个服务；'
-                      '缺少或无法读取 MiMo / Fish Key 时，对应语音对话会在选择声音步骤被阻止；'
-                      'Key 默认不进入数据库、日志或学习备份，迁移时需显式导出并加密。',
+                      '前台请求不会自动重试或跨引擎回退；'
+                      '缺少、清除或读取失败时会提示补齐凭证。'
+                      'Key 默认不进入数据库、日志或普通备份，只有显式选择并加密后才随快照导出。',
                 ),
               ],
             ),
@@ -135,7 +136,7 @@ class FeatureGuideScreen extends StatelessWidget {
                 _GuideItem(title: '本地优先', body: '学习、复习、统计和备份不需要账号或业务服务器。'),
                 _GuideItem(
                   title: '统一迁移',
-                  body: '数据库快照可携带资料、进度、AI 设置、角色、音色、语言和聊天记录。',
+                  body: '数据库快照可携带资料、进度、三类 AI 配置、激活项、角色、音色、语言和聊天记录；导入缺少密钥时只为地址与鉴权完全一致的本机配置保留凭证。',
                 ),
                 _GuideItem(
                   title: 'AI 生成资料',

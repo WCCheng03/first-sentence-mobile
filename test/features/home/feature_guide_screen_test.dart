@@ -37,26 +37,18 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.textContaining('统一配置'), findsNothing);
     expect(find.textContaining('数据库快照'), findsWidgets);
-    expect(find.textContaining('新建对话时固定选择 MiMo 或 Fish Audio'), findsOneWidget);
-    expect(find.textContaining('Fish 与 MiMo 使用一致的声音卡片'), findsOneWidget);
-    expect(find.textContaining('系统预设和自定义声音都可在管理和新建对话时试听'), findsOneWidget);
-    expect(find.textContaining('新建 Fish 对话时从声音库选择'), findsOneWidget);
-    expect(find.textContaining('角色人设和上下文会用于对话'), findsOneWidget);
-    expect(find.textContaining('Fish Audio 不使用角色的 MiMo 音色配置'), findsOneWidget);
-    expect(
-      find.textContaining('Fish Audio 使用已保存的 reference_id 和模型'),
-      findsNothing,
-    );
-    expect(find.textContaining('服务失败时不会自动改用另一个服务'), findsOneWidget);
-    expect(find.textContaining('Fish Key 读取失败不会隐藏声音列表'), findsOneWidget);
-    expect(find.textContaining('添加 Fish 声音'), findsNothing);
-    expect(find.textContaining('Fish 不可试听'), findsNothing);
+    expect(find.textContaining('文本模型与语音识别、语音合成分开切换'), findsOneWidget);
+    expect(find.textContaining('开始录音时锁定'), findsOneWidget);
+    expect(find.textContaining('首次向一个完整地址上传前'), findsOneWidget);
+    expect(find.textContaining('自定义语音地址只允许 HTTPS'), findsOneWidget);
+    expect(find.textContaining('前台请求不会自动重试或跨引擎回退'), findsOneWidget);
+    expect(find.textContaining('只有显式选择并加密后才随快照导出'), findsOneWidget);
+    expect(find.textContaining('Fish 配置可指定独立朗读默认音色'), findsOneWidget);
+    expect(find.textContaining('语音输入使用 MiMo'), findsNothing);
+    expect(find.textContaining('新建对话时固定选择 MiMo 或 Fish Audio'), findsNothing);
     expect(find.textContaining('学习完成后，再提醒当天尚未进行的 AI 对话'), findsOneWidget);
     expect(find.textContaining('导入后仍需在学习计划中选择'), findsOneWidget);
     expect(find.textContaining('本机加密临时文件'), findsOneWidget);
-    expect(find.textContaining('设为默认'), findsNothing);
-    expect(find.textContaining('默认角色'), findsNothing);
   });
 }

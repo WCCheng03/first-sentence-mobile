@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_config_repository.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store.dart';
@@ -99,6 +100,75 @@ void main() {
       'llm-first',
     );
   });
+  test(
+    'switching the active llm affects new chats but not existing chats',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      final root = await Directory.systemTemp.createTemp('cloud-switch-');
+      addTearDown(() async {
+        await db.close();
+        if (await root.exists()) {
+          await root.delete(recursive: true);
+        }
+      });
+      final files = LocalAiFileStore(root);
+      final chats = LocalSessionRepository(
+        db,
+        files,
+        VoiceAssetRepository(db, files),
+      );
+      final configs = CloudConfigRepository(
+        db,
+        now: () => DateTime.utc(2026, 12, 9),
+      );
+      final first = await configs.save(_snapshot('first').toConfigForTest());
+      final second = await configs.save(_snapshot('second').toConfigForTest());
+      await configs.activate(first.ref);
+      final firstSnapshot = CloudEngineSnapshot.fromConfig(
+        (await configs.active(SpaceId.guest(), AiModality.llm))!,
+      );
+      final now = DateTime.utc(2026, 12, 9);
+      for (final id in ['chat-a', 'chat-b']) {
+        await db
+            .into(db.chatSessions)
+            .insert(
+              ChatSessionsCompanion.insert(
+                id: id,
+                spaceId: 'guest',
+                title: id,
+                mode: 'general',
+                voiceSnapshotJson: '{}',
+                autoPlay: false,
+                status: 'active',
+                createdAt: now,
+                updatedAt: now,
+              ),
+            );
+      }
+
+      await chats.bindLlmIfAbsent(SpaceId.guest(), 'chat-a', firstSnapshot);
+      await configs.activate(second.ref);
+      final secondSnapshot = CloudEngineSnapshot.fromConfig(
+        (await configs.active(SpaceId.guest(), AiModality.llm))!,
+      );
+      await chats.bindLlmIfAbsent(SpaceId.guest(), 'chat-b', secondSnapshot);
+
+      expect(
+        (await chats.getSession(
+          SpaceId.guest(),
+          'chat-a',
+        ))!.llmSnapshot!.modelName,
+        'model-first',
+      );
+      expect(
+        (await chats.getSession(
+          SpaceId.guest(),
+          'chat-b',
+        ))!.llmSnapshot!.modelName,
+        'model-second',
+      );
+    },
+  );
 }
 
 CloudEngineSnapshot _snapshot(String id) => CloudEngineSnapshot.fromConfig(
@@ -121,3 +191,15 @@ CloudEngineSnapshot _snapshot(String id) => CloudEngineSnapshot.fromConfig(
     ),
   ),
 );
+
+extension on CloudEngineSnapshot {
+  CloudProviderConfig toConfigForTest() => CloudProviderConfig(
+    ref: ref,
+    adapterType: adapterType,
+    displayName: displayName,
+    endpoint: endpoint,
+    modelName: modelName,
+    auth: auth,
+    extraParams: extraParams,
+  );
+}

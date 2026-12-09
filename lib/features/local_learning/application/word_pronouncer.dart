@@ -3,9 +3,10 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ai/cloud_config_repository.dart';
 import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/db/app_database_provider.dart';
-import '../../local_ai/application/local_ai_providers.dart';
+import '../../local_ai/domain/space_id.dart';
 import '../../local_ai/application/tts_gateway.dart';
 import '../../local_ai/domain/tts_exception.dart';
 import '../../local_ai/domain/tts_provider.dart';
@@ -57,6 +58,14 @@ final pronunciationFileRootProvider = Provider<Directory>((ref) {
   );
 });
 
+final pronunciationCloudConfigsProvider = Provider<CloudConfigRepository>((
+  ref,
+) {
+  return CloudConfigRepository(ref.watch(appDatabaseProvider));
+});
+
+final pronunciationSpaceProvider = Provider<SpaceId>((ref) => SpaceId.guest());
+
 final pronunciationTtsProvider = Provider<TtsSynthesizer>((ref) {
   throw UnimplementedError(
     'pronunciationTtsProvider must be overridden by the app shell',
@@ -102,9 +111,9 @@ Future<PronunciationSelection?> _resolvePronunciationSelection(
   Ref ref,
   String? languageCode,
 ) async {
-  final space = ref.read(spaceIdProvider);
+  final space = ref.read(pronunciationSpaceProvider);
   final config = await ref
-      .read(cloudConfigRepositoryProvider)
+      .read(pronunciationCloudConfigsProvider)
       .active(space, AiModality.tts);
   if (config == null) {
     return null;
