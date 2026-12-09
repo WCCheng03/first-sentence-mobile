@@ -249,7 +249,10 @@ Future<void> _openSentencePractice(WidgetTester tester) async {
   await tester.ensureVisible(start);
   await tester.tap(start);
   await tester.pumpAndSettle();
-  expect(find.text('这次练哪一种'), findsOneWidget);
+  expect(
+    find.byKey(const Key('sentence-practice-settings-card')),
+    findsOneWidget,
+  );
 }
 
 Future<void> _chooseTopic(WidgetTester tester, String topic) async {

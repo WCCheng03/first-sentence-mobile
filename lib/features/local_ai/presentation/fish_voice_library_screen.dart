@@ -7,7 +7,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/state/app_data_change.dart';
 import '../../../core/theme.dart';
-import '../../../core/ui/app_card.dart';
+
 import '../../../core/ui/state_views.dart';
 import '../application/fish_voice_preview_controller.dart';
 import '../application/fish_voice_library_controller.dart';
@@ -249,7 +249,10 @@ class _FishVoiceLibraryScreenState extends ConsumerState<FishVoiceLibraryScreen>
               style: AppType.caption.copyWith(color: context.tokens.inkSoft),
             ),
             const SizedBox(height: AppSpacing.lg),
-            const SectionHeader(title: '我的声音'),
+            Text(
+              '我的声音',
+              style: AppType.headline.copyWith(color: context.tokens.ink),
+            ),
             const SizedBox(height: AppSpacing.sm),
             if (libraryState.voices.isEmpty)
               const VoiceEmptyState(

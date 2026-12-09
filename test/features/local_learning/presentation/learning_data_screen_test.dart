@@ -225,7 +225,7 @@ void main() {
     await tester.pumpWidget(harness.widget);
     await tester.pumpAndSettle();
 
-    expect(find.text('资源素材'), findsOneWidget);
+    expect(find.text('资源素材'), findsNothing);
     expect(find.text('添加资源素材'), findsOneWidget);
     expect(find.text('学习资料'), findsNothing);
     expect(find.textContaining('管理本机资源素材与配置迁移'), findsNothing);

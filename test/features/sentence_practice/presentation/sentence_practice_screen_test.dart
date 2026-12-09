@@ -215,7 +215,7 @@ void main() {
   });
 
   testWidgets(
-    'shows session context, per-item attempt count and current-item history',
+    'shows per-item attempt count and history without card headings',
     (tester) async {
       useTallSurface(tester);
       final harness = await _PracticeHarness.create();
@@ -225,12 +225,21 @@ void main() {
 
       await _pumpPractice(tester, harness);
 
-      expect(find.text('语言：English'), findsOneWidget);
-      expect(find.text('题型：造句'), findsOneWidget);
-      expect(find.text('难度：B1'), findsOneWidget);
-      expect(find.text('题材：旅行'), findsOneWidget);
+      expect(find.text('本次练习'), findsNothing);
+      expect(find.text('会话信息'), findsNothing);
+      expect(find.text('语言：English'), findsNothing);
+      expect(find.text('题型：造句'), findsNothing);
+      expect(find.text('难度：B1'), findsNothing);
+      expect(find.text('题材：旅行'), findsNothing);
+      expect(find.text('作答'), findsNothing);
+      expect(find.text('会话导航'), findsNothing);
+      expect(find.text('本题记录'), findsNothing);
+      expect(find.text('文字评价'), findsNothing);
+      expect(find.text('题目导航'), findsNothing);
+      expect(find.text('你的表达'), findsNothing);
+      expect(find.text('本次反馈'), findsNothing);
+      expect(find.text('当前题作答记录'), findsNothing);
       expect(find.text('本题目尝试次数：2'), findsOneWidget);
-      expect(find.text('当前题作答记录'), findsOneWidget);
       expect(find.text('尝试 1'), findsOneWidget);
       expect(find.text('尝试 2'), findsOneWidget);
       expect(
@@ -250,7 +259,7 @@ void main() {
 
     await _pumpPractice(tester, harness);
 
-    expect(find.text('题目导航'), findsOneWidget);
+    expect(find.text('题目导航'), findsNothing);
     expect(
       find.byKey(const Key('sentence-practice-question-1')),
       findsOneWidget,

@@ -160,8 +160,6 @@ class _StatsBody extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const SectionHeader(eyebrow: '进度概览', title: '当前计划'),
-                  const SizedBox(height: AppSpacing.lg),
                   CompletionBar(
                     percent: data.overview.completion * 100,
                     learned: data.overview.learnedCount,

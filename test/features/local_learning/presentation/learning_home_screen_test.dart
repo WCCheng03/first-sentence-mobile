@@ -433,7 +433,7 @@ void main() {
       expect(rect.right, closeTo(activityRect.right, 0.1));
     }
     final titleRect = tester.getRect(
-      find.descendant(of: activity, matching: find.text('学习记录')),
+      find.descendant(of: activity, matching: find.textContaining('年')),
     );
     final buttonRect = tester.getRect(
       find.byKey(const Key('learning-activity-view-all')),
@@ -770,7 +770,8 @@ void main() {
     await tester.pumpWidget(_screenWithHome(null));
     await tester.pumpAndSettle();
 
-    expect(find.text('AI 造句'), findsOneWidget);
+    expect(find.text('AI 造句'), findsNothing);
+    expect(find.text('造句 · 中译 · 文字或语音作答'), findsOneWidget);
     expect(find.text('开始训练'), findsOneWidget);
     expect(find.text('查看记录'), findsOneWidget);
   });

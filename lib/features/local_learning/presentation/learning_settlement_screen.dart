@@ -111,8 +111,6 @@ class _SettlementBody extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SectionHeader(eyebrow: '完成', title: '今天的学习结束'),
-                const SizedBox(height: AppSpacing.lg),
                 Text(
                   '${data.completedCount} / ${data.totalCount} 个词',
                   style: AppType.display.copyWith(
@@ -139,8 +137,6 @@ class _SettlementBody extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const SectionHeader(eyebrow: '今日', title: '本地学习记录'),
-                const SizedBox(height: AppSpacing.lg),
                 StatTileGrid(
                   children: [
                     StatTile(label: '今日新学', value: '${data.newCount}'),

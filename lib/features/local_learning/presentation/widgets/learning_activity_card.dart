@@ -30,8 +30,6 @@ class LearningActivityCard extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SectionHeader(title: '学习记录'),
-            const SizedBox(height: AppSpacing.sm),
             Text(
               '学习记录暂时无法读取',
               style: AppType.body.copyWith(color: context.tokens.inkSoft),
@@ -61,7 +59,7 @@ class _ActivityContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final largeText = MediaQuery.textScalerOf(context).scale(1) >= 1.6;
+
     final days = {for (final day in data.days) day.localDate: day};
     return AppCard(
       key: const Key('learning-activity-card'),
@@ -76,28 +74,10 @@ class _ActivityContent extends StatelessWidget {
               AppSpacing.lg,
               0,
             ),
-            child: largeText
-                ? Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '学习记录',
-                        style: AppType.headline.copyWith(color: tokens.ink),
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        '${data.month.year} 年 ${data.month.month} 月',
-                        style: AppType.caption.copyWith(color: tokens.inkSoft),
-                      ),
-                    ],
-                  )
-                : SectionHeader(
-                    title: '学习记录',
-                    trailing: Text(
-                      '${data.month.year} 年 ${data.month.month} 月',
-                      style: AppType.caption.copyWith(color: tokens.inkSoft),
-                    ),
-                  ),
+            child: Text(
+              '${data.month.year} 年 ${data.month.month} 月',
+              style: AppType.caption.copyWith(color: tokens.inkSoft),
+            ),
           ),
           const SizedBox(height: AppSpacing.sm),
           LearningMonthCalendar(

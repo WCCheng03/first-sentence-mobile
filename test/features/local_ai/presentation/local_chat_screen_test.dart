@@ -538,6 +538,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('开始一段新对话'), findsOneWidget);
+    expect(find.byIcon(Icons.chat_bubble_outline), findsNothing);
     expect(find.text('自动播放'), findsNothing);
     expect(find.byType(Switch), findsNothing);
 

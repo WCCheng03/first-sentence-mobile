@@ -9,7 +9,6 @@ import '../../../core/ui/destructive_action.dart';
 import '../../../core/ui/state_views.dart';
 import '../application/local_ai_providers.dart';
 import '../application/local_ai_home_controller.dart';
-import '../domain/conversation_role.dart';
 import '../domain/local_ai_models.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
@@ -412,7 +411,7 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
     final roleLabel = roleSnapshot?.name ?? '旧版音色';
     return ListTile(
       isThreeLine: true,
-      leading: CircleAvatar(child: Text(_roleInitial(roleSnapshot))),
+
       title: Text(session.title),
       subtitle: Wrap(
         spacing: AppSpacing.sm,
@@ -488,14 +487,6 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
         ],
       ),
     );
-  }
-
-  String _roleInitial(ConversationRoleSnapshot? snapshot) {
-    final name = snapshot?.name.trim();
-    if (name == null || name.isEmpty) {
-      return '旧';
-    }
-    return String.fromCharCode(name.runes.first);
   }
 
   String _timeLabel(DateTime value) {

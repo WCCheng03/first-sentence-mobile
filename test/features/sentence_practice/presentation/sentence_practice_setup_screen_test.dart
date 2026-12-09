@@ -38,9 +38,11 @@ void main() {
       for (final label in const ['这次练哪一种', '怎么练', '想练什么情境', '控制练习强度']) {
         expect(
           find.descendant(of: settingsCard, matching: find.text(label)),
-          findsOneWidget,
+          findsNothing,
         );
       }
+      expect(find.text('英语'), findsOneWidget);
+      expect(find.text('管理学习语言'), findsOneWidget);
       expect(
         find.byKey(const Key('sentence-practice-bottom-actions')),
         findsOneWidget,

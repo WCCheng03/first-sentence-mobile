@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/state/app_data_change.dart';
 import '../../../core/theme.dart';
-import '../../../core/ui/app_card.dart';
+
 import '../../../core/ui/state_views.dart';
 import '../application/local_ai_providers.dart';
 import '../application/mimo_voice_audition_controller.dart';
@@ -279,14 +279,20 @@ class _VoiceLibraryScreenState extends ConsumerState<VoiceLibraryScreen>
               style: AppType.caption.copyWith(color: context.tokens.inkSoft),
             ),
             const SizedBox(height: AppSpacing.lg),
-            const SectionHeader(title: '系统预设'),
+            Text(
+              '系统预设',
+              style: AppType.headline.copyWith(color: context.tokens.ink),
+            ),
             const SizedBox(height: AppSpacing.sm),
             for (final preset in systemVoicePresets) ...[
               _presetCard(preset, state, keyState, auditionState, busy),
               const SizedBox(height: AppSpacing.sm),
             ],
             const SizedBox(height: AppSpacing.md),
-            const SectionHeader(title: '我的声音'),
+            Text(
+              '我的声音',
+              style: AppType.headline.copyWith(color: context.tokens.ink),
+            ),
             const SizedBox(height: AppSpacing.sm),
             if (state.profiles.isEmpty)
               const VoiceEmptyState(

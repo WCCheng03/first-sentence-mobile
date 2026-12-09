@@ -1045,16 +1045,9 @@ class _EmptyConversation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.tokens;
     return Padding(
       padding: const EdgeInsets.only(top: 120),
-      child: Column(
-        children: [
-          Icon(Icons.chat_bubble_outline, size: 40, color: tokens.inkSoft),
-          const SizedBox(height: AppSpacing.md),
-          Text('开始一段新对话', style: AppType.headline),
-        ],
-      ),
+      child: Text('开始一段新对话', style: AppType.headline),
     );
   }
 }

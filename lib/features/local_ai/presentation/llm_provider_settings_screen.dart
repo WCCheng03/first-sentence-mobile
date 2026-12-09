@@ -570,6 +570,7 @@ class _LlmProviderSettingsScreenState
     if (state.loading) {
       return const LoadingView(message: '正在加载文本模型…');
     }
+    final tokens = context.tokens;
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -578,14 +579,21 @@ class _LlmProviderSettingsScreenState
         AppSpacing.xl,
       ),
       children: [
-        SectionHeader(
-          title: '文本模型',
-          trailing: TextButton.icon(
-            key: const Key('settings-text-add'),
-            onPressed: busy ? null : () => _openEditor(),
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('添加模型'),
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '文本模型',
+                style: AppType.headline.copyWith(color: tokens.ink),
+              ),
+            ),
+            TextButton.icon(
+              key: const Key('settings-text-add'),
+              onPressed: busy ? null : () => _openEditor(),
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('添加模型'),
+            ),
+          ],
         ),
         const SizedBox(height: AppSpacing.md),
         if (state.activeProfileId == null) ...[
@@ -632,7 +640,7 @@ class _LlmProviderSettingsScreenState
         AppSpacing.xl,
       ),
       children: [
-        const SectionHeader(title: '语音服务'),
+        Text('语音服务', style: AppType.headline.copyWith(color: tokens.ink)),
         const SizedBox(height: AppSpacing.md),
         Text('MiMo', style: AppType.headline.copyWith(color: tokens.ink)),
         const SizedBox(height: AppSpacing.sm),

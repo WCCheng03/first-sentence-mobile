@@ -783,7 +783,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('默'), findsNWidgets(2));
+    expect(find.byType(CircleAvatar), findsNothing);
     expect(find.byKey(Key('history-more-$generalId')), findsOneWidget);
     expect(find.byKey(Key('history-rename-$generalId')), findsNothing);
     expect(find.byKey(Key('history-delete-$generalId')), findsNothing);

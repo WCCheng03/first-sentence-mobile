@@ -272,8 +272,6 @@ class NoPlanCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(eyebrow: '开始', title: '还没有学习计划'),
-          const SizedBox(height: AppSpacing.sm),
           Text(
             '选择语言和资源素材，设置每天想学的新词数量，就能生成今日任务。',
             style: AppType.body.copyWith(color: context.tokens.inkSoft),

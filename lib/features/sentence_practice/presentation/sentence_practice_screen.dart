@@ -202,8 +202,6 @@ class _SentencePracticeScreenState
           ),
           const SizedBox(height: AppSpacing.md),
         ],
-        _SessionContextCard(session: snapshot.session),
-        const SizedBox(height: AppSpacing.md),
         _QuestionNavigator(
           items: snapshot.items,
           currentItemId: item.id,
@@ -616,46 +614,6 @@ class _SentencePracticeScreenState
   }
 }
 
-class _SessionContextCard extends StatelessWidget {
-  const _SessionContextCard({required this.session});
-
-  final SentencePracticeSession session;
-
-  @override
-  Widget build(BuildContext context) {
-    final topic = session.topic?.trim();
-    return AppCard(
-      muted: true,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const SectionHeader(eyebrow: '本次练习', title: '会话信息'),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '语言：${session.languageName}',
-            style: AppType.body.copyWith(color: context.tokens.ink),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '题型：${_exerciseModeLabel(session.exerciseMode)}',
-            style: AppType.body.copyWith(color: context.tokens.ink),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '难度：${session.difficulty.label}',
-            style: AppType.body.copyWith(color: context.tokens.ink),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '题材：${topic == null || topic.isEmpty ? '未设置' : topic}',
-            style: AppType.body.copyWith(color: context.tokens.ink),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _QuestionNavigator extends StatelessWidget {
   const _QuestionNavigator({
     required this.items,
@@ -675,8 +633,6 @@ class _QuestionNavigator extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(eyebrow: '会话导航', title: '题目导航'),
-          const SizedBox(height: AppSpacing.sm),
           Wrap(
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
@@ -716,8 +672,6 @@ class _CurrentItemAttemptsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(eyebrow: '本题记录', title: '当前题作答记录'),
-          const SizedBox(height: AppSpacing.md),
           SentencePracticeAttemptTimeline(
             item: item,
             attempts: attempts,
@@ -762,7 +716,7 @@ class _QuestionCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   '第 $questionNumber / $questionCount 题',
-                  style: AppType.eyebrow.copyWith(color: tokens.inkSoft),
+                  style: AppType.caption.copyWith(color: tokens.inkSoft),
                 ),
               ),
               if (item.isCompleted)
@@ -981,14 +935,6 @@ class _PracticeActions extends StatelessWidget {
       ),
     );
   }
-}
-
-String _exerciseModeLabel(SentencePracticeExerciseMode mode) {
-  return switch (mode) {
-    SentencePracticeExerciseMode.sentence => '造句',
-    SentencePracticeExerciseMode.translation => '中译',
-    SentencePracticeExerciseMode.mixed => '混合',
-  };
 }
 
 String _itemStatusLabel(SentencePracticeItemStatus status) {

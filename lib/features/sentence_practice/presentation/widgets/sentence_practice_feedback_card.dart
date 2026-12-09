@@ -38,8 +38,6 @@ class _SentencePracticeFeedbackCardState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(eyebrow: '文字评价', title: '本次反馈'),
-          const SizedBox(height: AppSpacing.lg),
           _FeedbackSection(label: '切题', value: widget.feedback.taskFit),
           const Divider(height: AppSpacing.xl),
           _FeedbackSection(label: '语法', value: widget.feedback.grammar),

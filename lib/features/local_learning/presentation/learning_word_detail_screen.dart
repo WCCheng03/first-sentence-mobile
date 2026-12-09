@@ -272,14 +272,17 @@ class _WordDetailBody extends ConsumerWidget {
         }
         final historyHeaderIndex = card == null ? 1 : 2;
         if (index == historyHeaderIndex) {
-          return const Padding(
-            padding: EdgeInsets.fromLTRB(
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(
               AppSpacing.lg,
               AppSpacing.lg,
               AppSpacing.lg,
               AppSpacing.md,
             ),
-            child: SectionHeader(eyebrow: '记录', title: '学习历史'),
+            child: Text(
+              '学习历史',
+              style: AppType.headline.copyWith(color: context.tokens.ink),
+            ),
           );
         }
         if (history.isEmpty) {

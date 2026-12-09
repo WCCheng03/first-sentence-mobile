@@ -222,8 +222,6 @@ class _PlanEditorCardState extends ConsumerState<_PlanEditorCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(eyebrow: '当前计划', title: '筛选学习范围'),
-          const SizedBox(height: AppSpacing.sm),
           Text(
             '修改不会清空已有学习进度。',
             style: AppType.body.copyWith(color: tokens.inkSoft),

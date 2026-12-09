@@ -17,8 +17,7 @@ class SentencePracticeHomeCard extends ConsumerWidget {
     final tokens = context.tokens;
     final inProgressCount =
         ref.watch(sentencePracticeInProgressCountProvider).valueOrNull ?? 0;
-    final largeText = MediaQuery.textScalerOf(context).scale(1) >= 1.6;
-    final stackedActions = largeText;
+    final stackedActions = MediaQuery.textScalerOf(context).scale(1) >= 1.6;
     final progressLabel = inProgressCount > 0
         ? Text(
             '$inProgressCount 个进行中',
@@ -62,23 +61,10 @@ class SentencePracticeHomeCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (largeText)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'AI 造句',
-                  style: AppType.headline.copyWith(color: tokens.ink),
-                ),
-                if (progressLabel != null) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  progressLabel,
-                ],
-              ],
-            )
-          else
-            SectionHeader(title: 'AI 造句', trailing: progressLabel),
-          const SizedBox(height: AppSpacing.xs),
+          if (progressLabel != null) ...[
+            progressLabel,
+            const SizedBox(height: AppSpacing.xs),
+          ],
           Text(
             '造句 · 中译 · 文字或语音作答',
             style: AppType.caption.copyWith(color: tokens.inkSoft),

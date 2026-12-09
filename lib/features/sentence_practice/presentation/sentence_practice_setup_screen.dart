@@ -277,8 +277,6 @@ class _PracticeSettingsCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const SectionHeader(eyebrow: '练习设置', title: '本次练习'),
-          const SizedBox(height: AppSpacing.lg),
           _LanguageCard(
             state: state,
             onSelected: onLanguage,
@@ -462,16 +460,6 @@ class _LanguageCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionHeader(
-          eyebrow: '目标语言',
-          title: '这次练哪一种',
-          trailing: TextButton(
-            key: const Key('sentence-practice-manage-languages'),
-            onPressed: onManageLanguages,
-            child: const Text('管理学习语言'),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
         if (state.languages.isEmpty)
           Text(
             '还没有已安装语言。添加语言后才能生成练习。',
@@ -490,6 +478,15 @@ class _LanguageCard extends StatelessWidget {
                 ),
             ],
           ),
+        const SizedBox(height: AppSpacing.xs),
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            key: const Key('sentence-practice-manage-languages'),
+            onPressed: onManageLanguages,
+            child: const Text('管理学习语言'),
+          ),
+        ),
       ],
     );
   }
@@ -507,8 +504,6 @@ class _ModeCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(eyebrow: '题型', title: '怎么练'),
-        const SizedBox(height: AppSpacing.sm),
         Wrap(
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.sm,
@@ -554,8 +549,6 @@ class _TopicCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(eyebrow: '题材', title: '想练什么情境'),
-        const SizedBox(height: AppSpacing.sm),
         TextField(
           key: const Key('sentence-practice-topic'),
           controller: topicController,
@@ -601,8 +594,6 @@ class _DifficultyAndCountCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SectionHeader(eyebrow: '难度与题量', title: '控制练习强度'),
-        const SizedBox(height: AppSpacing.md),
         Text('难度', style: AppType.label.copyWith(color: tokens.ink)),
         const SizedBox(height: AppSpacing.sm),
         Wrap(
