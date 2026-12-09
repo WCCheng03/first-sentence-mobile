@@ -46,8 +46,11 @@ void main() {
     expect(find.text('数据管理'), findsOneWidget);
     expect(find.text('学习语言'), findsOneWidget);
     expect(find.text('语言与领域'), findsNothing);
-    expect(find.text('对话角色'), findsNothing);
-    expect(find.text('AI 服务设置'), findsOneWidget);
+    expect(find.text('对话角色'), findsOneWidget);
+    expect(find.text('文本模型'), findsOneWidget);
+    expect(find.text('语音识别'), findsOneWidget);
+    expect(find.text('语音合成'), findsOneWidget);
+    expect(find.text('AI 服务设置'), findsNothing);
     expect(find.text('功能说明'), findsOneWidget);
     expect(find.text('导出诊断信息'), findsOneWidget);
     expect(find.text('查看本地学习进度、掌握与待复习'), findsNothing);
@@ -97,6 +100,8 @@ void main() {
           '/learning/data',
           '/learning/data/languages',
           '/local-ai/settings',
+          '/local-ai/settings/voice',
+          '/local-ai/conversation-roles',
           '/features',
         ])
           GoRoute(
@@ -111,7 +116,10 @@ void main() {
     final orderedDestinations = const [
       ('学习统计', '/stats'),
       ('学习提醒', '/learning/reminder'),
-      ('AI 服务设置', '/local-ai/settings'),
+      ('对话角色', '/local-ai/conversation-roles'),
+      ('文本模型', '/local-ai/settings?tab=text'),
+      ('语音识别', '/local-ai/settings/voice?modality=asr'),
+      ('语音合成', '/local-ai/settings/voice?modality=tts'),
       ('学习语言', '/learning/data/languages'),
       ('数据管理', '/learning/data'),
       ('功能说明', '/features'),

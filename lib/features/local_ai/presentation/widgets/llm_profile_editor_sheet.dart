@@ -83,29 +83,10 @@ class LlmStatusLine {
 /// which keeps a key or a provider body out of the screen.
 LlmStatusLine? llmStatusLine(LlmSettingsState state) {
   final notice = state.notice;
-  if (notice != null) {
-    return LlmStatusLine(message: notice, isError: !_isSuccessCopy(notice));
-  }
-  final result = state.connectionResult;
-  if (result == null) {
+  if (notice == null) {
     return null;
   }
-  return LlmStatusLine(
-    message: result.ok ? '连接测试成功' : llmConnectionFailureText(result),
-    isError: !result.ok,
-  );
-}
-
-/// Fixed, key-free copy per failure kind, taken from the shared mapper so the
-/// settings screen, the chat and the structured-scene flow describe the same
-/// failure in the same words. The adapter messages are more specific, but a
-/// caller must never have to guess whether a message is safe to print.
-String llmConnectionFailureText(LlmConnectionTestResult result) {
-  final kind = result.failureKind;
-  if (kind == null) {
-    return '连接测试失败，请稍后再试';
-  }
-  return llmSafeMessageForKind(kind);
+  return LlmStatusLine(message: notice, isError: !_isSuccessCopy(notice));
 }
 
 /// Notices that mean "this worked".
@@ -116,12 +97,12 @@ String llmConnectionFailureText(LlmConnectionTestResult result) {
 /// styling instead of being painted green by a substring guess.
 const Set<String> _successNotices = {
   '配置已保存',
+  '配置已保存并启用',
+  '草稿已保存',
   '已切换当前配置',
   '配置已删除',
+  '配置已归档，历史会话仍可读取',
   'API Key 已清除',
-  '连接测试成功',
-  '语音 API Key 已保存',
-  '语音 API Key 已清除',
 };
 
 bool _isSuccessCopy(String message) => _successNotices.contains(message);
@@ -494,9 +475,9 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _save({required bool activate}) async {
     FocusScope.of(context).unfocus();
-    final input = _buildInput();
+    final input = _buildInput(ready: activate);
     if (input == null) {
       return;
     }
@@ -505,35 +486,17 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
         .saveProfile(
           profileId: widget.profile?.id,
           input: input,
-          newApiKey: _apiKeyForRequest,
+          newApiKey: _usingStoredKey ? null : _apiKey.text,
+          makeActive: activate,
         );
     if (!mounted) {
       return;
     }
-    // The sheet only closes once the profile and its required key are really
-    // stored. A key-write failure keeps the draft open so the key can be
-    // retried instead of silently leaving the profile without a credential.
     final state = ref.read(llmSettingsControllerProvider(widget.space));
-    if (state.notice == '配置已保存' && _persistedProfile(state) != null) {
+    final savedNotice = state.notice == '配置已保存并启用' || state.notice == '草稿已保存';
+    if (savedNotice && _persistedProfile(state) != null) {
       Navigator.of(context).pop();
     }
-  }
-
-  Future<void> _test() async {
-    FocusScope.of(context).unfocus();
-    final input = _buildInput();
-    if (input == null) {
-      return;
-    }
-    // The profile id lets a blank key field reuse the stored key for this one
-    // request; the key is never written back into the form or the state.
-    await ref
-        .read(llmSettingsControllerProvider(widget.space).notifier)
-        .testConnection(
-          input: input,
-          apiKey: _apiKeyForRequest,
-          profileId: widget.profile?.id,
-        );
   }
 
   Future<void> _fetchModels() async {
@@ -616,7 +579,10 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
 
   /// Validates the form and builds the input. Every problem is reported on its
   /// own field, and nothing is saved or tested while a field is invalid.
-  LlmProfileInput? _buildInput({bool forModelFetch = false}) {
+  LlmProfileInput? _buildInput({
+    bool forModelFetch = false,
+    bool ready = true,
+  }) {
     final name = _name.text.trim();
     final baseUrl = _baseUrl.text.trim();
     final endpointPath = _endpointPath.text.trim();
@@ -630,21 +596,25 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
     final apiKeyText = _apiKey.text.trim();
     final apiKeyAvailable = _usingStoredKey || apiKeyText.isNotEmpty;
 
-    final nameError = forModelFetch
-        ? null
+    final nameError = forModelFetch || !ready
+        ? (name.length > _maxNameLength ? '名称不能超过 40 个字符' : null)
         : (name.isEmpty || name.length > _maxNameLength
               ? '名称需要 1-40 个字符'
               : null);
-    final baseUrlError = !_isValidBaseUrl(baseUrl)
+    final baseUrlError = (!ready && baseUrl.isEmpty)
+        ? null
+        : !_isValidBaseUrl(baseUrl)
         ? 'Base URL 必须是 http/https 绝对地址，且不带参数'
         : null;
-    final modelIdError = forModelFetch
+    final modelIdError = forModelFetch || !ready
         ? null
         : (modelId.isEmpty ? '请输入模型 ID' : null);
-    final apiKeyError = _loadingStoredKey
+    final apiKeyError = _loadingStoredKey || (!ready && !forModelFetch)
         ? null
         : (apiKeyAvailable ? null : '请输入 API Key');
-    final endpointPathError = _isValidEndpointPath(endpointPath)
+    final endpointPathError = !ready && endpointPath.isEmpty
+        ? null
+        : _isValidEndpointPath(endpointPath)
         ? null
         : '端点路径必须是不以 / 开头的相对路径';
     final authHeaderError = _authHeaderProblem(
@@ -716,9 +686,10 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
       anthropicVersion: _protocol == LlmProtocol.anthropicMessages
           ? anthropicVersion ?? defaultAnthropicVersion
           : null,
-      maxOutputTokens: maxOutputTokens!,
+      maxOutputTokens: maxOutputTokens ?? defaultMaxOutputTokens,
       extraHeaders: headers.entries,
       extraQuery: query.entries,
+      isReady: ready,
     );
   }
 
@@ -851,7 +822,6 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
     final state = ref.watch(llmSettingsControllerProvider(widget.space));
     final busy =
         state.busy ||
-        state.testingConnection ||
         _loadingStoredKey ||
         _revealingStoredKey ||
         _fetchingModels;
@@ -1074,18 +1044,18 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton(
-                      key: const Key('llm-save'),
-                      onPressed: busy ? null : _save,
-                      child: const Text('保存'),
+                    child: OutlinedButton(
+                      key: const Key('llm-save-draft'),
+                      onPressed: busy ? null : () => _save(activate: false),
+                      child: const Text('保存草稿'),
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
-                    child: OutlinedButton(
-                      key: const Key('llm-test'),
-                      onPressed: busy ? null : _test,
-                      child: Text(state.testingConnection ? '测试中…' : '测试连接'),
+                    child: FilledButton(
+                      key: const Key('llm-save'),
+                      onPressed: busy ? null : () => _save(activate: true),
+                      child: const Text('保存并启用'),
                     ),
                   ),
                 ],

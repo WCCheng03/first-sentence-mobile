@@ -148,6 +148,46 @@ class CloudConfigRepository {
     });
   }
 
+  /// Re-reads the stored row inside the activation transaction, so a draft or
+  /// concurrently archived profile can never be activated by an older UI copy.
+  Future<CloudProviderConfig> activateReady(CloudConfigRef ref) {
+    return _database.transaction(() async {
+      final config = await find(ref);
+      if (config == null ||
+          config.isArchived ||
+          !config.isReady ||
+          config.endpoint.baseUrl.trim().isEmpty ||
+          config.modelName.trim().isEmpty) {
+        throw ArgumentError.value(ref, 'ref', 'cloud provider is not ready');
+      }
+      if (ref.modality == AiModality.llm) {
+        await _database
+            .into(_database.llmActiveProfiles)
+            .insertOnConflictUpdate(
+              app_db.LlmActiveProfilesCompanion.insert(
+                spaceId: ref.space.value,
+                profileId: drift.Value(ref.id),
+              ),
+            );
+      } else {
+        await _database
+            .into(_database.cloudActiveProviders)
+            .insertOnConflictUpdate(
+              app_db.CloudActiveProvidersCompanion.insert(
+                spaceId: ref.space.value,
+                modality: ref.modality.name,
+                providerId: drift.Value(ref.id),
+              ),
+            );
+      }
+      return config;
+    });
+  }
+
+  Future<CloudProviderConfig> saveAsNew(CloudProviderConfig config) {
+    return save(_withNewId(config.copyWith(isArchived: false)));
+  }
+
   Future<void> clearActive(SpaceId space, AiModality modality) async {
     if (modality == AiModality.llm) {
       await _database
@@ -459,7 +499,39 @@ class CloudConfigRepository {
         'does not support ${config.modality.name}',
       );
     }
-    config.endpoint.uri;
+    final baseUrl = config.endpoint.baseUrl.trim();
+    if (config.modality != AiModality.llm && baseUrl.isNotEmpty) {
+      final uri = config.endpoint.uri;
+      if (uri.scheme.toLowerCase() != 'https') {
+        throw ArgumentError.value(
+          config.endpoint.baseUrl,
+          'baseUrl',
+          'voice endpoints require HTTPS',
+        );
+      }
+    }
+    if (config.isReady) {
+      if (baseUrl.isEmpty) {
+        throw ArgumentError.value(
+          config.endpoint.baseUrl,
+          'baseUrl',
+          'must not be empty',
+        );
+      }
+      if (config.modelName.trim().isEmpty) {
+        throw ArgumentError.value(
+          config.modelName,
+          'modelName',
+          'must not be empty',
+        );
+      }
+      config.endpoint.uri;
+      config.auth.buildHeaders(
+        config.auth.requiresCredential ? 'validation-placeholder' : null,
+      );
+    } else if (baseUrl.isNotEmpty) {
+      config.endpoint.uri;
+    }
   }
 
   app_db.LlmProfilesCompanion _llmCompanion(

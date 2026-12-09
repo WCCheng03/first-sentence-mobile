@@ -62,8 +62,8 @@ import '../data/mimo_service_config.dart';
 import '../data/openai_chat_completions_adapter.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/structured_llm_models.dart';
-import 'llm_connection_tester.dart';
 import 'llm_settings_controller.dart';
+import 'cloud_voice_settings_controller.dart';
 
 final secureValueStoreProvider = Provider<SecureValueStore>(
   (ref) => FlutterSecureValueStore(),
@@ -680,10 +680,6 @@ final structuredLlmClientProvider = Provider<StructuredLlmClient>((ref) {
   throw StateError('llmClientProvider does not support structured completions');
 });
 
-final llmConnectionTesterProvider = Provider<LlmConnectionTester>(
-  (ref) => LlmConnectionTester(ref.watch(llmProtocolAdaptersProvider)),
-);
-
 final llmModelCatalogProvider = Provider<LlmModelCatalog>(
   (ref) => HttpLlmModelCatalog(ref.watch(llmDioProvider)),
 );
@@ -692,15 +688,34 @@ final llmModelCatalogServiceProvider = Provider<LlmModelCatalogService>(
   (ref) => LlmModelCatalogService(
     catalog: ref.watch(llmModelCatalogProvider),
     keyStore: ref.watch(llmProviderKeyStoreProvider),
+    profiles: ref.watch(llmProviderRepositoryProvider),
   ),
 );
+
+final cloudVoiceSettingsControllerProvider = StateNotifierProvider.autoDispose
+    .family<
+      CloudVoiceSettingsController,
+      CloudVoiceSettingsState,
+      (SpaceId, AiModality)
+    >((ref, args) {
+      final (space, modality) = args;
+      return CloudVoiceSettingsController(
+        repository: ref.watch(cloudConfigRepositoryProvider),
+        credentials: ref.watch(cloudCredentialStoreProvider),
+        space: space,
+        modality: modality,
+        onDataChanged: () {
+          ref.notifyAppDataChanged();
+          ref.invalidate(cloudLlmSnapshotProvider);
+        },
+      );
+    });
 
 final llmSettingsControllerProvider = StateNotifierProvider.autoDispose
     .family<LlmSettingsController, LlmSettingsState, SpaceId>((ref, space) {
       return LlmSettingsController(
         repository: ref.watch(llmProviderRepositoryProvider),
         keyStore: ref.watch(llmProviderKeyStoreProvider),
-        connectionTester: ref.watch(llmConnectionTesterProvider),
         space: space,
         onDataChanged: () {
           ref.notifyAppDataChanged();

@@ -78,7 +78,7 @@ void main() {
     expect(input.maxOutputTokens, 4096);
   });
 
-  test('messages, exceptions and test results carry safe data only', () {
+  test('messages and exceptions carry safe data only', () {
     const message = LlmMessage(LlmRole.assistant, 'hello');
     expect(message.role, LlmRole.assistant);
     expect(message.content, 'hello');
@@ -91,15 +91,6 @@ void main() {
     expect(failure.kind, LlmFailureKind.rateLimited);
     expect(failure.statusCode, 429);
     expect(failure.safeMessage, '请求过于频繁，请稍后再试');
-
-    const result = LlmConnectionTestResult(
-      ok: false,
-      failureKind: LlmFailureKind.unauthorized,
-      safeMessage: '鉴权失败',
-    );
-    expect(result.ok, isFalse);
-    expect(result.failureKind, LlmFailureKind.unauthorized);
-    expect(result.safeMessage, '鉴权失败');
   });
 
   test('every failure kind maps to its own fixed, key-free copy', () {

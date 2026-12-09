@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' as drift;
 import 'package:uuid/uuid.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/db/app_database.dart' as app_db;
 import '../../local_learning/domain/config_transfer.dart';
 import '../domain/llm_credential_policy.dart';
@@ -103,7 +104,7 @@ class LlmProviderRepository {
           );
 
       final active = await _findActiveRow(space);
-      if (active == null || active.profileId == null) {
+      if (validated.isReady && (active == null || active.profileId == null)) {
         await _writeActive(space, profileId);
       }
 
@@ -129,6 +130,31 @@ class LlmProviderRepository {
       }
 
       final validated = _validate(input);
+      final now = _now().toUtc();
+      final targetChanged =
+          _credentialTargetIdentity(_profileFromRow(existing).toInput()) !=
+          _credentialTargetIdentity(input);
+      if (targetChanged && await _isReferenced(space, id)) {
+        final copyId = _uuid.v4();
+        await _database
+            .into(_database.llmProfiles)
+            .insert(
+              _companionForCreate(
+                id: copyId,
+                space: space,
+                input: validated,
+                now: now,
+              ),
+            );
+        return _profileFromInput(
+          id: copyId,
+          space: space,
+          input: validated,
+          createdAt: now,
+          updatedAt: now,
+        );
+      }
+
       final existingRows = await (_database.select(
         _database.llmProfiles,
       )..where((table) => table.spaceId.equals(space.value))).get();
@@ -137,7 +163,6 @@ class LlmProviderRepository {
         validated.displayNameKey,
       );
 
-      final now = _now().toUtc();
       await (_database.update(_database.llmProfiles)..where(
             (table) => table.id.equals(id) & table.spaceId.equals(space.value),
           ))
@@ -151,6 +176,49 @@ class LlmProviderRepository {
         updatedAt: now,
       );
     });
+  }
+
+  Future<bool> isReferenced(SpaceId space, String id) =>
+      _isReferenced(space, id);
+
+  Future<void> archiveProfile(SpaceId space, String id) {
+    return _database.transaction(() async {
+      final profile = await _findProfileRow(space, id);
+      if (profile == null) {
+        return;
+      }
+      final active = await _findActiveRow(space);
+      if (active?.profileId == id) {
+        await _writeActive(space, null);
+      }
+      await (_database.update(_database.llmProfiles)..where(
+            (table) => table.id.equals(id) & table.spaceId.equals(space.value),
+          ))
+          .write(
+            const app_db.LlmProfilesCompanion(isArchived: drift.Value(true)),
+          );
+    });
+  }
+
+  Future<bool> _isReferenced(SpaceId space, String id) async {
+    final chat =
+        await (_database.select(_database.chatSessions)
+              ..where(
+                (row) =>
+                    row.spaceId.equals(space.value) &
+                    row.llmConfigId.equals(id),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    if (chat != null) {
+      return true;
+    }
+    final practice =
+        await (_database.select(_database.sentencePracticeSessions)
+              ..where((row) => row.llmConfigId.equals(id))
+              ..limit(1))
+            .getSingleOrNull();
+    return practice != null;
   }
 
   Future<void> setActiveProfile(SpaceId space, String id) {
@@ -536,6 +604,20 @@ class LlmProviderRepository {
     }
   }
 
+  String _credentialTargetIdentity(LlmProfileInput input) {
+    final endpoint = CloudEndpoint(
+      baseUrl: input.baseUrl,
+      path: input.endpointPath,
+    );
+    final auth = input.authHeaderName == null || input.authValueTemplate == null
+        ? const CloudAuthConfig.none()
+        : CloudAuthConfig.header(
+            headerName: input.authHeaderName!,
+            valueTemplate: input.authValueTemplate!,
+          );
+    return '${endpoint.normalizedKey}|${auth.normalizedKey}';
+  }
+
   _ValidatedLlmProfileInput _validate(LlmProfileInput input) {
     final displayName = input.displayName.trim().replaceAll(
       RegExp(r'\s+'),
@@ -546,6 +628,25 @@ class LlmProviderRepository {
         input.displayName,
         'displayName',
         'must contain 1-40 characters after trimming',
+      );
+    }
+
+    if (!input.isReady) {
+      return _ValidatedLlmProfileInput(
+        displayName: displayName,
+        displayNameKey: displayName.toLowerCase(),
+        protocol: input.protocol,
+        baseUrl: input.baseUrl.trim(),
+        endpointPath: input.endpointPath.trim(),
+        modelId: input.modelId.trim(),
+        authHeaderName: _trimToNull(input.authHeaderName),
+        authValueTemplate: _trimToNull(input.authValueTemplate),
+        anthropicVersion: input.anthropicVersion,
+        maxOutputTokens: input.maxOutputTokens,
+        extraHeaders: Map<String, String>.unmodifiable(input.extraHeaders),
+        extraQuery: Map<String, String>.unmodifiable(input.extraQuery),
+        isArchived: input.isArchived,
+        isReady: false,
       );
     }
 

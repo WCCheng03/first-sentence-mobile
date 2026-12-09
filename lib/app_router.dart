@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/ai/cloud_engine_config.dart';
 import 'features/home/home_shell.dart';
 import 'features/home/presentation/feature_guide_screen.dart';
 import 'features/learning_generation/application/learning_generation_task_providers.dart';
@@ -13,6 +14,7 @@ import 'features/local_ai/presentation/conversation_role_editor_screen.dart';
 import 'features/local_ai/presentation/conversation_role_library_screen.dart';
 import 'features/local_ai/presentation/fish_voice_library_screen.dart';
 import 'features/local_ai/presentation/widgets/conversation_role_template_sheet.dart';
+import 'features/local_ai/presentation/cloud_voice_provider_settings_screen.dart';
 import 'features/local_ai/presentation/llm_provider_settings_screen.dart';
 import 'features/local_ai/presentation/local_ai_home_screen.dart';
 import 'features/local_ai/presentation/local_chat_screen.dart';
@@ -237,7 +239,23 @@ final routerProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/local-ai/settings/voice',
+        builder: (_, state) {
+          final modality = _queryValue(state, 'modality') == 'tts'
+              ? AiModality.tts
+              : AiModality.asr;
+          return CloudVoiceProviderSettingsScreen(modality: modality);
+        },
+      ),
+      GoRoute(
         path: LlmProviderSettingsScreen.route,
+        redirect: (_, state) {
+          final tab = _queryValue(state, 'tab')?.toLowerCase();
+          if (tab == 'voice') {
+            return '${CloudVoiceProviderSettingsScreen.route}?modality=tts';
+          }
+          return null;
+        },
         builder: (_, state) => LlmProviderSettingsScreen(
           initialTab: LlmSettingsTab.fromQuery(_queryValue(state, 'tab')),
         ),

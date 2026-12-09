@@ -1,10 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/ai/cloud_engine_config.dart';
+
 import '../data/llm_provider_key_store.dart';
 import '../data/llm_provider_repository.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/space_id.dart';
-import 'llm_connection_tester.dart';
 
 const Object _unset = Object();
 
@@ -16,7 +17,6 @@ const String _invalidProfileNotice = '配置信息无效，请检查输入';
 const String _keyWriteFailedNotice = 'API Key 保存失败，配置已保存但不含 Key';
 const String _keyDeleteFailedNotice = 'API Key 删除失败，配置已保留';
 const String _keyClearFailedNotice = 'API Key 清除失败，请稍后重试';
-const String _keyReadFailedNotice = 'API Key 读取失败，无法测试连接';
 const String _profileMissingNotice = '配置不存在，无法操作';
 
 /// Snapshot of everything the settings page renders for one space.
@@ -24,16 +24,13 @@ class LlmSettingsState {
   const LlmSettingsState({
     this.loading = true,
     this.busy = false,
-    this.testingConnection = false,
     this.profiles = const [],
     this.activeProfileId,
     this.notice,
-    this.connectionResult,
   });
 
   final bool loading;
   final bool busy;
-  final bool testingConnection;
 
   /// Stored profiles in repository order. They never contain an API key.
   final List<LlmProfile> profiles;
@@ -45,30 +42,21 @@ class LlmSettingsState {
   /// Fixed, key-free status message.
   final String? notice;
 
-  /// Outcome of the last connection test. Never carries a key or a body.
-  final LlmConnectionTestResult? connectionResult;
-
   LlmSettingsState copyWith({
     bool? loading,
     bool? busy,
-    bool? testingConnection,
     List<LlmProfile>? profiles,
     Object? activeProfileId = _unset,
     Object? notice = _unset,
-    Object? connectionResult = _unset,
   }) {
     return LlmSettingsState(
       loading: loading ?? this.loading,
       busy: busy ?? this.busy,
-      testingConnection: testingConnection ?? this.testingConnection,
       profiles: profiles ?? this.profiles,
       activeProfileId: identical(activeProfileId, _unset)
           ? this.activeProfileId
           : activeProfileId as String?,
       notice: identical(notice, _unset) ? this.notice : notice as String?,
-      connectionResult: identical(connectionResult, _unset)
-          ? this.connectionResult
-          : connectionResult as LlmConnectionTestResult?,
     );
   }
 }
@@ -89,14 +77,12 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
   LlmSettingsController({
     required this._repository,
     required this._keyStore,
-    required this._connectionTester,
     required this._space,
     this.onDataChanged,
   }) : super(const LlmSettingsState());
 
   final LlmProviderRepository _repository;
   final LlmProviderKeyStore _keyStore;
-  final LlmConnectionTester _connectionTester;
   final SpaceId _space;
   final void Function()? onDataChanged;
   bool _dataChanged = false;
@@ -156,9 +142,28 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     final trimmedKey = newApiKey?.trim();
     final existingId = profileId?.trim();
     try {
+      final draftInput = input.copyWith(isReady: makeActive, isArchived: false);
+      if (makeActive && _requiresCredential(draftInput)) {
+        var reusable = false;
+        if (trimmedKey == null || trimmedKey.isEmpty) {
+          final existing = existingId == null || existingId.isEmpty
+              ? null
+              : await _repository.findProfile(_space, existingId);
+          reusable =
+              existing != null &&
+              _credentialTargetIdentity(existing.toInput()) ==
+                  _credentialTargetIdentity(draftInput) &&
+              (await _keyStore.hasKey(_space, existing.id));
+        }
+        if (!reusable && (trimmedKey == null || trimmedKey.isEmpty)) {
+          await _fail('请先填写该地址所需的 API Key');
+          return;
+        }
+      }
+
       final profile = existingId == null || existingId.isEmpty
-          ? await _repository.createProfile(_space, input)
-          : await _repository.updateProfile(_space, existingId, input);
+          ? await _repository.createProfile(_space, draftInput)
+          : await _repository.updateProfile(_space, existingId, draftInput);
       _markDataChanged();
       if (trimmedKey != null && trimmedKey.isNotEmpty) {
         await _keyStore.write(_space, profile.id, trimmedKey);
@@ -172,12 +177,14 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
       if (!mounted) {
         return;
       }
-      state = _stateFrom(snapshot, loading: false, notice: '配置已保存');
+      state = _stateFrom(
+        snapshot,
+        loading: false,
+        notice: makeActive ? '配置已保存并启用' : '草稿已保存',
+      );
     } on ArgumentError {
       await _fail(_invalidProfileNotice);
     } on LlmProviderKeyStorageException {
-      // The profile row is already stored; only the key is missing, and the
-      // profile stays usable for providers that need no key at all.
       await _fail(_keyWriteFailedNotice);
     } catch (_) {
       await _fail(_saveFailedNotice);
@@ -212,9 +219,8 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     }
   }
 
-  /// Deletes the secure key first and only then the profile row. A key
-  /// deletion failure keeps the profile, so a stored key is never orphaned by
-  /// a profile the user can still select.
+  /// Referenced profiles are archived so historical sessions keep resolving.
+  /// Unreferenced profiles delete their key first, then the row.
   Future<void> deleteProfile(String id) async {
     if (_operationInFlight) {
       return;
@@ -223,9 +229,19 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     _operationInFlight = true;
     state = state.copyWith(loading: false, busy: true, notice: null);
     try {
+      final referenced = await _repository.isReferenced(_space, id);
+      if (referenced) {
+        await _repository.archiveProfile(_space, id);
+        _markDataChanged();
+        final snapshot = await _readSnapshot();
+        if (!mounted) {
+          return;
+        }
+        state = _stateFrom(snapshot, loading: false, notice: '配置已归档，历史会话仍可读取');
+        return;
+      }
       final keyDeleted = await _deleteSecureKey(id);
       if (!keyDeleted) {
-        // The profile stays: a stored key must never outlive its row.
         await _fail(_keyDeleteFailedNotice);
         return;
       }
@@ -271,75 +287,21 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     }
   }
 
-  /// Tests a draft without saving it.
-  ///
-  /// A blank [apiKey] together with a [profileId] reads that profile's stored
-  /// key for this single request only; it is never persisted, logged or put
-  /// into the state.
-  Future<void> testConnection({
-    required LlmProfileInput input,
-    String? apiKey,
-    String? profileId,
-  }) async {
-    if (_operationInFlight) {
-      return;
-    }
+  bool _requiresCredential(LlmProfileInput input) =>
+      (input.authValueTemplate?.contains('{{apiKey}}') ?? false);
 
-    _operationInFlight = true;
-    state = state.copyWith(
-      loading: false,
-      testingConnection: true,
-      notice: null,
-      connectionResult: null,
+  String _credentialTargetIdentity(LlmProfileInput input) {
+    final endpoint = CloudEndpoint(
+      baseUrl: input.baseUrl,
+      path: input.endpointPath,
     );
-    var resolvedKey = apiKey?.trim();
-    final existingId = profileId?.trim();
-    try {
-      if ((resolvedKey == null || resolvedKey.isEmpty) &&
-          existingId != null &&
-          existingId.isNotEmpty) {
-        resolvedKey = await _keyStore.read(_space, existingId);
-      }
-      final result = await _connectionTester.test(
-        input: input,
-        apiKey: resolvedKey,
-      );
-      if (!mounted) {
-        return;
-      }
-      state = state.copyWith(
-        loading: false,
-        testingConnection: false,
-        connectionResult: result,
-        notice: result.ok ? '连接测试成功' : null,
-      );
-    } on LlmProviderKeyStorageException {
-      if (!mounted) {
-        return;
-      }
-      state = state.copyWith(
-        testingConnection: false,
-        notice: _keyReadFailedNotice,
-      );
-    } catch (_) {
-      if (!mounted) {
-        return;
-      }
-      state = state.copyWith(
-        testingConnection: false,
-        // The catch-all result reuses the shared mapper so an unexpected
-        // failure still reads as a parsing problem and never as a generic
-        // sentence.
-        connectionResult: LlmConnectionTestResult(
-          ok: false,
-          failureKind: LlmFailureKind.invalidResponse,
-          safeMessage: llmSafeMessageForKind(LlmFailureKind.invalidResponse),
-        ),
-      );
-    } finally {
-      _flushDataChange();
-      _operationInFlight = false;
-    }
+    final auth = input.authHeaderName == null || input.authValueTemplate == null
+        ? const CloudAuthConfig.none()
+        : CloudAuthConfig.header(
+            headerName: input.authHeaderName!,
+            valueTemplate: input.authValueTemplate!,
+          );
+    return '${endpoint.normalizedKey}|${auth.normalizedKey}';
   }
 
   /// Returns false when the secure key could not be deleted; the caller then
@@ -370,7 +332,6 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     return state.copyWith(
       loading: loading,
       busy: false,
-      testingConnection: false,
       profiles: snapshot.profiles,
       activeProfileId: snapshot.activeProfileId,
       notice: notice,
@@ -393,12 +354,7 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
       return;
     }
     state = snapshot == null
-        ? state.copyWith(
-            loading: false,
-            busy: false,
-            testingConnection: false,
-            notice: notice,
-          )
+        ? state.copyWith(loading: false, busy: false, notice: notice)
         : _stateFrom(snapshot, loading: false, notice: notice);
   }
 
@@ -408,11 +364,6 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     if (!mounted) {
       return;
     }
-    state = state.copyWith(
-      loading: false,
-      busy: false,
-      testingConnection: false,
-      notice: notice,
-    );
+    state = state.copyWith(loading: false, busy: false, notice: notice);
   }
 }

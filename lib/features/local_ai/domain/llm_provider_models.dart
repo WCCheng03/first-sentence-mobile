@@ -233,12 +233,11 @@ enum LlmFailureKind {
 /// Fixed, provider-independent copy for one [LlmFailureKind].
 ///
 /// This mapper is the single source of truth for user-facing provider
-/// failures. The HTTP status and network mapping, both protocol adapters, the
-/// chat and structured-scene controllers and the settings connection test all
-/// resolve their copy here, so an authentication problem, a wrong address, a
-/// missing model, a rate limit, a server fault, a network outage and an
-/// unparsable reply stay distinguishable instead of collapsing into one
-/// generic sentence.
+/// failures. The HTTP status and network mapping, both protocol adapters and
+/// the chat and structured-scene controllers resolve their copy here, so an
+/// authentication problem, a wrong address, a missing model, a rate limit, a
+/// server fault, a network outage and an unparsable reply stay distinguishable
+/// instead of collapsing into one generic sentence.
 ///
 /// Every entry is a compile-time constant: a key, a request body, a provider
 /// response body or a configuration value is never interpolated into it.
@@ -294,14 +293,3 @@ class LlmException implements Exception {
 }
 
 /// Outcome of a connection test. Never carries a key or a provider body.
-class LlmConnectionTestResult {
-  const LlmConnectionTestResult({
-    required this.ok,
-    this.failureKind,
-    this.safeMessage = '',
-  });
-
-  final bool ok;
-  final LlmFailureKind? failureKind;
-  final String safeMessage;
-}

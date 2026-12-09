@@ -27,6 +27,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/conversation_styl
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/presentation/cloud_voice_provider_settings_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/conversation_role_editor_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/fish_voice_library_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provider_settings_screen.dart';
@@ -571,9 +572,7 @@ void main() {
     expect(find.byType(ConfigTransferExportScreen), findsOneWidget);
   });
 
-  testWidgets('AI settings route opens the Conversation Roles tab by default', (
-    tester,
-  ) async {
+  testWidgets('AI settings route opens text models by default', (tester) async {
     useTallSurface(tester, size: const Size(1000, 2200));
     await tester.pumpWidget(appWithLocalOverrides());
     await tester.pumpAndSettle();
@@ -585,11 +584,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(LlmProviderSettingsScreen), findsOneWidget);
-    expect(find.text('新建对话角色'), findsOneWidget);
-    expect(find.text('添加模型'), findsNothing);
+    expect(find.text('添加模型'), findsOneWidget);
+    expect(find.byKey(const Key('settings-text-add')), findsOneWidget);
   });
 
-  testWidgets('voice settings deep link opens the Voice tab', (tester) async {
+  testWidgets('legacy voice settings link opens TTS configuration', (
+    tester,
+  ) async {
     useTallSurface(tester, size: const Size(1000, 2200));
     await tester.pumpWidget(appWithLocalOverrides());
     await tester.pumpAndSettle();
@@ -600,8 +601,9 @@ void main() {
     container.read(routerProvider).go('/local-ai/settings?tab=voice');
     await tester.pumpAndSettle();
 
-    expect(find.byType(LlmProviderSettingsScreen), findsOneWidget);
-    expect(find.byKey(const Key('voice-api-key')), findsOneWidget);
+    expect(find.byType(CloudVoiceProviderSettingsScreen), findsOneWidget);
+    expect(find.byKey(const Key('cloud-voice-settings-tts')), findsOneWidget);
+    expect(find.byKey(const Key('tts-voice-library')), findsOneWidget);
   });
 
   testWidgets('feature guide route renders the capability overview', (

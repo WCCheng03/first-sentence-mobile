@@ -59,9 +59,29 @@ class ProfileScreen extends ConsumerWidget {
                   : () => _chooseTheme(context, ref, themeMode),
             ),
             _Entry(
-              icon: Icons.key_outlined,
-              label: 'AI 服务设置',
-              onTap: () => context.push('/local-ai/settings'),
+              icon: Icons.chat_bubble_outline,
+              label: '对话角色',
+              onTap: () => context.push('/local-ai/conversation-roles'),
+            ),
+            _Entry(
+              icon: Icons.text_fields,
+              label: '文本模型',
+              subtitle: '用于对话、造句与学习材料生成',
+              onTap: () => context.push('/local-ai/settings?tab=text'),
+            ),
+            _Entry(
+              icon: Icons.mic_none,
+              label: '语音识别',
+              subtitle: '录音上传时生效',
+              onTap: () =>
+                  context.push('/local-ai/settings/voice?modality=asr'),
+            ),
+            _Entry(
+              icon: Icons.volume_up_outlined,
+              label: '语音合成',
+              subtitle: '新对话与单词发音',
+              onTap: () =>
+                  context.push('/local-ai/settings/voice?modality=tts'),
             ),
             _Entry(
               icon: Icons.translate,

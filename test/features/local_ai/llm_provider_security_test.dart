@@ -8,8 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
-import 'package:first_sentence_mobile/features/local_ai/application/llm_connection_tester.dart';
-import 'package:first_sentence_mobile/features/local_ai/application/llm_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/anthropic_messages_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_key_store.dart';
@@ -238,72 +236,6 @@ void main() {
 
       expect(await voiceKeyStore.read(space), _voiceSecret);
       expect(await repo.activeProfile(space), isNull);
-    });
-  });
-
-  group('connection test', () {
-    late app_db.AppDatabase db;
-    late LlmProviderRepository repo;
-    late LlmProviderKeyStore keyStore;
-    late _FailOnceForKeyStore secure;
-    late RecordingAdapter wire;
-
-    setUp(() {
-      db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
-      secure = _FailOnceForKeyStore();
-      repo = LlmProviderRepository(
-        db,
-        now: () => DateTime.utc(2026, 10, 24, 12),
-      );
-      keyStore = LlmProviderKeyStore(secure);
-      wire = RecordingAdapter(
-        (_) async => jsonBody({
-          'choices': [
-            {
-              'message': {'content': 'OK'},
-            },
-          ],
-        }, 200),
-      );
-    });
-
-    tearDown(() async {
-      await db.close();
-    });
-
-    test('persists neither the draft profile nor its key', () async {
-      final dio = Dio()..httpClientAdapter = wire;
-      final controller = LlmSettingsController(
-        repository: repo,
-        keyStore: keyStore,
-        connectionTester: LlmConnectionTester({
-          LlmProtocol.openAiChatCompletions: OpenAiChatCompletionsAdapter(dio),
-          LlmProtocol.anthropicMessages: AnthropicMessagesAdapter(dio),
-        }),
-        space: space,
-      );
-      addTearDown(controller.dispose);
-      await controller.load();
-
-      await controller.testConnection(
-        input: _openAiInput(name: 'Draft only'),
-        apiKey: _textSecret,
-      );
-
-      expect(controller.state.connectionResult?.ok, isTrue);
-      expect(wire.requests, hasLength(1));
-      expect(wire.lastOptions.headers['Authorization'], 'Bearer $_textSecret');
-      // Nothing was stored: no profile row, no active pointer, no secure key.
-      expect(await repo.listProfiles(space), isEmpty);
-      expect(await repo.activeProfile(space), isNull);
-      expect(
-        secure.values.keys.where((key) => key.startsWith('llm_api_key:')),
-        isEmpty,
-      );
-      expect(await keyStore.read(space, 'connection-test'), isNull);
-      // The notice stays fixed copy and never echoes the key.
-      expect(controller.state.notice, '连接测试成功');
-      expect(controller.state.notice, isNot(contains(_textSecret)));
     });
   });
 
