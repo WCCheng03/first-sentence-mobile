@@ -11,6 +11,7 @@ import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/tts_usage_defaults_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/fish_asr_model.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_usage_defaults.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/cloud_voice_provider_settings_screen.dart';
@@ -20,7 +21,7 @@ import 'package:first_sentence_mobile/features/local_ai/presentation/voice_libra
 import '../../../support/local_ai_fakes.dart';
 
 void main() {
-  Future<void> pumpScreen(
+  Future<AppDatabase> pumpScreen(
     WidgetTester tester,
     AiModality modality, {
     Future<void> Function(AppDatabase database)? seed,
@@ -75,16 +76,19 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    return db;
   }
 
-  testWidgets('ASR settings expose only the built-in MiMo provider', (
+  testWidgets('ASR settings expose built-in MiMo and Fish providers', (
     tester,
   ) async {
     await pumpScreen(tester, AiModality.asr);
 
     expect(find.byKey(const Key('cloud-voice-add')), findsNothing);
     expect(find.byKey(const Key('voice-provider-mimo_asr')), findsOneWidget);
+    expect(find.byKey(const Key('voice-provider-fish_asr')), findsOneWidget);
     expect(find.text('MiMo 语音识别'), findsOneWidget);
+    expect(find.text('Fish Audio 语音识别'), findsOneWidget);
     expect(find.text('OpenAI 语音识别'), findsNothing);
     expect(
       find.byKey(const Key('voice-provider-openai_transcription')),
@@ -92,6 +96,119 @@ void main() {
     );
     expect(find.text('测试连接'), findsNothing);
     expect(find.textContaining('下次开始录音时生效'), findsOneWidget);
+    expect(find.textContaining('Beta', findRichText: true), findsNothing);
+    expect(find.text('测试连接'), findsNothing);
+  });
+
+  testWidgets('Fish ASR editor exposes both Pro models', (tester) async {
+    await pumpScreen(tester, AiModality.asr);
+
+    await tester.tap(
+      find.byKey(Key('cloud-voice-edit-${CloudBuiltInConfigs.fishAsrId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('cloud-voice-fish-model')), findsOneWidget);
+    expect(find.text('transcribe-2-pro（推荐）'), findsWidgets);
+    expect(find.textContaining('文本清理和数字格式控制弱于推荐模型'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cloud-voice-fish-model')));
+    await tester.pumpAndSettle();
+    expect(find.text('transcribe-1-pro（上一代）'), findsOneWidget);
+  });
+
+  testWidgets('Fish ASR model and key save become active', (tester) async {
+    final db = await pumpScreen(tester, AiModality.asr);
+    await tester.tap(
+      find.byKey(Key('cloud-voice-edit-${CloudBuiltInConfigs.fishAsrId}')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cloud-voice-fish-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('transcribe-1-pro（上一代）').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('cloud-voice-api-key')),
+      'fish-asr-key',
+    );
+    await tester.tap(find.byKey(const Key('cloud-voice-save-activate')));
+    await tester.pumpAndSettle();
+
+    final repository = CloudConfigRepository(db);
+    final saved = await repository.find(
+      CloudBuiltInConfigs.fishAsr(SpaceId.guest()).ref,
+    );
+    expect(saved!.modelName, FishAsrModel.transcribe1Pro.wire);
+    expect(
+      (await repository.active(SpaceId.guest(), AiModality.asr))?.id,
+      CloudBuiltInConfigs.fishAsrId,
+    );
+  });
+
+  testWidgets('Fish ASR copy option appears from saved TTS key', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      AiModality.asr,
+      secureSeed: (database, secure) async {
+        final repository = CloudConfigRepository(database);
+        await repository.ensureBuiltIns(SpaceId.guest());
+        final fishTts = await repository.find(
+          CloudBuiltInConfigs.fishTts(SpaceId.guest()).ref,
+        );
+        final credentials = CloudCredentialStore(
+          database,
+          secureStore: secure,
+          repository: () => repository,
+        );
+        await credentials.write(fishTts!, 'fish-tts-key');
+      },
+    );
+
+    await tester.tap(
+      find.byKey(Key('cloud-voice-edit-${CloudBuiltInConfigs.fishAsrId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const Key('cloud-voice-copy-fish-tts-key')),
+      findsOneWidget,
+    );
+    expect(find.text('复制当前 Fish Audio TTS Key'), findsOneWidget);
+  });
+
+  testWidgets('existing Fish ASR key changes copy label to overwrite', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      AiModality.asr,
+      secureSeed: (database, secure) async {
+        final repository = CloudConfigRepository(database);
+        await repository.ensureBuiltIns(SpaceId.guest());
+        final credentials = CloudCredentialStore(
+          database,
+          secureStore: secure,
+          repository: () => repository,
+        );
+        final fishTts = await repository.find(
+          CloudBuiltInConfigs.fishTts(SpaceId.guest()).ref,
+        );
+        final fishAsr = await repository.find(
+          CloudBuiltInConfigs.fishAsr(SpaceId.guest()).ref,
+        );
+        await credentials.write(fishTts!, 'fish-tts-key');
+        await credentials.write(fishAsr!, 'fish-asr-key');
+      },
+    );
+
+    await tester.tap(
+      find.byKey(Key('cloud-voice-edit-${CloudBuiltInConfigs.fishAsrId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('用当前 Fish Audio TTS Key 覆盖 ASR Key'), findsOneWidget);
+    expect(find.text('复制当前 Fish Audio TTS Key'), findsNothing);
   });
 
   testWidgets('TTS settings expose only MiMo and Fish provider choices', (

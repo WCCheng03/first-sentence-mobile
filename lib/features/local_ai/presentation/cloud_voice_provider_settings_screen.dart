@@ -8,6 +8,7 @@ import '../../../core/ui/app_card.dart';
 import '../../../core/ui/state_views.dart';
 import '../application/cloud_voice_settings_controller.dart';
 import '../application/local_ai_providers.dart';
+import '../domain/fish_asr_model.dart';
 import '../domain/fish_voice.dart';
 import '../domain/space_id.dart';
 import '../domain/tts_usage_defaults.dart';
@@ -124,7 +125,7 @@ class _CloudVoiceProviderSettingsScreenState
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           _isAsr
-                              ? '当前版本仅提供已适配的 MiMo 语音识别。'
+                              ? '当前版本提供已适配的 MiMo 和 Fish Audio 语音识别。'
                               : '当前版本仅提供已适配的 MiMo 和 Fish Audio。',
                           style: AppType.caption.copyWith(
                             color: tokens.inkSoft,
@@ -414,6 +415,7 @@ class _CloudVoiceConfigCard extends StatelessWidget {
 String _providerLabel(CloudAdapterType adapter) {
   return switch (adapter) {
     CloudAdapterType.mimoAsr => 'MiMo ASR',
+    CloudAdapterType.fishAsr => 'Fish Audio ASR',
     CloudAdapterType.mimoTts => 'MiMo TTS',
     CloudAdapterType.fishTts => 'Fish Audio',
     _ => adapter.wire,
@@ -441,6 +443,8 @@ class _CloudVoiceEditorSheetState
   final TextEditingController _apiKey = TextEditingController();
   Future<List<FishVoice>>? _fishVoices;
   String? _defaultVoiceId;
+  late FishAsrModel _fishAsrModel;
+  bool _copyFishTtsKey = false;
   String? _validationError;
   bool _saving = false;
 
@@ -453,6 +457,9 @@ class _CloudVoiceEditorSheetState
   void initState() {
     super.initState();
     _defaultVoiceId = widget.config.extraParams['defaultVoiceId'] as String?;
+    _fishAsrModel =
+        FishAsrModel.tryParse(widget.config.modelName) ??
+        FishAsrModel.transcribe2Pro;
     if (widget.config.adapterType == CloudAdapterType.fishTts) {
       _fishVoices = ref
           .read(fishVoiceRepositoryProvider)
@@ -476,6 +483,9 @@ class _CloudVoiceEditorSheetState
       }
     }
     return widget.config.copyWith(
+      modelName: widget.config.adapterType == CloudAdapterType.fishAsr
+          ? _fishAsrModel.wire
+          : widget.config.modelName,
       extraParams: extraParams,
       isArchived: false,
       isReady: true,
@@ -492,6 +502,7 @@ class _CloudVoiceEditorSheetState
       final saved = await _controller.saveAndActivate(
         _buildConfig(),
         apiKey: _apiKey.text,
+        copyFishTtsKey: _copyFishTtsKey,
       );
       if (saved == null) {
         if (mounted) {
@@ -514,6 +525,15 @@ class _CloudVoiceEditorSheetState
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final settingsState = ref.watch(
+      cloudVoiceSettingsControllerProvider((widget.space, widget.modality)),
+    );
+    final canCopyFishTtsKey =
+        widget.config.adapterType == CloudAdapterType.fishAsr &&
+        settingsState.canCopyFishTtsCredential;
+    final hasFishAsrKey = settingsState.credentialReadyIds.contains(
+      widget.config.id,
+    );
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
@@ -570,6 +590,49 @@ class _CloudVoiceEditorSheetState
                   );
                 },
               ),
+            if (widget.config.adapterType == CloudAdapterType.fishAsr) ...[
+              DropdownButtonFormField<FishAsrModel>(
+                key: const Key('cloud-voice-fish-model'),
+                initialValue: _fishAsrModel,
+                decoration: const InputDecoration(labelText: '模型'),
+                items: [
+                  const DropdownMenuItem(
+                    value: FishAsrModel.transcribe2Pro,
+                    child: Text('transcribe-2-pro（推荐）'),
+                  ),
+                  const DropdownMenuItem(
+                    value: FishAsrModel.transcribe1Pro,
+                    child: Text('transcribe-1-pro（上一代）'),
+                  ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _fishAsrModel = value);
+                  }
+                },
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                '选择 transcribe-1-pro 时，文本清理和数字格式控制弱于推荐模型。',
+                style: AppType.caption.copyWith(color: tokens.inkSoft),
+              ),
+              if (canCopyFishTtsKey)
+                CheckboxListTile(
+                  key: const Key('cloud-voice-copy-fish-tts-key'),
+                  value: _copyFishTtsKey,
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    hasFishAsrKey
+                        ? '用当前 Fish Audio TTS Key 覆盖 ASR Key'
+                        : '复制当前 Fish Audio TTS Key',
+                  ),
+                  subtitle: const Text('仅在勾选后执行一次，不建立持续同步。'),
+                  onChanged: (value) {
+                    setState(() => _copyFishTtsKey = value ?? false);
+                  },
+                ),
+            ],
             if (widget.modality == AiModality.tts) ...[
               const SizedBox(height: AppSpacing.md),
               Text(
