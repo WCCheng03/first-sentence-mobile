@@ -13,7 +13,6 @@ import '../data/pronunciation_audio_repository.dart';
 import '../domain/pronunciation_audio.dart';
 import 'word_pronouncer.dart';
 
-const String _missingKeyMessage = '请先在 AI 语音设置中配置 MiMo API Key。';
 const String _playbackFailureMessage = '发音加载失败，请稍后重试';
 
 abstract interface class WordAudioPlayer {
@@ -184,9 +183,9 @@ class MimoWordPronouncer implements WordPronouncer {
       );
     } on TtsException catch (error) {
       if (error.kind == TtsFailureKind.notConfigured) {
-        return const WordPronunciationResult(
+        return WordPronunciationResult(
           status: WordPronunciationStatus.missingKey,
-          message: _missingKeyMessage,
+          message: error.message,
         );
       }
       return WordPronunciationResult(

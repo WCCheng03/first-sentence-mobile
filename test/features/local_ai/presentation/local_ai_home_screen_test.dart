@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_credential_store.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway_provider.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
@@ -25,6 +26,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_session_repos
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/tts_usage_defaults_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
@@ -32,6 +34,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.d
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_usage_defaults.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/local_ai_home_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/new_conversation_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/structured_chat_form.dart';
@@ -319,6 +322,7 @@ Future<void> _pumpHomeWithRouter(
   required LocalAiFileStore files,
   LlmTextReadiness readiness = LlmTextReadiness.ready,
   bool voiceConfigured = true,
+  TtsProviderKind chatTtsProvider = TtsProviderKind.mimo,
 }) async {
   tester.view.physicalSize = const Size(1000, 2200);
   tester.view.devicePixelRatio = 1;
@@ -327,12 +331,20 @@ Future<void> _pumpHomeWithRouter(
     tester.view.resetDevicePixelRatio();
   });
   final secureStore = MemorySecureValueStore();
+  final chatAdapter = chatTtsProvider == TtsProviderKind.mimo
+      ? CloudAdapterType.mimoTts
+      : CloudAdapterType.fishTts;
+  final chatConfig = chatTtsProvider == TtsProviderKind.mimo
+      ? CloudBuiltInConfigs.mimoTts(SpaceId.guest())
+      : CloudBuiltInConfigs.fishTts(SpaceId.guest(), modelName: 's3-pro-free');
   if (voiceConfigured) {
-    await secureStore.write(
-      MimoKeyStore.storageKey(SpaceId.guest()),
-      'voice-key',
-    );
+    await CloudCredentialStore(
+      db,
+      secureStore: secureStore,
+    ).write(chatConfig, 'voice-key');
   }
+  await TtsUsageDefaultsRepository(db)
+      .write(SpaceId.guest(), CloudTtsUsage.chat, chatAdapter);
 
   final router = GoRouter(
     initialLocation: '/local-ai',
@@ -371,6 +383,11 @@ Future<void> _pumpHomeWithRouter(
               modelName: 's3-pro-free',
             ),
           ],
+        ),
+        cloudChatTtsConfigProvider(SpaceId.guest())
+            .overrideWith((ref) async => chatConfig),
+        cloudChatTtsSnapshotProvider(SpaceId.guest()).overrideWith(
+          (ref) async => CloudEngineSnapshot.fromConfig(chatConfig),
         ),
         localAiFileStoreProvider.overrideWithValue(files),
         mimoTtsClientProvider.overrideWithValue(FakeTtsSynthesizer([])),
@@ -592,7 +609,7 @@ void main() {
     expect(find.text('本地历史'), findsOneWidget);
   });
 
-  testWidgets('新建对话 opens role before provider, voice and mode', (
+  testWidgets('新建对话 opens role, voice and mode without provider choice', (
     tester,
   ) async {
     await roles.ensureDefaultRole(SpaceId.guest());
@@ -608,20 +625,7 @@ void main() {
     await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pumpAndSettle();
 
-    expect(find.text('选择语音服务'), findsOneWidget);
-    expect(
-      find.byKey(const Key('new-conversation-provider-mimo')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const Key('new-conversation-provider-fish')),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('下一步'));
-    await tester.pumpAndSettle();
+    expect(find.text('选择语音服务'), findsNothing);
     expect(find.text('选择声音'), findsOneWidget);
     expect(
       find.byKey(const Key('new-conversation-voice-preset-mimo_default')),
@@ -645,15 +649,16 @@ void main() {
   });
 
   testWidgets('Fish enters its voice step before chat mode', (tester) async {
-    await _pumpHomeWithRouter(tester, db: db, files: files);
+    await _pumpHomeWithRouter(
+      tester,
+      db: db,
+      files: files,
+      chatTtsProvider: TtsProviderKind.fish,
+    );
 
     await tester.tap(find.byKey(const Key('ai-home-start-new')));
     await tester.pumpAndSettle();
     await tester.tap(find.textContaining('默认语伴').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('new-conversation-next')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pumpAndSettle();

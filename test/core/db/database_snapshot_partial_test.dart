@@ -251,6 +251,9 @@ void main() {
             spaceId: 'guest',
             fishReferenceId: const Value('fish-voice'),
             fishModel: const Value('s2-pro'),
+            chatAdapterType: const Value('fish_tts'),
+            pronunciationAdapterType: const Value('mimo_tts'),
+            ttsDefaultsInitialized: const Value(true),
             updatedAt: _now,
           ),
         );
@@ -279,6 +282,9 @@ void main() {
             spaceId: 'guest',
             fishReferenceId: const Value('local-voice'),
             fishModel: const Value('s3-pro'),
+            chatAdapterType: const Value('mimo_tts'),
+            pronunciationAdapterType: const Value('fish_tts'),
+            ttsDefaultsInitialized: const Value(true),
             updatedAt: _now,
           ),
         );
@@ -291,6 +297,9 @@ void main() {
     final settings = (await live.select(live.ttsSettings).get()).single;
     expect(settings.fishReferenceId, 'fish-voice');
     expect(settings.fishModel, 's2-pro');
+    expect(settings.chatAdapterType, 'fish_tts');
+    expect(settings.pronunciationAdapterType, 'mimo_tts');
+    expect(settings.ttsDefaultsInitialized, isTrue);
     final fishVoices = await live.select(live.fishVoices).get();
     expect(fishVoices.map((voice) => voice.id), ['source-fish']);
     expect(fishVoices.single.name, '导入声音');

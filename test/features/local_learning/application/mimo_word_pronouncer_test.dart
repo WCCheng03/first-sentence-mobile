@@ -44,6 +44,20 @@ void main() {
     expect(fixture.tts.contexts.single.provider, TtsProviderKind.mimo);
   });
 
+  test('missing key keeps the provider-specific message', () async {
+    final fixture = await _fixture(
+      withKey: false,
+      withCachedAudio: false,
+      missingMessage: '请先在 AI 服务设置中配置 Fish Audio API Key。',
+    );
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.speak('study', languageCode: 'en');
+
+    expect(result.status, WordPronunciationStatus.missingKey);
+    expect(result.message, '请先在 AI 服务设置中配置 Fish Audio API Key。');
+  });
+
   test('cache miss synthesizes once, stores and plays', () async {
     final fixture = await _fixture(withKey: true, withCachedAudio: false);
     addTearDown(fixture.close);
@@ -210,6 +224,7 @@ Future<_Fixture> _fixture({
   bool playerFails = false,
   List<Object> ttsFailures = const [],
   int? cachedByteSize,
+  String missingMessage = '请先在 AI 语音设置中配置 MiMo API Key。',
 }) async {
   final root = await Directory.systemTemp.createTemp('pronunciation-service-');
   final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -221,6 +236,7 @@ Future<_Fixture> _fixture({
     gateFirst: gateFirstTts,
     hasCredential: withKey,
     failures: ttsFailures,
+    missingMessage: missingMessage,
   );
   final player = _RecordingPlayer(fails: playerFails);
   var delayCalls = 0;
@@ -329,11 +345,13 @@ class _FakeTts implements TtsSynthesizer {
   _FakeTts({
     required this.gateFirst,
     required this.hasCredential,
+    required this.missingMessage,
     List<Object> failures = const [],
   }) : _failures = List<Object>.of(failures);
 
   final bool gateFirst;
   final bool hasCredential;
+  final String missingMessage;
   final List<Object> _failures;
   final Completer<void> _gate = Completer<void>();
   int calls = 0;
@@ -357,10 +375,7 @@ class _FakeTts implements TtsSynthesizer {
       await _gate.future;
     }
     if (!hasCredential) {
-      throw const TtsException(
-        TtsFailureKind.notConfigured,
-        message: '请先在 AI 语音设置中配置 MiMo API Key。',
-      );
+      throw TtsException(TtsFailureKind.notConfigured, message: missingMessage);
     }
     if (_failures.isNotEmpty) {
       throw _failures.removeAt(0);

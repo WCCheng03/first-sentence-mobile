@@ -844,7 +844,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // The page really rendered the stored profile with its key behind it.
-      expect(find.text('当前'), findsOneWidget);
+      expect(find.text('默认'), findsOneWidget);
       expect(await keyStore.read(space, profile.id), textSecret);
     }
 

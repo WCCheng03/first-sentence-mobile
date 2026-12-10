@@ -77,30 +77,6 @@ class _LlmProviderSettingsScreenState
     }
   }
 
-  Future<void> _clearKey(LlmProfile profile) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('清除 API Key？'),
-        content: Text('“${profile.displayName}”将保留，但下一次需要鉴权的请求会提示补齐凭证。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: destructiveFilledButtonStyle(dialogContext),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('清除'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true && mounted) {
-      await _controller.clearProfileApiKey(profile.id);
-    }
-  }
-
   Future<void> _remove(LlmProfile profile) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -208,7 +184,6 @@ class _LlmProviderSettingsScreenState
               busy: busy,
               onSetCurrent: () => _controller.selectProfile(profile.id),
               onEdit: () => _openEditor(profile),
-              onClearKey: () => _clearKey(profile),
               onDelete: () => _remove(profile),
             ),
           ),
@@ -250,7 +225,6 @@ class _ProfileCard extends StatelessWidget {
     required this.busy,
     required this.onSetCurrent,
     required this.onEdit,
-    required this.onClearKey,
     required this.onDelete,
   });
 
@@ -259,19 +233,18 @@ class _ProfileCard extends StatelessWidget {
   final bool busy;
   final VoidCallback onSetCurrent;
   final VoidCallback onEdit;
-  final VoidCallback onClearKey;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final stateLabel = profile.isArchived
+    final statusLabel = profile.isArchived
         ? '已归档'
         : !profile.isReady
         ? '草稿'
         : isActive
-        ? '当前'
-        : '可用';
+        ? '默认'
+        : null;
     return AppCard(
       key: Key('llm-profile-${profile.id}'),
       child: Column(
@@ -285,12 +258,14 @@ class _ProfileCard extends StatelessWidget {
                   style: AppType.headline.copyWith(color: tokens.ink),
                 ),
               ),
-              Text(
-                stateLabel,
-                style: AppType.caption.copyWith(
-                  color: isActive ? tokens.primaryText : tokens.inkSoft,
+              if (statusLabel != null)
+                Text(
+                  statusLabel,
+                  style: AppType.caption.copyWith(
+                    color: isActive ? tokens.primaryText : tokens.inkSoft,
+                    fontWeight: isActive ? FontWeight.w600 : FontWeight.w400,
+                  ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
@@ -310,19 +285,14 @@ class _ProfileCard extends StatelessWidget {
             children: [
               if (!isActive && !profile.isArchived && profile.isReady)
                 FilledButton(
-                  key: Key('llm-set-current-${profile.id}'),
+                  key: Key('llm-set-default-${profile.id}'),
                   onPressed: busy ? null : onSetCurrent,
-                  child: const Text('设为当前'),
+                  child: const Text('设为默认'),
                 ),
               OutlinedButton(
                 key: Key('llm-edit-${profile.id}'),
                 onPressed: busy ? null : onEdit,
                 child: const Text('编辑'),
-              ),
-              TextButton(
-                key: Key('llm-profile-clear-key-${profile.id}'),
-                onPressed: busy ? null : onClearKey,
-                child: const Text('清除 Key'),
               ),
               TextButton(
                 key: Key('llm-profile-delete-${profile.id}'),

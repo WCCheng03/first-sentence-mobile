@@ -43,15 +43,85 @@ abstract interface class TtsEngine {
   });
 }
 
+/// Provider-specific request inputs shared by voice adapters.
+class CloudVoiceRequestContext {
+  const CloudVoiceRequestContext({
+    required this.snapshot,
+    required this.dio,
+    required this.resolveKey,
+  });
+
+  final CloudEngineSnapshot snapshot;
+  final Dio dio;
+  final Future<String?> Function() resolveKey;
+
+  Future<String?> readKey() async {
+    try {
+      return await resolveKey();
+    } catch (_) {
+      throw configurationError;
+    }
+  }
+
+  Map<String, String> buildHeaders(String? apiKey) {
+    try {
+      return snapshot.auth.buildHeaders(apiKey);
+    } on FormatException {
+      throw configurationError;
+    }
+  }
+
+  CloudEngineException get configurationError => CloudEngineException(
+    modality: snapshot.modality,
+    providerLabel: snapshot.displayName,
+    kind: CloudFailureKind.configuration,
+  );
+}
+
+/// Add one implementation and register it to support another ASR vendor.
+abstract interface class CloudAsrAdapter {
+  Future<String> transcribe({
+    required CloudVoiceRequestContext context,
+    required Uint8List audio,
+    required String mimeType,
+    String? language,
+    CancelToken? cancelToken,
+  });
+}
+
+/// Add one implementation and register it to support another TTS vendor.
+abstract interface class CloudTtsAdapter {
+  Future<Uint8List> synthesize({
+    required CloudVoiceRequestContext context,
+    required VoiceSnapshot voice,
+    required String text,
+    String? cloneSampleBase64,
+    CancelToken? cancelToken,
+  });
+}
+
 class CloudEngineRegistry {
   CloudEngineRegistry({
     required this.credentials,
     Map<LlmProtocol, LlmProtocolAdapter>? llmAdapters,
+    Map<CloudAdapterType, CloudAsrAdapter>? asrAdapters,
+    Map<CloudAdapterType, CloudTtsAdapter>? ttsAdapters,
     Dio? llmDio,
     Dio? asrDio,
     Dio? ttsDio,
   }) : _asrDio = asrDio ?? _defaultDio(),
        _ttsDio = ttsDio ?? _defaultDio(),
+       _asrAdapters = Map.unmodifiable(<CloudAdapterType, CloudAsrAdapter>{
+         CloudAdapterType.mimoAsr: const _MimoAsrAdapter(),
+         CloudAdapterType.openAiTranscription:
+             const _OpenAiTranscriptionAdapter(),
+         ...?asrAdapters,
+       }),
+       _ttsAdapters = Map.unmodifiable(<CloudAdapterType, CloudTtsAdapter>{
+         CloudAdapterType.mimoTts: const _MimoTtsAdapter(),
+         CloudAdapterType.fishTts: const _FishTtsAdapter(),
+         ...?ttsAdapters,
+       }),
        _llmAdapters = Map.unmodifiable(
          llmAdapters ??
              <LlmProtocol, LlmProtocolAdapter>{
@@ -67,6 +137,8 @@ class CloudEngineRegistry {
   final CloudCredentialStore credentials;
   final Dio _asrDio;
   final Dio _ttsDio;
+  final Map<CloudAdapterType, CloudAsrAdapter> _asrAdapters;
+  final Map<CloudAdapterType, CloudTtsAdapter> _ttsAdapters;
   final Map<LlmProtocol, LlmProtocolAdapter> _llmAdapters;
 
   AsrEngine asr(CloudEngineSnapshot snapshot) {
@@ -74,6 +146,7 @@ class CloudEngineRegistry {
       snapshot: snapshot,
       credentials: credentials,
       dio: _asrDio,
+      adapters: _asrAdapters,
     );
   }
 
@@ -90,6 +163,7 @@ class CloudEngineRegistry {
       snapshot: snapshot,
       dio: _ttsDio,
       resolveKey: () => credentials.readFor(snapshot),
+      adapters: _ttsAdapters,
     );
   }
 
@@ -101,6 +175,7 @@ class CloudEngineRegistry {
       snapshot: snapshot,
       dio: _ttsDio,
       resolveKey: () async => suppliedKey,
+      adapters: _ttsAdapters,
     );
   }
 
@@ -114,16 +189,125 @@ class CloudEngineRegistry {
   );
 }
 
+class _MimoAsrAdapter implements CloudAsrAdapter {
+  const _MimoAsrAdapter();
+
+  @override
+  Future<String> transcribe({
+    required CloudVoiceRequestContext context,
+    required Uint8List audio,
+    required String mimeType,
+    String? language,
+    CancelToken? cancelToken,
+  }) async {
+    final key = await context.readKey();
+    return MimoAsrClient(
+      context.dio,
+      endpoint: context.snapshot.endpoint.uri,
+      modelId: context.snapshot.modelName,
+      headers: context.buildHeaders,
+    ).transcribe(
+      apiKey: key ?? '',
+      audio: audio,
+      mimeType: mimeType,
+      language: language ?? 'auto',
+      cancelToken: cancelToken,
+    );
+  }
+}
+
+class _OpenAiTranscriptionAdapter implements CloudAsrAdapter {
+  const _OpenAiTranscriptionAdapter();
+
+  @override
+  Future<String> transcribe({
+    required CloudVoiceRequestContext context,
+    required Uint8List audio,
+    required String mimeType,
+    String? language,
+    CancelToken? cancelToken,
+  }) async {
+    return OpenAiTranscriptionClient(
+      context.dio,
+      endpoint: context.snapshot.endpoint,
+      model: context.snapshot.modelName,
+      auth: context.snapshot.auth,
+    ).transcribe(
+      apiKey: await context.readKey(),
+      audio: audio,
+      mimeType: mimeType,
+      language: language ?? 'auto',
+      cancelToken: cancelToken,
+    );
+  }
+}
+
+class _MimoTtsAdapter implements CloudTtsAdapter {
+  const _MimoTtsAdapter();
+
+  @override
+  Future<Uint8List> synthesize({
+    required CloudVoiceRequestContext context,
+    required VoiceSnapshot voice,
+    required String text,
+    String? cloneSampleBase64,
+    CancelToken? cancelToken,
+  }) async {
+    final key = await context.readKey();
+    return MimoTtsClient(
+      context.dio,
+      endpoint: context.snapshot.endpoint.uri,
+      headers: context.buildHeaders,
+    ).synthesize(
+      apiKey: key ?? '',
+      voice: voice,
+      text: text,
+      cloneSampleBase64: cloneSampleBase64,
+      cancelToken: cancelToken,
+    );
+  }
+}
+
+class _FishTtsAdapter implements CloudTtsAdapter {
+  const _FishTtsAdapter();
+
+  @override
+  Future<Uint8List> synthesize({
+    required CloudVoiceRequestContext context,
+    required VoiceSnapshot voice,
+    required String text,
+    String? cloneSampleBase64,
+    CancelToken? cancelToken,
+  }) async {
+    final key = await context.readKey();
+    return FishTtsClient(
+      context.dio,
+      endpoint: context.snapshot.endpoint.uri,
+      headers: context.buildHeaders,
+    ).synthesize(
+      apiKey: key ?? '',
+      model:
+          FishTtsModel.tryParse(context.snapshot.modelName) ??
+          FishTtsModel.s3Pro,
+      referenceId: voice.presetVoiceId?.trim() ?? '',
+      text: text,
+      cancelToken: cancelToken,
+    );
+  }
+}
+
 class _PinnedAsrEngine implements AsrEngine {
   const _PinnedAsrEngine({
     required this.snapshot,
     required this.credentials,
     required this.dio,
+    required this.adapters,
   });
 
   final CloudEngineSnapshot snapshot;
   final CloudCredentialStore credentials;
   final Dio dio;
+  final Map<CloudAdapterType, CloudAsrAdapter> adapters;
 
   @override
   Future<String> transcribe({
@@ -133,6 +317,16 @@ class _PinnedAsrEngine implements AsrEngine {
     CancelToken? cancelToken,
   }) async {
     _ensureSecureEndpoint(AiModality.asr);
+    final adapter = adapters[snapshot.adapterType];
+    if (adapter != null) {
+      return _transcribeWithAdapter(
+        adapter,
+        audio: audio,
+        mimeType: mimeType,
+        language: _normalizedLanguage(language),
+        cancelToken: cancelToken,
+      );
+    }
     final key = await _readKey();
     try {
       final normalizedLanguage = _normalizedLanguage(language);
@@ -165,6 +359,62 @@ class _PinnedAsrEngine implements AsrEngine {
           ),
         _ => throw _configuration(),
       };
+    } on CloudEngineException catch (error) {
+      throw _remapAsr(error);
+    } on MimoException catch (error) {
+      throw CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: snapshot.displayName,
+        kind: _mimoKind(error, cancelToken),
+        statusCode: error.statusCode,
+        safeMessage: error.message,
+      );
+    } on LlmException catch (error) {
+      throw CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: snapshot.displayName,
+        kind: _llmKind(error),
+        statusCode: error.statusCode,
+        safeMessage: error.safeMessage,
+      );
+    } on TtsException catch (error) {
+      throw CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: snapshot.displayName,
+        kind: _ttsKind(error),
+        statusCode: error.statusCode,
+        safeMessage: error.message,
+      );
+    } catch (_) {
+      throw CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: snapshot.displayName,
+        kind: cancelToken?.isCancelled ?? false
+            ? CloudFailureKind.cancelled
+            : CloudFailureKind.invalidResponse,
+      );
+    }
+  }
+
+  Future<String> _transcribeWithAdapter(
+    CloudAsrAdapter adapter, {
+    required Uint8List audio,
+    required String mimeType,
+    required String language,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      return await adapter.transcribe(
+        context: CloudVoiceRequestContext(
+          snapshot: snapshot,
+          dio: dio,
+          resolveKey: () => credentials.readFor(snapshot),
+        ),
+        audio: audio,
+        mimeType: mimeType,
+        language: language,
+        cancelToken: cancelToken,
+      );
     } on CloudEngineException catch (error) {
       throw _remapAsr(error);
     } on MimoException catch (error) {
@@ -389,11 +639,13 @@ class _PinnedTtsEngine implements TtsEngine {
     required this.snapshot,
     required this.dio,
     required this.resolveKey,
+    required this.adapters,
   });
 
   final CloudEngineSnapshot snapshot;
   final Dio dio;
   final Future<String?> Function() resolveKey;
+  final Map<CloudAdapterType, CloudTtsAdapter> adapters;
 
   void _ensureSecureEndpoint(AiModality modality) {
     if (snapshot.endpoint.uri.scheme.toLowerCase() != 'https') {
@@ -423,6 +675,16 @@ class _PinnedTtsEngine implements TtsEngine {
         providerLabel: snapshot.displayName,
         kind: CloudFailureKind.configuration,
         safeMessage: '声音克隆样本只能发送到内置 MiMo 地址',
+      );
+    }
+    final adapter = adapters[snapshot.adapterType];
+    if (adapter != null) {
+      return _synthesizeWithAdapter(
+        adapter,
+        voice: voice,
+        text: text,
+        cloneSampleBase64: cloneSampleBase64,
+        cancelToken: cancelToken,
       );
     }
     final key = await _readKey();
@@ -459,6 +721,60 @@ class _PinnedTtsEngine implements TtsEngine {
           kind: CloudFailureKind.configuration,
         ),
       };
+    } on CloudEngineException catch (error) {
+      throw CloudEngineException(
+        modality: AiModality.tts,
+        providerLabel: snapshot.displayName,
+        kind: error.kind,
+        statusCode: error.statusCode,
+        safeMessage: error.safeMessage,
+      );
+    } on MimoException catch (error) {
+      throw CloudEngineException(
+        modality: AiModality.tts,
+        providerLabel: snapshot.displayName,
+        kind: _mimoKind(error, cancelToken),
+        statusCode: error.statusCode,
+        safeMessage: error.message,
+      );
+    } on TtsException catch (error) {
+      throw CloudEngineException(
+        modality: AiModality.tts,
+        providerLabel: snapshot.displayName,
+        kind: _ttsKind(error),
+        statusCode: error.statusCode,
+        safeMessage: error.message,
+      );
+    } catch (_) {
+      throw CloudEngineException(
+        modality: AiModality.tts,
+        providerLabel: snapshot.displayName,
+        kind: cancelToken?.isCancelled ?? false
+            ? CloudFailureKind.cancelled
+            : CloudFailureKind.invalidResponse,
+      );
+    }
+  }
+
+  Future<Uint8List> _synthesizeWithAdapter(
+    CloudTtsAdapter adapter, {
+    required VoiceSnapshot voice,
+    required String text,
+    String? cloneSampleBase64,
+    CancelToken? cancelToken,
+  }) async {
+    try {
+      return await adapter.synthesize(
+        context: CloudVoiceRequestContext(
+          snapshot: snapshot,
+          dio: dio,
+          resolveKey: resolveKey,
+        ),
+        voice: voice,
+        text: text,
+        cloneSampleBase64: cloneSampleBase64,
+        cancelToken: cancelToken,
+      );
     } on CloudEngineException catch (error) {
       throw CloudEngineException(
         modality: AiModality.tts,

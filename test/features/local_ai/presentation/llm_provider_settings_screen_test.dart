@@ -8,6 +8,7 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/llm_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provider_settings_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart';
@@ -19,7 +20,10 @@ void main() {
   late MemorySecureValueStore secure;
   late ProviderContainer container;
 
-  Future<void> pumpScreen(WidgetTester tester) async {
+  Future<void> pumpScreen(
+    WidgetTester tester, {
+    Future<void> Function(AppDatabase database)? seed,
+  }) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
@@ -27,6 +31,9 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
     db = AppDatabase.forTesting(NativeDatabase.memory());
+    if (seed != null) {
+      await seed(db);
+    }
     secure = MemorySecureValueStore();
     container = ProviderContainer(
       overrides: [
@@ -97,6 +104,57 @@ void main() {
     await tester.pump();
 
     expect(find.text(CleartextHttpWarning.message), findsOneWidget);
+  });
+
+  testWidgets('text cards show default only on the active profile', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      seed: (database) async {
+        final repository = LlmProviderRepository(database);
+        await repository.createProfile(
+          SpaceId.guest(),
+          const LlmProfileInput(
+            displayName: 'Default text',
+            protocol: LlmProtocol.openAiChatCompletions,
+            baseUrl: 'https://text.example.com/v1',
+            endpointPath: 'chat/completions',
+            modelId: 'model-a',
+            authHeaderName: 'Authorization',
+            authValueTemplate: 'Bearer {{apiKey}}',
+          ),
+        );
+        await repository.createProfile(
+          SpaceId.guest(),
+          const LlmProfileInput(
+            displayName: 'Backup text',
+            protocol: LlmProtocol.openAiChatCompletions,
+            baseUrl: 'https://backup.example.com/v1',
+            endpointPath: 'chat/completions',
+            modelId: 'model-b',
+            authHeaderName: 'Authorization',
+            authValueTemplate: 'Bearer {{apiKey}}',
+          ),
+        );
+      },
+    );
+
+    expect(find.text('默认'), findsOneWidget);
+    expect(find.text('可用'), findsNothing);
+    expect(find.text('设为默认'), findsOneWidget);
+    expect(find.text('设为当前'), findsNothing);
+    expect(find.text('清除 Key'), findsNothing);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget.key is ValueKey<String> &&
+            (widget.key! as ValueKey<String>).value.startsWith(
+              'llm-profile-clear-key-',
+            ),
+      ),
+      findsNothing,
+    );
   });
 
   test('unknown notices are still styled as errors', () {

@@ -80,6 +80,10 @@ class TtsSettings extends Table {
   TextColumn get spaceId => text()();
   TextColumn get fishReferenceId => text().nullable()();
   TextColumn get fishModel => text().nullable()();
+  TextColumn get chatAdapterType => text().nullable()();
+  TextColumn get pronunciationAdapterType => text().nullable()();
+  BoolColumn get ttsDefaultsInitialized =>
+      boolean().withDefault(const Constant(false))();
   DateTimeColumn get updatedAt => dateTime()();
 
   @override

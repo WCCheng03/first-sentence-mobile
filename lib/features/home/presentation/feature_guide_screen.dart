@@ -107,10 +107,18 @@ class FeatureGuideScreen extends StatelessWidget {
                       '语音合成在新建对话时锁定，已有对话继续使用原配置和音色。',
                 ),
                 _GuideItem(
+                  title: '默认语音',
+                  body:
+                      'AI 对话语音和单词发音可分别设置；'
+                      '新建对话直接使用 AI 对话默认语音，不再选择语音服务或语音配置；'
+                      '对话内仍保留本次声音选择。',
+                ),
+                _GuideItem(
                   title: '录音接收方',
                   body:
                       '首次向一个完整地址上传前会显示接收方并请求确认；'
-                      '自定义语音地址只允许 HTTPS，上传遇到重定向会直接失败。',
+                      '当前版本只提供 MiMo 语音识别，以及 MiMo / Fish Audio 语音合成；'
+                      '不开放自定义语音厂商，新增厂商随应用版本发布。',
                 ),
                 _GuideItem(
                   title: '试听与音色',

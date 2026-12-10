@@ -269,44 +269,112 @@ class CloudConfigRepository {
   }
 
   Future<void> ensureBuiltIns(SpaceId space) async {
-    final existing = await list(space, AiModality.asr, includeArchived: true);
-    if (!existing.any((config) => config.id == CloudBuiltInConfigs.mimoAsrId)) {
-      await save(CloudBuiltInConfigs.mimoAsr(space));
+    final asrRef = CloudConfigRef(
+      space: space,
+      modality: AiModality.asr,
+      id: CloudBuiltInConfigs.mimoAsrId,
+    );
+    final mimoTtsRef = CloudConfigRef(
+      space: space,
+      modality: AiModality.tts,
+      id: CloudBuiltInConfigs.mimoTtsId,
+    );
+    final fishTtsRef = CloudConfigRef(
+      space: space,
+      modality: AiModality.tts,
+      id: CloudBuiltInConfigs.fishTtsId,
+    );
+
+    await _ensureBuiltInVoiceConfig(CloudBuiltInConfigs.mimoAsr(space), asrRef);
+    await _ensureBuiltInVoiceConfig(
+      CloudBuiltInConfigs.mimoTts(space),
+      mimoTtsRef,
+    );
+    await _ensureBuiltInVoiceConfig(
+      CloudBuiltInConfigs.fishTts(space, modelName: await _fishModelFor(space)),
+      fishTtsRef,
+    );
+
+    final asrActive = await _activeVoiceSelection(space, AiModality.asr);
+    if (!asrActive.exists) {
+      await activate(asrRef);
+    } else if (asrActive.id != null &&
+        asrActive.id != CloudBuiltInConfigs.mimoAsrId) {
+      await clearActive(space, AiModality.asr);
     }
-    final tts = await list(space, AiModality.tts, includeArchived: true);
-    if (!tts.any((config) => config.id == CloudBuiltInConfigs.mimoTtsId)) {
-      await save(CloudBuiltInConfigs.mimoTts(space));
-    }
-    if (!tts.any((config) => config.id == CloudBuiltInConfigs.fishTtsId)) {
-      final fishModel = await _fishModelFor(space);
-      await save(CloudBuiltInConfigs.fishTts(space, modelName: fishModel));
-    }
-    final asrActive =
-        await (_database.select(_database.cloudActiveProviders)..where(
-              (row) =>
-                  row.spaceId.equals(space.value) &
-                  row.modality.equals(AiModality.asr.name),
-            ))
-            .getSingleOrNull();
-    if (asrActive == null) {
-      await activate(
-        CloudConfigRef(
-          space: space,
-          modality: AiModality.asr,
-          id: CloudBuiltInConfigs.mimoAsrId,
-        ),
-      );
-    }
-    final ttsActive =
-        await (_database.select(_database.cloudActiveProviders)..where(
-              (row) =>
-                  row.spaceId.equals(space.value) &
-                  row.modality.equals(AiModality.tts.name),
-            ))
-            .getSingleOrNull();
-    if (ttsActive == null) {
+
+    final ttsActive = await _activeVoiceSelection(space, AiModality.tts);
+    if (!ttsActive.exists) {
+      await clearActive(space, AiModality.tts);
+    } else if (ttsActive.id != null &&
+        ttsActive.id != CloudBuiltInConfigs.mimoTtsId &&
+        ttsActive.id != CloudBuiltInConfigs.fishTtsId) {
       await clearActive(space, AiModality.tts);
     }
+  }
+
+  Future<void> _ensureBuiltInVoiceConfig(
+    CloudProviderConfig canonical,
+    CloudConfigRef ref,
+  ) async {
+    final existing = await find(ref);
+    if (existing == null) {
+      await save(canonical.copyWith(isArchived: false, isReady: true));
+      return;
+    }
+    final targetChanged =
+        existing.credentialTargetIdentity != canonical.credentialTargetIdentity;
+    if (targetChanged && await _isReferenced(ref)) {
+      await (_database.update(_database.voiceProviderProfiles)..where(
+            (row) =>
+                row.id.equals(ref.id) &
+                row.spaceId.equals(ref.space.value) &
+                row.modality.equals(ref.modality.name),
+          ))
+          .write(
+            app_db.VoiceProviderProfilesCompanion(
+              displayName: drift.Value(canonical.displayName),
+              isArchived: const drift.Value(false),
+              isReady: const drift.Value(true),
+              updatedAt: drift.Value(_now().toUtc()),
+            ),
+          );
+      return;
+    }
+    await save(_canonicalBuiltIn(canonical, existing));
+  }
+
+  Future<({bool exists, String? id})> _activeVoiceSelection(
+    SpaceId space,
+    AiModality modality,
+  ) async {
+    final row =
+        await (_database.select(_database.cloudActiveProviders)..where(
+              (row) =>
+                  row.spaceId.equals(space.value) &
+                  row.modality.equals(modality.name),
+            ))
+            .getSingleOrNull();
+    final id = row?.providerId?.trim();
+    return (exists: row != null, id: id == null || id.isEmpty ? null : id);
+  }
+
+  CloudProviderConfig _canonicalBuiltIn(
+    CloudProviderConfig canonical,
+    CloudProviderConfig? existing,
+  ) {
+    final preserveFishVoice =
+        canonical.adapterType == CloudAdapterType.fishTts &&
+        existing?.adapterType == CloudAdapterType.fishTts;
+    return canonical.copyWith(
+      extraParams: preserveFishVoice
+          ? existing!.extraParams
+          : canonical.extraParams,
+      isArchived: false,
+      isReady: true,
+      createdAt: existing?.createdAt,
+      updatedAt: existing?.updatedAt,
+    );
   }
 
   Future<CloudProviderConfig> _saveLlm(

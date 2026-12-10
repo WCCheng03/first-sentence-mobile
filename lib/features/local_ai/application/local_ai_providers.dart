@@ -29,6 +29,7 @@ import '../data/local_ai_file_store.dart';
 import '../data/legacy_local_space_migration.dart';
 import '../data/local_session_repository.dart';
 import '../data/local_voice_repository.dart';
+import '../data/tts_usage_defaults_repository.dart';
 import '../data/voice_asset_repository.dart';
 import '../data/mimo_asr_client.dart';
 import '../data/mimo_key_store.dart';
@@ -73,6 +74,10 @@ final cloudConfigRepositoryProvider = Provider<CloudConfigRepository>(
   (ref) => CloudConfigRepository(ref.watch(appDatabaseProvider)),
 );
 
+final ttsUsageDefaultsRepositoryProvider = Provider<TtsUsageDefaultsRepository>(
+  (ref) => TtsUsageDefaultsRepository(ref.watch(appDatabaseProvider)),
+);
+
 final cloudLlmSnapshotProvider =
     FutureProvider.family<CloudEngineSnapshot?, SpaceId>((ref, space) async {
       final config = await ref
@@ -81,13 +86,54 @@ final cloudLlmSnapshotProvider =
       return config == null ? null : CloudEngineSnapshot.fromConfig(config);
     });
 
-final cloudTtsSnapshotProvider =
+final cloudChatTtsConfigProvider =
+    FutureProvider.family<CloudProviderConfig?, SpaceId>((ref, space) async {
+      final repository = ref.watch(cloudConfigRepositoryProvider);
+      await repository.ensureBuiltIns(space);
+      final defaults = await ref
+          .watch(ttsUsageDefaultsRepositoryProvider)
+          .read(space);
+      final adapter = defaults.chat;
+      if (adapter == null) {
+        return null;
+      }
+      return repository.find(
+        CloudConfigRef(
+          space: space,
+          modality: AiModality.tts,
+          id: CloudBuiltInConfigs.voiceProviderId(adapter),
+        ),
+      );
+    });
+
+final cloudChatTtsSnapshotProvider =
     FutureProvider.family<CloudEngineSnapshot?, SpaceId>((ref, space) async {
-      final config = await ref
-          .watch(cloudConfigRepositoryProvider)
-          .active(space, AiModality.tts);
+      final config = await ref.watch(cloudChatTtsConfigProvider(space).future);
       return config == null ? null : CloudEngineSnapshot.fromConfig(config);
     });
+
+final cloudPronunciationTtsSnapshotProvider =
+    FutureProvider.family<CloudEngineSnapshot?, SpaceId>((ref, space) async {
+      final repository = ref.watch(cloudConfigRepositoryProvider);
+      await repository.ensureBuiltIns(space);
+      final defaults = await ref
+          .watch(ttsUsageDefaultsRepositoryProvider)
+          .read(space);
+      final adapter = defaults.pronunciation;
+      if (adapter == null) {
+        return null;
+      }
+      final config = await repository.find(
+        CloudConfigRef(
+          space: space,
+          modality: AiModality.tts,
+          id: CloudBuiltInConfigs.voiceProviderId(adapter),
+        ),
+      );
+      return config == null ? null : CloudEngineSnapshot.fromConfig(config);
+    });
+
+final cloudTtsSnapshotProvider = cloudChatTtsSnapshotProvider;
 
 final cloudCredentialStoreProvider = Provider<CloudCredentialStore>((ref) {
   return CloudCredentialStore(
@@ -120,23 +166,61 @@ final fishTtsKeyStoreProvider = Provider<FishTtsKeyStore>(
 
 final mimoVoiceKeyControllerProvider = StateNotifierProvider.autoDispose
     .family<VoiceKeyController, VoiceKeyState, SpaceId>((ref, space) {
-      final store = ref.watch(mimoKeyStoreProvider);
+      final credentials = ref.watch(cloudCredentialStoreProvider);
+      final fallback = CloudBuiltInConfigs.mimoTts(space);
+      Future<CloudProviderConfig> config() async {
+        await credentials.ensureBuiltIns(space);
+        return await credentials.findBuiltIn(
+              space,
+              AiModality.tts,
+              CloudBuiltInConfigs.mimoTtsId,
+            ) ??
+            fallback;
+      }
+
+      Future<String?> read() async {
+        final value = await credentials.readFor(
+          CloudEngineSnapshot.fromConfig(await config()),
+        );
+        final trimmed = value?.trim();
+        return trimmed == null || trimmed.isEmpty ? null : trimmed;
+      }
+
       return VoiceKeyController(
-        hasKey: () => store.hasKey(space),
-        readKey: () => store.read(space),
-        writeKey: (key) => store.write(space, key),
-        clearKey: () => store.clear(space),
+        hasKey: () async => await read() != null,
+        readKey: read,
+        writeKey: (key) async => credentials.write(await config(), key),
+        clearKey: () async => credentials.clear(fallback.ref),
       );
     });
 
 final fishVoiceKeyControllerProvider = StateNotifierProvider.autoDispose
     .family<VoiceKeyController, VoiceKeyState, SpaceId>((ref, space) {
-      final store = ref.watch(fishTtsKeyStoreProvider);
+      final credentials = ref.watch(cloudCredentialStoreProvider);
+      final fallback = CloudBuiltInConfigs.fishTts(space);
+      Future<CloudProviderConfig> config() async {
+        await credentials.ensureBuiltIns(space);
+        return await credentials.findBuiltIn(
+              space,
+              AiModality.tts,
+              CloudBuiltInConfigs.fishTtsId,
+            ) ??
+            fallback;
+      }
+
+      Future<String?> read() async {
+        final value = await credentials.readFor(
+          CloudEngineSnapshot.fromConfig(await config()),
+        );
+        final trimmed = value?.trim();
+        return trimmed == null || trimmed.isEmpty ? null : trimmed;
+      }
+
       return VoiceKeyController(
-        hasKey: () => store.hasKey(space),
-        readKey: () => store.read(space),
-        writeKey: (key) => store.write(space, key),
-        clearKey: () => store.clear(space),
+        hasKey: () async => await read() != null,
+        readKey: read,
+        writeKey: (key) async => credentials.write(await config(), key),
+        clearKey: () async => credentials.clear(fallback.ref),
       );
     });
 
@@ -219,9 +303,9 @@ final fishVoicePreviewControllerProvider = StateNotifierProvider.autoDispose
         audioOutput: ref.watch(audioOutputProvider),
         cloudTts: ref.watch(ttsGatewayProvider(space)),
         resolveSnapshot: () async {
-          final config = await ref
-              .read(cloudConfigRepositoryProvider)
-              .active(space, AiModality.tts);
+          final config = await ref.read(
+            cloudChatTtsConfigProvider(space).future,
+          );
           return config == null ? null : CloudEngineSnapshot.fromConfig(config);
         },
       );
@@ -290,9 +374,9 @@ final mimoVoiceAuditionControllerProvider = StateNotifierProvider.autoDispose
         tts: ref.watch(ttsGatewayProvider(space)),
         audioOutput: ref.watch(audioOutputProvider),
         resolveSnapshot: () async {
-          final config = await ref
-              .read(cloudConfigRepositoryProvider)
-              .active(space, AiModality.tts);
+          final config = await ref.read(
+            cloudChatTtsConfigProvider(space).future,
+          );
           return config == null ? null : CloudEngineSnapshot.fromConfig(config);
         },
       );
@@ -726,11 +810,16 @@ final cloudVoiceSettingsControllerProvider = StateNotifierProvider.autoDispose
       return CloudVoiceSettingsController(
         repository: ref.watch(cloudConfigRepositoryProvider),
         credentials: ref.watch(cloudCredentialStoreProvider),
+        ttsDefaults: ref.watch(ttsUsageDefaultsRepositoryProvider),
         space: space,
         modality: modality,
         onDataChanged: () {
           ref.notifyAppDataChanged();
           ref.invalidate(cloudLlmSnapshotProvider);
+          ref.invalidate(cloudChatTtsConfigProvider);
+          ref.invalidate(cloudChatTtsSnapshotProvider);
+          ref.invalidate(cloudPronunciationTtsSnapshotProvider);
+          ref.invalidate(cloudTtsSnapshotProvider);
         },
       );
     });

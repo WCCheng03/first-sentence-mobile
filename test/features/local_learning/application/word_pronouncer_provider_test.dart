@@ -10,23 +10,34 @@ import 'package:first_sentence_mobile/core/ai/cloud_config_repository.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/tts_gateway.dart';
+import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/tts_usage_defaults_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_usage_defaults.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/mimo_word_pronouncer.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/word_pronouncer.dart';
 
 void main() {
   test(
-    'word pronouncer provider uses MiMo and one shared cache stack',
+    'word pronouncer uses the pronunciation default when chat differs',
     () async {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       final cloudConfigs = CloudConfigRepository(db);
-      final mimoTts = await cloudConfigs.save(
-        CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
+      await cloudConfigs.ensureBuiltIns(SpaceId.guest());
+      final defaults = TtsUsageDefaultsRepository(db);
+      await defaults.write(
+        SpaceId.guest(),
+        CloudTtsUsage.chat,
+        CloudAdapterType.fishTts,
       );
-      await cloudConfigs.activate(mimoTts.ref);
+      await defaults.write(
+        SpaceId.guest(),
+        CloudTtsUsage.pronunciation,
+        CloudAdapterType.mimoTts,
+      );
       await FishTtsSettingsRepository(
         db,
       ).save(SpaceId.guest(), const FishTtsSettings(model: FishTtsModel.s3Pro));
@@ -66,6 +77,40 @@ void main() {
       );
     },
   );
+
+  test('chat TTS providers ignore the pronunciation default', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final cloudConfigs = CloudConfigRepository(db);
+    await cloudConfigs.ensureBuiltIns(SpaceId.guest());
+    final defaults = TtsUsageDefaultsRepository(db);
+    await defaults.write(
+      SpaceId.guest(),
+      CloudTtsUsage.chat,
+      CloudAdapterType.fishTts,
+    );
+    await defaults.write(
+      SpaceId.guest(),
+      CloudTtsUsage.pronunciation,
+      CloudAdapterType.mimoTts,
+    );
+    final container = ProviderContainer(
+      overrides: [appDatabaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+    });
+
+    final config = await container.read(
+      cloudChatTtsConfigProvider(SpaceId.guest()).future,
+    );
+    final snapshot = await container.read(
+      cloudChatTtsSnapshotProvider(SpaceId.guest()).future,
+    );
+
+    expect(config?.adapterType, CloudAdapterType.fishTts);
+    expect(snapshot?.adapterType, CloudAdapterType.fishTts);
+  });
 }
 
 class _FakeTts implements TtsSynthesizer {

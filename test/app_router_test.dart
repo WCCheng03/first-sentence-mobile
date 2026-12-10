@@ -603,7 +603,10 @@ void main() {
 
     expect(find.byType(CloudVoiceProviderSettingsScreen), findsOneWidget);
     expect(find.byKey(const Key('cloud-voice-settings-tts')), findsOneWidget);
-    expect(find.byKey(const Key('tts-voice-library')), findsOneWidget);
+    expect(
+      find.byKey(const Key('voice-library-builtin-mimo-tts')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('feature guide route renders the capability overview', (

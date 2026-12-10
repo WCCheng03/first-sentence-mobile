@@ -132,6 +132,54 @@ void main() {
     expect((await repository.find(first.ref))?.endpoint, first.endpoint);
     expect((await repository.find(changed.ref))?.endpoint, changed.endpoint);
   });
+
+  test(
+    'repeated built-in repair never duplicates referenced configs',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repository = CloudConfigRepository(db);
+      final now = DateTime.utc(2026, 12, 10);
+      final legacy = await repository.save(
+        CloudBuiltInConfigs.mimoTts(SpaceId.guest()).copyWith(
+          endpoint: const CloudEndpoint(
+            baseUrl: 'https://legacy-voice.example.com/v1',
+            path: 'audio/speech',
+          ),
+        ),
+      );
+      await db
+          .into(db.chatSessions)
+          .insert(
+            ChatSessionsCompanion.insert(
+              id: 'session-tts',
+              spaceId: SpaceId.guest().value,
+              title: 'Session',
+              mode: 'general',
+              voiceSnapshotJson: '{}',
+              autoPlay: false,
+              status: 'active',
+              ttsConfigId: Value(legacy.id),
+              createdAt: now,
+              updatedAt: now,
+            ),
+          );
+
+      await repository.ensureBuiltIns(SpaceId.guest());
+      await repository.ensureBuiltIns(SpaceId.guest());
+
+      final mimoProfiles = (await repository.list(
+        SpaceId.guest(),
+        AiModality.tts,
+        includeArchived: true,
+      )).where((config) => config.adapterType == CloudAdapterType.mimoTts);
+      expect(mimoProfiles, hasLength(1));
+      expect(
+        (await repository.find(legacy.ref))?.endpoint.normalizedKey,
+        legacy.endpoint.normalizedKey,
+      );
+    },
+  );
 }
 
 CloudProviderConfig _voiceConfig() => CloudProviderConfig(

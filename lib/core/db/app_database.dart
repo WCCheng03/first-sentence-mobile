@@ -149,7 +149,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 26;
+  int get schemaVersion => 27;
 
   @override
   MigrationStrategy get migration {
@@ -555,6 +555,9 @@ class AppDatabase extends _$AppDatabase {
         }
         if (from < 26) {
           await _addUnifiedCloudAiStorage(this, m);
+        }
+        if (from < 27) {
+          await _addTtsUsageDefaults(this, m);
         }
       },
     );
@@ -986,6 +989,89 @@ Future<void> _addUnifiedCloudAiStorage(AppDatabase db, Migrator m) async {
       );
     }
   }
+}
+
+Future<void> _addTtsUsageDefaults(AppDatabase db, Migrator m) async {
+  final tableRows = await db
+      .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
+      .get();
+  final tableNames = tableRows.map((row) => row.read<String>('name')).toSet();
+  if (!tableNames.contains('tts_settings')) {
+    return;
+  }
+
+  final columnRows = await db
+      .customSelect('PRAGMA table_info(tts_settings)')
+      .get();
+  final columns = columnRows.map((row) => row.read<String>('name')).toSet();
+  if (!columns.contains('chat_adapter_type')) {
+    await m.addColumn(db.ttsSettings, db.ttsSettings.chatAdapterType);
+  }
+  if (!columns.contains('pronunciation_adapter_type')) {
+    await m.addColumn(db.ttsSettings, db.ttsSettings.pronunciationAdapterType);
+  }
+  if (!columns.contains('tts_defaults_initialized')) {
+    await m.addColumn(db.ttsSettings, db.ttsSettings.ttsDefaultsInitialized);
+  }
+
+  final pendingRows = await db
+      .customSelect(
+        'SELECT space_id, chat_adapter_type, pronunciation_adapter_type '
+        'FROM tts_settings '
+        'WHERE tts_defaults_initialized = 0',
+      )
+      .get();
+  final canReadLegacy =
+      tableNames.contains('cloud_active_providers') &&
+      tableNames.contains('voice_provider_profiles');
+  for (final row in pendingRows) {
+    final spaceId = row.read<String>('space_id');
+    String? legacyAdapter;
+    if (canReadLegacy) {
+      final legacy = await db
+          .customSelect(
+            '''
+              SELECT providers.adapter_type
+              FROM cloud_active_providers AS active
+              JOIN voice_provider_profiles AS providers
+                ON providers.space_id = active.space_id
+               AND providers.modality = active.modality
+               AND providers.id = active.provider_id
+              WHERE active.space_id = ?
+                AND active.modality = 'tts'
+              LIMIT 1
+            ''',
+            variables: [Variable.withString(spaceId)],
+          )
+          .getSingleOrNull();
+      final adapter = legacy?.read<String?>('adapter_type')?.trim();
+      if (adapter == 'mimo_tts' || adapter == 'fish_tts') {
+        legacyAdapter = adapter;
+      }
+    }
+    await (db.update(
+      db.ttsSettings,
+    )..where((table) => table.spaceId.equals(spaceId))).write(
+      TtsSettingsCompanion(
+        chatAdapterType: Value(
+          _validTtsAdapter(row.read<String?>('chat_adapter_type')) ??
+              legacyAdapter,
+        ),
+        pronunciationAdapterType: Value(
+          _validTtsAdapter(row.read<String?>('pronunciation_adapter_type')) ??
+              legacyAdapter,
+        ),
+        ttsDefaultsInitialized: const Value(true),
+      ),
+    );
+  }
+}
+
+String? _validTtsAdapter(String? value) {
+  final normalized = value?.trim();
+  return normalized == 'mimo_tts' || normalized == 'fish_tts'
+      ? normalized
+      : null;
 }
 
 VoiceProviderProfilesCompanion _voiceProviderCompanion(

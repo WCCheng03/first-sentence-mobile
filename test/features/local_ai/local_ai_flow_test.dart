@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/app.dart';
 import 'package:go_router/go_router.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_credential_store.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/core/db/database_snapshot_service.dart';
@@ -71,10 +72,6 @@ Future<void> _waitUntil(bool Function() predicate, {int attempts = 400}) async {
 
 Future<void> _chooseMimoStarterRole(WidgetTester tester) async {
   await tester.tap(find.textContaining('学习搭子').last);
-  await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const Key('new-conversation-next')));
-  await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
   await tester.pumpAndSettle();
   await tester.tap(find.byKey(const Key('new-conversation-next')));
   await tester.pumpAndSettle();
@@ -1351,6 +1348,14 @@ void main() {
           cloudTtsConfigsProvider(SpaceId.guest()).overrideWith(
             (ref) async => [CloudBuiltInConfigs.mimoTts(SpaceId.guest())],
           ),
+          cloudChatTtsConfigProvider(SpaceId.guest()).overrideWith(
+            (ref) async => CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
+          ),
+          cloudChatTtsSnapshotProvider(SpaceId.guest()).overrideWith(
+            (ref) async => CloudEngineSnapshot.fromConfig(
+              CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
+            ),
+          ),
           ttsGatewayProvider(SpaceId.guest()).overrideWithValue(guardTts),
           mimoAsrClientProvider.overrideWithValue(transcriber),
           voiceRecorderProvider.overrideWithValue(recorder),
@@ -1380,6 +1385,10 @@ void main() {
         ],
       );
       addTearDown(container.dispose);
+      await CloudCredentialStore(
+        db,
+        secureStore: secureStore,
+      ).write(CloudBuiltInConfigs.mimoTts(SpaceId.guest()), 'test-key');
 
       await tester.pumpWidget(
         UncontrolledProviderScope(

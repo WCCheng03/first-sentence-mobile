@@ -244,6 +244,69 @@ void main() {
     expect(adapter.lastOptions.headers['Authorization'], 'Bearer draft-key');
     expect(backend.values.values, isNot(contains('draft-key')));
   });
+
+  test('registered ASR adapter handles the request', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: MemorySecureValueStore(),
+      repository: () => repository,
+    );
+    final config = await repository.save(
+      CloudBuiltInConfigs.mimoAsr(SpaceId.guest()),
+    );
+    await credentials.write(config, 'asr-key');
+    final adapter = _RecordingAsrAdapter();
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      asrAdapters: {CloudAdapterType.mimoAsr: adapter},
+    );
+
+    final text = await registry
+        .asr(CloudEngineSnapshot.fromConfig(config))
+        .transcribe(
+          audio: Uint8List.fromList([1, 2, 3]),
+          mimeType: 'audio/wav',
+          language: 'en',
+        );
+
+    expect(text, 'registered ASR reply');
+    expect(adapter.keys, ['asr-key']);
+    expect(adapter.languages, ['en']);
+  });
+
+  test('registered TTS adapter handles the request', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: MemorySecureValueStore(),
+      repository: () => repository,
+    );
+    final config = CloudBuiltInConfigs.fishTts(SpaceId.guest());
+    final adapter = _RecordingTtsAdapter();
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      ttsAdapters: {CloudAdapterType.fishTts: adapter},
+    );
+
+    final bytes = await registry
+        .ttsForDraft(
+          CloudEngineSnapshot.fromConfig(config),
+          suppliedKey: 'tts-key',
+        )
+        .synthesize(
+          voice: VoiceSnapshot.fishAudioCompatibility('fish-ref'),
+          text: 'Hello.',
+        );
+
+    expect(bytes, [7, 8, 9]);
+    expect(adapter.keys, ['tts-key']);
+    expect(adapter.texts, ['Hello.']);
+  });
 }
 
 CloudProviderConfig _llmConfig(String id, {String model = 'model-a'}) =>
@@ -302,6 +365,42 @@ class _RecordingLlmAdapter implements LlmProtocolAdapter {
     required List<LlmMessage> messages,
     CancelToken? cancelToken,
   }) => Stream.value(fallback);
+}
+
+class _RecordingAsrAdapter implements CloudAsrAdapter {
+  final List<String?> keys = [];
+  final List<String?> languages = [];
+
+  @override
+  Future<String> transcribe({
+    required CloudVoiceRequestContext context,
+    required Uint8List audio,
+    required String mimeType,
+    String? language,
+    CancelToken? cancelToken,
+  }) async {
+    keys.add(await context.readKey());
+    languages.add(language);
+    return 'registered ASR reply';
+  }
+}
+
+class _RecordingTtsAdapter implements CloudTtsAdapter {
+  final List<String?> keys = [];
+  final List<String> texts = [];
+
+  @override
+  Future<Uint8List> synthesize({
+    required CloudVoiceRequestContext context,
+    required VoiceSnapshot voice,
+    required String text,
+    String? cloneSampleBase64,
+    CancelToken? cancelToken,
+  }) async {
+    keys.add(await context.readKey());
+    texts.add(text);
+    return Uint8List.fromList([7, 8, 9]);
+  }
 }
 
 final Uint8List _validMp3Frame = Uint8List(417)

@@ -2969,6 +2969,43 @@ class $TtsSettingsTable extends TtsSettings
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _chatAdapterTypeMeta = const VerificationMeta(
+    'chatAdapterType',
+  );
+  @override
+  late final GeneratedColumn<String> chatAdapterType = GeneratedColumn<String>(
+    'chat_adapter_type',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pronunciationAdapterTypeMeta =
+      const VerificationMeta('pronunciationAdapterType');
+  @override
+  late final GeneratedColumn<String> pronunciationAdapterType =
+      GeneratedColumn<String>(
+        'pronunciation_adapter_type',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _ttsDefaultsInitializedMeta =
+      const VerificationMeta('ttsDefaultsInitialized');
+  @override
+  late final GeneratedColumn<bool> ttsDefaultsInitialized =
+      GeneratedColumn<bool>(
+        'tts_defaults_initialized',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("tts_defaults_initialized" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -2985,6 +3022,9 @@ class $TtsSettingsTable extends TtsSettings
     spaceId,
     fishReferenceId,
     fishModel,
+    chatAdapterType,
+    pronunciationAdapterType,
+    ttsDefaultsInitialized,
     updatedAt,
   ];
   @override
@@ -3022,6 +3062,33 @@ class $TtsSettingsTable extends TtsSettings
         fishModel.isAcceptableOrUnknown(data['fish_model']!, _fishModelMeta),
       );
     }
+    if (data.containsKey('chat_adapter_type')) {
+      context.handle(
+        _chatAdapterTypeMeta,
+        chatAdapterType.isAcceptableOrUnknown(
+          data['chat_adapter_type']!,
+          _chatAdapterTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pronunciation_adapter_type')) {
+      context.handle(
+        _pronunciationAdapterTypeMeta,
+        pronunciationAdapterType.isAcceptableOrUnknown(
+          data['pronunciation_adapter_type']!,
+          _pronunciationAdapterTypeMeta,
+        ),
+      );
+    }
+    if (data.containsKey('tts_defaults_initialized')) {
+      context.handle(
+        _ttsDefaultsInitializedMeta,
+        ttsDefaultsInitialized.isAcceptableOrUnknown(
+          data['tts_defaults_initialized']!,
+          _ttsDefaultsInitializedMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -3051,6 +3118,18 @@ class $TtsSettingsTable extends TtsSettings
         DriftSqlType.string,
         data['${effectivePrefix}fish_model'],
       ),
+      chatAdapterType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}chat_adapter_type'],
+      ),
+      pronunciationAdapterType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pronunciation_adapter_type'],
+      ),
+      ttsDefaultsInitialized: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}tts_defaults_initialized'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -3068,11 +3147,17 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
   final String spaceId;
   final String? fishReferenceId;
   final String? fishModel;
+  final String? chatAdapterType;
+  final String? pronunciationAdapterType;
+  final bool ttsDefaultsInitialized;
   final DateTime updatedAt;
   const TtsSetting({
     required this.spaceId,
     this.fishReferenceId,
     this.fishModel,
+    this.chatAdapterType,
+    this.pronunciationAdapterType,
+    required this.ttsDefaultsInitialized,
     required this.updatedAt,
   });
   @override
@@ -3085,6 +3170,15 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
     if (!nullToAbsent || fishModel != null) {
       map['fish_model'] = Variable<String>(fishModel);
     }
+    if (!nullToAbsent || chatAdapterType != null) {
+      map['chat_adapter_type'] = Variable<String>(chatAdapterType);
+    }
+    if (!nullToAbsent || pronunciationAdapterType != null) {
+      map['pronunciation_adapter_type'] = Variable<String>(
+        pronunciationAdapterType,
+      );
+    }
+    map['tts_defaults_initialized'] = Variable<bool>(ttsDefaultsInitialized);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -3098,6 +3192,13 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
       fishModel: fishModel == null && nullToAbsent
           ? const Value.absent()
           : Value(fishModel),
+      chatAdapterType: chatAdapterType == null && nullToAbsent
+          ? const Value.absent()
+          : Value(chatAdapterType),
+      pronunciationAdapterType: pronunciationAdapterType == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pronunciationAdapterType),
+      ttsDefaultsInitialized: Value(ttsDefaultsInitialized),
       updatedAt: Value(updatedAt),
     );
   }
@@ -3111,6 +3212,13 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
       spaceId: serializer.fromJson<String>(json['spaceId']),
       fishReferenceId: serializer.fromJson<String?>(json['fishReferenceId']),
       fishModel: serializer.fromJson<String?>(json['fishModel']),
+      chatAdapterType: serializer.fromJson<String?>(json['chatAdapterType']),
+      pronunciationAdapterType: serializer.fromJson<String?>(
+        json['pronunciationAdapterType'],
+      ),
+      ttsDefaultsInitialized: serializer.fromJson<bool>(
+        json['ttsDefaultsInitialized'],
+      ),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -3121,6 +3229,11 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
       'spaceId': serializer.toJson<String>(spaceId),
       'fishReferenceId': serializer.toJson<String?>(fishReferenceId),
       'fishModel': serializer.toJson<String?>(fishModel),
+      'chatAdapterType': serializer.toJson<String?>(chatAdapterType),
+      'pronunciationAdapterType': serializer.toJson<String?>(
+        pronunciationAdapterType,
+      ),
+      'ttsDefaultsInitialized': serializer.toJson<bool>(ttsDefaultsInitialized),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -3129,6 +3242,9 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
     String? spaceId,
     Value<String?> fishReferenceId = const Value.absent(),
     Value<String?> fishModel = const Value.absent(),
+    Value<String?> chatAdapterType = const Value.absent(),
+    Value<String?> pronunciationAdapterType = const Value.absent(),
+    bool? ttsDefaultsInitialized,
     DateTime? updatedAt,
   }) => TtsSetting(
     spaceId: spaceId ?? this.spaceId,
@@ -3136,6 +3252,14 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
         ? fishReferenceId.value
         : this.fishReferenceId,
     fishModel: fishModel.present ? fishModel.value : this.fishModel,
+    chatAdapterType: chatAdapterType.present
+        ? chatAdapterType.value
+        : this.chatAdapterType,
+    pronunciationAdapterType: pronunciationAdapterType.present
+        ? pronunciationAdapterType.value
+        : this.pronunciationAdapterType,
+    ttsDefaultsInitialized:
+        ttsDefaultsInitialized ?? this.ttsDefaultsInitialized,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   TtsSetting copyWithCompanion(TtsSettingsCompanion data) {
@@ -3145,6 +3269,15 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
           ? data.fishReferenceId.value
           : this.fishReferenceId,
       fishModel: data.fishModel.present ? data.fishModel.value : this.fishModel,
+      chatAdapterType: data.chatAdapterType.present
+          ? data.chatAdapterType.value
+          : this.chatAdapterType,
+      pronunciationAdapterType: data.pronunciationAdapterType.present
+          ? data.pronunciationAdapterType.value
+          : this.pronunciationAdapterType,
+      ttsDefaultsInitialized: data.ttsDefaultsInitialized.present
+          ? data.ttsDefaultsInitialized.value
+          : this.ttsDefaultsInitialized,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -3155,14 +3288,24 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
           ..write('spaceId: $spaceId, ')
           ..write('fishReferenceId: $fishReferenceId, ')
           ..write('fishModel: $fishModel, ')
+          ..write('chatAdapterType: $chatAdapterType, ')
+          ..write('pronunciationAdapterType: $pronunciationAdapterType, ')
+          ..write('ttsDefaultsInitialized: $ttsDefaultsInitialized, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(spaceId, fishReferenceId, fishModel, updatedAt);
+  int get hashCode => Object.hash(
+    spaceId,
+    fishReferenceId,
+    fishModel,
+    chatAdapterType,
+    pronunciationAdapterType,
+    ttsDefaultsInitialized,
+    updatedAt,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3170,6 +3313,9 @@ class TtsSetting extends DataClass implements Insertable<TtsSetting> {
           other.spaceId == this.spaceId &&
           other.fishReferenceId == this.fishReferenceId &&
           other.fishModel == this.fishModel &&
+          other.chatAdapterType == this.chatAdapterType &&
+          other.pronunciationAdapterType == this.pronunciationAdapterType &&
+          other.ttsDefaultsInitialized == this.ttsDefaultsInitialized &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -3177,12 +3323,18 @@ class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
   final Value<String> spaceId;
   final Value<String?> fishReferenceId;
   final Value<String?> fishModel;
+  final Value<String?> chatAdapterType;
+  final Value<String?> pronunciationAdapterType;
+  final Value<bool> ttsDefaultsInitialized;
   final Value<DateTime> updatedAt;
   final Value<int> rowid;
   const TtsSettingsCompanion({
     this.spaceId = const Value.absent(),
     this.fishReferenceId = const Value.absent(),
     this.fishModel = const Value.absent(),
+    this.chatAdapterType = const Value.absent(),
+    this.pronunciationAdapterType = const Value.absent(),
+    this.ttsDefaultsInitialized = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
@@ -3190,6 +3342,9 @@ class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
     required String spaceId,
     this.fishReferenceId = const Value.absent(),
     this.fishModel = const Value.absent(),
+    this.chatAdapterType = const Value.absent(),
+    this.pronunciationAdapterType = const Value.absent(),
+    this.ttsDefaultsInitialized = const Value.absent(),
     required DateTime updatedAt,
     this.rowid = const Value.absent(),
   }) : spaceId = Value(spaceId),
@@ -3198,6 +3353,9 @@ class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
     Expression<String>? spaceId,
     Expression<String>? fishReferenceId,
     Expression<String>? fishModel,
+    Expression<String>? chatAdapterType,
+    Expression<String>? pronunciationAdapterType,
+    Expression<bool>? ttsDefaultsInitialized,
     Expression<DateTime>? updatedAt,
     Expression<int>? rowid,
   }) {
@@ -3205,6 +3363,11 @@ class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
       if (spaceId != null) 'space_id': spaceId,
       if (fishReferenceId != null) 'fish_reference_id': fishReferenceId,
       if (fishModel != null) 'fish_model': fishModel,
+      if (chatAdapterType != null) 'chat_adapter_type': chatAdapterType,
+      if (pronunciationAdapterType != null)
+        'pronunciation_adapter_type': pronunciationAdapterType,
+      if (ttsDefaultsInitialized != null)
+        'tts_defaults_initialized': ttsDefaultsInitialized,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
@@ -3214,6 +3377,9 @@ class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
     Value<String>? spaceId,
     Value<String?>? fishReferenceId,
     Value<String?>? fishModel,
+    Value<String?>? chatAdapterType,
+    Value<String?>? pronunciationAdapterType,
+    Value<bool>? ttsDefaultsInitialized,
     Value<DateTime>? updatedAt,
     Value<int>? rowid,
   }) {
@@ -3221,6 +3387,11 @@ class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
       spaceId: spaceId ?? this.spaceId,
       fishReferenceId: fishReferenceId ?? this.fishReferenceId,
       fishModel: fishModel ?? this.fishModel,
+      chatAdapterType: chatAdapterType ?? this.chatAdapterType,
+      pronunciationAdapterType:
+          pronunciationAdapterType ?? this.pronunciationAdapterType,
+      ttsDefaultsInitialized:
+          ttsDefaultsInitialized ?? this.ttsDefaultsInitialized,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
@@ -3238,6 +3409,19 @@ class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
     if (fishModel.present) {
       map['fish_model'] = Variable<String>(fishModel.value);
     }
+    if (chatAdapterType.present) {
+      map['chat_adapter_type'] = Variable<String>(chatAdapterType.value);
+    }
+    if (pronunciationAdapterType.present) {
+      map['pronunciation_adapter_type'] = Variable<String>(
+        pronunciationAdapterType.value,
+      );
+    }
+    if (ttsDefaultsInitialized.present) {
+      map['tts_defaults_initialized'] = Variable<bool>(
+        ttsDefaultsInitialized.value,
+      );
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -3253,6 +3437,9 @@ class TtsSettingsCompanion extends UpdateCompanion<TtsSetting> {
           ..write('spaceId: $spaceId, ')
           ..write('fishReferenceId: $fishReferenceId, ')
           ..write('fishModel: $fishModel, ')
+          ..write('chatAdapterType: $chatAdapterType, ')
+          ..write('pronunciationAdapterType: $pronunciationAdapterType, ')
+          ..write('ttsDefaultsInitialized: $ttsDefaultsInitialized, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
@@ -24450,6 +24637,9 @@ typedef $$TtsSettingsTableCreateCompanionBuilder =
       required String spaceId,
       Value<String?> fishReferenceId,
       Value<String?> fishModel,
+      Value<String?> chatAdapterType,
+      Value<String?> pronunciationAdapterType,
+      Value<bool> ttsDefaultsInitialized,
       required DateTime updatedAt,
       Value<int> rowid,
     });
@@ -24458,6 +24648,9 @@ typedef $$TtsSettingsTableUpdateCompanionBuilder =
       Value<String> spaceId,
       Value<String?> fishReferenceId,
       Value<String?> fishModel,
+      Value<String?> chatAdapterType,
+      Value<String?> pronunciationAdapterType,
+      Value<bool> ttsDefaultsInitialized,
       Value<DateTime> updatedAt,
       Value<int> rowid,
     });
@@ -24483,6 +24676,21 @@ class $$TtsSettingsTableFilterComposer
 
   ColumnFilters<String> get fishModel => $composableBuilder(
     column: $table.fishModel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get chatAdapterType => $composableBuilder(
+    column: $table.chatAdapterType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pronunciationAdapterType => $composableBuilder(
+    column: $table.pronunciationAdapterType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get ttsDefaultsInitialized => $composableBuilder(
+    column: $table.ttsDefaultsInitialized,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -24516,6 +24724,21 @@ class $$TtsSettingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get chatAdapterType => $composableBuilder(
+    column: $table.chatAdapterType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pronunciationAdapterType => $composableBuilder(
+    column: $table.pronunciationAdapterType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get ttsDefaultsInitialized => $composableBuilder(
+    column: $table.ttsDefaultsInitialized,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -24541,6 +24764,21 @@ class $$TtsSettingsTableAnnotationComposer
 
   GeneratedColumn<String> get fishModel =>
       $composableBuilder(column: $table.fishModel, builder: (column) => column);
+
+  GeneratedColumn<String> get chatAdapterType => $composableBuilder(
+    column: $table.chatAdapterType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get pronunciationAdapterType => $composableBuilder(
+    column: $table.pronunciationAdapterType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get ttsDefaultsInitialized => $composableBuilder(
+    column: $table.ttsDefaultsInitialized,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
@@ -24580,12 +24818,18 @@ class $$TtsSettingsTableTableManager
                 Value<String> spaceId = const Value.absent(),
                 Value<String?> fishReferenceId = const Value.absent(),
                 Value<String?> fishModel = const Value.absent(),
+                Value<String?> chatAdapterType = const Value.absent(),
+                Value<String?> pronunciationAdapterType = const Value.absent(),
+                Value<bool> ttsDefaultsInitialized = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TtsSettingsCompanion(
                 spaceId: spaceId,
                 fishReferenceId: fishReferenceId,
                 fishModel: fishModel,
+                chatAdapterType: chatAdapterType,
+                pronunciationAdapterType: pronunciationAdapterType,
+                ttsDefaultsInitialized: ttsDefaultsInitialized,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),
@@ -24594,12 +24838,18 @@ class $$TtsSettingsTableTableManager
                 required String spaceId,
                 Value<String?> fishReferenceId = const Value.absent(),
                 Value<String?> fishModel = const Value.absent(),
+                Value<String?> chatAdapterType = const Value.absent(),
+                Value<String?> pronunciationAdapterType = const Value.absent(),
+                Value<bool> ttsDefaultsInitialized = const Value.absent(),
                 required DateTime updatedAt,
                 Value<int> rowid = const Value.absent(),
               }) => TtsSettingsCompanion.insert(
                 spaceId: spaceId,
                 fishReferenceId: fishReferenceId,
                 fishModel: fishModel,
+                chatAdapterType: chatAdapterType,
+                pronunciationAdapterType: pronunciationAdapterType,
+                ttsDefaultsInitialized: ttsDefaultsInitialized,
                 updatedAt: updatedAt,
                 rowid: rowid,
               ),

@@ -378,7 +378,7 @@ class DatabaseSnapshotService {
         );
       }
       final canMigrateLegacy =
-          currentSchemaVersion == 26 &&
+          currentSchemaVersion >= 26 &&
           sourceVersion >= 23 &&
           sourceVersion < currentSchemaVersion;
       if (sourceVersion != currentSchemaVersion && !canMigrateLegacy) {

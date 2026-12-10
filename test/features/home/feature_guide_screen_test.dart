@@ -41,10 +41,15 @@ void main() {
     expect(find.textContaining('文本模型与语音识别、语音合成分开切换'), findsOneWidget);
     expect(find.textContaining('开始录音时锁定'), findsOneWidget);
     expect(find.textContaining('首次向一个完整地址上传前'), findsOneWidget);
-    expect(find.textContaining('自定义语音地址只允许 HTTPS'), findsOneWidget);
+    expect(find.textContaining('只提供 MiMo 语音识别'), findsOneWidget);
+    expect(find.textContaining('不开放自定义语音厂商'), findsOneWidget);
+    expect(find.textContaining('自定义语音地址只允许 HTTPS'), findsNothing);
     expect(find.textContaining('前台请求不会自动重试或跨引擎回退'), findsOneWidget);
     expect(find.textContaining('只有显式选择并加密后才随快照导出'), findsOneWidget);
     expect(find.textContaining('Fish 配置可指定独立朗读默认音色'), findsOneWidget);
+    expect(find.textContaining('AI 对话语音和单词发音可分别设置'), findsOneWidget);
+    expect(find.textContaining('新建对话直接使用 AI 对话默认语音'), findsOneWidget);
+    expect(find.textContaining('不再选择语音服务或语音配置'), findsOneWidget);
     expect(find.textContaining('语音输入使用 MiMo'), findsNothing);
     expect(find.textContaining('新建对话时固定选择 MiMo 或 Fish Audio'), findsNothing);
     expect(find.textContaining('学习完成后，再提醒当天尚未进行的 AI 对话'), findsOneWidget);

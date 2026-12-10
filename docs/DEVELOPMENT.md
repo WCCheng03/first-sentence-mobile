@@ -126,7 +126,7 @@ first-sentence-mobile/
 | MainActivity 包名    | `android/app/src/main/kotlin/com/langrage/langrage_mobile/MainActivity.kt`   | 目录结构和 `package` 声明一起改。                                                         |
 | 版本号                | `pubspec.yaml`                                                               | `version: 1.0.0-rc1+2004`，`+` 后是 build number。不要手改 `android/local.properties`。 |
 | 默认模型预设             | `lib/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart`   | OpenAI / Anthropic 默认 Base URL 示例。                                             |
-| 语音后端地址             | `lib/features/local_ai/data/mimo_service_config.dart`、`mimo_tts_client.dart`、`fish_tts_client.dart` | MiMo 使用固定服务地址；Fish Audio 使用独立客户端与会话模型/`reference_id`。 |
+| 语音厂商与后端地址          | `lib/core/ai/cloud_engine_registry.dart`、`cloud_engine_config.dart`、`lib/features/local_ai/data/` | 产品只开放已适配的 MiMo ASR、MiMo TTS 和 Fish TTS；厂商新增按下方“语音厂商扩展”执行。 |
 | 功能说明与页面文案           | `lib/features/home/presentation/feature_guide_screen.dart` 及 `lib/features/*/presentation/` | 功能解释集中到“功能说明”；页面只保留操作、状态、错误和现场必要限制。 |
 | 主题与配色              | `lib/core/theme.dart`                                                        | Material 主题。                                                                   |
 | 页面与路由              | `lib/app_router.dart`、`lib/features/`                                        | 每个功能一个子目录，页面在 `presentation/`。                                                 |
@@ -136,6 +136,16 @@ first-sentence-mobile/
 | 学习提醒调度              | `lib/features/local_learning/data/android_learning_reminder_gateway.dart`、`android/app/src/main/kotlin/.../LearningReminder*.kt` | Flutter 决策与原生 AlarmManager 调度；改触发或恢复逻辑时同步更新 Kotlin 单测与 Android 策略测试。 |
 | 混淆规则               | `android/app/proguard-rules.pro`                                             | release 启用 R8；新增插件后实测 release 包。                                               |
 | CI 流程              | `.github/workflows/ci.yml`                                                   | 格式、分析、测试、构建。                                                                   |
+
+### 语音厂商扩展
+
+ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.userSelectableVoiceAdapters()` 中的内置厂商。数据库中的自定义语音配置不会自动出现在设置页，也不能通过设置页新增。
+
+接入新厂商时按代码改动处理：
+
+1. 在 `cloud_engine_config.dart` 增加适配器类型和固定内置配置，并加入对应模态的产品目录。
+2. 在 `cloud_engine_registry.dart` 实现 `CloudAsrAdapter` 或 `CloudTtsAdapter`，再通过 `CloudEngineRegistry` 的 `asrAdapters` / `ttsAdapters` 注册。
+3. 为新适配器补齐客户端、错误映射、凭证边界和 fake HTTP 验收测试；未注册的适配器必须返回配置错误，不能静默回退到 MiMo。
 
 ## 关键行为说明
 
@@ -195,6 +205,7 @@ first-sentence-mobile/
 
 - 普通会话和结构化会话共用编号；结构化会话先由 LLM 设计场景，失败则不创建会话。
 - 新建会话对 MiMo 和 Fish 都要求显式选择角色，并在创建时冻结相同的、与提供商无关的角色快照。
+- 新建会话直接读取「AI 对话语音」默认 TTS，不再选择语音服务或语音配置；仍保留本次声音选择。
 - 每个会话在创建时固定 `tts_provider`。MiMo 会话另行冻结独立声音快照；Fish 会话保存 `fish_reference_id` 和 `fish_model`。
 - 聊天输入为互斥的「文字 / 按住说话」模式；按住时展示全屏录音浮层，松手区域分为「发送语音气泡」「取消」「转成纯文字」。
 - 语音气泡保留原始录音并始终显示转写文本；用户录音不会送给 TTS。
@@ -207,7 +218,8 @@ first-sentence-mobile/
 
 ### MiMo 与 Fish Audio 语音
 
-- 语音输入与单词发音只走 MiMo ASR / MiMo TTS，并使用独立 MiMo Key；Fish Audio 不替代这两条路径。
+- TTS 设置页同时提供「AI 对话语音」和「单词发音」两个独立默认项；升级时旧 TTS 默认会复制到两处，但之后的修改互不影响。
+- 语音输入固定走 MiMo ASR；单词发音读取「单词发音」默认 TTS，可使用 MiMo 或 Fish，不复用 AI 对话默认。
 - MiMo TTS 的角色台词流程只接收朗读文本和独立声音快照。`audioDirection` 由 `VoiceStyle.instruction` 编译，可包含情绪、语速、口音、声音角色和补充表演说明，但不得包含角色身份、关系、性格、追问或纠错设定。
 - Fish Audio 设置包含 API Key、`reference_id` 和六个模型：`s3-pro`、`s3-pro-free`、`s2.1-pro`、`s2.1-pro-free`、`s2-pro`、`drama-3`。`s2.1-*`、`s2-pro`、`drama-3` 在界面中标记为旧版。
 - Fish 配置修改只影响后续新建会话。已有 Fish 会话保留创建时快照；已有会话会因当前 Fish Key 被清除而立即失去 Fish TTS 访问。

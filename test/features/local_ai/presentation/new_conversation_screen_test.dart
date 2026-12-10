@@ -29,6 +29,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/local_ai_file_store
 import 'package:first_sentence_mobile/features/local_ai/data/local_session_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/tts_usage_defaults_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/voice_asset_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
@@ -38,6 +39,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.d
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_chat.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_provider.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/tts_usage_defaults.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/new_conversation_screen.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/voice_cards.dart';
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/structured_chat_form.dart';
@@ -268,6 +270,7 @@ final class _Fixture {
   final FishTtsKeyStore fishKeys;
   final LocalAiHomeController controller;
   final _StubDesigner designer;
+  TtsProviderKind preferredChatProvider = TtsProviderKind.mimo;
 }
 
 Future<_Fixture> _createFixture({_StubDesigner? designer}) async {
@@ -345,6 +348,7 @@ Future<FishVoice> _configureFish(
     referenceId: referenceId,
   );
   await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
+  fixture.preferredChatProvider = TtsProviderKind.fish;
   return voice;
 }
 
@@ -368,6 +372,7 @@ Future<ProviderContainer> _pumpScreen(
   bool failMimoVoiceLibrary = false,
   bool keepMimoVoiceLibraryLoading = false,
   List<CloudProviderConfig>? ttsConfigs,
+  TtsProviderKind? chatDefaultProvider,
   List<Object> auditionTtsResponses = const [
     <int>[1, 2, 3],
   ],
@@ -377,6 +382,26 @@ Future<ProviderContainer> _pumpScreen(
   Future<String?> Function()? createRoleFromManager,
   Future<String?> Function()? fishVoiceLibraryResult,
 }) async {
+  final provider = chatDefaultProvider ?? fixture.preferredChatProvider;
+  final configs =
+      ttsConfigs ??
+      [
+        CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
+        CloudBuiltInConfigs.fishTts(
+          SpaceId.guest(),
+          modelName: FishTtsModel.s3ProFree.wireId,
+        ),
+      ];
+  final adapter = provider == TtsProviderKind.mimo
+      ? CloudAdapterType.mimoTts
+      : CloudAdapterType.fishTts;
+  final chatConfig = configs
+      .where((config) => config.adapterType == adapter)
+      .firstOrNull;
+  if (chatConfig != null) {
+    await TtsUsageDefaultsRepository(fixture.db)
+        .write(SpaceId.guest(), CloudTtsUsage.chat, adapter);
+  }
   if (mimoKeyState == VoiceKeyAvailability.ready) {
     await fixture.secure.write(
       MimoKeyStore.storageKey(SpaceId.guest()),
@@ -476,16 +501,14 @@ Future<ProviderContainer> _pumpScreen(
           .overrideWith((ref) => fixture.controller),
       llmTextReadinessProvider(SpaceId.guest())
           .overrideWith((ref) async => readiness),
-      cloudTtsConfigsProvider(SpaceId.guest()).overrideWith(
-        (ref) async =>
-            ttsConfigs ??
-            [
-              CloudBuiltInConfigs.mimoTts(SpaceId.guest()),
-              CloudBuiltInConfigs.fishTts(
-                SpaceId.guest(),
-                modelName: FishTtsModel.s3ProFree.wireId,
-              ),
-            ],
+      cloudTtsConfigsProvider(SpaceId.guest())
+          .overrideWith((ref) async => configs),
+      cloudChatTtsConfigProvider(SpaceId.guest())
+          .overrideWith((ref) async => chatConfig),
+      cloudChatTtsSnapshotProvider(SpaceId.guest()).overrideWith(
+        (ref) async => chatConfig == null
+            ? null
+            : CloudEngineSnapshot.fromConfig(chatConfig),
       ),
 
       mimoTtsClientProvider.overrideWithValue(FakeTtsSynthesizer([])),
@@ -561,12 +584,11 @@ Future<void> _selectProviderAndContinue(
   WidgetTester tester, {
   required TtsProviderKind provider,
 }) async {
-  await tester.tap(
+  // The provider is now chosen by the chat default, not by this screen.
+  expect(
     find.byKey(Key('new-conversation-provider-${provider.name}')),
+    findsNothing,
   );
-  await tester.pumpAndSettle();
-  await tester.tap(find.byKey(const Key('new-conversation-next')));
-  await tester.pumpAndSettle();
 }
 
 Future<void> _continueFromVoice(WidgetTester tester) async {
@@ -674,7 +696,7 @@ void main() {
     expect(find.text('这次和谁聊？'), findsNothing);
   });
 
-  testWidgets('ready model starts with role before provider', (tester) async {
+  testWidgets('ready model starts with role selection', (tester) async {
     await fixture.roles.ensureDefaultRole(SpaceId.guest());
     await _pumpScreen(tester, fixture: fixture);
 
@@ -696,6 +718,27 @@ void main() {
           .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
           .onPressed,
       isNull,
+    );
+  });
+
+  testWidgets('role advances directly to voice without provider controls', (
+    tester,
+  ) async {
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(tester, fixture: fixture);
+
+    await _selectRoleAndContinue(tester);
+
+    expect(find.text('选择声音'), findsOneWidget);
+    expect(find.text('选择语音服务'), findsNothing);
+    expect(find.byKey(const Key('new-conversation-tts-config')), findsNothing);
+    expect(
+      find.byKey(const Key('new-conversation-provider-mimo')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const Key('new-conversation-provider-fish')),
+      findsNothing,
     );
   });
 
@@ -915,7 +958,7 @@ void main() {
     },
   );
 
-  testWidgets('Fish requires a role before provider and voice selection', (
+  testWidgets('Fish default still requires a role and voice selection', (
     tester,
   ) async {
     final fishVoice = await _configureFish(fixture);
@@ -929,10 +972,9 @@ void main() {
     expect(find.text('选择语音服务'), findsNothing);
 
     await _selectRoleAndContinue(tester);
-    expect(find.text('选择语音服务'), findsOneWidget);
-    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
 
     expect(find.text('Fish 测试声音'), findsOneWidget);
+    expect(find.text('选择语音服务'), findsNothing);
     expect(
       tester
           .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
@@ -955,24 +997,20 @@ void main() {
     expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
   });
 
-  testWidgets('MiMo and Fish use the same option-card shell', (tester) async {
-    await _configureFish(fixture);
+  testWidgets('voice step contains no provider or profile selector', (
+    tester,
+  ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
-    await _pumpScreen(tester, fixture: fixture);
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      chatDefaultProvider: TtsProviderKind.mimo,
+    );
 
     await _selectRoleAndContinue(tester);
-    await _selectProviderAndContinue(tester, provider: TtsProviderKind.mimo);
     expect(find.byType(VoiceOptionCard<VoiceSelection>), findsWidgets);
-
-    await tester.tap(find.text('上一步'));
-    await tester.pumpAndSettle();
-    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
-
-    expect(find.byType(VoiceOptionCard<FishVoice>), findsWidgets);
-    expect(
-      find.byKey(const Key('new-conversation-fish-configured')),
-      findsNothing,
-    );
+    expect(find.text('选择语音服务'), findsNothing);
+    expect(find.byKey(const Key('new-conversation-tts-config')), findsNothing);
   });
 
   testWidgets('MiMo preview changes neither selection nor default', (
@@ -1016,7 +1054,7 @@ void main() {
     expect(await fixture.voices.getSelection(SpaceId.guest()), beforeDefault);
   });
 
-  testWidgets('missing voice config blocks at the provider step', (
+  testWidgets('missing chat TTS default shows setup without voice choices', (
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
@@ -1026,15 +1064,43 @@ void main() {
       ttsConfigs: const <CloudProviderConfig>[],
     );
     await _selectRoleAndContinue(tester);
-    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
-    await tester.pumpAndSettle();
 
-    expect(find.textContaining('没有可用的语音配置'), findsOneWidget);
+    expect(find.textContaining('请先在语音合成设置中选择'), findsOneWidget);
     expect(
-      find.byKey(const Key('new-conversation-mimo-settings')),
+      find.byKey(const Key('new-conversation-chat-tts-settings')),
       findsOneWidget,
     );
-    expect(find.text('选择声音'), findsNothing);
+    expect(find.text('选择声音'), findsOneWidget);
+    expect(find.byType(VoiceOptionCard<VoiceSelection>), findsNothing);
+  });
+
+  testWidgets('missing default credential blocks voice choices', (
+    tester,
+  ) async {
+    final fishVoice = await _configureFish(fixture);
+    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      chatDefaultProvider: TtsProviderKind.fish,
+      fishKeyState: VoiceKeyAvailability.missing,
+    );
+
+    await _selectRoleAndContinue(tester);
+
+    expect(find.textContaining('缺少 Fish Audio API Key'), findsOneWidget);
+    expect(
+      find.byKey(
+        ValueKey<String>('new-conversation-fish-voice-${fishVoice.id}'),
+      ),
+      findsNothing,
+    );
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
+          .onPressed,
+      isNull,
+    );
   });
 
   testWidgets('MiMo load failure keeps presets without a default selection', (
@@ -1071,9 +1137,8 @@ void main() {
       fixture: fixture,
       keepMimoVoiceLibraryLoading: true,
     );
-    await _selectRoleAndContinue(tester);
-    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
-    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Mia').last);
+    await tester.pump();
     await tester.tap(find.byKey(const Key('new-conversation-next')));
     await tester.pump();
 
@@ -1158,7 +1223,11 @@ void main() {
     );
     await fixture.fishKeys.write(SpaceId.guest(), 'fish-secret');
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
-    await _pumpScreen(tester, fixture: fixture);
+    await _pumpScreen(
+      tester,
+      fixture: fixture,
+      chatDefaultProvider: TtsProviderKind.fish,
+    );
 
     await _selectRoleAndContinue(tester);
     await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
@@ -1244,42 +1313,6 @@ void main() {
           .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
           .onPressed,
       isNotNull,
-    );
-  });
-
-  testWidgets('switching providers clears the selected Fish voice', (
-    tester,
-  ) async {
-    final voice = await _configureFish(fixture);
-    await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
-    await _pumpScreen(tester, fixture: fixture);
-
-    await _selectRoleAndContinue(tester);
-    await _selectProviderAndContinue(tester, provider: TtsProviderKind.fish);
-    await tester.tap(
-      find.byKey(ValueKey<String>('new-conversation-fish-voice-${voice.id}')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('上一步'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('new-conversation-next')));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester
-          .widget<RadioGroup<FishVoice>>(find.byType(RadioGroup<FishVoice>))
-          .groupValue,
-      isNull,
-    );
-    expect(
-      tester
-          .widget<FilledButton>(find.byKey(const Key('new-conversation-next')))
-          .onPressed,
-      isNull,
     );
   });
 
@@ -1407,7 +1440,7 @@ void main() {
     );
   });
 
-  testWidgets('Fish missing configuration blocks start after role selection', (
+  testWidgets('missing Fish chat default blocks voice selection', (
     tester,
   ) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
@@ -1415,21 +1448,20 @@ void main() {
       tester,
       fixture: fixture,
       ttsConfigs: const <CloudProviderConfig>[],
+      chatDefaultProvider: TtsProviderKind.fish,
     );
 
     await _selectRoleAndContinue(tester);
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
 
-    expect(find.textContaining('没有可用的语音配置'), findsOneWidget);
+    expect(find.textContaining('请先在语音合成设置中选择'), findsOneWidget);
     expect(
-      find.byKey(const Key('new-conversation-fish-settings')),
+      find.byKey(const Key('new-conversation-chat-tts-settings')),
       findsOneWidget,
     );
     expect(await fixture.sessions.listSessions(SpaceId.guest()), isEmpty);
   });
 
-  testWidgets('Fish setup recovery deep-links to voice settings', (
+  testWidgets('missing default setup deep-links to voice settings', (
     tester,
   ) async {
     final opened = <Uri>[];
@@ -1438,13 +1470,14 @@ void main() {
       tester,
       fixture: fixture,
       ttsConfigs: const <CloudProviderConfig>[],
+      chatDefaultProvider: TtsProviderKind.fish,
       onSettingsOpened: opened.add,
     );
 
     await _selectRoleAndContinue(tester, roleName: '默认语伴');
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('new-conversation-fish-settings')));
+    await tester.tap(
+      find.byKey(const Key('new-conversation-chat-tts-settings')),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('设置页'), findsOneWidget);
@@ -1453,30 +1486,12 @@ void main() {
     expect(opened.single.queryParameters['modality'], 'tts');
   });
 
-  testWidgets('switching providers clears Fish warnings and keeps the role', (
-    tester,
-  ) async {
+  testWidgets('back from voice keeps the selected role', (tester) async {
     await fixture.roles.createRole(SpaceId.guest(), _roleDraft('Mia', '留学生室友'));
-    await _pumpScreen(
-      tester,
-      fixture: fixture,
-      ttsConfigs: [CloudBuiltInConfigs.mimoTts(SpaceId.guest())],
-    );
+    await _pumpScreen(tester, fixture: fixture);
 
     await _selectRoleAndContinue(tester);
-    await tester.tap(find.byKey(const Key('new-conversation-provider-fish')));
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('没有可用的语音配置'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('new-conversation-provider-mimo')));
-    await tester.pumpAndSettle();
-
-    expect(find.textContaining('没有可用的语音配置'), findsNothing);
-    await tester.tap(find.byKey(const Key('new-conversation-next')));
-    await tester.pumpAndSettle();
     expect(find.text('选择声音'), findsOneWidget);
-    await tester.tap(find.text('上一步'));
-    await tester.pumpAndSettle();
     await tester.tap(find.text('上一步'));
     await tester.pumpAndSettle();
     expect(find.text('Mia'), findsOneWidget);

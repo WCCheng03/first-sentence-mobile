@@ -26,7 +26,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 26);
+        expect(db.schemaVersion, 27);
         final dailyItems = await db.select(db.dailyItems).get();
         expect(dailyItems, hasLength(1));
         expect(dailyItems.single.canonicalWordKey, 'preserved-word');
@@ -63,7 +63,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 26);
+      expect(retry.schemaVersion, 27);
       expect(await retry.select(retry.dailyItems).get(), hasLength(1));
       expect(await retry.select(retry.sentencePracticeSessions).get(), isEmpty);
       expect(await retry.select(retry.sentencePracticeItems).get(), isEmpty);
@@ -90,7 +90,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 26);
+        expect(db.schemaVersion, 27);
         final llm = await db.select(db.llmProfiles).getSingle();
         expect(llm.id, 'legacy-llm');
         expect(llm.isArchived, isFalse);
@@ -166,7 +166,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 26);
+      expect(db.schemaVersion, 27);
       expect(await db.select(db.learningPlanMaterials).get(), isEmpty);
       expect(
         await db
@@ -656,7 +656,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 26);
+      expect(db.schemaVersion, 27);
       final table = await db
           .customSelect(
             "SELECT name FROM sqlite_master "
@@ -711,7 +711,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 26);
+        expect(db.schemaVersion, 27);
         expect(await db.select(db.pronunciationAudio).get(), isEmpty);
         expect(await db.select(db.learningPacks).get(), hasLength(1));
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
@@ -787,7 +787,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 26);
+      expect(retry.schemaVersion, 27);
       expect(
         await retry
             .customSelect(
@@ -809,6 +809,138 @@ void main() {
         'Good',
       );
       expect(await retry.select(retry.learningCards).get(), hasLength(1));
+    });
+  });
+
+  group('v26 to v27 TTS usage defaults migration', () {
+    test(
+      'copies the legacy active TTS adapter into both empty slots',
+      () async {
+        final db = AppDatabase.forTesting(
+          NativeDatabase.memory(
+            setup: (database) {
+              for (final statement in [
+                '''
+                CREATE TABLE tts_settings (
+                  space_id TEXT NOT NULL PRIMARY KEY,
+                  fish_reference_id TEXT,
+                  fish_model TEXT,
+                  updated_at INTEGER NOT NULL
+                )
+              ''',
+                '''
+                CREATE TABLE voice_provider_profiles (
+                  space_id TEXT NOT NULL,
+                  modality TEXT NOT NULL,
+                  id TEXT NOT NULL,
+                  adapter_type TEXT NOT NULL
+                )
+              ''',
+                '''
+                CREATE TABLE cloud_active_providers (
+                  space_id TEXT NOT NULL,
+                  modality TEXT NOT NULL,
+                  provider_id TEXT,
+                  PRIMARY KEY (space_id, modality)
+                )
+              ''',
+                '''
+                INSERT INTO tts_settings
+                  (space_id, fish_reference_id, fish_model, updated_at)
+                VALUES ('guest', 'legacy-ref', 's3-pro', 1782864000)
+              ''',
+                '''
+                INSERT INTO voice_provider_profiles
+                  (space_id, modality, id, adapter_type)
+                VALUES ('guest', 'tts', 'builtin-fish-tts', 'fish_tts')
+              ''',
+                '''
+                INSERT INTO cloud_active_providers
+                  (space_id, modality, provider_id)
+                VALUES ('guest', 'tts', 'builtin-fish-tts')
+              ''',
+                'PRAGMA user_version = 26',
+              ]) {
+                database.execute(statement);
+              }
+            },
+          ),
+        );
+        addTearDown(db.close);
+
+        await db.customSelect('SELECT 1').get();
+
+        final row = await db.select(db.ttsSettings).getSingle();
+        expect(row.chatAdapterType, 'fish_tts');
+        expect(row.pronunciationAdapterType, 'fish_tts');
+        expect(row.ttsDefaultsInitialized, isTrue);
+        expect(row.fishReferenceId, 'legacy-ref');
+        expect(row.fishModel, 's3-pro');
+      },
+    );
+
+    test('fills only missing values instead of overwriting choices', () async {
+      final db = AppDatabase.forTesting(
+        NativeDatabase.memory(
+          setup: (database) {
+            for (final statement in [
+              '''
+                  CREATE TABLE tts_settings (
+                    space_id TEXT NOT NULL PRIMARY KEY,
+                    fish_reference_id TEXT,
+                    fish_model TEXT,
+                    chat_adapter_type TEXT,
+                    pronunciation_adapter_type TEXT,
+                    tts_defaults_initialized INTEGER NOT NULL DEFAULT 0,
+                    updated_at INTEGER NOT NULL
+                  )
+                ''',
+              '''
+                  CREATE TABLE voice_provider_profiles (
+                    space_id TEXT NOT NULL,
+                    modality TEXT NOT NULL,
+                    id TEXT NOT NULL,
+                    adapter_type TEXT NOT NULL
+                  )
+                ''',
+              '''
+                  CREATE TABLE cloud_active_providers (
+                    space_id TEXT NOT NULL,
+                    modality TEXT NOT NULL,
+                    provider_id TEXT,
+                    PRIMARY KEY (space_id, modality)
+                  )
+                ''',
+              '''
+                  INSERT INTO tts_settings
+                    (space_id, chat_adapter_type, updated_at)
+                  VALUES ('guest', 'mimo_tts', 1782864000)
+                ''',
+              '''
+                  INSERT INTO voice_provider_profiles
+                    (space_id, modality, id, adapter_type)
+                  VALUES ('guest', 'tts', 'builtin-fish-tts', 'fish_tts')
+                ''',
+              '''
+                  INSERT INTO cloud_active_providers
+                    (space_id, modality, provider_id)
+                  VALUES ('guest', 'tts', 'builtin-fish-tts')
+                ''',
+              'PRAGMA user_version = 26',
+            ]) {
+              database.execute(statement);
+            }
+          },
+        ),
+      );
+      addTearDown(db.close);
+
+      await db.customSelect('SELECT 1').get();
+
+      final row = await db.select(db.ttsSettings).getSingle();
+      expect(row.chatAdapterType, 'mimo_tts');
+      expect(row.pronunciationAdapterType, 'fish_tts');
+      expect(row.ttsDefaultsInitialized, isTrue);
     });
   });
   group('v17 to v18 external pack migration', () {
@@ -839,7 +971,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 26);
+      expect(db.schemaVersion, 27);
       final packs = await db.select(db.learningPacks).get();
       expect(packs, hasLength(1));
       expect(packs.single.id, 'ext.pack');
@@ -885,7 +1017,7 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 26);
+      expect(db.schemaVersion, 27);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -905,7 +1037,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 26);
+      expect(db.schemaVersion, 27);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -1021,7 +1153,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 26);
+        expect(db.schemaVersion, 27);
         final row = await db.select(db.dailyItems).getSingle();
         expect(row.learningDictationPassedAt, isNull);
         expect(row.learningCorrectCount, 2);
@@ -1039,7 +1171,7 @@ void main() {
     final row = await db.select(db.chatSessions).getSingle();
     final session = LocalSessionRowSupport(db).sessionFromRow(row);
 
-    expect(db.schemaVersion, 26);
+    expect(db.schemaVersion, 27);
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
     expect(session.ttsContext.fishReferenceId, isNull);
     expect(session.ttsContext.fishModel, isNull);
@@ -1089,9 +1221,9 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 26);
+      expect(db.schemaVersion, 27);
       final version = await db.customSelect('PRAGMA user_version').get();
-      expect(version.single.read<int>('user_version'), 26);
+      expect(version.single.read<int>('user_version'), 27);
 
       final voices = await db.select(db.fishVoices).get();
       expect(voices, hasLength(2));
@@ -1146,7 +1278,7 @@ void main() {
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 26);
+    expect(db.schemaVersion, 27);
     expect(await db.select(db.fishVoices).get(), hasLength(1));
     final voice = await db.select(db.fishVoices).getSingle();
     expect(voice.name, '默认 Fish 声音');

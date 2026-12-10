@@ -383,6 +383,10 @@ abstract final class CloudBuiltInConfigs {
   static const String mimoAsrId = 'builtin-mimo-asr';
   static const String mimoTtsId = 'builtin-mimo-tts';
   static const String fishTtsId = 'builtin-fish-tts';
+  static const List<CloudAdapterType> userSelectableAsrAdapters =
+      <CloudAdapterType>[CloudAdapterType.mimoAsr];
+  static const List<CloudAdapterType> userSelectableTtsAdapters =
+      <CloudAdapterType>[CloudAdapterType.mimoTts, CloudAdapterType.fishTts];
 
   static const CloudEndpoint mimoEndpoint = CloudEndpoint(
     baseUrl: 'https://api.xiaomimimo.com/v1',
@@ -430,6 +434,46 @@ abstract final class CloudBuiltInConfigs {
     modelName: modelName,
     auth: fishAuth,
   );
+
+  /// The voice providers exposed by the product UI.
+  ///
+  /// Adding a provider to this list is a code change and requires a matching
+  /// adapter registered with the cloud engine registry. Persisted voice
+  /// profiles alone must never make an unknown provider selectable.
+  static List<CloudAdapterType> userSelectableVoiceAdapters(
+    AiModality modality,
+  ) {
+    return switch (modality) {
+      AiModality.asr => userSelectableAsrAdapters,
+      AiModality.tts => userSelectableTtsAdapters,
+      AiModality.llm => const <CloudAdapterType>[],
+    };
+  }
+
+  static bool isUserSelectableVoiceAdapter(
+    AiModality modality,
+    CloudAdapterType adapter,
+  ) => userSelectableVoiceAdapters(modality).contains(adapter);
+
+  static String voiceProviderId(CloudAdapterType adapter) {
+    return switch (adapter) {
+      CloudAdapterType.mimoAsr => mimoAsrId,
+      CloudAdapterType.mimoTts => mimoTtsId,
+      CloudAdapterType.fishTts => fishTtsId,
+      _ => throw ArgumentError.value(
+        adapter.wire,
+        'adapter',
+        'is not a product voice provider',
+      ),
+    };
+  }
+
+  static bool isBuiltInVoiceConfig(CloudProviderConfig config) {
+    if (!isUserSelectableVoiceAdapter(config.modality, config.adapterType)) {
+      return false;
+    }
+    return config.id == voiceProviderId(config.adapterType);
+  }
 }
 
 Map<String, Object?> _requiredMap(Object? value, String field) {

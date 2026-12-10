@@ -11,6 +11,8 @@ import '../../local_ai/application/tts_gateway.dart';
 import '../../local_ai/domain/tts_exception.dart';
 import '../../local_ai/domain/tts_provider.dart';
 import '../../local_ai/domain/local_ai_models.dart';
+import '../../local_ai/domain/tts_usage_defaults.dart';
+import '../../local_ai/data/tts_usage_defaults_repository.dart';
 import '../data/pronunciation_audio_file_store.dart';
 import '../data/pronunciation_audio_repository.dart';
 import '../domain/pronunciation_audio.dart';
@@ -64,6 +66,10 @@ final pronunciationCloudConfigsProvider = Provider<CloudConfigRepository>((
   return CloudConfigRepository(ref.watch(appDatabaseProvider));
 });
 
+final pronunciationTtsDefaultsProvider = Provider<TtsUsageDefaultsRepository>(
+  (ref) => TtsUsageDefaultsRepository(ref.watch(appDatabaseProvider)),
+);
+
 final pronunciationSpaceProvider = Provider<SpaceId>((ref) => SpaceId.guest());
 
 final pronunciationTtsProvider = Provider<TtsSynthesizer>((ref) {
@@ -112,9 +118,20 @@ Future<PronunciationSelection?> _resolvePronunciationSelection(
   String? languageCode,
 ) async {
   final space = ref.read(pronunciationSpaceProvider);
-  final config = await ref
-      .read(pronunciationCloudConfigsProvider)
-      .active(space, AiModality.tts);
+  final configs = ref.read(pronunciationCloudConfigsProvider);
+  await configs.ensureBuiltIns(space);
+  final defaults = await ref.read(pronunciationTtsDefaultsProvider).read(space);
+  final adapter = defaults.forUsage(CloudTtsUsage.pronunciation);
+  if (adapter == null) {
+    return null;
+  }
+  final config = await configs.find(
+    CloudConfigRef(
+      space: space,
+      modality: AiModality.tts,
+      id: CloudBuiltInConfigs.voiceProviderId(adapter),
+    ),
+  );
   if (config == null) {
     return null;
   }

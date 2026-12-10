@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/theme.dart';
@@ -9,7 +8,10 @@ import '../../../core/ui/app_card.dart';
 import '../../../core/ui/state_views.dart';
 import '../application/cloud_voice_settings_controller.dart';
 import '../application/local_ai_providers.dart';
+import '../domain/fish_voice.dart';
 import '../domain/space_id.dart';
+import '../domain/tts_usage_defaults.dart';
+import 'fish_voice_library_screen.dart';
 import 'voice_library_screen.dart';
 import 'widgets/llm_profile_editor_sheet.dart';
 
@@ -54,7 +56,7 @@ class _CloudVoiceProviderSettingsScreenState
     cloudVoiceSettingsControllerProvider((_space, widget.modality)).notifier,
   );
 
-  Future<void> _openEditor([CloudProviderConfig? config]) async {
+  Future<void> _openEditor(CloudProviderConfig config) async {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -68,6 +70,13 @@ class _CloudVoiceProviderSettingsScreenState
     );
   }
 
+  void _openVoiceLibrary({CloudAdapterType? adapter}) {
+    final route = adapter == CloudAdapterType.fishTts
+        ? FishVoiceLibraryScreen.route
+        : VoiceLibraryScreen.route;
+    context.push(route);
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(
@@ -78,6 +87,11 @@ class _CloudVoiceProviderSettingsScreenState
     final active = state.configs
         .where((config) => config.id == state.activeId)
         .firstOrNull;
+    final chatDefault = _configForAdapter(state.configs, state.chatTtsDefault);
+    final pronunciationDefault = _configForAdapter(
+      state.configs,
+      state.pronunciationTtsDefault,
+    );
     return Scaffold(
       key: Key('cloud-voice-settings-${widget.modality.name}'),
       appBar: AppBar(title: Text(title)),
@@ -97,60 +111,85 @@ class _CloudVoiceProviderSettingsScreenState
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          _isAsr ? '录音上传目标' : '新对话默认声音',
+                          _isAsr ? '录音上传目标' : '语音合成默认设置',
                           style: AppType.headline.copyWith(color: tokens.ink),
                         ),
                         const SizedBox(height: AppSpacing.xs),
                         Text(
                           _isAsr
                               ? '下次开始录音时生效；录音期间切换不会改变本次上传地址。'
-                              : '新对话创建时读取当前默认配置，已有对话继续使用自己的快照。',
+                              : 'AI 对话和单词发音分别使用独立默认配置；已有对话继续使用自己的快照。',
                           style: AppType.body.copyWith(color: tokens.inkSoft),
                         ),
-                        if (active != null) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          _isAsr
+                              ? '当前版本仅提供已适配的 MiMo 语音识别。'
+                              : '当前版本仅提供已适配的 MiMo 和 Fish Audio。',
+                          style: AppType.caption.copyWith(
+                            color: tokens.inkSoft,
+                          ),
+                        ),
+                        if (_isAsr && active != null) ...[
                           const SizedBox(height: AppSpacing.md),
                           Text(
-                            '当前：${active.displayName}',
+                            '默认：${active.displayName}',
                             style: AppType.body.copyWith(
                               color: tokens.primaryText,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                         ],
-                        const SizedBox(height: AppSpacing.md),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.sm,
-                          children: [
-                            FilledButton.icon(
-                              key: const Key('cloud-voice-add'),
-                              onPressed: state.busy
-                                  ? null
-                                  : () => _openEditor(),
-                              icon: const Icon(Icons.add, size: 18),
-                              label: const Text('添加配置'),
-                            ),
-                            if (active != null)
-                              OutlinedButton(
-                                key: const Key('cloud-voice-deactivate'),
-                                onPressed: state.busy
-                                    ? null
-                                    : _controller.deactivate,
-                                child: const Text('停用默认'),
-                              ),
-                            if (!_isAsr)
-                              OutlinedButton.icon(
-                                key: const Key('tts-voice-library'),
-                                onPressed: () =>
-                                    context.push(VoiceLibraryScreen.route),
-                                icon: const Icon(
-                                  Icons.library_music_outlined,
-                                  size: 18,
-                                ),
-                                label: const Text('声音库与试听'),
-                              ),
-                          ],
-                        ),
+                        if (_isAsr && active != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          OutlinedButton(
+                            key: const Key('cloud-voice-deactivate'),
+                            onPressed: state.busy
+                                ? null
+                                : _controller.deactivate,
+                            child: const Text('停用默认'),
+                          ),
+                        ],
+                        if (!_isAsr) ...[
+                          const SizedBox(height: AppSpacing.lg),
+                          _TtsDefaultSelector(
+                            key: const Key('tts-chat-default'),
+                            label: 'AI 对话语音',
+                            value: state.chatTtsDefault,
+                            configs: state.configs,
+                            busy: state.busy,
+                            onChanged: (adapter) {
+                              if (adapter == null) {
+                                _controller.clearTtsDefault(CloudTtsUsage.chat);
+                              } else {
+                                _controller.setTtsDefault(
+                                  CloudTtsUsage.chat,
+                                  adapter,
+                                );
+                              }
+                            },
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          _TtsDefaultSelector(
+                            key: const Key('tts-pronunciation-default'),
+                            label: '单词发音',
+                            value: state.pronunciationTtsDefault,
+                            configs: state.configs,
+                            busy: state.busy,
+                            onChanged: (adapter) {
+                              if (adapter == null) {
+                                _controller.clearTtsDefault(
+                                  CloudTtsUsage.pronunciation,
+                                );
+                              } else {
+                                _controller.setTtsDefault(
+                                  CloudTtsUsage.pronunciation,
+                                  adapter,
+                                );
+                              }
+                            },
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -161,14 +200,15 @@ class _CloudVoiceProviderSettingsScreenState
                       isError:
                           notice.contains('失败') ||
                           notice.contains('不完整') ||
-                          notice.contains('请先'),
+                          notice.contains('请先') ||
+                          notice.contains('尚未'),
                     ),
                   ],
                   const SizedBox(height: AppSpacing.md),
                   if (state.configs.isEmpty)
                     const EmptyView(
-                      title: '还没有云端配置',
-                      message: '添加一个协议配置后，才能在此模式发起云端请求。',
+                      title: '暂无可用的内置语音配置',
+                      message: '请稍后重试或更新应用。',
                     )
                   else
                     for (final config in state.configs)
@@ -176,14 +216,22 @@ class _CloudVoiceProviderSettingsScreenState
                         padding: const EdgeInsets.only(bottom: AppSpacing.md),
                         child: _CloudVoiceConfigCard(
                           config: config,
-                          activeId: state.activeId,
+                          activeId: _isAsr ? state.activeId : null,
+                          chatDefaultId: chatDefault?.id,
+                          pronunciationDefaultId: pronunciationDefault?.id,
+                          credentialReady: state.credentialReadyIds.contains(
+                            config.id,
+                          ),
                           busy: state.busy,
-                          onActivate: () => _controller.activate(config.id),
+                          onActivate: _isAsr
+                              ? () => _controller.activate(config.id)
+                              : null,
                           onEdit: () => _openEditor(config),
-                          onClearCredential: () =>
-                              _controller.clearCredential(config.id),
-                          onRemove: () =>
-                              _controller.archiveOrDelete(config.id),
+                          onManageVoices: !_isAsr
+                              ? () => _openVoiceLibrary(
+                                  adapter: config.adapterType,
+                                )
+                              : null,
                         ),
                       ),
                 ],
@@ -193,36 +241,94 @@ class _CloudVoiceProviderSettingsScreenState
   }
 }
 
+CloudProviderConfig? _configForAdapter(
+  List<CloudProviderConfig> configs,
+  CloudAdapterType? adapter,
+) {
+  if (adapter == null) {
+    return null;
+  }
+  return configs.where((config) => config.adapterType == adapter).firstOrNull;
+}
+
+class _TtsDefaultSelector extends StatelessWidget {
+  const _TtsDefaultSelector({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.configs,
+    required this.busy,
+    required this.onChanged,
+  });
+
+  final String label;
+  final CloudAdapterType? value;
+  final List<CloudProviderConfig> configs;
+  final bool busy;
+  final ValueChanged<CloudAdapterType?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InputDecorator(
+      decoration: InputDecoration(labelText: label),
+      isEmpty: value == null,
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<CloudAdapterType?>(
+          value: value,
+          isExpanded: true,
+          isDense: true,
+          items: [
+            const DropdownMenuItem<CloudAdapterType?>(
+              value: null,
+              child: Text('未设置'),
+            ),
+            for (final adapter in CloudBuiltInConfigs.userSelectableTtsAdapters)
+              DropdownMenuItem<CloudAdapterType?>(
+                value: adapter,
+                child: Text(
+                  _configForAdapter(configs, adapter)?.displayName ??
+                      _providerLabel(adapter),
+                ),
+              ),
+          ],
+          onChanged: busy ? null : onChanged,
+        ),
+      ),
+    );
+  }
+}
+
 class _CloudVoiceConfigCard extends StatelessWidget {
   const _CloudVoiceConfigCard({
     required this.config,
     required this.activeId,
+    required this.chatDefaultId,
+    required this.pronunciationDefaultId,
+    required this.credentialReady,
     required this.busy,
     required this.onActivate,
     required this.onEdit,
-    required this.onClearCredential,
-    required this.onRemove,
+    this.onManageVoices,
   });
 
   final CloudProviderConfig config;
   final String? activeId;
+  final String? chatDefaultId;
+  final String? pronunciationDefaultId;
+  final bool credentialReady;
   final bool busy;
-  final VoidCallback onActivate;
+  final VoidCallback? onActivate;
   final VoidCallback onEdit;
-  final VoidCallback onClearCredential;
-  final VoidCallback onRemove;
+  final VoidCallback? onManageVoices;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final active = config.id == activeId;
-    final stateLabel = config.isArchived
-        ? '已归档'
-        : !config.isReady
-        ? '草稿'
-        : '可用';
+    final isChatDefault = config.id == chatDefaultId;
+    final isPronunciationDefault = config.id == pronunciationDefaultId;
     return AppCard(
-      key: Key('cloud-voice-config-${config.id}'),
+      key: Key('voice-provider-${config.adapterType.wire}'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -234,29 +340,44 @@ class _CloudVoiceConfigCard extends StatelessWidget {
                   style: AppType.headline.copyWith(color: tokens.ink),
                 ),
               ),
-              if (active)
-                Chip(
-                  label: const Text('当前'),
-                  visualDensity: VisualDensity.compact,
-                  side: BorderSide(color: tokens.primary),
-                )
-              else
-                Text(
-                  stateLabel,
-                  style: AppType.caption.copyWith(color: tokens.inkSoft),
-                ),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  if (config.isArchived)
+                    Text(
+                      '已归档',
+                      style: AppType.caption.copyWith(color: tokens.inkSoft),
+                    )
+                  else if (!config.isReady)
+                    Text(
+                      '草稿',
+                      style: AppType.caption.copyWith(color: tokens.inkSoft),
+                    ),
+                  if (active || isChatDefault || isPronunciationDefault)
+                    Text(
+                      [
+                        if (active) '默认',
+                        if (isChatDefault) 'AI 对话默认',
+                        if (isPronunciationDefault) '单词发音默认',
+                      ].join(' · '),
+                      style: AppType.caption.copyWith(
+                        color: tokens.primaryText,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                ],
+              ),
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            '${config.adapterType.wire} · ${config.modelName.isEmpty ? '模型待填写' : config.modelName}',
+            '${_providerLabel(config.adapterType)} · ${config.modelName}',
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            config.endpoint.baseUrl.isEmpty
-                ? '地址待填写'
-                : config.endpoint.uri.toString(),
+            credentialReady ? 'API 凭证已保存在本机安全存储' : '需要先填写 API Key',
             style: AppType.caption.copyWith(color: tokens.inkSoft),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -264,26 +385,23 @@ class _CloudVoiceConfigCard extends StatelessWidget {
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
             children: [
-              if (!active && !config.isArchived && config.isReady)
+              if (onActivate != null && !active)
                 FilledButton(
                   key: Key('cloud-voice-activate-${config.id}'),
                   onPressed: busy ? null : onActivate,
                   child: const Text('设为默认'),
                 ),
+              if (onManageVoices != null)
+                OutlinedButton.icon(
+                  key: Key('voice-library-${config.id}'),
+                  onPressed: busy ? null : onManageVoices,
+                  icon: const Icon(Icons.library_music_outlined, size: 18),
+                  label: const Text('管理声音'),
+                ),
               OutlinedButton(
                 key: Key('cloud-voice-edit-${config.id}'),
                 onPressed: busy ? null : onEdit,
-                child: const Text('编辑'),
-              ),
-              TextButton(
-                key: Key('cloud-voice-clear-key-${config.id}'),
-                onPressed: busy ? null : onClearCredential,
-                child: const Text('清除凭证'),
-              ),
-              TextButton(
-                key: Key('cloud-voice-remove-${config.id}'),
-                onPressed: busy ? null : onRemove,
-                child: Text(config.isArchived ? '归档/删除' : '删除或归档'),
+                child: Text(credentialReady ? '更新凭证' : '填写凭证'),
               ),
             ],
           ),
@@ -293,16 +411,25 @@ class _CloudVoiceConfigCard extends StatelessWidget {
   }
 }
 
+String _providerLabel(CloudAdapterType adapter) {
+  return switch (adapter) {
+    CloudAdapterType.mimoAsr => 'MiMo ASR',
+    CloudAdapterType.mimoTts => 'MiMo TTS',
+    CloudAdapterType.fishTts => 'Fish Audio',
+    _ => adapter.wire,
+  };
+}
+
 class _CloudVoiceEditorSheet extends ConsumerStatefulWidget {
   const _CloudVoiceEditorSheet({
     required this.space,
     required this.modality,
-    this.config,
+    required this.config,
   });
 
   final SpaceId space;
   final AiModality modality;
-  final CloudProviderConfig? config;
+  final CloudProviderConfig config;
 
   @override
   ConsumerState<_CloudVoiceEditorSheet> createState() =>
@@ -311,15 +438,8 @@ class _CloudVoiceEditorSheet extends ConsumerStatefulWidget {
 
 class _CloudVoiceEditorSheetState
     extends ConsumerState<_CloudVoiceEditorSheet> {
-  late final TextEditingController _name;
-  late final TextEditingController _baseUrl;
-  late final TextEditingController _path;
-  late final TextEditingController _model;
-  late final TextEditingController _headerName;
-  late final TextEditingController _template;
   final TextEditingController _apiKey = TextEditingController();
-  late CloudAdapterType _adapter;
-  late CloudAuthMode _authMode;
+  Future<List<FishVoice>>? _fishVoices;
   String? _defaultVoiceId;
   String? _validationError;
   bool _saving = false;
@@ -332,179 +452,68 @@ class _CloudVoiceEditorSheetState
   @override
   void initState() {
     super.initState();
-    final initial =
-        widget.config ?? _presetFor(_adapterDefault(), widget.space);
-    _adapter = initial.adapterType;
-    _authMode = initial.auth.mode;
-    _name = TextEditingController(text: initial.displayName);
-    _baseUrl = TextEditingController(text: initial.endpoint.baseUrl);
-    _path = TextEditingController(text: initial.endpoint.path);
-    _model = TextEditingController(text: initial.modelName);
-    _headerName = TextEditingController(
-      text: initial.auth.headerName ?? 'Authorization',
-    );
-    _template = TextEditingController(
-      text: initial.auth.valueTemplate ?? 'Bearer {{apiKey}}',
-    );
-    _defaultVoiceId = initial.extraParams['defaultVoiceId'] as String?;
-  }
-
-  CloudAdapterType _adapterDefault() => widget.modality == AiModality.asr
-      ? CloudAdapterType.openAiTranscription
-      : CloudAdapterType.mimoTts;
-
-  CloudProviderConfig _presetFor(CloudAdapterType adapter, SpaceId space) {
-    if (adapter == CloudAdapterType.mimoAsr) {
-      return CloudBuiltInConfigs.mimoAsr(space)
-          .copyWith(ref: _newRef(space))
-          .copyWith(isReady: false);
+    _defaultVoiceId = widget.config.extraParams['defaultVoiceId'] as String?;
+    if (widget.config.adapterType == CloudAdapterType.fishTts) {
+      _fishVoices = ref
+          .read(fishVoiceRepositoryProvider)
+          .listVoices(widget.space);
     }
-    if (adapter == CloudAdapterType.mimoTts) {
-      return CloudBuiltInConfigs.mimoTts(space)
-          .copyWith(ref: _newRef(space))
-          .copyWith(isReady: false);
-    }
-    if (adapter == CloudAdapterType.fishTts) {
-      return CloudBuiltInConfigs.fishTts(space)
-          .copyWith(ref: _newRef(space))
-          .copyWith(isReady: false);
-    }
-    return CloudProviderConfig(
-      ref: _newRef(space),
-      adapterType: adapter,
-      displayName: widget.modality == AiModality.asr
-          ? 'OpenAI 语音识别'
-          : '自定义语音合成',
-      endpoint: CloudEndpoint(
-        baseUrl: widget.modality == AiModality.asr
-            ? 'https://api.openai.com/v1'
-            : '',
-        path: widget.modality == AiModality.asr ? 'audio/transcriptions' : '',
-      ),
-      modelName: widget.modality == AiModality.asr ? 'whisper-1' : '',
-      auth: const CloudAuthConfig.header(
-        headerName: 'Authorization',
-        valueTemplate: 'Bearer {{apiKey}}',
-      ),
-      isReady: false,
-    );
-  }
-
-  CloudConfigRef _newRef(SpaceId space) {
-    final existing = widget.config;
-    return existing?.ref ??
-        CloudConfigRef(
-          space: space,
-          modality: widget.modality,
-          id: const Uuid().v4(),
-        );
   }
 
   @override
   void dispose() {
-    _name.dispose();
-    _baseUrl.dispose();
-    _path.dispose();
-    _model.dispose();
-    _headerName.dispose();
-    _template.dispose();
     _apiKey.dispose();
     super.dispose();
   }
 
-  void _selectPreset(CloudAdapterType adapter) {
-    final next = _presetFor(adapter, widget.space);
-    setState(() {
-      _adapter = adapter;
-      _authMode = next.auth.mode;
-      _name.text = widget.config == null
-          ? next.displayName
-          : '${next.displayName} 副本';
-      _baseUrl.text = next.endpoint.baseUrl;
-      _path.text = next.endpoint.path;
-      _model.text = next.modelName;
-      _headerName.text = next.auth.headerName ?? 'Authorization';
-      _template.text = next.auth.valueTemplate ?? '';
-      _defaultVoiceId = null;
-    });
-  }
-
-  CloudProviderConfig _buildConfig({required bool ready}) {
-    final ref =
-        widget.config?.ref ??
-        CloudConfigRef(
-          space: widget.space,
-          modality: widget.modality,
-          id: const Uuid().v4(),
-        );
-    final auth = _authMode == CloudAuthMode.none
-        ? const CloudAuthConfig.none()
-        : CloudAuthConfig.header(
-            headerName: _headerName.text.trim(),
-            valueTemplate: _template.text.trim(),
-          );
-    return CloudProviderConfig(
-      ref: ref,
-      adapterType: _adapter,
-      displayName: _name.text.trim().isEmpty ? '未命名配置' : _name.text.trim(),
-      endpoint: CloudEndpoint(
-        baseUrl: _baseUrl.text.trim(),
-        path: _path.text.trim(),
-      ),
-      modelName: _model.text.trim(),
-      auth: auth,
-      extraParams: <String, Object?>{
-        if (_adapter == CloudAdapterType.fishTts && _defaultVoiceId != null)
-          'defaultVoiceId': _defaultVoiceId,
-      },
+  CloudProviderConfig _buildConfig() {
+    final extraParams = <String, Object?>{...widget.config.extraParams};
+    if (widget.config.adapterType == CloudAdapterType.fishTts) {
+      if (_defaultVoiceId == null) {
+        extraParams.remove('defaultVoiceId');
+      } else {
+        extraParams['defaultVoiceId'] = _defaultVoiceId;
+      }
+    }
+    return widget.config.copyWith(
+      extraParams: extraParams,
       isArchived: false,
-      isReady: ready,
+      isReady: true,
     );
   }
 
-  Future<void> _save({required bool activate}) async {
+  Future<void> _save() async {
     FocusScope.of(context).unfocus();
-    final config = _buildConfig(ready: activate);
-    if (!activate) {
-      final saved = await _controller.saveDraft(config);
-      if (saved != null && mounted) Navigator.of(context).pop();
-      return;
-    }
-    final uri = config.endpoint.uri;
-    if (config.endpoint.baseUrl.isEmpty ||
-        config.modelName.isEmpty ||
-        (_authMode == CloudAuthMode.header &&
-            (_headerName.text.trim().isEmpty ||
-                _template.text.trim().isEmpty))) {
-      setState(() => _validationError = '请填写地址、模型和鉴权配置');
-      return;
-    }
-    if (widget.modality != AiModality.llm &&
-        uri.scheme.toLowerCase() != 'https') {
-      setState(() => _validationError = '语音配置只允许 HTTPS 地址');
-      return;
-    }
     setState(() {
       _saving = true;
       _validationError = null;
     });
     try {
       final saved = await _controller.saveAndActivate(
-        config,
+        _buildConfig(),
         apiKey: _apiKey.text,
       );
-      if (saved != null && mounted) Navigator.of(context).pop();
+      if (saved == null) {
+        if (mounted) {
+          setState(() {
+            _validationError = _controller.notice ?? '保存失败，请稍后重试';
+          });
+        }
+        return;
+      }
+      if (mounted) {
+        Navigator.of(context).pop();
+      }
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) {
+        setState(() => _saving = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
-    final adapters = widget.modality == AiModality.asr
-        ? const [CloudAdapterType.mimoAsr, CloudAdapterType.openAiTranscription]
-        : const [CloudAdapterType.mimoTts, CloudAdapterType.fishTts];
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
@@ -522,62 +531,28 @@ class _CloudVoiceEditorSheetState
           ),
           children: [
             Text(
-              widget.config == null ? '添加云端配置' : '编辑云端配置',
+              '配置 ${widget.config.displayName}',
               style: AppType.headline.copyWith(color: tokens.ink),
             ),
-            const SizedBox(height: AppSpacing.md),
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                for (final adapter in adapters)
-                  ChoiceChip(
-                    key: Key('cloud-voice-preset-${adapter.wire}'),
-                    label: Text(adapter.wire),
-                    selected: _adapter == adapter,
-                    onSelected: (_) => _selectPreset(adapter),
-                  ),
-              ],
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '${_providerLabel(widget.config.adapterType)} · '
+              '${widget.config.modelName}',
+              style: AppType.caption.copyWith(color: tokens.inkSoft),
             ),
             const SizedBox(height: AppSpacing.md),
-            _field('cloud-voice-name', _name, '名称'),
-            _field('cloud-voice-base-url', _baseUrl, '服务地址'),
-            _field('cloud-voice-path', _path, '接口路径'),
-            _field('cloud-voice-model', _model, '模型'),
-            DropdownButtonFormField<CloudAuthMode>(
-              key: const Key('cloud-voice-auth-mode'),
-              initialValue: _authMode,
-              decoration: const InputDecoration(labelText: '鉴权方式'),
-              items: const [
-                DropdownMenuItem(
-                  value: CloudAuthMode.header,
-                  child: Text('请求头密钥'),
-                ),
-                DropdownMenuItem(value: CloudAuthMode.none, child: Text('无鉴权')),
-              ],
-              onChanged: (mode) {
-                if (mode != null) setState(() => _authMode = mode);
-              },
+            _field(
+              'cloud-voice-api-key',
+              _apiKey,
+              'API Key',
+              obscureText: true,
+              helper: '留空时复用已保存且仍匹配的凭证。',
             ),
-            const SizedBox(height: AppSpacing.md),
-            if (_authMode == CloudAuthMode.header) ...[
-              _field('cloud-voice-auth-header', _headerName, '鉴权头名称'),
-              _field('cloud-voice-auth-template', _template, '鉴权值模板'),
-              _field(
-                'cloud-voice-api-key',
-                _apiKey,
-                'API Key',
-                obscureText: true,
-                helper: '留空时仅在地址与鉴权目标完全一致时复用已有凭证。',
-              ),
-            ],
-            if (_adapter == CloudAdapterType.fishTts)
-              FutureBuilder(
-                future: ref
-                    .read(fishVoiceRepositoryProvider)
-                    .listVoices(widget.space),
+            if (widget.config.adapterType == CloudAdapterType.fishTts)
+              FutureBuilder<List<FishVoice>>(
+                future: _fishVoices,
                 builder: (context, snapshot) {
-                  final voices = snapshot.data ?? const [];
+                  final voices = snapshot.data ?? const <FishVoice>[];
                   return DropdownButtonFormField<String>(
                     key: const Key('fish-default-voice'),
                     initialValue: _defaultVoiceId,
@@ -598,8 +573,8 @@ class _CloudVoiceEditorSheetState
             if (widget.modality == AiModality.tts) ...[
               const SizedBox(height: AppSpacing.md),
               Text(
-                _adapter == CloudAdapterType.mimoTts
-                    ? 'MiMo 会按文本中的情绪与角色标记派发合成；清除默认不会删除配置。'
+                widget.config.adapterType == CloudAdapterType.mimoTts
+                    ? 'MiMo 会按文本中的情绪与角色标记派发合成。'
                     : 'Fish Audio 使用声音库中的 reference_id；切换默认不影响已有对话。',
                 style: AppType.caption.copyWith(color: tokens.inkSoft),
               ),
@@ -613,17 +588,24 @@ class _CloudVoiceEditorSheetState
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    key: const Key('cloud-voice-save-draft'),
-                    onPressed: _saving ? null : () => _save(activate: false),
-                    child: const Text('保存草稿'),
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    child: const Text('取消'),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
                   child: FilledButton(
                     key: const Key('cloud-voice-save-activate'),
-                    onPressed: _saving ? null : () => _save(activate: true),
-                    child: Text(_saving ? '正在保存…' : '保存并启用'),
+                    onPressed: _saving ? null : _save,
+                    child: Text(
+                      _saving
+                          ? '正在保存…'
+                          : widget.modality == AiModality.asr
+                          ? '保存并设为默认'
+                          : '保存',
+                    ),
                   ),
                 ),
               ],

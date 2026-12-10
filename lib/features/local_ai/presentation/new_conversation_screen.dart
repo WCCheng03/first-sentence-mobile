@@ -16,6 +16,7 @@ import '../application/local_ai_home_controller.dart';
 import '../application/local_ai_providers.dart';
 import '../application/mimo_voice_audition_controller.dart';
 import '../application/voice_library_controller.dart';
+import '../application/voice_key_controller.dart';
 import '../../../core/ai/cloud_engine_config.dart';
 import '../data/local_voice_repository.dart';
 import '../domain/conversation_role.dart';
@@ -31,9 +32,9 @@ import 'widgets/voice_feedback.dart';
 /// How the user wants to talk after picking a role.
 enum _ChatModeChoice { general, structured }
 
-enum _NewConversationStep { role, provider, voice, mode }
+enum _NewConversationStep { role, voice, mode }
 
-/// Four-stage creation flow: role, provider, provider-specific voice, then mode.
+/// Three-stage creation flow: role, provider-specific voice, then mode.
 class NewConversationScreen extends ConsumerStatefulWidget {
   const NewConversationScreen({super.key, this.space});
 
@@ -48,6 +49,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     with WidgetsBindingObserver {
   static const String _fishConfigurationMessage =
       '请选择一个可用的 Fish Audio 配置和 Fish 声音';
+  static const String _missingChatTtsDefault = '请先在语音合成设置中选择 AI 对话默认语音';
 
   late final SpaceId _space;
   late final StructuredChatFormController _structuredFormController;
@@ -56,7 +58,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
   String? _selectedRoleId;
   VoiceSelection? _selectedVoice;
   String? _selectedFishVoiceId;
-  String? _selectedTtsConfigId;
   _ChatModeChoice? _mode;
   bool _creatingGeneral = false;
   bool _startingStructured = false;
@@ -98,6 +99,12 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
   FishVoicePreviewState get _fishPreviewState =>
       ref.watch(fishVoicePreviewControllerProvider(_space));
 
+  VoiceKeyState get _mimoKeyState =>
+      ref.watch(mimoVoiceKeyControllerProvider(_space));
+
+  VoiceKeyState get _fishKeyState =>
+      ref.watch(fishVoiceKeyControllerProvider(_space));
+
   MimoVoiceAuditionState get _mimoAuditionState =>
       ref.watch(mimoVoiceAuditionControllerProvider(_space));
 
@@ -114,21 +121,15 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     return null;
   }
 
-  List<CloudProviderConfig> get _ttsConfigs =>
-      ref.read(cloudTtsConfigsProvider(_space)).valueOrNull ??
-      const <CloudProviderConfig>[];
+  CloudProviderConfig? get _selectedTtsConfig =>
+      ref.read(cloudChatTtsConfigProvider(_space)).valueOrNull;
 
-  CloudProviderConfig? get _selectedTtsConfig {
-    final id = _selectedTtsConfigId;
-    if (id == null) {
-      return null;
-    }
-    for (final config in _ttsConfigs) {
-      if (config.id == id) {
-        return config;
-      }
-    }
-    return null;
+  TtsProviderKind? _providerForConfig(CloudProviderConfig? config) {
+    return switch (config?.adapterType) {
+      CloudAdapterType.mimoTts => TtsProviderKind.mimo,
+      CloudAdapterType.fishTts => TtsProviderKind.fish,
+      _ => null,
+    };
   }
 
   CloudEngineSnapshot? get _selectedTtsSnapshot {
@@ -138,11 +139,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
 
   bool get _fishConfigured =>
       !_fishVoiceState.loading &&
+      _fishKeyState.usable &&
       _selectedTtsConfig?.adapterType == CloudAdapterType.fishTts &&
       _selectedFishVoice != null;
 
   bool get _mimoConfigured =>
       !_voiceState.loading &&
+      _mimoKeyState.usable &&
       _selectedTtsConfig?.adapterType == CloudAdapterType.mimoTts &&
       _selectedVoice != null;
 
@@ -190,20 +193,16 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     if (config == null) {
       return null;
     }
-    return switch (_selectedProvider) {
-      TtsProviderKind.mimo
-          when config.adapterType == CloudAdapterType.mimoTts =>
-        const TtsExecutionContext.mimo().copyWith(
-          engineSnapshot: CloudEngineSnapshot.fromConfig(config),
-        ),
-      TtsProviderKind.fish
-          when config.adapterType == CloudAdapterType.fishTts &&
-              _selectedFishVoice != null =>
+    return switch (config.adapterType) {
+      CloudAdapterType.mimoTts => const TtsExecutionContext.mimo().copyWith(
+        engineSnapshot: CloudEngineSnapshot.fromConfig(config),
+      ),
+      CloudAdapterType.fishTts when _selectedFishVoice != null =>
         TtsExecutionContext.fish(
           model: FishTtsModel.tryParse(config.modelName) ?? FishTtsModel.s3Pro,
           referenceId: _selectedFishVoice!.referenceId,
         ).copyWith(engineSnapshot: CloudEngineSnapshot.fromConfig(config)),
-      TtsProviderKind.mimo || TtsProviderKind.fish || null => null,
+      _ => null,
     };
   }
 
@@ -215,10 +214,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     final executionContext = _executionContext;
     if (_creatingGeneral || executionContext == null) {
       if (executionContext == null && mounted) {
-        setState(() => _providerError = _fishConfigurationMessage);
+        setState(() => _providerError = _missingChatTtsDefault);
       }
       return;
     }
+    final provider = _providerForConfig(_selectedTtsConfig);
     final roleId = _selectedRoleId;
     if (roleId == null) {
       if (mounted) {
@@ -226,10 +226,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
       }
       return;
     }
-    final voiceSelection = _selectedProvider == TtsProviderKind.mimo
+    final voiceSelection = provider == TtsProviderKind.mimo
         ? _selectedVoice
         : null;
-    if (_selectedProvider == TtsProviderKind.mimo && voiceSelection == null) {
+    if (provider == TtsProviderKind.mimo && voiceSelection == null) {
       if (mounted) {
         setState(() => _providerError = '请选择一个声音');
       }
@@ -243,7 +243,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
             ttsContext: executionContext,
             roleId: roleId,
             voiceSelection: voiceSelection,
-            fishVoiceId: _selectedProvider == TtsProviderKind.fish
+            fishVoiceId: provider == TtsProviderKind.fish
                 ? _selectedFishVoiceId
                 : null,
           );
@@ -294,10 +294,11 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     final ttsContext = _executionContext;
     if (ttsContext == null) {
       if (mounted) {
-        setState(() => _providerError = _fishConfigurationMessage);
+        setState(() => _providerError = _missingChatTtsDefault);
       }
       return;
     }
+    final provider = _providerForConfig(_selectedTtsConfig);
     final roleId = _selectedRoleId;
     if (roleId == null) {
       if (mounted) {
@@ -305,10 +306,10 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
       }
       return;
     }
-    final voiceSelection = _selectedProvider == TtsProviderKind.mimo
+    final voiceSelection = provider == TtsProviderKind.mimo
         ? _selectedVoice
         : null;
-    if (_selectedProvider == TtsProviderKind.mimo && voiceSelection == null) {
+    if (provider == TtsProviderKind.mimo && voiceSelection == null) {
       if (mounted) {
         setState(() => _providerError = '请选择一个声音');
       }
@@ -328,7 +329,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
             ttsContext: ttsContext,
             roleId: roleId,
             voiceSelection: voiceSelection,
-            fishVoiceId: _selectedProvider == TtsProviderKind.fish
+            fishVoiceId: provider == TtsProviderKind.fish
                 ? _selectedFishVoiceId
                 : null,
           );
@@ -357,31 +358,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
   void _showError(String message) {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  List<CloudProviderConfig> _configsForProvider(TtsProviderKind provider) {
-    final adapter = provider == TtsProviderKind.mimo
-        ? CloudAdapterType.mimoTts
-        : CloudAdapterType.fishTts;
-    return _ttsConfigs
-        .where((config) => config.adapterType == adapter && config.isReady)
-        .toList(growable: false);
-  }
-
-  void _selectProvider(TtsProviderKind provider) {
-    if (_selectedProvider == provider) {
-      return;
-    }
-    _stopPreviews();
-    final configs = _configsForProvider(provider);
-    setState(() {
-      _selectedProvider = provider;
-      _selectedTtsConfigId = configs.firstOrNull?.id;
-      _selectedVoice = null;
-      _selectedFishVoiceId = null;
-      _mode = null;
-      _providerError = null;
-    });
   }
 
   Future<void> _previewFishVoice(FishVoice voice) async {
@@ -418,23 +394,16 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     if (_selectedId == null) {
       return;
     }
+    final config = _selectedTtsConfig;
     setState(() {
       _providerError = null;
-      _step = _NewConversationStep.provider;
-    });
-  }
-
-  void _advanceFromProvider() {
-    final provider = _selectedProvider;
-    if (provider == null || _selectedTtsConfig == null) {
-      setState(() => _providerError = '请选择一个可用的语音配置');
-      return;
-    }
-    _stopPreviews();
-    setState(() {
-      _providerError = null;
+      _selectedProvider = config?.adapterType == CloudAdapterType.fishTts
+          ? TtsProviderKind.fish
+          : config?.adapterType == CloudAdapterType.mimoTts
+          ? TtsProviderKind.mimo
+          : null;
       _selectedVoice =
-          provider == TtsProviderKind.mimo &&
+          _selectedProvider == TtsProviderKind.mimo &&
               !_voiceState.loading &&
               _voiceState.errorMessage == null
           ? _selectedVoice ?? _voiceState.selection
@@ -444,13 +413,13 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
   }
 
   void _advanceFromVoice() {
-    final provider = _selectedProvider;
-    if (provider == null) {
+    final config = _selectedTtsConfig;
+    if (config == null) {
       return;
     }
-    final ready = provider == TtsProviderKind.fish
+    final ready = config.adapterType == CloudAdapterType.fishTts
         ? _fishConfigured
-        : _mimoConfigured;
+        : config.adapterType == CloudAdapterType.mimoTts && _mimoConfigured;
     if (!ready) {
       return;
     }
@@ -483,23 +452,31 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
       ref.read(voiceLibraryControllerProvider(_space).notifier).load(),
       ref.read(mimoVoiceKeyControllerProvider(_space).notifier).load(),
     ]);
+    ref.invalidate(cloudChatTtsConfigProvider(_space));
     ref.invalidate(cloudTtsConfigsProvider(_space));
   }
 
-  Future<void> _openMimoSettings() async {
+  Future<void> _openTtsSettings() async {
     _stopPreviews();
     await context.push('/local-ai/settings/voice?modality=tts');
     if (!mounted) {
       return;
     }
+    ref.invalidate(cloudChatTtsConfigProvider(_space));
     await Future.wait([
       ref.read(voiceLibraryControllerProvider(_space).notifier).load(),
       ref.read(mimoVoiceKeyControllerProvider(_space).notifier).load(),
+      ref.read(fishTtsSettingsControllerProvider(_space).notifier).load(),
+      ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load(),
+      ref.read(fishVoiceKeyControllerProvider(_space).notifier).load(),
     ]);
+    ref.invalidate(cloudTtsConfigsProvider(_space));
     if (mounted) {
       setState(() => _providerError = null);
     }
   }
+
+  Future<void> _openMimoSettings() => _openTtsSettings();
 
   Future<void> _openFishVoiceLibrary() async {
     _stopPreviews();
@@ -527,39 +504,14 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
     });
   }
 
-  Future<void> _openFishSettings() async {
-    _stopPreviews();
-    await context.push('/local-ai/settings/voice?modality=tts');
-    if (!mounted) {
-      return;
-    }
-    await Future.wait([
-      ref.read(fishTtsSettingsControllerProvider(_space).notifier).load(),
-      ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load(),
-      ref.read(fishVoiceKeyControllerProvider(_space).notifier).load(),
-    ]);
-    ref.invalidate(cloudTtsConfigsProvider(_space));
-    if (mounted) {
-      setState(() => _providerError = null);
-    }
-  }
+  Future<void> _openFishSettings() => _openTtsSettings();
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final state = _roleState;
     final readiness = ref.watch(llmTextReadinessProvider(_space));
-    ref.watch(cloudTtsConfigsProvider(_space));
-    if (_selectedProvider != null && _selectedTtsConfigId == null) {
-      final configs = _configsForProvider(_selectedProvider!);
-      if (configs.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _selectedTtsConfigId == null) {
-            setState(() => _selectedTtsConfigId = configs.first.id);
-          }
-        });
-      }
-    }
+    ref.watch(cloudChatTtsConfigProvider(_space));
     // Keep auto-dispose flow controllers alive when moving between steps.
     ref.watch(localAiHomeControllerProvider(_space));
     ref.watch(fishTtsSettingsControllerProvider(_space));
@@ -603,6 +555,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
         ref.read(fishVoiceLibraryControllerProvider(_space).notifier).load();
         ref.read(mimoVoiceKeyControllerProvider(_space).notifier).load();
         ref.read(fishVoiceKeyControllerProvider(_space).notifier).load();
+        ref.invalidate(cloudChatTtsConfigProvider(_space));
         ref.invalidate(cloudTtsConfigsProvider(_space));
       });
     });
@@ -638,7 +591,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
               .load(),
         ),
       _NewConversationStep.role => _buildRoleStep(tokens),
-      _NewConversationStep.provider => _buildProviderStep(tokens),
       _NewConversationStep.voice => _buildVoiceStep(tokens),
       _NewConversationStep.mode => _buildModeStep(tokens),
     };
@@ -650,101 +602,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
       return;
     }
     ref.invalidate(llmTextReadinessProvider(_space));
-  }
-
-  Widget _buildProviderStep(AppTokens tokens) {
-    return Column(
-      children: [
-        Expanded(
-          child: RadioGroup<TtsProviderKind>(
-            groupValue: _selectedProvider,
-            onChanged: (provider) {
-              if (provider != null) {
-                _selectProvider(provider);
-              }
-            },
-            child: ListView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              children: [
-                Text(
-                  '选择语音服务',
-                  style: AppType.headline.copyWith(color: tokens.ink),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _ProviderOptionCard(
-                  key: const Key('new-conversation-provider-mimo'),
-                  provider: TtsProviderKind.mimo,
-                  title: 'MiMo',
-                  selected: _selectedProvider == TtsProviderKind.mimo,
-                  onSelect: () => _selectProvider(TtsProviderKind.mimo),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                _ProviderOptionCard(
-                  key: const Key('new-conversation-provider-fish'),
-                  provider: TtsProviderKind.fish,
-                  title: 'Fish Audio',
-                  selected: _selectedProvider == TtsProviderKind.fish,
-                  onSelect: () => _selectProvider(TtsProviderKind.fish),
-                ),
-                if (_selectedProvider case final provider?) ...[
-                  const SizedBox(height: AppSpacing.lg),
-                  DropdownButtonFormField<String>(
-                    key: const Key('new-conversation-tts-config'),
-                    initialValue: _selectedTtsConfigId,
-                    decoration: const InputDecoration(labelText: '语音配置'),
-                    items: [
-                      for (final config in _configsForProvider(provider))
-                        DropdownMenuItem(
-                          value: config.id,
-                          child: Text(
-                            '${config.displayName} · ${config.modelName}',
-                          ),
-                        ),
-                    ],
-                    onChanged: (id) => setState(() {
-                      _selectedTtsConfigId = id;
-                      _providerError = null;
-                    }),
-                  ),
-                  if (_configsForProvider(provider).isEmpty) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(
-                      '没有可用的语音配置，请先到 AI 服务设置中保存并启用。',
-                      style: AppType.body.copyWith(color: tokens.redText),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    OutlinedButton.icon(
-                      key: Key('new-conversation-${provider.name}-settings'),
-                      onPressed: provider == TtsProviderKind.fish
-                          ? _openFishSettings
-                          : _openMimoSettings,
-                      icon: const Icon(Icons.settings_outlined, size: 18),
-                      label: const Text('去配置'),
-                    ),
-                  ],
-                ],
-                if (_providerError case final error?) ...[
-                  const SizedBox(height: AppSpacing.sm),
-                  Text(
-                    error,
-                    key: const Key('new-conversation-provider-error'),
-                    style: AppType.body.copyWith(color: tokens.redText),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-        _StepActions(
-          onBack: () => setState(() {
-            _step = _NewConversationStep.role;
-            _mode = null;
-          }),
-          nextEnabled: _selectedProvider != null,
-          onNext: _advanceFromProvider,
-        ),
-      ],
-    );
   }
 
   Widget _buildMimoVoiceContent(
@@ -1065,10 +922,27 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
   }
 
   Widget _buildVoiceStep(AppTokens tokens) {
-    final provider = _selectedProvider;
+    final configState = ref.watch(cloudChatTtsConfigProvider(_space));
+    final config = configState.valueOrNull;
+    final provider = _providerForConfig(config);
     final fish = provider == TtsProviderKind.fish;
     final voiceState = _voiceState;
-    final nextEnabled = fish ? _fishConfigured : _mimoConfigured;
+    final keyState = fish ? _fishKeyState : _mimoKeyState;
+    final nextEnabled =
+        config != null && (fish ? _fishConfigured : _mimoConfigured);
+    if (config != null && _selectedProvider != provider) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _selectedProvider == provider) {
+          return;
+        }
+        setState(() {
+          _selectedProvider = provider;
+          _selectedVoice = provider == TtsProviderKind.mimo
+              ? _selectedVoice ?? voiceState.selection
+              : null;
+        });
+      });
+    }
     return Column(
       children: [
         Expanded(
@@ -1099,7 +973,29 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
                 style: AppType.caption.copyWith(color: tokens.inkSoft),
               ),
               const SizedBox(height: AppSpacing.md),
-              if (fish)
+              if (configState.isLoading)
+                const LoadingHint(message: '正在读取 AI 对话默认语音…')
+              else if (config == null)
+                VoiceStatusPanel(
+                  title: '未设置 AI 对话语音',
+                  message: '请先在语音合成设置中选择 AI 对话默认语音。',
+                  tone: VoiceStatusTone.warning,
+                  actionLabel: '去设置',
+                  actionKey: const Key('new-conversation-chat-tts-settings'),
+                  onAction: _openTtsSettings,
+                )
+              else if (keyState.availability == VoiceKeyAvailability.loading)
+                const LoadingHint(message: '正在读取语音凭证…')
+              else if (!keyState.usable)
+                VoiceStatusPanel(
+                  title: fish ? '缺少 Fish Audio API Key' : '缺少 MiMo API Key',
+                  message: '请先在语音合成设置中保存当前默认语音的 API Key。',
+                  tone: VoiceStatusTone.warning,
+                  actionLabel: '去设置',
+                  actionKey: const Key('new-conversation-chat-tts-settings'),
+                  onAction: _openTtsSettings,
+                )
+              else if (fish)
                 _buildFishVoiceContent(tokens)
               else
                 _buildMimoVoiceContent(tokens, voiceState),
@@ -1110,7 +1006,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
           onBack: () {
             _stopPreviews();
             setState(() {
-              _step = _NewConversationStep.provider;
+              _step = _NewConversationStep.role;
               _mode = null;
             });
           },
@@ -1135,8 +1031,9 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
         .designingScene;
     final structured = _mode == _ChatModeChoice.structured;
     final busy = designingScene || _startingStructured || _creatingGeneral;
-    final fishReady =
-        _selectedProvider != TtsProviderKind.fish || _fishConfigured;
+    final provider =
+        _providerForConfig(_selectedTtsConfig) ?? _selectedProvider;
+    final fishReady = provider != TtsProviderKind.fish || _fishConfigured;
     return Column(
       children: [
         Expanded(
@@ -1149,8 +1046,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
                   '选择聊天方式',
                   style: AppType.headline.copyWith(color: tokens.ink),
                 ),
-                if (_selectedProvider == TtsProviderKind.fish &&
-                    !_fishConfigured) ...[
+                if (provider == TtsProviderKind.fish && !_fishConfigured) ...[
                   const SizedBox(height: AppSpacing.md),
                   _buildFishVoiceContent(tokens),
                 ],
@@ -1166,7 +1062,7 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
                 _ModeOptionCard(
                   key: const Key('new-conversation-mode-general'),
                   title: '普通聊天',
-                  subtitle: _selectedProvider == TtsProviderKind.fish
+                  subtitle: provider == TtsProviderKind.fish
                       ? 'Fish 语音 · 自由交流'
                       : '角色 · 自由交流',
                   selected: _mode == _ChatModeChoice.general,
@@ -1237,48 +1133,6 @@ class _NewConversationScreenState extends ConsumerState<NewConversationScreen>
           },
         ),
       ],
-    );
-  }
-}
-
-class _ProviderOptionCard extends StatelessWidget {
-  const _ProviderOptionCard({
-    super.key,
-    required this.provider,
-    required this.title,
-    required this.selected,
-    required this.onSelect,
-  });
-
-  final TtsProviderKind provider;
-  final String title;
-  final bool selected;
-  final VoidCallback onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.tokens;
-    return AppCard(
-      backgroundColor: selected ? tokens.primary.withValues(alpha: 0.08) : null,
-      borderColor: selected ? tokens.primary : null,
-      padding: EdgeInsets.zero,
-      child: ListTile(
-        onTap: onSelect,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-        ),
-        leading: Icon(
-          provider == TtsProviderKind.mimo
-              ? Icons.record_voice_over_outlined
-              : Icons.graphic_eq,
-          color: selected ? tokens.primary : tokens.inkSoft,
-        ),
-        title: Text(title),
-        trailing: Radio<TtsProviderKind>(
-          key: Key('new-conversation-provider-radio-${provider.name}'),
-          value: provider,
-        ),
-      ),
     );
   }
 }
