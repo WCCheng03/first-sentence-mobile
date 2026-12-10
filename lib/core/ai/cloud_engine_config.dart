@@ -1,4 +1,5 @@
 import '../../features/local_ai/domain/space_id.dart';
+import '../../features/local_ai/domain/fish_asr_model.dart';
 
 /// The three independently switchable cloud modalities.
 enum AiModality {
@@ -20,6 +21,7 @@ enum AiModality {
 
 enum CloudAdapterType {
   mimoAsr('mimo_asr', AiModality.asr),
+  fishAsr('fish_asr', AiModality.asr),
   openAiTranscription('openai_transcription', AiModality.asr),
   openAiChatCompletions('openai_chat_completions', AiModality.llm),
   anthropicMessages('anthropic_messages', AiModality.llm),
@@ -381,10 +383,11 @@ class CloudEngineSnapshot {
 
 abstract final class CloudBuiltInConfigs {
   static const String mimoAsrId = 'builtin-mimo-asr';
+  static const String fishAsrId = 'builtin-fish-asr';
   static const String mimoTtsId = 'builtin-mimo-tts';
   static const String fishTtsId = 'builtin-fish-tts';
   static const List<CloudAdapterType> userSelectableAsrAdapters =
-      <CloudAdapterType>[CloudAdapterType.mimoAsr];
+      <CloudAdapterType>[CloudAdapterType.mimoAsr, CloudAdapterType.fishAsr];
   static const List<CloudAdapterType> userSelectableTtsAdapters =
       <CloudAdapterType>[CloudAdapterType.mimoTts, CloudAdapterType.fishTts];
 
@@ -395,6 +398,10 @@ abstract final class CloudBuiltInConfigs {
   static const CloudEndpoint fishEndpoint = CloudEndpoint(
     baseUrl: 'https://api.fish.audio',
     path: 'v1/tts',
+  );
+  static const CloudEndpoint fishAsrEndpoint = CloudEndpoint(
+    baseUrl: 'https://api.fish.audio',
+    path: 'v1/asr',
   );
   static const CloudAuthConfig mimoAuth = CloudAuthConfig.header(
     headerName: 'Authorization',
@@ -412,6 +419,18 @@ abstract final class CloudBuiltInConfigs {
     endpoint: mimoEndpoint,
     modelName: 'mimo-v2.5-asr',
     auth: mimoAuth,
+  );
+
+  static CloudProviderConfig fishAsr(
+    SpaceId space, {
+    FishAsrModel model = FishAsrModel.transcribe2Pro,
+  }) => CloudProviderConfig(
+    ref: CloudConfigRef(space: space, modality: AiModality.asr, id: fishAsrId),
+    adapterType: CloudAdapterType.fishAsr,
+    displayName: 'Fish Audio 语音识别',
+    endpoint: fishAsrEndpoint,
+    modelName: model.wire,
+    auth: fishAuth,
   );
 
   static CloudProviderConfig mimoTts(SpaceId space) => CloudProviderConfig(
@@ -458,6 +477,7 @@ abstract final class CloudBuiltInConfigs {
   static String voiceProviderId(CloudAdapterType adapter) {
     return switch (adapter) {
       CloudAdapterType.mimoAsr => mimoAsrId,
+      CloudAdapterType.fishAsr => fishAsrId,
       CloudAdapterType.mimoTts => mimoTtsId,
       CloudAdapterType.fishTts => fishTtsId,
       _ => throw ArgumentError.value(

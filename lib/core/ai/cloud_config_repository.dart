@@ -274,6 +274,11 @@ class CloudConfigRepository {
       modality: AiModality.asr,
       id: CloudBuiltInConfigs.mimoAsrId,
     );
+    final fishAsrRef = CloudConfigRef(
+      space: space,
+      modality: AiModality.asr,
+      id: CloudBuiltInConfigs.fishAsrId,
+    );
     final mimoTtsRef = CloudConfigRef(
       space: space,
       modality: AiModality.tts,
@@ -287,6 +292,10 @@ class CloudConfigRepository {
 
     await _ensureBuiltInVoiceConfig(CloudBuiltInConfigs.mimoAsr(space), asrRef);
     await _ensureBuiltInVoiceConfig(
+      CloudBuiltInConfigs.fishAsr(space),
+      fishAsrRef,
+    );
+    await _ensureBuiltInVoiceConfig(
       CloudBuiltInConfigs.mimoTts(space),
       mimoTtsRef,
     );
@@ -299,7 +308,8 @@ class CloudConfigRepository {
     if (!asrActive.exists) {
       await activate(asrRef);
     } else if (asrActive.id != null &&
-        asrActive.id != CloudBuiltInConfigs.mimoAsrId) {
+        asrActive.id != CloudBuiltInConfigs.mimoAsrId &&
+        asrActive.id != CloudBuiltInConfigs.fishAsrId) {
       await clearActive(space, AiModality.asr);
     }
 
@@ -366,7 +376,13 @@ class CloudConfigRepository {
     final preserveFishVoice =
         canonical.adapterType == CloudAdapterType.fishTts &&
         existing?.adapterType == CloudAdapterType.fishTts;
+    final preserveFishAsrModel =
+        canonical.adapterType == CloudAdapterType.fishAsr &&
+        existing?.adapterType == CloudAdapterType.fishAsr;
     return canonical.copyWith(
+      modelName: preserveFishAsrModel
+          ? existing!.modelName
+          : canonical.modelName,
       extraParams: preserveFishVoice
           ? existing!.extraParams
           : canonical.extraParams,

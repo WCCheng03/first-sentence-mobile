@@ -7,6 +7,7 @@ import 'package:first_sentence_mobile/core/ai/cloud_config_repository.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_credential_store.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/fish_asr_model.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
 import '../../support/local_ai_fakes.dart';
@@ -180,6 +181,43 @@ void main() {
       );
     },
   );
+
+  test('built-ins expose MiMo and Fish ASR with MiMo active', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = CloudConfigRepository(db);
+    final space = SpaceId.guest();
+
+    await repository.ensureBuiltIns(space);
+
+    final configs = await repository.list(space, AiModality.asr);
+    expect(
+      configs.map((config) => config.adapterType),
+      unorderedEquals([CloudAdapterType.mimoAsr, CloudAdapterType.fishAsr]),
+    );
+    expect(
+      (await repository.active(space, AiModality.asr))?.id,
+      CloudBuiltInConfigs.mimoAsrId,
+    );
+  });
+
+  test('repeated built-in repair preserves active Fish model', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = CloudConfigRepository(db);
+    final space = SpaceId.guest();
+    await repository.save(
+      CloudBuiltInConfigs.fishAsr(space, model: FishAsrModel.transcribe1Pro),
+    );
+    await repository.activate(CloudBuiltInConfigs.fishAsr(space).ref);
+
+    await repository.ensureBuiltIns(space);
+    await repository.ensureBuiltIns(space);
+
+    final active = await repository.active(space, AiModality.asr);
+    expect(active?.id, CloudBuiltInConfigs.fishAsrId);
+    expect(active?.modelName, FishAsrModel.transcribe1Pro.wire);
+  });
 }
 
 CloudProviderConfig _voiceConfig() => CloudProviderConfig(
