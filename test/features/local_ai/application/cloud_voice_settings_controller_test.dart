@@ -94,7 +94,7 @@ void main() {
 
     expect(
       asr.state.configs.map((config) => config.adapterType),
-      <CloudAdapterType>[CloudAdapterType.mimoAsr],
+      <CloudAdapterType>[CloudAdapterType.mimoAsr, CloudAdapterType.fishAsr],
     );
     expect(
       tts.state.configs.map((config) => config.adapterType),
@@ -156,6 +156,115 @@ void main() {
       expect(asr.state.activeId, CloudBuiltInConfigs.mimoAsrId);
     },
   );
+
+  test('Fish TTS credential availability enables explicit copy', () async {
+    final fishTts = CloudBuiltInConfigs.fishTts(SpaceId.guest());
+    await credentials.write(fishTts, 'fish-tts-key');
+
+    await asr.load();
+
+    expect(asr.state.canCopyFishTtsCredential, isTrue);
+  });
+
+  test('Fish ASR requires a typed or explicitly copied key', () async {
+    final fishAsr = CloudBuiltInConfigs.fishAsr(SpaceId.guest());
+
+    await asr.load();
+    final saved = await asr.saveAndActivate(fishAsr);
+
+    expect(saved, isNull);
+    expect(
+      (await repository.active(SpaceId.guest(), AiModality.asr))?.id,
+      CloudBuiltInConfigs.mimoAsrId,
+    );
+    expect(asr.state.notice, contains('凭证'));
+  });
+
+  test('Fish ASR copy flag stores source key and activates provider', () async {
+    final fishTts = CloudBuiltInConfigs.fishTts(SpaceId.guest());
+    final fishAsr = CloudBuiltInConfigs.fishAsr(SpaceId.guest());
+    await credentials.write(fishTts, 'fish-tts-key');
+    await asr.load();
+
+    final saved = await asr.saveAndActivate(fishAsr, copyFishTtsKey: true);
+
+    expect(saved, isNotNull);
+    expect(
+      (await repository.active(SpaceId.guest(), AiModality.asr))?.id,
+      CloudBuiltInConfigs.fishAsrId,
+    );
+    expect(
+      await credentials.readFor(CloudEngineSnapshot.fromConfig(fishAsr)),
+      'fish-tts-key',
+    );
+  });
+
+  test('copy flag explicitly overwrites an existing Fish ASR key', () async {
+    final fishTts = CloudBuiltInConfigs.fishTts(SpaceId.guest());
+    final fishAsr = CloudBuiltInConfigs.fishAsr(SpaceId.guest());
+    await credentials.write(fishTts, 'new-tts-key');
+    await credentials.write(fishAsr, 'old-asr-key');
+    await asr.load();
+
+    await asr.saveAndActivate(fishAsr, copyFishTtsKey: true);
+
+    expect(
+      await credentials.readFor(CloudEngineSnapshot.fromConfig(fishAsr)),
+      'new-tts-key',
+    );
+  });
+
+  test('typed Fish ASR key wins over copy flag', () async {
+    final fishTts = CloudBuiltInConfigs.fishTts(SpaceId.guest());
+    final fishAsr = CloudBuiltInConfigs.fishAsr(SpaceId.guest());
+    await credentials.write(fishTts, 'tts-source-key');
+    await asr.load();
+
+    await asr.saveAndActivate(
+      fishAsr,
+      apiKey: 'typed-asr-key',
+      copyFishTtsKey: true,
+    );
+
+    expect(
+      await credentials.readFor(CloudEngineSnapshot.fromConfig(fishAsr)),
+      'typed-asr-key',
+    );
+    expect(
+      await credentials.readFor(CloudEngineSnapshot.fromConfig(fishTts)),
+      'tts-source-key',
+    );
+  });
+
+  test('later Fish TTS key changes do not update Fish ASR', () async {
+    final fishTts = CloudBuiltInConfigs.fishTts(SpaceId.guest());
+    final fishAsr = CloudBuiltInConfigs.fishAsr(SpaceId.guest());
+    await credentials.write(fishTts, 'initial-key');
+    await asr.load();
+    await asr.saveAndActivate(fishAsr, copyFishTtsKey: true);
+
+    await credentials.write(fishTts, 'changed-tts-key');
+
+    expect(
+      await credentials.readFor(CloudEngineSnapshot.fromConfig(fishAsr)),
+      'initial-key',
+    );
+  });
+
+  test('active Fish ASR without a key stays active after load', () async {
+    final fishAsr = await repository.save(
+      CloudBuiltInConfigs.fishAsr(SpaceId.guest()),
+    );
+    await repository.activate(fishAsr.ref);
+
+    await asr.load();
+
+    expect(asr.state.activeId, CloudBuiltInConfigs.fishAsrId);
+    expect(
+      asr.state.credentialReadyIds,
+      isNot(contains(CloudBuiltInConfigs.fishAsrId)),
+    );
+  });
 
   test('TTS defaults update independently by purpose', () async {
     final mimo = CloudBuiltInConfigs.mimoTts(SpaceId.guest());

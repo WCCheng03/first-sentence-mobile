@@ -18,6 +18,7 @@ class CloudVoiceSettingsState {
     this.activeId,
     this.chatTtsDefault,
     this.pronunciationTtsDefault,
+    this.canCopyFishTtsCredential = false,
     this.notice,
   });
 
@@ -28,6 +29,7 @@ class CloudVoiceSettingsState {
   final String? activeId;
   final CloudAdapterType? chatTtsDefault;
   final CloudAdapterType? pronunciationTtsDefault;
+  final bool canCopyFishTtsCredential;
   final String? notice;
 
   CloudAdapterType? defaultFor(CloudTtsUsage usage) {
@@ -45,6 +47,7 @@ class CloudVoiceSettingsState {
     Object? activeId = _voiceUnset,
     Object? chatTtsDefault = _voiceUnset,
     Object? pronunciationTtsDefault = _voiceUnset,
+    bool? canCopyFishTtsCredential,
     Object? notice = _voiceUnset,
   }) {
     return CloudVoiceSettingsState(
@@ -61,6 +64,8 @@ class CloudVoiceSettingsState {
       pronunciationTtsDefault: identical(pronunciationTtsDefault, _voiceUnset)
           ? this.pronunciationTtsDefault
           : pronunciationTtsDefault as CloudAdapterType?,
+      canCopyFishTtsCredential:
+          canCopyFishTtsCredential ?? this.canCopyFishTtsCredential,
       notice: identical(notice, _voiceUnset) ? this.notice : notice as String?,
     );
   }
@@ -131,6 +136,7 @@ class CloudVoiceSettingsController
           ? await _ttsDefaults.read(_space)
           : const TtsUsageDefaults();
       final credentialReadyIds = await _credentialReadyIds(configs);
+      final canCopyFishTtsCredential = await _canCopyFishTtsCredential();
       if (!mounted) {
         return;
       }
@@ -142,6 +148,7 @@ class CloudVoiceSettingsController
         activeId: activeId,
         chatTtsDefault: ttsDefaults.chat,
         pronunciationTtsDefault: ttsDefaults.pronunciation,
+        canCopyFishTtsCredential: canCopyFishTtsCredential,
         notice: null,
       );
     } catch (_) {
@@ -195,6 +202,7 @@ class CloudVoiceSettingsController
   Future<CloudProviderConfig?> saveAndActivate(
     CloudProviderConfig config, {
     String? apiKey,
+    bool copyFishTtsKey = false,
   }) async {
     if (_inFlight) {
       return null;
@@ -206,6 +214,10 @@ class CloudVoiceSettingsController
     _inFlight = true;
     state = state.copyWith(busy: true, notice: null);
     final typedKey = _trim(apiKey);
+    final shouldCopyFishTtsKey =
+        copyFishTtsKey &&
+        typedKey == null &&
+        config.adapterType == CloudAdapterType.fishAsr;
     try {
       final existing = await _repository.find(config.ref);
       final matchingExisting =
@@ -217,6 +229,7 @@ class CloudVoiceSettingsController
           : null;
       if (config.auth.requiresCredential &&
           typedKey == null &&
+          !shouldCopyFishTtsKey &&
           (reusable == null || reusable.isEmpty)) {
         _notice(_missingCredential);
         return null;
@@ -229,6 +242,21 @@ class CloudVoiceSettingsController
       final saved = await _repository.save(ready);
       if (typedKey != null) {
         await _credentials.write(saved, typedKey);
+      } else if (shouldCopyFishTtsKey) {
+        await _repository.ensureBuiltIns(_space);
+        final fishTts =
+            await _repository.find(
+              CloudConfigRef(
+                space: _space,
+                modality: AiModality.tts,
+                id: CloudBuiltInConfigs.fishTtsId,
+              ),
+            ) ??
+            CloudBuiltInConfigs.fishTts(_space);
+        await _credentials.copyFishTtsCredentialToAsr(
+          source: fishTts,
+          target: saved,
+        );
       }
       if (_modality == AiModality.asr) {
         await _repository.activateReady(saved.ref);
@@ -240,7 +268,7 @@ class CloudVoiceSettingsController
       _notice(_invalid);
       return null;
     } on CloudCredentialStorageException {
-      _notice(_saveFailed);
+      _notice(shouldCopyFishTtsKey ? _missingCredential : _saveFailed);
       return null;
     } catch (_) {
       _notice(_saveFailed);
@@ -412,6 +440,7 @@ class CloudVoiceSettingsController
         ? await _ttsDefaults.read(_space)
         : const TtsUsageDefaults();
     final credentialReadyIds = await _credentialReadyIds(configs);
+    final canCopyFishTtsCredential = await _canCopyFishTtsCredential();
     if (!mounted) {
       return;
     }
@@ -423,6 +452,7 @@ class CloudVoiceSettingsController
       activeId: _supportedConfig(active)?.id,
       chatTtsDefault: ttsDefaults.chat,
       pronunciationTtsDefault: ttsDefaults.pronunciation,
+      canCopyFishTtsCredential: canCopyFishTtsCredential,
       notice: notice,
     );
   }
@@ -474,6 +504,30 @@ class CloudVoiceSettingsController
       }
     }
     return Set<String>.unmodifiable(ready);
+  }
+
+  Future<bool> _canCopyFishTtsCredential() async {
+    if (_modality != AiModality.asr) {
+      return false;
+    }
+    try {
+      await _repository.ensureBuiltIns(_space);
+      final config =
+          await _repository.find(
+            CloudConfigRef(
+              space: _space,
+              modality: AiModality.tts,
+              id: CloudBuiltInConfigs.fishTtsId,
+            ),
+          ) ??
+          CloudBuiltInConfigs.fishTts(_space);
+      final value = await _credentials.readFor(
+        CloudEngineSnapshot.fromConfig(config),
+      );
+      return value != null && value.trim().isNotEmpty;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _notice(String notice) {

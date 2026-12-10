@@ -112,6 +112,39 @@ class CloudCredentialStore {
     }
   }
 
+  Future<void> copyFishTtsCredentialToAsr({
+    required CloudProviderConfig source,
+    required CloudProviderConfig target,
+  }) async {
+    if (source.space != target.space ||
+        source.modality != AiModality.tts ||
+        source.adapterType != CloudAdapterType.fishTts ||
+        source.id != CloudBuiltInConfigs.fishTtsId ||
+        target.modality != AiModality.asr ||
+        target.adapterType != CloudAdapterType.fishAsr ||
+        target.id != CloudBuiltInConfigs.fishAsrId) {
+      throw ArgumentError('Fish TTS to Fish ASR credential copy is invalid.');
+    }
+    final currentTarget = await _repository.find(target.ref);
+    if (currentTarget == null ||
+        currentTarget.credentialTargetIdentity !=
+            target.credentialTargetIdentity) {
+      throw ArgumentError('The Fish ASR credential target is stale.');
+    }
+
+    try {
+      final value = await readFor(CloudEngineSnapshot.fromConfig(source));
+      if (value == null || value.trim().isEmpty) {
+        throw const CloudCredentialStorageException();
+      }
+      await write(target, value);
+    } on CloudCredentialStorageException {
+      rethrow;
+    } catch (_) {
+      throw const CloudCredentialStorageException();
+    }
+  }
+
   Future<void> clear(CloudConfigRef ref) async {
     if (ref.modality == AiModality.llm) {
       await LlmProviderKeyStore(_secure).delete(ref.space, ref.id);
