@@ -77,9 +77,18 @@ class PerformanceTracker {
     'fileSizeBucket',
     'refreshReason',
     'databaseWriteBatches',
+    'asrProvider',
+    'asrModel',
+    'failureKind',
+    'httpStatus',
   };
 
-  static const Set<String> _labelKeys = {'refreshReason'};
+  static const Set<String> _labelKeys = {
+    'refreshReason',
+    'asrProvider',
+    'asrModel',
+    'failureKind',
+  };
 
   /// Labels must look like identifiers: content, paths and free text are
   /// rejected outright instead of being rewritten into the log.

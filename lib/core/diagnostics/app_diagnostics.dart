@@ -274,6 +274,9 @@ class AppDiagnostics {
     'fileSizeBucket',
     'refreshReason',
     'databaseWriteBatches',
+    'asrProvider',
+    'asrModel',
+    'httpStatus',
   };
 
   /// Drops unsafe entries and bounds the values of a structured context map.

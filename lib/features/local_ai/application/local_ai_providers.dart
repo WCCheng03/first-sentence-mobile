@@ -489,6 +489,9 @@ final voiceInputControllerProvider = StateNotifierProvider.autoDispose
         ),
         recorder: ref.watch(voiceRecorderProvider),
         consentStore: ref.watch(asrRecipientConsentStoreProvider),
+        onTrace: (name, context) => ref
+            .read(performanceTrackerProvider)
+            .startTrace(name, context: context),
       );
     });
 final segmentAudioServiceProvider =

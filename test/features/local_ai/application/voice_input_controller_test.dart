@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_exception.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_registry.dart';
+import 'package:first_sentence_mobile/core/diagnostics/performance_tracker.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/asr_recipient_consent_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/fish_asr_model.dart';
@@ -31,6 +32,7 @@ void main() {
     Duration minimumDuration = Duration.zero,
     Duration maximumDuration = const Duration(seconds: 120),
     Duration tickInterval = const Duration(milliseconds: 250),
+    PerformanceTraceStarter? onTrace,
   }) {
     return VoiceInputController(
       space: SpaceId.guest(),
@@ -41,6 +43,7 @@ void main() {
       minimumDuration: minimumDuration,
       maximumDuration: maximumDuration,
       tickInterval: tickInterval,
+      onTrace: onTrace,
     );
   }
 
@@ -371,6 +374,71 @@ void main() {
     },
   );
 
+  test('ASR diagnostics record safe success metadata', () async {
+    final traces = <_FakeTraceHandle>[];
+    final session = _fishSession();
+    grantRecipient(session);
+    resolver.current = session;
+    final controller = controllerFor(
+      languageCode: 'en-US',
+      onTrace: (name, context) {
+        final trace = _FakeTraceHandle(name, context);
+        traces.add(trace);
+        return trace;
+      },
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    final trace = traces.single;
+    expect(trace.name, 'asrTranscribe');
+    expect(trace.startedContext, {
+      'asrProvider': 'fish_asr',
+      'asrModel': 'transcribe-2-pro',
+    });
+    expect(trace.finishedContext?['failureKind'], 'none');
+    expect(trace.cancelled, isFalse);
+    expect(
+      trace.finishedContext?.keys,
+      isNot(containsAll(['audio', 'transcript', 'apiKey', 'requestId'])),
+    );
+  });
+
+  test('ASR diagnostics record failure kind and status only', () async {
+    final traces = <_FakeTraceHandle>[];
+    final session = _fishSession();
+    grantRecipient(session);
+    session.fakeEngine.responses.add(
+      const CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: 'Fish Audio 语音识别',
+        kind: CloudFailureKind.server,
+        statusCode: 503,
+        safeMessage: 'private provider message',
+      ),
+    );
+    resolver.current = session;
+    final controller = controllerFor(
+      onTrace: (name, context) {
+        final trace = _FakeTraceHandle(name, context);
+        traces.add(trace);
+        return trace;
+      },
+    );
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    final trace = traces.single;
+    expect(trace.finishedContext?['failureKind'], 'server');
+    expect(trace.finishedContext?['httpStatus'], 503);
+    expect(trace.finishedContext, isNot(contains('providerMessage')));
+    expect(trace.cancelled, isFalse);
+  });
+
   test('maximum duration and release dispatch once', () async {
     final session = _session();
     grantRecipient(session);
@@ -550,4 +618,24 @@ class _TestVoiceAsrSession extends VoiceAsrSession {
   });
 
   final _FakeCloudAsrEngine fakeEngine;
+}
+
+class _FakeTraceHandle implements PerformanceTraceHandle {
+  _FakeTraceHandle(this.name, this.startedContext);
+
+  final String name;
+  final Map<String, Object?> startedContext;
+  Map<String, Object?>? finishedContext;
+  bool cancelled = false;
+
+  @override
+  void finish({Map<String, Object?> context = const {}}) {
+    finishedContext = context;
+  }
+
+  @override
+  void cancel({Map<String, Object?> context = const {}}) {
+    cancelled = true;
+    finishedContext = context;
+  }
 }

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/ai/cloud_engine_exception.dart';
 import '../../../core/ai/cloud_engine_registry.dart';
+import '../../../core/diagnostics/performance_tracker.dart';
 import '../data/voice_recorder.dart';
 import '../domain/space_id.dart';
 import 'asr_recipient_consent_store.dart';
@@ -156,6 +157,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     required this.resolver,
     required this.recorder,
     required this.consentStore,
+    this.onTrace,
     this.minimumDuration = const Duration(milliseconds: 700),
     this.maximumDuration = const Duration(seconds: 120),
     this.tickInterval = const Duration(milliseconds: 250),
@@ -169,6 +171,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
   final VoiceAsrSessionResolver resolver;
   final VoiceRecorder recorder;
   final AsrRecipientConsentStore consentStore;
+  final PerformanceTraceStarter? onTrace;
 
   Stopwatch? _stopwatch;
   Timer? _ticker;
@@ -511,6 +514,10 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
       return;
     }
     final operation = _operation;
+    final trace = onTrace?.call('asrTranscribe', {
+      'asrProvider': session.snapshot.adapterType.wire,
+      'asrModel': session.snapshot.modelName,
+    });
     _uploading = true;
     _cancelToken = CancelToken();
     try {
@@ -521,10 +528,12 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
         cancelToken: _cancelToken,
       );
       if (_disposed || !_isCurrent(operation)) {
+        trace?.cancel(context: {'failureKind': 'cancelled'});
         return;
       }
       final normalized = text.trim();
       if (normalized.isEmpty) {
+        trace?.finish(context: {'failureKind': 'invalidResponse'});
         _setIdleError('noSpeech', '没有识别到语音，请重试');
         return;
       }
@@ -540,9 +549,16 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
         recipientProvider: session.providerLabel,
         recipientAddress: session.addressLabel,
       );
+      trace?.finish(context: {'failureKind': 'none'});
       _resetCaptureState(keepSession: true);
     } on CloudEngineException catch (error) {
       if (_isCurrent(operation)) {
+        trace?.finish(
+          context: {
+            'failureKind': error.kind.name,
+            if (error.statusCode case final status?) 'httpStatus': status,
+          },
+        );
         _setEngineError(
           error,
           voice: voice,
@@ -550,14 +566,19 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
           delivery: delivery,
           elapsed: _heldElapsed,
         );
+      } else {
+        trace?.cancel(context: {'failureKind': 'cancelled'});
       }
     } catch (_) {
       if (_isCurrent(operation)) {
+        trace?.finish(context: {'failureKind': 'invalidResponse'});
         _setIdleError(
           'asrFailed',
           '语音识别失败，请重新录音',
           action: VoiceInputFailureAction.recordAgain,
         );
+      } else {
+        trace?.cancel(context: {'failureKind': 'cancelled'});
       }
     } finally {
       _uploading = false;

@@ -181,4 +181,38 @@ void main() {
     expect(event.context['elapsedMs'], greaterThanOrEqualTo(0));
     expect(event.context['databaseWriteBatches'], isNull);
   });
+
+  test('ASR diagnostics keep safe labels and drop sensitive fields', () async {
+    final tracker = PerformanceTracker(
+      diagnostics,
+      now: () => DateTime.utc(2026, 11, 9, 12),
+    );
+    tracker.record(
+      name: 'asrTranscribe',
+      elapsedMs: 42,
+      cancelled: false,
+      context: {
+        'asrProvider': 'fish_asr',
+        'asrModel': 'transcribe-2-pro',
+        'failureKind': 'network',
+        'httpStatus': 503,
+        'transcript': 'private transcript',
+        'audio': 'private audio',
+        'apiKey': 'secret-key',
+        'requestId': 'request-secret',
+        'providerMessage': 'provider secret',
+      },
+    );
+
+    final event = (await diagnostics.events()).single;
+    expect(event.context['asrProvider'], 'fish_asr');
+    expect(event.context['asrModel'], 'transcribe-2-pro');
+    expect(event.context['failureKind'], 'network');
+    expect(event.context['httpStatus'], 503);
+    expect(event.context.containsKey('transcript'), isFalse);
+    expect(event.context.containsKey('audio'), isFalse);
+    expect(event.context.containsKey('apiKey'), isFalse);
+    expect(event.context.containsKey('requestId'), isFalse);
+    expect(event.context.containsKey('providerMessage'), isFalse);
+  });
 }
