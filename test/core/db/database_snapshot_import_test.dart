@@ -247,6 +247,35 @@ void main() {
     },
   );
 
+  test('schema 27 app rejects a v28 snapshot before import', () async {
+    final bytes = await exportBytesFrom(db);
+
+    await expectLater(
+      service.inspectSnapshot(bytes, currentSchemaVersion: 27),
+      throwsA(
+        isA<SnapshotFormatException>().having(
+          (error) => error.code,
+          'code',
+          SnapshotFormatException.newerSchemaCode,
+        ),
+      ),
+    );
+  });
+
+  test('schema 27 snapshot imports into current schema 28', () async {
+    final base = await exportBytesFrom(db);
+    final bytes = await _mutateSnapshot(base, (snapshot) {
+      snapshot.execute('PRAGMA user_version = 27');
+    });
+
+    expect(db.schemaVersion, 28);
+    final preview = await service.inspectSnapshot(
+      bytes,
+      currentSchemaVersion: db.schemaVersion,
+    );
+    expect(preview.schemaVersion, 27);
+  });
+
   test('inspectSnapshot rejects an unrelated sqlite file', () async {
     final tempDir = await Directory.systemTemp.createTemp('snapshot-foreign-');
     addTearDown(() => tempDir.delete(recursive: true));
