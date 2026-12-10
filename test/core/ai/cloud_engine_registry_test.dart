@@ -12,6 +12,7 @@ import 'package:first_sentence_mobile/core/db/app_database.dart'
     hide LlmProfile;
 import 'package:first_sentence_mobile/features/local_ai/data/llm_protocol_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/fish_asr_model.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
@@ -275,6 +276,80 @@ void main() {
     expect(text, 'registered ASR reply');
     expect(adapter.keys, ['asr-key']);
     expect(adapter.languages, ['en']);
+  });
+
+  test('fish ASR uses selected model and stored credential', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: MemorySecureValueStore(),
+      repository: () => repository,
+    );
+    final config = await repository.save(
+      CloudBuiltInConfigs.fishAsr(
+        SpaceId.guest(),
+        model: FishAsrModel.transcribe1Pro,
+      ),
+    );
+    await credentials.write(config, 'fish-asr-key');
+    final adapter = RecordingAdapter(
+      (_) async => jsonBody({'text': 'hello'}, 200),
+    );
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      asrDio: testDio(adapter),
+    );
+
+    final text = await registry
+        .asr(CloudEngineSnapshot.fromConfig(config))
+        .transcribe(
+          audio: Uint8List.fromList([1, 2, 3]),
+          mimeType: 'audio/wav',
+          language: 'en',
+        );
+
+    expect(text, 'hello');
+    expect(adapter.lastOptions.headers['Authorization'], 'Bearer fish-asr-key');
+    expect(adapter.lastOptions.headers['model'], 'transcribe-1-pro');
+  });
+
+  test('unknown fish model fails before network', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = CloudConfigRepository(db);
+    final credentials = CloudCredentialStore(
+      db,
+      secureStore: MemorySecureValueStore(),
+      repository: () => repository,
+    );
+    final config = await repository.save(
+      CloudBuiltInConfigs.fishAsr(SpaceId.guest())
+          .copyWith(modelName: 'transcribe-1'),
+    );
+    await credentials.write(config, 'fish-asr-key');
+    final adapter = RecordingAdapter((_) async {
+      throw StateError('network must not run');
+    });
+    final registry = CloudEngineRegistry(
+      credentials: credentials,
+      asrDio: testDio(adapter),
+    );
+
+    await expectLater(
+      registry
+          .asr(CloudEngineSnapshot.fromConfig(config))
+          .transcribe(audio: Uint8List.fromList([1]), mimeType: 'audio/wav'),
+      throwsA(
+        isA<CloudEngineException>().having(
+          (error) => error.kind,
+          'kind',
+          CloudFailureKind.configuration,
+        ),
+      ),
+    );
+    expect(adapter.requests, isEmpty);
   });
 
   test('registered TTS adapter handles the request', () async {

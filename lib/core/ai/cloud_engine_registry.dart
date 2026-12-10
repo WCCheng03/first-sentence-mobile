@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 
 import '../../features/local_ai/data/anthropic_messages_adapter.dart';
+import '../../features/local_ai/data/fish_asr_client.dart';
 import '../../features/local_ai/data/fish_tts_client.dart';
 import '../../features/local_ai/data/llm_client.dart';
 import '../../features/local_ai/data/llm_protocol_adapter.dart';
@@ -13,6 +14,7 @@ import '../../features/local_ai/data/openai_transcription_client.dart';
 import '../../features/local_ai/data/structured_llm_completion_runner.dart';
 import '../../features/local_ai/data/think_tag_filter.dart';
 import '../../features/local_ai/domain/llm_provider_models.dart';
+import '../../features/local_ai/domain/fish_asr_model.dart';
 import '../../features/local_ai/domain/local_ai_models.dart';
 import '../../features/local_ai/domain/mimo_exception.dart';
 import '../../features/local_ai/domain/space_id.dart';
@@ -113,6 +115,7 @@ class CloudEngineRegistry {
        _ttsDio = ttsDio ?? _defaultDio(),
        _asrAdapters = Map.unmodifiable(<CloudAdapterType, CloudAsrAdapter>{
          CloudAdapterType.mimoAsr: const _MimoAsrAdapter(),
+         CloudAdapterType.fishAsr: const _FishAsrAdapter(),
          CloudAdapterType.openAiTranscription:
              const _OpenAiTranscriptionAdapter(),
          ...?asrAdapters,
@@ -237,6 +240,37 @@ class _OpenAiTranscriptionAdapter implements CloudAsrAdapter {
       audio: audio,
       mimeType: mimeType,
       language: language ?? 'auto',
+      cancelToken: cancelToken,
+    );
+  }
+}
+
+class _FishAsrAdapter implements CloudAsrAdapter {
+  const _FishAsrAdapter();
+
+  @override
+  Future<String> transcribe({
+    required CloudVoiceRequestContext context,
+    required Uint8List audio,
+    required String mimeType,
+    String? language,
+    CancelToken? cancelToken,
+  }) async {
+    final model = FishAsrModel.tryParse(context.snapshot.modelName);
+    if (model == null) {
+      throw context.configurationError;
+    }
+    final key = await context.readKey();
+    return FishAsrClient(
+      context.dio,
+      endpoint: context.snapshot.endpoint,
+      auth: context.snapshot.auth,
+    ).transcribe(
+      apiKey: key,
+      audio: audio,
+      mimeType: mimeType,
+      model: model,
+      language: language,
       cancelToken: cancelToken,
     );
   }
