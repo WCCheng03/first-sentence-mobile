@@ -62,7 +62,7 @@ first-sentence-mobile/
 │   └── features/
 │       ├── home/                 # 首页壳、功能引导、我的
 │       ├── local_learning/       # 学习计划、每日队列、判题、统计、资料与数据库快照迁移
-│       ├── local_ai/             # 会话、模型配置、角色、MiMo ASR、MiMo/Fish TTS
+│       ├── local_ai/             # 会话、模型配置、角色、MiMo/Fish ASR、MiMo/Fish TTS
 │       ├── sentence_practice/    # 独立造句专项：配置、生成、评价、历史与汇总
 │       └── learning_generation/  # AI 生成资料、后台任务、恢复与确认导入
 ├── android/                      # Android 原生工程
@@ -81,10 +81,10 @@ first-sentence-mobile/
 
 | 路径                                  | 职责                                               |
 | ----------------------------------- | ------------------------------------------------ |
-| `lib/core/`                         | Drift 数据库（schema v25）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
+| `lib/core/`                         | Drift 数据库（schema v28）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
 | `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
 | `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
-| `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo/Fish 共用文本角色、独立 MiMo 声音、MiMo ASR、Fish TTS、Fish 参考音频配置。 |
+| `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo/Fish 共用文本角色、独立 MiMo 声音、可切换 MiMo/Fish ASR、Fish TTS、Fish 参考音频配置。 |
 | `lib/features/sentence_practice/`   | 独立造句、中译和混合短练习的配置、题目生成、文本评价、重答、跳过、结束、历史与只读汇总。 |
 | `lib/features/learning_generation/` | 从 PDF/TXT/Markdown 生成 v4 资料、前台服务、分块任务、加密恢复、确认导入。 |
 | `lib/app_router.dart`               | 注册所有页面路由；服务端学习与旧 AI 路由已移除。                       |
@@ -126,7 +126,7 @@ first-sentence-mobile/
 | MainActivity 包名    | `android/app/src/main/kotlin/com/langrage/langrage_mobile/MainActivity.kt`   | 目录结构和 `package` 声明一起改。                                                         |
 | 版本号                | `pubspec.yaml`                                                               | `version: 1.0.0-rc1+2004`，`+` 后是 build number。不要手改 `android/local.properties`。 |
 | 默认模型预设             | `lib/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart`   | OpenAI / Anthropic 默认 Base URL 示例。                                             |
-| 语音厂商与后端地址          | `lib/core/ai/cloud_engine_registry.dart`、`cloud_engine_config.dart`、`lib/features/local_ai/data/` | 产品只开放已适配的 MiMo ASR、MiMo TTS 和 Fish TTS；厂商新增按下方“语音厂商扩展”执行。 |
+| 语音厂商与后端地址          | `lib/core/ai/cloud_engine_registry.dart`、`cloud_engine_config.dart`、`lib/features/local_ai/data/` | 产品只开放已适配的 MiMo/Fish ASR、MiMo TTS 和 Fish TTS；厂商新增按下方“语音厂商扩展”执行。 |
 | 功能说明与页面文案           | `lib/features/home/presentation/feature_guide_screen.dart` 及 `lib/features/*/presentation/` | 功能解释集中到“功能说明”；页面只保留操作、状态、错误和现场必要限制。 |
 | 主题与配色              | `lib/core/theme.dart`                                                        | Material 主题。                                                                   |
 | 页面与路由              | `lib/app_router.dart`、`lib/features/`                                        | 每个功能一个子目录，页面在 `presentation/`。                                                 |
@@ -219,7 +219,10 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 ### MiMo 与 Fish Audio 语音
 
 - TTS 设置页同时提供「AI 对话语音」和「单词发音」两个独立默认项；升级时旧 TTS 默认会复制到两处，但之后的修改互不影响。
-- 语音输入固定走 MiMo ASR；单词发音读取「单词发音」默认 TTS，可使用 MiMo 或 Fish，不复用 AI 对话默认。
+- 语音输入按空间使用一个活动 ASR，可在 MiMo 与 Fish Audio 之间切换；聊天和造句共用该默认。单词发音读取「单词发音」默认 TTS，可使用 MiMo 或 Fish，不复用 AI 对话默认。
+- Fish ASR 提供 `transcribe-2-pro`（推荐）和 `transcribe-1-pro`（上一代），界面不显示 Beta，不开放已弃用的 `transcribe-1`。模型随配置保存，录音和同录音重试锁定开始时选择的厂商与模型。
+- Fish ASR 固定关闭时间戳、说话人标记和音频事件，并清理残留的 `<|speaker:N|>` 与方括号事件；`transcribe-2-pro` 还关闭 filler/false start 并要求 written 数字格式。Fish ASR 不使用 `keyterms`，不做跨厂商或跨模型自动回退。
+- 429、5xx、超时和断网失败可在原界面上传同一条内存录音；成功、取消、新录音、离页或丢弃错误后立即清除。凭证、余额和格式错误不会保留原录音。
 - MiMo TTS 的角色台词流程只接收朗读文本和独立声音快照。`audioDirection` 由 `VoiceStyle.instruction` 编译，可包含情绪、语速、口音、声音角色和补充表演说明，但不得包含角色身份、关系、性格、追问或纠错设定。
 - Fish Audio 设置包含 API Key、`reference_id` 和六个模型：`s3-pro`、`s3-pro-free`、`s2.1-pro`、`s2.1-pro-free`、`s2-pro`、`drama-3`。`s2.1-*`、`s2-pro`、`drama-3` 在界面中标记为旧版。
 - Fish 配置修改只影响后续新建会话。已有 Fish 会话保留创建时快照；已有会话会因当前 Fish Key 被清除而立即失去 Fish TTS 访问。
@@ -235,11 +238,11 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 
 - 所有学习和 AI 数据都在固定 `guest` 空间；没有登录，也没有账号级隔离。
 - API Key 明文只存平台安全存储，不写 Drift 正式表、日志、诊断或聊天记录。
-- 文本模型 Key、MiMo 语音 Key 和 Fish Audio Key 使用独立的安全存储键。
+- 文本模型 Key、MiMo 语音 Key、Fish TTS Key 和 Fish ASR Key 使用独立的安全存储键。Fish ASR 可在用户显式勾选时一次性复制 Fish TTS Key，但不建立运行时共享。
 - 认证头模板和认证类额外 header 只保存 `{{apiKey}}` 占位符；仓库安全脚本会阻止签名材料和常见密钥模式进入 Git。
 - 配置快照覆盖学习资料、语言目录、AI 服务、对话角色和音色参数五类，不包含聊天会话、消息或音频记录。完整配置导入按五类原子合并，本机聊天记录和语音音频保持不变。
 - 配置快照的“学习资料”类别包含造句会话、题目和尝试；造句练习不产生录音文件，因此备份只携带文本记录。
-- 配置快照导出的文本模型、MiMo 语音和 Fish Audio API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
+- 配置快照导出的文本模型、MiMo 语音、Fish TTS 和 Fish ASR API Key 使用用户口令加密：AES-256-GCM、PBKDF2-HMAC-SHA256、600000 次迭代；导入只接受不超过 1000000 次的信封；口令不进入 Riverpod state，也不写入文件或日志。
 - 配置快照导出可选择写入 `langrage_transfer_api_keys` 传输元数据表，保存同一口令加密信封；导入时只从快照读取并解密该信封以恢复平台安全存储，不会在正式数据库中创建或重建该表，旧快照缺少该表时按无密钥处理。
 - 克隆声音配置和 `voice_assets` 不进入配置备份，克隆音频文件也不会被读取或打包。导入时保留本机已有克隆声音及其文件；若备份中的默认声音指向被排除的克隆声音，默认指针回退到 `mimo_default`。
 - SQLite 数据库为平台文档目录下的 `langrage.sqlite`。
@@ -247,20 +250,20 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 - 生成任务恢复文件位于 `learning_generation/`，加密、不含 API Key、排除 Android 云备份和设备转移。
 - Android 备份规则排除 `local_ai/`、SQLite 数据库和 SharedPreferences。
 - 诊断目录只保存时间戳、稳定错误类型、脱敏来源和栈帧，不含错误正文、聊天内容、学习内容或 API Key，最多 40 条，可从 `我的` 导出。
-- 性能追踪为有界、脱敏记录（名称、耗时、取消状态、数量 / 体积分桶），不含业务内容。
+- 性能追踪为有界、脱敏记录（名称、耗时、取消状态、数量 / 体积分桶）；ASR 额外记录厂商、模型、失败类型和可用 HTTP 状态，不含录音、转写、Key、request id 或原始错误文本。
 - 临时 ASR 录音只放系统临时目录，识别后删除；被用户选择发送的语音气泡录音会持久化到 `local_ai/spaces/guest/sessions/`，但不会上传给 LLM，也不参与任何导出 / 备份。
 - 已有历史和缓存音频可离线浏览回放；生成新回复、合成未缓存音频、预览音色仍需联网。
 
 ## 数据库与数据迁移
 
-- Drift / SQLite，schema 当前为 **v25**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。
+- Drift / SQLite，schema 当前为 **v28**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。v28 不改变表结构，只作为 `fish_asr` 快照兼容边界；旧版 v27 会在导入前拒绝 v28，新版继续支持 v23-v27 迁移。
 - 修改表定义的固定流程：
   1. `dart run build_runner build` 重新生成 `app_database.g.dart`；
   2. `schemaVersion` +1；
   3. 在 `onUpgrade` 中为旧库补齐新结构（加列 / 建表），迁移必须**幂等、可重放**——先查表 / 列是否存在再操作；
   4. 同步更新 `test/` 里的 schemaVersion 断言和迁移用例。
 - 学习数据历史上经历过 v7 / v10 的不兼容重建（旧表整表重建为空规范 schema），本地 AI、语音、聊天表始终保留行。
-- 配置迁移接受带类别清单的 schema v25 SQLite 配置快照，并可先迁移 v23 / v24 旧快照；更旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
+- 配置迁移接受带类别清单的 v23-v27 SQLite 配置快照并迁移到 v28；更旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
 - 学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件，但它们不属于配置备份路径。
 - 完整配置恢复在单个事务中覆盖五项非聊天配置；部分配置恢复只替换清单声明的便携配置，并在本机克隆声音与音频文件之上修复默认指针。
 - 导入前会校验角色 JSON、结构化枚举、声音来源、克隆资产引用和配置清单；当前 schema 的损坏数据会让整段导入失败，现有配置保持不变。

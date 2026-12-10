@@ -221,7 +221,7 @@ void main() {
       expect(indexes, hasLength(1));
 
       final version = await db.customSelect('PRAGMA user_version').get();
-      expect(version.single.read<int>('user_version'), 27);
+      expect(version.single.read<int>('user_version'), 28);
     },
   );
 
@@ -258,6 +258,6 @@ void main() {
     expect(sessionRows.single.read<String?>('role_snapshot_json'), isNull);
 
     final version = await replay.customSelect('PRAGMA user_version').get();
-    expect(version.single.read<int>('user_version'), 27);
+    expect(version.single.read<int>('user_version'), 28);
   });
 }

@@ -18,6 +18,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_st
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/mimo_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/fish_asr_model.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/config_transfer_providers.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
@@ -345,6 +346,78 @@ void main() {
     keySubscription.close();
     settingsSubscription.close();
   });
+
+  test('Fish ASR model, active state, and key round-trip', () async {
+    final sourceRef = CloudBuiltInConfigs.fishAsr(
+      SpaceId.guest(),
+      model: FishAsrModel.transcribe1Pro,
+    );
+    final snapshot = await _exportAiSnapshot(
+      config: sourceRef,
+      sourceCredential: 'fish-asr-secret',
+    );
+    final target = await _createLiveAiTarget();
+    try {
+      final result = await DatabaseSnapshotService(
+        database: target.db,
+        gateway: _CapturingSnapshotGateway(),
+      ).importPartialSnapshot(snapshot.bytes, {SnapshotSection.aiServices});
+      final restored = await target.repository.find(sourceRef.ref);
+      expect(restored!.modelName, FishAsrModel.transcribe1Pro.wire);
+      expect(result!.importedRefMap.keys, contains(sourceRef.ref));
+      expect(
+        (await target.repository.active(SpaceId.guest(), AiModality.asr))!.id,
+        sourceRef.id,
+      );
+
+      await target.transfer.restoreApiKeys(
+        space: SpaceId.guest(),
+        keys: snapshot.keys,
+        mode: TransferConflictMode.replaceCategory,
+        configResult: result,
+      );
+
+      expect(
+        await target.credentials.readFor(
+          CloudEngineSnapshot.fromConfig(restored),
+        ),
+        'fish-asr-secret',
+      );
+    } finally {
+      await target.db.close();
+    }
+  });
+
+  test('Fish ASR import without key stays active and unconfigured', () async {
+    final source = CloudBuiltInConfigs.fishAsr(SpaceId.guest());
+    final snapshot = await _exportAiSnapshot(
+      config: source,
+      sourceCredential: 'fish-asr-secret',
+    );
+    final target = await _createLiveAiTarget();
+    try {
+      final result = await DatabaseSnapshotService(
+        database: target.db,
+        gateway: _CapturingSnapshotGateway(),
+      ).importPartialSnapshot(snapshot.bytes, {SnapshotSection.aiServices});
+      final restored = await target.repository.find(source.ref);
+
+      expect(restored, isNotNull);
+      expect(result!.importedRefMap.keys, contains(source.ref));
+      expect(
+        (await target.repository.active(SpaceId.guest(), AiModality.asr))!.id,
+        source.id,
+      );
+      expect(
+        await target.credentials.readFor(
+          CloudEngineSnapshot.fromConfig(restored!),
+        ),
+        isNull,
+      );
+    } finally {
+      await target.db.close();
+    }
+  });
   test(
     'ai-only replacement keeps credential for retained referenced profile',
     () async {
@@ -641,6 +714,16 @@ void main() {
       expect(
         await target.credentials.readFor(CloudEngineSnapshot.fromConfig(fish!)),
         'legacy-fish',
+      );
+      await target.repository.ensureBuiltIns(SpaceId.guest());
+      final fishAsr = await target.repository.find(
+        CloudBuiltInConfigs.fishAsr(SpaceId.guest()).ref,
+      );
+      expect(
+        await target.credentials.readFor(
+          CloudEngineSnapshot.fromConfig(fishAsr!),
+        ),
+        isNull,
       );
     } finally {
       await target.db.close();
