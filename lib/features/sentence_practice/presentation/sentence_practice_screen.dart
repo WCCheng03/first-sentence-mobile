@@ -310,6 +310,13 @@ class _SentencePracticeScreenState
           ),
           onOpenSettings: () =>
               context.go(LlmProviderSettingsScreen.voiceRoute),
+          onRetryUpload: () => unawaited(
+            _run(
+              ref
+                  .read(voiceInputControllerProvider(voiceArgs).notifier)
+                  .retryUpload,
+            ),
+          ),
         ),
         if (!state.isCompleted) ...[
           const SizedBox(height: AppSpacing.md),

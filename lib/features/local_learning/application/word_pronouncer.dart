@@ -173,6 +173,7 @@ Future<PronunciationSelection?> _resolvePronunciationSelection(
         snapshot: snapshot,
       );
     case CloudAdapterType.mimoAsr:
+    case CloudAdapterType.fishAsr:
     case CloudAdapterType.openAiTranscription:
     case CloudAdapterType.openAiChatCompletions:
     case CloudAdapterType.anthropicMessages:

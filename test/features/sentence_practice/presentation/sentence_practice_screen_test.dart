@@ -24,6 +24,7 @@ import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence
 import 'package:first_sentence_mobile/features/sentence_practice/domain/sentence_practice_models.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/presentation/sentence_practice_screen.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/presentation/widgets/sentence_practice_attempt_timeline.dart';
+import 'package:first_sentence_mobile/features/sentence_practice/presentation/widgets/sentence_practice_composer.dart';
 import 'package:first_sentence_mobile/features/sentence_practice/presentation/widgets/sentence_practice_feedback_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,6 +34,82 @@ import '../../../support/harness.dart';
 import '../../../support/local_ai_fakes.dart';
 
 void main() {
+  testWidgets('sentence practice voice error retries retained upload', (
+    tester,
+  ) async {
+    final text = TextEditingController();
+    addTearDown(text.dispose);
+    var retries = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: SentencePracticeComposer(
+            textController: text,
+            mode: SentencePracticeInputMode.voice,
+            editable: true,
+            voiceState: const VoiceInputState(
+              errorMessage: '网络连接失败，请检查网络后重试',
+              failureAction: VoiceInputFailureAction.retryUpload,
+            ),
+            showBestEffortNotice: false,
+            onChanged: (_) {},
+            onModeChanged: (_) {},
+            onStartRecording: () {},
+            onFinishRecording: () {},
+            onCancelRecording: () {},
+            onRetryUpload: () => retries++,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const Key('sentence-practice-voice-retry')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('sentence-practice-voice-retry')));
+    await tester.pump();
+    expect(retries, 1);
+  });
+
+  testWidgets('sentence practice can cancel a transcribing upload', (
+    tester,
+  ) async {
+    final text = TextEditingController();
+    addTearDown(text.dispose);
+    var cancels = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: SentencePracticeComposer(
+            textController: text,
+            mode: SentencePracticeInputMode.voice,
+            editable: true,
+            voiceState: const VoiceInputState(
+              status: VoiceInputStatus.transcribing,
+            ),
+            showBestEffortNotice: false,
+            onChanged: (_) {},
+            onModeChanged: (_) {},
+            onStartRecording: () {},
+            onFinishRecording: () {},
+            onCancelRecording: () => cancels++,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const Key('sentence-practice-voice-cancel')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('sentence-practice-voice-cancel')));
+    await tester.pump();
+    expect(cancels, 1);
+  });
+
   testWidgets('renders target gloss and three feedback sections', (
     tester,
   ) async {

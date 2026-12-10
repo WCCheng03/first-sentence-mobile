@@ -201,6 +201,7 @@ Future<_ScreenHarness> _pumpScreen(
   LlmTextReadiness readiness = LlmTextReadiness.ready,
   LocalSessionRepository? sessions,
   FakeGatewayTtsSynthesizer? tts,
+  VoiceInputController? voiceController,
 }) async {
   final llm = ControllableLlmClient();
   final output = RecordingAudioOutput();
@@ -239,6 +240,11 @@ Future<_ScreenHarness> _pumpScreen(
         audioPlaybackQueueProvider.overrideWith((ref) => replay),
         voiceRecorderProvider.overrideWith((ref) => FakeVoiceRecorder()),
         mimoAsrClientProvider.overrideWith((ref) => FakeSpeechTranscriber()),
+        if (voiceController != null)
+          voiceInputControllerProvider((
+            space: SpaceId.guest(),
+            languageCode: null,
+          )).overrideWith((ref) => voiceController),
       ],
       child: MaterialApp(
         theme: buildAppTheme(),
@@ -326,6 +332,35 @@ TextField _inputField(WidgetTester tester) =>
     tester.widget<TextField>(find.byType(TextField));
 
 void main() {
+  testWidgets('chat voice error retries the retained upload', (tester) async {
+    final voice = _StatusVoiceInputController(
+      const VoiceInputState(
+        errorMessage: '网络连接失败，请检查网络后重试',
+        failureAction: VoiceInputFailureAction.retryUpload,
+      ),
+    );
+    await _pumpScreen(tester, _fixture.session, voiceController: voice);
+
+    expect(find.byKey(const Key('chat-voice-retry')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chat-voice-retry')));
+    await tester.pump();
+
+    expect(voice.retryCalls, 1);
+  });
+
+  testWidgets('chat can cancel a transcribing voice upload', (tester) async {
+    final voice = _StatusVoiceInputController(
+      const VoiceInputState(status: VoiceInputStatus.transcribing),
+    );
+    await _pumpScreen(tester, _fixture.session, voiceController: voice);
+
+    expect(find.byKey(const Key('chat-voice-cancel')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chat-voice-cancel')));
+    await tester.pump();
+
+    expect(voice.cancelCalls, 1);
+  });
+
   testWidgets('not-ready text model disables composer and shows settings', (
     tester,
   ) async {
@@ -1675,4 +1710,45 @@ void main() {
       expect(find.text('旧版音色'), findsOneWidget);
     });
   });
+}
+
+class _StatusVoiceInputController extends VoiceInputController {
+  _StatusVoiceInputController(VoiceInputState initial)
+    : super(
+        space: SpaceId.guest(),
+        languageCode: null,
+        resolver: const _MissingVoiceAsrResolver(),
+        recorder: FakeVoiceRecorder(),
+        consentStore: consentedLegacyVoiceConsentStore(),
+        minimumDuration: Duration.zero,
+      ) {
+    state = initial;
+  }
+
+  int retryCalls = 0;
+  int cancelCalls = 0;
+
+  @override
+  Future<void> retryUpload() async {
+    retryCalls++;
+    state = state.copyWith(
+      status: VoiceInputStatus.transcribing,
+      errorCode: null,
+      errorMessage: null,
+      failureAction: null,
+    );
+  }
+
+  @override
+  Future<void> cancelRecording() async {
+    cancelCalls++;
+    state = VoiceInputState(resultSerial: state.resultSerial);
+  }
+}
+
+class _MissingVoiceAsrResolver implements VoiceAsrSessionResolver {
+  const _MissingVoiceAsrResolver();
+
+  @override
+  Future<VoiceAsrSession?> resolve() async => null;
 }

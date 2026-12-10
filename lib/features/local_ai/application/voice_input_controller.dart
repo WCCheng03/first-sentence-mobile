@@ -18,7 +18,7 @@ const Object _unsetVoiceValue = Object();
 /// a plain text message and drops the audio entirely.
 enum VoiceInputDelivery { voice, text }
 
-enum VoiceInputFailureAction { retry, openSettings }
+enum VoiceInputFailureAction { retryUpload, recordAgain, openSettings }
 
 /// One successful ASR outcome, emitted exactly once per recording. Audio
 /// bytes are only carried for `voice` deliveries so converted text messages
@@ -185,6 +185,10 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
   bool _disposed = false;
   bool _maximumReached = false;
   VoiceInputDelivery? _pendingDelivery;
+  RecordedVoice? _retainedVoice;
+  VoiceAsrSession? _retainedSession;
+  VoiceInputDelivery? _retainedDelivery;
+  Duration _retainedElapsed = Duration.zero;
 
   Future<void> startRecording() async {
     if (_disposed || state.busy || state.recording) {
@@ -322,6 +326,27 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     if (!_disposed) {
       state = VoiceInputState(resultSerial: state.resultSerial);
     }
+  }
+
+  Future<void> retryUpload() async {
+    if (_disposed ||
+        state.failureAction != VoiceInputFailureAction.retryUpload ||
+        _retainedVoice == null ||
+        _retainedSession == null ||
+        _retainedDelivery == null) {
+      return;
+    }
+    _session = _retainedSession;
+    _heldVoice = _retainedVoice;
+    _heldElapsed = _retainedElapsed;
+    state = state.copyWith(
+      status: VoiceInputStatus.transcribing,
+      errorCode: null,
+      errorMessage: null,
+      result: null,
+      failureAction: null,
+    );
+    await _uploadHeldCapture(_retainedDelivery!);
   }
 
   Future<void> cancelRecording() async {
@@ -485,6 +510,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     if (_disposed || voice == null || session == null) {
       return;
     }
+    final operation = _operation;
     _uploading = true;
     _cancelToken = CancelToken();
     try {
@@ -494,7 +520,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
         language: languageCode ?? 'auto',
         cancelToken: _cancelToken,
       );
-      if (_disposed) {
+      if (_disposed || !_isCurrent(operation)) {
         return;
       }
       final normalized = text.trim();
@@ -516,12 +542,22 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
       );
       _resetCaptureState(keepSession: true);
     } on CloudEngineException catch (error) {
-      if (!_disposed) {
-        _setEngineError(error);
+      if (_isCurrent(operation)) {
+        _setEngineError(
+          error,
+          voice: voice,
+          session: session,
+          delivery: delivery,
+          elapsed: _heldElapsed,
+        );
       }
     } catch (_) {
-      if (!_disposed) {
-        _setIdleError('asrFailed', '语音识别失败，请重新录音');
+      if (_isCurrent(operation)) {
+        _setIdleError(
+          'asrFailed',
+          '语音识别失败，请重新录音',
+          action: VoiceInputFailureAction.recordAgain,
+        );
       }
     } finally {
       _uploading = false;
@@ -529,23 +565,43 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     }
   }
 
-  void _setEngineError(CloudEngineException error) {
+  void _setEngineError(
+    CloudEngineException error, {
+    required RecordedVoice voice,
+    required VoiceAsrSession session,
+    required VoiceInputDelivery delivery,
+    required Duration elapsed,
+  }) {
     final opensSettings =
         error.kind == CloudFailureKind.configuration ||
         error.kind == CloudFailureKind.unauthorized;
+    final canRetry =
+        error.kind == CloudFailureKind.rateLimited ||
+        error.kind == CloudFailureKind.server ||
+        error.kind == CloudFailureKind.network;
     _setIdleError(
       'asr_${error.kind.name}',
       error.safeMessage,
       action: opensSettings
           ? VoiceInputFailureAction.openSettings
-          : VoiceInputFailureAction.retry,
+          : canRetry
+          ? VoiceInputFailureAction.retryUpload
+          : VoiceInputFailureAction.recordAgain,
+      retainedVoice: canRetry ? voice : null,
+      retainedSession: canRetry ? session : null,
+      retainedDelivery: canRetry ? delivery : null,
+      retainedElapsed: elapsed,
     );
   }
 
   void _setIdleError(
     String code,
     String message, {
-    VoiceInputFailureAction? action = VoiceInputFailureAction.retry,
+    VoiceInputFailureAction? action = VoiceInputFailureAction.recordAgain,
+    RecordedVoice? retainedVoice,
+    VoiceAsrSession? retainedSession,
+    VoiceInputDelivery? retainedDelivery,
+    Duration retainedElapsed = Duration.zero,
   }) {
     if (_disposed) {
       return;
@@ -553,6 +609,10 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     final recipientProvider = state.recipientProvider;
     final recipientAddress = state.recipientAddress;
     _resetCaptureState();
+    _retainedVoice = retainedVoice;
+    _retainedSession = retainedSession;
+    _retainedDelivery = retainedDelivery;
+    _retainedElapsed = retainedElapsed;
     state = VoiceInputState(
       errorCode: code,
       errorMessage: message,
@@ -569,6 +629,10 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     _pendingConsentDelivery = null;
     _heldVoice = null;
     _heldElapsed = Duration.zero;
+    _retainedVoice = null;
+    _retainedSession = null;
+    _retainedDelivery = null;
+    _retainedElapsed = Duration.zero;
     _stopwatch?.stop();
     _stopwatch = null;
     _ticker?.cancel();

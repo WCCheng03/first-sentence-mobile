@@ -21,6 +21,7 @@ class SentencePracticeComposer extends StatelessWidget {
     required this.onFinishRecording,
     required this.onCancelRecording,
     this.onOpenSettings,
+    this.onRetryUpload,
   });
 
   final TextEditingController textController;
@@ -34,6 +35,7 @@ class SentencePracticeComposer extends StatelessWidget {
   final VoidCallback onFinishRecording;
   final VoidCallback onCancelRecording;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onRetryUpload;
 
   @override
   Widget build(BuildContext context) {
@@ -134,9 +136,10 @@ class SentencePracticeComposer extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (recording) ...[
+                if (recording || transcribing) ...[
                   const SizedBox(width: AppSpacing.sm),
                   TextButton(
+                    key: const Key('sentence-practice-voice-cancel'),
                     onPressed: onCancelRecording,
                     child: const Text('取消'),
                   ),
@@ -149,6 +152,14 @@ class SentencePracticeComposer extends StatelessWidget {
                 voiceState.errorMessage!,
                 style: AppType.caption.copyWith(color: tokens.redText),
               ),
+              if (voiceState.failureAction ==
+                      VoiceInputFailureAction.retryUpload &&
+                  onRetryUpload != null)
+                TextButton(
+                  key: const Key('sentence-practice-voice-retry'),
+                  onPressed: onRetryUpload,
+                  child: const Text('重试上传'),
+                ),
               if (voiceState.failureAction ==
                       VoiceInputFailureAction.openSettings &&
                   onOpenSettings != null)

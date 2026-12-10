@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -7,6 +8,7 @@ import 'package:first_sentence_mobile/core/ai/cloud_engine_exception.dart';
 import 'package:first_sentence_mobile/core/ai/cloud_engine_registry.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/asr_recipient_consent_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/voice_input_controller.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/fish_asr_model.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
 import '../../../support/local_ai_fakes.dart';
@@ -217,6 +219,158 @@ void main() {
     expect(session.fakeEngine.keys.single, 'rotated-key');
   });
 
+  test('retry upload reuses original bytes, session and language', () async {
+    final a = _session(id: 'a');
+    final b = _session(id: 'b');
+    grantRecipient(a);
+    grantRecipient(b);
+    a.fakeEngine.responses.add(
+      const CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: 'Fish Audio 语音识别',
+        kind: CloudFailureKind.network,
+      ),
+    );
+    resolver.current = a;
+    final controller = controllerFor(languageCode: 'en-US');
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    expect(controller.state.failureAction, VoiceInputFailureAction.retryUpload);
+    expect(controller.state.errorMessage, contains('网络'));
+    resolver.current = b;
+
+    await controller.retryUpload();
+
+    expect(a.fakeEngine.networkCalls, 2);
+    expect(b.fakeEngine.networkCalls, 0);
+    expect(a.fakeEngine.audios[0], a.fakeEngine.audios[1]);
+    expect(a.fakeEngine.languages, ['en-US', 'en-US']);
+    expect(controller.state.result?.transcript, 'Hello from voice');
+  });
+
+  test('Fish consent shows receiver endpoint and is shared by model', () async {
+    final firstModel = _fishSession(model: FishAsrModel.transcribe2Pro);
+    final secondModel = _fishSession(model: FishAsrModel.transcribe1Pro);
+    resolver.current = firstModel;
+    final controller = controllerFor();
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    expect(controller.state.needsRecipientConsent, isTrue);
+    expect(controller.state.recipientProvider, 'Fish Audio 语音识别');
+    expect(controller.state.recipientAddress, contains('/v1/asr'));
+    await controller.confirmRecipient();
+    expect(firstModel.fakeEngine.networkCalls, 1);
+
+    resolver.current = secondModel;
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    expect(controller.state.needsRecipientConsent, isFalse);
+    expect(secondModel.fakeEngine.networkCalls, 1);
+  });
+
+  test('non-retryable ASR failures choose the right next action', () async {
+    final unauthorized = _session();
+    grantRecipient(unauthorized);
+    unauthorized.fakeEngine.responses.add(
+      const CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: 'ASR',
+        kind: CloudFailureKind.unauthorized,
+      ),
+    );
+    resolver.current = unauthorized;
+    final authController = controllerFor();
+    addTearDown(authController.dispose);
+
+    await authController.startRecording();
+    await authController.finishRecording(delivery: VoiceInputDelivery.text);
+    expect(
+      authController.state.failureAction,
+      VoiceInputFailureAction.openSettings,
+    );
+
+    final invalidAudio = _session(id: 'invalid');
+    grantRecipient(invalidAudio);
+    invalidAudio.fakeEngine.responses.add(
+      const CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: 'ASR',
+        kind: CloudFailureKind.invalidResponse,
+      ),
+    );
+    resolver.current = invalidAudio;
+    final invalidController = controllerFor();
+    addTearDown(invalidController.dispose);
+
+    await invalidController.startRecording();
+    await invalidController.finishRecording(delivery: VoiceInputDelivery.text);
+    expect(
+      invalidController.state.failureAction,
+      VoiceInputFailureAction.recordAgain,
+    );
+  });
+
+  test('starting a new recording discards retained retry audio', () async {
+    final session = _session();
+    grantRecipient(session);
+    session.fakeEngine.responses.add(
+      const CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: 'ASR',
+        kind: CloudFailureKind.server,
+      ),
+    );
+    resolver.current = session;
+    final controller = controllerFor();
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+    expect(controller.state.failureAction, VoiceInputFailureAction.retryUpload);
+
+    await controller.startRecording();
+    await controller.retryUpload();
+
+    expect(session.fakeEngine.networkCalls, 1);
+    await controller.cancelRecording();
+  });
+
+  test(
+    'cancel during transcription cancels token without emitting result',
+    () async {
+      final session = _session();
+      grantRecipient(session);
+      session.fakeEngine.pending = Completer<String>();
+      resolver.current = session;
+      final controller = controllerFor();
+      addTearDown(controller.dispose);
+
+      await controller.startRecording();
+      final finish = controller.finishRecording(
+        delivery: VoiceInputDelivery.text,
+      );
+      await waitUntil(
+        () =>
+            session.fakeEngine.networkCalls == 1 &&
+            controller.state.status == VoiceInputStatus.transcribing,
+      );
+
+      await controller.cancelRecording();
+      await finish;
+
+      expect(session.fakeEngine.cancelObserved, isTrue);
+      expect(controller.state.result, isNull);
+      expect(controller.state.errorMessage, isNull);
+    },
+  );
+
   test('maximum duration and release dispatch once', () async {
     final session = _session();
     grantRecipient(session);
@@ -302,6 +456,18 @@ _TestVoiceAsrSession _session({String id = 'a', bool requireKey = false}) {
   );
 }
 
+_TestVoiceAsrSession _fishSession({
+  FishAsrModel model = FishAsrModel.transcribe2Pro,
+}) {
+  final config = CloudBuiltInConfigs.fishAsr(SpaceId.guest(), model: model);
+  final engine = _FakeCloudAsrEngine(requireKey: false);
+  return _TestVoiceAsrSession(
+    snapshot: CloudEngineSnapshot.fromConfig(config),
+    engine: engine,
+    fakeEngine: engine,
+  );
+}
+
 class _FakeSessionResolver implements VoiceAsrSessionResolver {
   VoiceAsrSession? current;
   int calls = 0;
@@ -321,6 +487,10 @@ class _FakeCloudAsrEngine implements AsrEngine {
   int networkCalls = 0;
   final List<String> keys = [];
   final List<String> languages = [];
+  final List<Uint8List> audios = [];
+  final List<Object> responses = [];
+  Completer<String>? pending;
+  bool cancelObserved = false;
   String result = 'Hello from voice';
 
   @override
@@ -340,7 +510,34 @@ class _FakeCloudAsrEngine implements AsrEngine {
     }
     keys.add(currentKey ?? '');
     languages.add(language ?? 'auto');
+    audios.add(Uint8List.fromList(audio));
     networkCalls++;
+    final pending = this.pending;
+    if (pending != null) {
+      cancelToken?.whenCancel.then((_) {
+        cancelObserved = true;
+        if (!pending.isCompleted) {
+          pending.completeError(
+            const CloudEngineException(
+              modality: AiModality.asr,
+              providerLabel: 'ASR',
+              kind: CloudFailureKind.cancelled,
+            ),
+          );
+        }
+      });
+      return pending.future;
+    }
+    if (responses.isNotEmpty) {
+      final response = responses.removeAt(0);
+      if (response is CloudEngineException) {
+        throw response;
+      }
+      if (response is String) {
+        return response;
+      }
+      throw StateError('unsupported fake ASR response');
+    }
     return result;
   }
 }

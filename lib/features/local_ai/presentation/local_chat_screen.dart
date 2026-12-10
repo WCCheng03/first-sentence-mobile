@@ -560,8 +560,14 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                 onCancel:
                     voiceState.status == VoiceInputStatus.recording ||
                         voiceState.status ==
-                            VoiceInputStatus.requestingPermission
+                            VoiceInputStatus.requestingPermission ||
+                        voiceState.status == VoiceInputStatus.transcribing
                     ? voiceController.cancelRecording
+                    : null,
+                onRetry:
+                    voiceState.failureAction ==
+                        VoiceInputFailureAction.retryUpload
+                    ? voiceController.retryUpload
                     : null,
                 onSettings:
                     voiceState.failureAction ==
@@ -793,10 +799,16 @@ class _PlaybackBar extends StatelessWidget {
 }
 
 class _VoiceStatusBar extends StatelessWidget {
-  const _VoiceStatusBar({required this.state, this.onCancel, this.onSettings});
+  const _VoiceStatusBar({
+    required this.state,
+    this.onCancel,
+    this.onRetry,
+    this.onSettings,
+  });
 
   final VoiceInputState state;
   final VoidCallback? onCancel;
+  final VoidCallback? onRetry;
   final VoidCallback? onSettings;
 
   @override
@@ -859,7 +871,17 @@ class _VoiceStatusBar extends StatelessWidget {
             ),
           ),
           if (onCancel != null)
-            TextButton(onPressed: onCancel, child: const Text('取消')),
+            TextButton(
+              key: const Key('chat-voice-cancel'),
+              onPressed: onCancel,
+              child: const Text('取消'),
+            ),
+          if (onRetry != null)
+            TextButton(
+              key: const Key('chat-voice-retry'),
+              onPressed: onRetry,
+              child: const Text('重试上传'),
+            ),
           if (onSettings != null)
             TextButton(onPressed: onSettings, child: const Text('打开设置')),
         ],
