@@ -609,6 +609,26 @@ void main() {
     );
   });
 
+  testWidgets('ASR recovery route opens speech recognition configuration', (
+    tester,
+  ) async {
+    useTallSurface(tester, size: const Size(1000, 2200));
+    await tester.pumpWidget(appWithLocalOverrides());
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(FirstSentenceApp)),
+    );
+
+    container
+        .read(routerProvider)
+        .go(CloudVoiceProviderSettingsScreen.asrRoute);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(CloudVoiceProviderSettingsScreen), findsOneWidget);
+    expect(find.byKey(const Key('cloud-voice-settings-asr')), findsOneWidget);
+    expect(find.byKey(const Key('voice-provider-fish_asr')), findsOneWidget);
+  });
+
   testWidgets('feature guide route renders the capability overview', (
     tester,
   ) async {

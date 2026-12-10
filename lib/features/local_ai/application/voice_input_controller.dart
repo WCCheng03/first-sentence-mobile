@@ -184,7 +184,7 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
   bool _pressed = false;
   bool _finishing = false;
   bool _captureStopped = false;
-  bool _uploading = false;
+  int? _uploadingOperation;
   bool _disposed = false;
   bool _maximumReached = false;
   VoiceInputDelivery? _pendingDelivery;
@@ -352,6 +352,17 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     await _uploadHeldCapture(_retainedDelivery!);
   }
 
+  void discardRetry() {
+    if (_disposed) {
+      return;
+    }
+    _operation++;
+    _cancelToken?.cancel('retry-discarded');
+    _cancelToken = null;
+    _resetCaptureState();
+    state = VoiceInputState(resultSerial: state.resultSerial);
+  }
+
   Future<void> cancelRecording() async {
     _pressed = false;
     _operation++;
@@ -505,7 +516,8 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
   }
 
   Future<void> _uploadHeldCapture(VoiceInputDelivery delivery) async {
-    if (_uploading) {
+    final operation = _operation;
+    if (_uploadingOperation == operation) {
       return;
     }
     final voice = _heldVoice;
@@ -513,19 +525,19 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
     if (_disposed || voice == null || session == null) {
       return;
     }
-    final operation = _operation;
     final trace = onTrace?.call('asrTranscribe', {
       'asrProvider': session.snapshot.adapterType.wire,
       'asrModel': session.snapshot.modelName,
     });
-    _uploading = true;
-    _cancelToken = CancelToken();
+    _uploadingOperation = operation;
+    final uploadCancelToken = CancelToken();
+    _cancelToken = uploadCancelToken;
     try {
       final text = await session.engine.transcribe(
         audio: voice.bytes,
         mimeType: voice.mimeType,
         language: languageCode ?? 'auto',
-        cancelToken: _cancelToken,
+        cancelToken: uploadCancelToken,
       );
       if (_disposed || !_isCurrent(operation)) {
         trace?.cancel(context: {'failureKind': 'cancelled'});
@@ -581,8 +593,12 @@ class VoiceInputController extends StateNotifier<VoiceInputState> {
         trace?.cancel(context: {'failureKind': 'cancelled'});
       }
     } finally {
-      _uploading = false;
-      _cancelToken = null;
+      if (_uploadingOperation == operation) {
+        _uploadingOperation = null;
+      }
+      if (identical(_cancelToken, uploadCancelToken)) {
+        _cancelToken = null;
+      }
     }
   }
 

@@ -345,6 +345,32 @@ void main() {
     await controller.cancelRecording();
   });
 
+  test('discarding a retry error clears retained audio', () async {
+    final session = _session();
+    grantRecipient(session);
+    session.fakeEngine.responses.add(
+      const CloudEngineException(
+        modality: AiModality.asr,
+        providerLabel: 'ASR',
+        kind: CloudFailureKind.network,
+      ),
+    );
+    resolver.current = session;
+    final controller = controllerFor();
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+    expect(controller.state.failureAction, VoiceInputFailureAction.retryUpload);
+
+    controller.discardRetry();
+    await controller.retryUpload();
+
+    expect(controller.state.errorMessage, isNull);
+    expect(controller.state.failureAction, isNull);
+    expect(session.fakeEngine.networkCalls, 1);
+  });
+
   test(
     'cancel during transcription cancels token without emitting result',
     () async {
@@ -373,6 +399,40 @@ void main() {
       expect(controller.state.errorMessage, isNull);
     },
   );
+
+  test('cancelled upload does not block a new recording upload', () async {
+    final oldSession = _session(id: 'old');
+    final newSession = _session(id: 'new');
+    grantRecipient(oldSession);
+    grantRecipient(newSession);
+    oldSession.fakeEngine.pending = Completer<String>();
+    oldSession.fakeEngine.completeOnCancel = false;
+    resolver.current = oldSession;
+    final controller = controllerFor();
+    addTearDown(controller.dispose);
+
+    await controller.startRecording();
+    final oldFinish = controller.finishRecording(
+      delivery: VoiceInputDelivery.text,
+    );
+    await waitUntil(
+      () =>
+          oldSession.fakeEngine.networkCalls == 1 &&
+          controller.state.status == VoiceInputStatus.transcribing,
+    );
+    await controller.cancelRecording();
+
+    resolver.current = newSession;
+    await controller.startRecording();
+    await controller.finishRecording(delivery: VoiceInputDelivery.text);
+
+    expect(controller.state.result?.transcript, 'Hello from voice');
+    expect(newSession.fakeEngine.networkCalls, 1);
+
+    oldSession.fakeEngine.pending!.complete('late old result');
+    await oldFinish;
+    expect(controller.state.result?.transcript, 'Hello from voice');
+  });
 
   test('ASR diagnostics record safe success metadata', () async {
     final traces = <_FakeTraceHandle>[];
@@ -558,6 +618,7 @@ class _FakeCloudAsrEngine implements AsrEngine {
   final List<Uint8List> audios = [];
   final List<Object> responses = [];
   Completer<String>? pending;
+  bool completeOnCancel = true;
   bool cancelObserved = false;
   String result = 'Hello from voice';
 
@@ -584,7 +645,7 @@ class _FakeCloudAsrEngine implements AsrEngine {
     if (pending != null) {
       cancelToken?.whenCancel.then((_) {
         cancelObserved = true;
-        if (!pending.isCompleted) {
+        if (completeOnCancel && !pending.isCompleted) {
           pending.completeError(
             const CloudEngineException(
               modality: AiModality.asr,

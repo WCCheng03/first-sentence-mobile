@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_exception.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
@@ -108,6 +110,45 @@ void main() {
     await tester.tap(find.byKey(const Key('sentence-practice-voice-cancel')));
     await tester.pump();
     expect(cancels, 1);
+  });
+
+  testWidgets('changing practice item discards retained voice retry', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final harness = await _PracticeHarness.create(
+      questionCount: 2,
+      transcriber: FakeSpeechTranscriber(
+        error: const CloudEngineException(
+          modality: AiModality.asr,
+          providerLabel: 'ASR',
+          kind: CloudFailureKind.network,
+        ),
+      ),
+    );
+    await _pumpPractice(tester, harness);
+    await tester.tap(find.byKey(const Key('sentence-practice-voice-mode')));
+    await tester.pump();
+    await harness.voice.startRecording();
+    await harness.voice.finishRecording(delivery: VoiceInputDelivery.text);
+    await tester.pumpAndSettle();
+
+    expect(
+      harness.voice.state.failureAction,
+      VoiceInputFailureAction.retryUpload,
+    );
+
+    await harness.controller.selectQuestion(
+      harness.controller.state.snapshot!.items[1].id,
+    );
+    await tester.pumpAndSettle();
+
+    expect(harness.voice.state.errorMessage, isNull);
+    expect(harness.voice.state.failureAction, isNull);
+    expect(
+      find.byKey(const Key('sentence-practice-voice-retry')),
+      findsNothing,
+    );
   });
 
   testWidgets('renders target gloss and three feedback sections', (

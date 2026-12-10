@@ -24,6 +24,7 @@ class CloudVoiceProviderSettingsScreen extends ConsumerStatefulWidget {
   });
 
   static const String route = '/local-ai/settings/voice';
+  static const String asrRoute = '$route?modality=asr';
 
   final AiModality modality;
   final SpaceId? space;

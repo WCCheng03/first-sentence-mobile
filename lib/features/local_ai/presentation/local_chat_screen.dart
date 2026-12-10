@@ -19,6 +19,7 @@ import '../domain/space_id.dart';
 import '../domain/tts_provider.dart';
 import 'chat_error_action.dart';
 import 'llm_provider_settings_screen.dart';
+import 'cloud_voice_provider_settings_screen.dart';
 import 'widgets/asr_recipient_consent_dialog.dart';
 import 'widgets/chat_composer.dart';
 import 'widgets/conversation_type_tag.dart';
@@ -572,7 +573,8 @@ class _LocalChatScreenState extends ConsumerState<LocalChatScreen> {
                 onSettings:
                     voiceState.failureAction ==
                         VoiceInputFailureAction.openSettings
-                    ? () => context.go(LlmProviderSettingsScreen.voiceRoute)
+                    ? () =>
+                          context.go(CloudVoiceProviderSettingsScreen.asrRoute)
                     : null,
               ),
             // A user-first opening hint is pre-dialogue guidance. Remove it

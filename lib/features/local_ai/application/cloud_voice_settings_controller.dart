@@ -218,8 +218,11 @@ class CloudVoiceSettingsController
         copyFishTtsKey &&
         typedKey == null &&
         config.adapterType == CloudAdapterType.fishAsr;
+    CloudProviderConfig? previousConfig;
+    CloudProviderConfig? attemptedConfig;
     try {
       final existing = await _repository.find(config.ref);
+      previousConfig = existing;
       final matchingExisting =
           existing != null &&
           !existing.isArchived &&
@@ -240,6 +243,7 @@ class CloudVoiceSettingsController
         ready = ready.copyWith(isReady: true);
       }
       final saved = await _repository.save(ready);
+      attemptedConfig = saved;
       if (typedKey != null) {
         await _credentials.write(saved, typedKey);
       } else if (shouldCopyFishTtsKey) {
@@ -265,9 +269,11 @@ class CloudVoiceSettingsController
       await _refresh(notice: _modality == AiModality.asr ? '已启用' : '已保存');
       return saved;
     } on ArgumentError {
+      await _restoreAfterCredentialFailure(previousConfig, attemptedConfig);
       _notice(_invalid);
       return null;
     } on CloudCredentialStorageException {
+      await _restoreAfterCredentialFailure(previousConfig, attemptedConfig);
       _notice(shouldCopyFishTtsKey ? _missingCredential : _saveFailed);
       return null;
     } catch (_) {
@@ -527,6 +533,24 @@ class CloudVoiceSettingsController
       return value != null && value.trim().isNotEmpty;
     } catch (_) {
       return false;
+    }
+  }
+
+  Future<void> _restoreAfterCredentialFailure(
+    CloudProviderConfig? previous,
+    CloudProviderConfig? attempted,
+  ) async {
+    if (attempted == null) {
+      return;
+    }
+    try {
+      if (previous != null) {
+        await _repository.save(previous);
+      } else {
+        await _repository.archiveOrDelete(attempted.ref);
+      }
+    } catch (_) {
+      // The credential write already failed; keep the original error primary.
     }
   }
 

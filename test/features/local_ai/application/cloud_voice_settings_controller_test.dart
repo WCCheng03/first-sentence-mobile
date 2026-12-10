@@ -6,6 +6,7 @@ import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/cloud_voice_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/tts_usage_defaults_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/fish_asr_model.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/tts_usage_defaults.dart';
 
@@ -211,6 +212,32 @@ void main() {
     expect(
       await credentials.readFor(CloudEngineSnapshot.fromConfig(fishAsr)),
       'new-tts-key',
+    );
+  });
+
+  test('failed Fish TTS copy rolls back active model change', () async {
+    final fishAsr = await repository.save(
+      CloudBuiltInConfigs.fishAsr(SpaceId.guest()),
+    );
+    await credentials.write(fishAsr, 'old-asr-key');
+    await repository.activate(fishAsr.ref);
+    await asr.load();
+
+    final saved = await asr.saveAndActivate(
+      fishAsr.copyWith(modelName: FishAsrModel.transcribe1Pro.wire),
+      copyFishTtsKey: true,
+    );
+
+    expect(saved, isNull);
+    final restored = await repository.find(fishAsr.ref);
+    expect(restored!.modelName, FishAsrModel.transcribe2Pro.wire);
+    expect(
+      (await repository.active(SpaceId.guest(), AiModality.asr))?.modelName,
+      FishAsrModel.transcribe2Pro.wire,
+    );
+    expect(
+      await credentials.readFor(CloudEngineSnapshot.fromConfig(restored)),
+      'old-asr-key',
     );
   });
 

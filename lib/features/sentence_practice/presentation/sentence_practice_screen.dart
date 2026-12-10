@@ -9,7 +9,7 @@ import '../../../../core/ui/app_card.dart';
 import '../../../../core/ui/state_views.dart';
 import '../../local_ai/application/local_ai_providers.dart';
 import '../../local_ai/application/voice_input_controller.dart';
-import '../../local_ai/presentation/llm_provider_settings_screen.dart';
+import '../../local_ai/presentation/cloud_voice_provider_settings_screen.dart';
 import '../../local_ai/domain/space_id.dart';
 import '../application/sentence_practice_providers.dart';
 import '../application/sentence_practice_session_controller.dart';
@@ -117,6 +117,17 @@ class _SentencePracticeScreenState
         }
       },
     );
+    ref.listen<String?>(provider.select((value) => value.currentItemId), (
+      previous,
+      next,
+    ) {
+      if (previous != null && previous != next) {
+        _voiceCaptureItemId = null;
+        ref
+            .read(voiceInputControllerProvider(voiceArgs).notifier)
+            .discardRetry();
+      }
+    });
 
     return PopScope<Object?>(
       canPop: _allowPop,
@@ -309,7 +320,7 @@ class _SentencePracticeScreenState
             ),
           ),
           onOpenSettings: () =>
-              context.go(LlmProviderSettingsScreen.voiceRoute),
+              context.go(CloudVoiceProviderSettingsScreen.asrRoute),
           onRetryUpload: () => unawaited(
             _run(
               ref
