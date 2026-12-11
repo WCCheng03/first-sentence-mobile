@@ -101,12 +101,7 @@ class _CloudVoiceProviderSettingsScreenState
         child: state.loading
             ? const LoadingView(message: '正在读取云端配置…')
             : ListView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.md,
-                  AppSpacing.lg,
-                  AppSpacing.xxl,
-                ),
+                padding: AppSpacing.pagePadding,
                 children: [
                   AppCard(
                     child: Column(
@@ -120,17 +115,8 @@ class _CloudVoiceProviderSettingsScreenState
                         Text(
                           _isAsr
                               ? '下次开始录音时生效；录音期间切换不会改变本次上传地址。'
-                              : 'AI 对话和单词发音分别使用独立默认配置；已有对话继续使用自己的快照。',
+                              : '更改对话默认语音只影响新对话。',
                           style: AppType.body.copyWith(color: tokens.inkSoft),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          _isAsr
-                              ? '当前版本提供已适配的 MiMo 和 Fish Audio 语音识别。'
-                              : '当前版本仅提供已适配的 MiMo 和 Fish Audio。',
-                          style: AppType.caption.copyWith(
-                            color: tokens.inkSoft,
-                          ),
                         ),
                         if (_isAsr && active != null) ...[
                           const SizedBox(height: AppSpacing.md),
@@ -273,7 +259,6 @@ class _TtsDefaultSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     return InputDecorator(
       decoration: InputDecoration(labelText: label),
-      isEmpty: value == null,
       child: DropdownButtonHideUnderline(
         child: DropdownButton<CloudAdapterType?>(
           value: value,

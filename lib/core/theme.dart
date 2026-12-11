@@ -16,6 +16,13 @@ abstract final class AppSpacing {
   static const double lg = 16;
   static const double xl = 24;
   static const double xxl = 32;
+  static const double pageGutter = 20;
+  static const pagePadding = EdgeInsets.fromLTRB(
+    pageGutter,
+    lg,
+    pageGutter,
+    xxl,
+  );
 }
 
 /// Corner radii.
@@ -107,10 +114,10 @@ class AppTokens extends ThemeExtension<AppTokens> {
   static const Color inkOnLight = Color(0xFF15243A);
 
   factory AppTokens.light() => const AppTokens(
-    canvas: Color(0xFFF3F6FA),
+    canvas: Color(0xFFF5F7FB),
     paper: Color(0xFFFFFFFF),
-    paperMuted: Color(0xFFEAF0F7),
-    line: Color(0xFFDCE4EE),
+    paperMuted: Color(0xFFECF1F7),
+    line: Color(0xFFDFE5EE),
     ink: inkOnLight,
     inkSoft: Color(0xFF4E6075),
     primary: Color(0xFF24568C),
@@ -127,9 +134,9 @@ class AppTokens extends ThemeExtension<AppTokens> {
 
   factory AppTokens.dark() => const AppTokens(
     canvas: Color(0xFF101822),
-    paper: Color(0xFF192433),
-    paperMuted: Color(0xFF233144),
-    line: Color(0xFF344356),
+    paper: Color(0xFF182331),
+    paperMuted: Color(0xFF202E40),
+    line: Color(0xFF344255),
     ink: Color(0xFFEEF3FB),
     inkSoft: Color(0xFFB1BED0),
     primary: Color(0xFFA4CCFF),
@@ -265,7 +272,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
     borderRadius: controlRadius,
     borderSide: BorderSide(color: controlOutline),
   );
-  final navigationLabel = AppType.caption.copyWith(color: tokens.inkSoft);
+  final navigationLabel = AppType.label.copyWith(color: tokens.inkSoft);
   final selectedNavigationLabel = navigationLabel.copyWith(
     color: tokens.primaryText,
     fontWeight: FontWeight.w700,
@@ -286,6 +293,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       surfaceTintColor: Colors.transparent,
       foregroundColor: tokens.ink,
       elevation: 0,
+      scrolledUnderElevation: 0,
       centerTitle: false,
       titleTextStyle: AppType.title.copyWith(color: tokens.ink),
     ),
@@ -302,6 +310,15 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       ),
     ),
     dividerTheme: DividerThemeData(color: tokens.line, thickness: 1, space: 1),
+    listTileTheme: ListTileThemeData(
+      iconColor: tokens.inkSoft,
+      textColor: tokens.ink,
+      titleTextStyle: AppType.body.copyWith(
+        color: tokens.ink,
+        fontWeight: FontWeight.w600,
+      ),
+      subtitleTextStyle: AppType.caption.copyWith(color: tokens.inkSoft),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: tokens.paper,
@@ -371,6 +388,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       backgroundColor: tokens.paper,
       surfaceTintColor: Colors.transparent,
       indicatorColor: accentSurface,
+      indicatorShape: controlShape,
       elevation: 0,
       height: 68,
       labelTextStyle: WidgetStateProperty.resolveWith(
@@ -390,6 +408,7 @@ ThemeData buildAppTheme([Brightness brightness = Brightness.light]) {
       backgroundColor: tokens.paper,
       useIndicator: true,
       indicatorColor: accentSurface,
+      indicatorShape: controlShape,
       selectedLabelTextStyle: selectedNavigationLabel,
       unselectedLabelTextStyle: navigationLabel,
       selectedIconTheme: IconThemeData(color: tokens.primaryText),

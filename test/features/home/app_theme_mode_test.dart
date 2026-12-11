@@ -109,7 +109,10 @@ Brightness _brightness(WidgetTester tester) =>
     Theme.of(tester.element(find.byType(ProfileScreen))).brightness;
 
 Future<void> _selectAppearance(WidgetTester tester, String label) async {
-  await tester.tap(find.text('界面风格'));
+  final appearance = find.text('界面风格');
+  await tester.scrollUntilVisible(appearance, 200);
+  await tester.pumpAndSettle();
+  await tester.tap(appearance);
   await tester.pumpAndSettle();
   await tester.tap(
     find.descendant(of: find.byType(AlertDialog), matching: find.text(label)),

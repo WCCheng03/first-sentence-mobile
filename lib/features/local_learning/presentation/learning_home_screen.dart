@@ -46,14 +46,18 @@ class LearningHomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final home = ref.watch(learningHomeProvider);
+    // The calendar needs room for seven 48 dp day targets on a compact phone.
+    final compact = MediaQuery.sizeOf(context).width < 376;
     return RefreshIndicator(
       onRefresh: () => _refresh(ref),
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.lg,
-        ),
+        padding: compact
+            ? AppSpacing.pagePadding.copyWith(
+                left: AppSpacing.md,
+                right: AppSpacing.md,
+              )
+            : AppSpacing.pagePadding,
         children: [
           ...home.when(
             skipLoadingOnReload: true,
@@ -74,15 +78,15 @@ class LearningHomeScreen extends ConsumerWidget {
             data: (data) => data == null
                 ? const [LearningSetupCard()]
                 : [
-                    _PlanOverviewCard(data: data),
-                    const SizedBox(height: AppSpacing.md),
                     _TodayCard(data: data),
+                    const SizedBox(height: AppSpacing.lg),
+                    _PlanOverviewCard(data: data),
                   ],
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.lg),
           const SentencePracticeHomeCard(),
           if (home.valueOrNull != null) ...[
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.lg),
             const LearningActivityCard(),
           ],
         ],
@@ -225,13 +229,7 @@ class _TodayCard extends StatelessWidget {
 
     return AppCard(
       key: const Key('today-task-card'),
-      backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.md,
-        AppSpacing.lg,
-        AppSpacing.md,
-      ),
+      padding: const EdgeInsets.all(AppSpacing.pageGutter),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -240,17 +238,25 @@ class _TodayCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   '今日学习',
-                  style: AppType.headline.copyWith(color: tokens.ink),
+                  style: AppType.title.copyWith(color: tokens.ink),
                 ),
               ),
               Pill(
-                label: data.isComplete ? '已完成' : '进行中',
-                color: data.isComplete ? tokens.green : tokens.amber,
+                label: data.isComplete
+                    ? '已完成'
+                    : data.completedCount > 0
+                    ? '进行中'
+                    : '待开始',
+                color: data.isComplete
+                    ? tokens.green
+                    : data.completedCount > 0
+                    ? tokens.amber
+                    : tokens.inkSoft,
                 dense: true,
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.lg),
           _CompactMetricRow(
             metrics: [
               _CompactMetric(label: '新词', value: '$newCount'),

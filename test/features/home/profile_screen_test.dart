@@ -55,7 +55,10 @@ void main() {
     expect(find.text('导出诊断信息'), findsOneWidget);
     expect(find.text('查看本地学习进度、掌握与待复习'), findsNothing);
     expect(find.text('学习资料库'), findsNothing);
-    expect(find.text('版本 1.0.0-rc1+2004'), findsOneWidget);
+    expect(find.textContaining('版本 '), findsNothing);
+    expect(find.text('用于对话、造句与学习材料生成'), findsNothing);
+    expect(find.text('录音上传时生效'), findsNothing);
+    expect(find.text('新对话与单词发音'), findsNothing);
     expect(find.text('退出登录'), findsNothing);
     expect(find.textContaining('登录'), findsNothing);
     expect(find.textContaining('@'), findsNothing);
@@ -87,6 +90,7 @@ void main() {
   });
 
   testWidgets('opens every local hub destination', (tester) async {
+    useTallSurface(tester, size: const Size(380, 1200));
     final router = GoRouter(
       initialLocation: '/',
       routes: [

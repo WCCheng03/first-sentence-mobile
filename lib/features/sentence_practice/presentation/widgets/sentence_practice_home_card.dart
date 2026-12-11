@@ -61,15 +61,19 @@ class SentencePracticeHomeCard extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (progressLabel != null) ...[
-            progressLabel,
-            const SizedBox(height: AppSpacing.xs),
-          ],
-          Text(
-            '造句 · 中译 · 文字或语音作答',
-            style: AppType.caption.copyWith(color: tokens.inkSoft),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.xs,
+            children: [
+              Semantics(
+                header: true,
+                child: const Text('AI 造句专项', style: AppType.headline),
+              ),
+              if (progressLabel != null) progressLabel,
+            ],
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.md),
           if (stackedActions)
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -188,10 +188,10 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                           .load,
                       child: ListView.builder(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(AppSpacing.lg),
+                        padding: AppSpacing.pagePadding,
                         itemCount: _itemCount(state),
                         itemBuilder: (context, index) {
-                          final startButtonIndex = 0;
+                          const startButtonIndex = 1;
                           final historyHeadingIndex = startButtonIndex + 1;
                           final historyFirstIndex = historyHeadingIndex + 1;
                           final historyRowCount = state.sessions.isEmpty
@@ -200,13 +200,19 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                           final errorIndex =
                               historyFirstIndex + historyRowCount;
 
+                          if (index == 0) {
+                            return const Padding(
+                              padding: EdgeInsets.only(bottom: AppSpacing.md),
+                              child: _AiHomeTitle(),
+                            );
+                          }
                           if (index == startButtonIndex) {
                             return _buildStartButton(context, readinessAsync);
                           }
                           if (index == historyHeadingIndex) {
                             return Padding(
                               padding: const EdgeInsets.only(
-                                top: AppSpacing.lg,
+                                top: AppSpacing.xl,
                                 bottom: AppSpacing.sm,
                               ),
                               child: Wrap(
@@ -223,13 +229,14 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                                         '本地历史',
                                         style: AppType.headline,
                                       ),
-                                      Text(
-                                        '${state.sessions.length} 个会话',
-                                        style: AppType.caption.copyWith(
-                                          color: tokens.inkSoft,
-                                          fontFeatures: AppType.numeric,
+                                      if (state.sessions.isNotEmpty)
+                                        Text(
+                                          '${state.sessions.length} 个会话',
+                                          style: AppType.caption.copyWith(
+                                            color: tokens.inkSoft,
+                                            fontFeatures: AppType.numeric,
+                                          ),
                                         ),
-                                      ),
                                     ],
                                   ),
                                   if (state.sessions.isNotEmpty)
@@ -251,7 +258,6 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
                             final sessionIndex = index - historyFirstIndex;
                             if (state.sessions.isEmpty) {
                               return AppCard(
-                                muted: true,
                                 child: Text(
                                   '还没有本地对话',
                                   style: AppType.body.copyWith(
@@ -346,8 +352,10 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
   Widget _buildLoadingSkeleton() {
     return ListView(
       physics: const NeverScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: AppSpacing.pagePadding,
       children: [
+        const _AiHomeTitle(),
+        const SizedBox(height: AppSpacing.md),
         const SkeletonCard(height: 52),
         const SizedBox(height: AppSpacing.xl),
         const LoadingHint(key: Key('local-ai-home-loading-hint')),
@@ -363,7 +371,7 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
 
   int _itemCount(LocalAiHomeState state) {
     final historyRows = state.sessions.isEmpty ? 1 : state.sessions.length;
-    return 1 + 1 + historyRows + (state.errorMessage == null ? 0 : 1);
+    return 3 + historyRows + (state.errorMessage == null ? 0 : 1);
   }
 
   Widget _buildStartButton(
@@ -494,6 +502,14 @@ class _LocalAiHomeScreenState extends ConsumerState<LocalAiHomeScreen> {
     final local = value.toLocal();
     return '${local.month}/${local.day} ${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
   }
+}
+
+class _AiHomeTitle extends StatelessWidget {
+  const _AiHomeTitle();
+
+  @override
+  Widget build(BuildContext context) =>
+      Semantics(header: true, child: const Text('对话', style: AppType.title));
 }
 
 class _RenameDialog extends StatefulWidget {

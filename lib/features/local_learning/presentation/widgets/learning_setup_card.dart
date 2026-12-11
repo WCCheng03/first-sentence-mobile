@@ -70,6 +70,11 @@ class LearningSetupCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Semantics(
+                header: true,
+                child: const Text('学习准备', style: AppType.title),
+              ),
+              const SizedBox(height: AppSpacing.md),
               _SetupStep(
                 title: '添加学习语言',
                 subtitle: hasLanguage ? '已添加 ${value.languageCount} 种语言' : null,

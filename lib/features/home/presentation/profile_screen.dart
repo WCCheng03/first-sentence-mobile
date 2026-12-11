@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../core/app_info.dart';
 import '../../../core/diagnostics/diagnostics_export.dart';
 import '../../../core/state/app_theme_mode.dart';
 import '../../../core/theme.dart';
@@ -17,7 +16,6 @@ class ProfileScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final tokens = context.tokens;
     final theme = ref.watch(appThemeModeProvider);
     final themeMode = theme.valueOrNull ?? ThemeMode.system;
     final reminderConfig = ref
@@ -25,14 +23,10 @@ class ProfileScreen extends ConsumerWidget {
         .asData
         ?.value;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.lg,
-        AppSpacing.xxl,
-      ),
+      padding: AppSpacing.pagePadding,
       children: [
         _EntryGroup(
+          title: '学习安排',
           entries: [
             _Entry(
               icon: Icons.insights_outlined,
@@ -47,8 +41,53 @@ class ProfileScreen extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: AppSpacing.lg),
         _EntryGroup(
+          title: 'AI 与语音',
+          entries: [
+            _Entry(
+              icon: Icons.chat_bubble_outline,
+              label: '对话角色',
+              onTap: () => context.push('/local-ai/conversation-roles'),
+            ),
+            _Entry(
+              icon: Icons.text_fields,
+              label: '文本模型',
+              onTap: () => context.push('/local-ai/settings?tab=text'),
+            ),
+            _Entry(
+              icon: Icons.mic_none,
+              label: '语音识别',
+              onTap: () =>
+                  context.push('/local-ai/settings/voice?modality=asr'),
+            ),
+            _Entry(
+              icon: Icons.volume_up_outlined,
+              label: '语音合成',
+              onTap: () =>
+                  context.push('/local-ai/settings/voice?modality=tts'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        _EntryGroup(
+          title: '语言与数据',
+          entries: [
+            _Entry(
+              icon: Icons.translate,
+              label: '学习语言',
+              onTap: () => context.push('/learning/data/languages'),
+            ),
+            _Entry(
+              icon: Icons.inventory_2_outlined,
+              label: '数据管理',
+              onTap: () => context.push('/learning/data'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        _EntryGroup(
+          title: '应用',
           entries: [
             _Entry(
               icon: Icons.palette_outlined,
@@ -58,46 +97,6 @@ class ProfileScreen extends ConsumerWidget {
                   ? null
                   : () => _chooseTheme(context, ref, themeMode),
             ),
-            _Entry(
-              icon: Icons.chat_bubble_outline,
-              label: '对话角色',
-              onTap: () => context.push('/local-ai/conversation-roles'),
-            ),
-            _Entry(
-              icon: Icons.text_fields,
-              label: '文本模型',
-              subtitle: '用于对话、造句与学习材料生成',
-              onTap: () => context.push('/local-ai/settings?tab=text'),
-            ),
-            _Entry(
-              icon: Icons.mic_none,
-              label: '语音识别',
-              subtitle: '录音上传时生效',
-              onTap: () =>
-                  context.push('/local-ai/settings/voice?modality=asr'),
-            ),
-            _Entry(
-              icon: Icons.volume_up_outlined,
-              label: '语音合成',
-              subtitle: '新对话与单词发音',
-              onTap: () =>
-                  context.push('/local-ai/settings/voice?modality=tts'),
-            ),
-            _Entry(
-              icon: Icons.translate,
-              label: '学习语言',
-              onTap: () => context.push('/learning/data/languages'),
-            ),
-            _Entry(
-              icon: Icons.tune,
-              label: '数据管理',
-              onTap: () => context.push('/learning/data'),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
-        _EntryGroup(
-          entries: [
             _Entry(
               icon: Icons.menu_book_outlined,
               label: '功能说明',
@@ -113,13 +112,6 @@ class ProfileScreen extends ConsumerWidget {
                 onTap: () => exportDiagnostics(context, ref),
               ),
           ],
-        ),
-        const SizedBox(height: AppSpacing.xl),
-        Center(
-          child: Text(
-            '版本 $appVersion',
-            style: AppType.caption.copyWith(color: tokens.inkSoft),
-          ),
         ),
       ],
     );
@@ -184,23 +176,34 @@ Future<void> _chooseTheme(
 }
 
 class _EntryGroup extends StatelessWidget {
-  const _EntryGroup({required this.entries});
+  const _EntryGroup({required this.title, required this.entries});
 
+  final String title;
   final List<Widget> entries;
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      padding: EdgeInsets.zero,
-      child: Column(
-        children: [
-          for (var index = 0; index < entries.length; index++) ...[
-            if (index > 0)
-              const Divider(indent: AppSpacing.lg, endIndent: AppSpacing.lg),
-            entries[index],
-          ],
-        ],
-      ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(header: true, child: Text(title, style: AppType.headline)),
+        const SizedBox(height: AppSpacing.sm),
+        AppCard(
+          padding: EdgeInsets.zero,
+          child: Column(
+            children: [
+              for (var index = 0; index < entries.length; index++) ...[
+                if (index > 0)
+                  const Divider(
+                    indent: AppSpacing.lg,
+                    endIndent: AppSpacing.lg,
+                  ),
+                entries[index],
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -224,22 +227,11 @@ class _Entry extends StatelessWidget {
     return ListTile(
       onTap: onTap,
       enabled: onTap != null,
-      minTileHeight: 56,
+      minTileHeight: 52,
       contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
-      leading: Icon(icon, size: 22, color: tokens.primaryText),
-      title: Text(
-        label,
-        style: AppType.body.copyWith(
-          color: tokens.ink,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-      subtitle: subtitle == null
-          ? null
-          : Text(
-              subtitle!,
-              style: AppType.caption.copyWith(color: tokens.inkSoft),
-            ),
+      leading: Icon(icon, size: 22),
+      title: Text(label),
+      subtitle: subtitle == null ? null : Text(subtitle!),
       trailing: Icon(Icons.chevron_right, size: 20, color: tokens.inkSoft),
     );
   }

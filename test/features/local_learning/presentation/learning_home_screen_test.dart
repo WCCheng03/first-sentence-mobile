@@ -587,9 +587,9 @@ void main() {
     final activity = find.byKey(const Key('learning-activity-card'));
     final nav = find.byType(NavigationBar);
 
-    expect(tester.getTopLeft(plan).dy, lessThan(tester.getTopLeft(today).dy));
+    expect(tester.getTopLeft(today).dy, lessThan(tester.getTopLeft(plan).dy));
     expect(
-      tester.getTopLeft(today).dy,
+      tester.getTopLeft(plan).dy,
       lessThan(tester.getTopLeft(practice).dy),
     );
     expect(
@@ -705,21 +705,21 @@ void main() {
     final plan = find.byKey(const Key('learning-plan-overview-card'));
     final today = find.byKey(const Key('today-task-card'));
 
-    for (final label in ['已学', '已掌握', '学习日']) {
+    for (final label in ['新词', '待复习', '已完成']) {
       final text = tester.widget<Text>(
-        find.descendant(of: plan, matching: find.text(label)),
+        find.descendant(of: today, matching: find.text(label)),
       );
       expect(text.maxLines, isNull);
     }
     await tester.scrollUntilVisible(
-      today,
+      plan,
       400,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    for (final label in ['新词', '待复习', '已完成']) {
+    for (final label in ['已学', '已掌握', '学习日']) {
       final text = tester.widget<Text>(
-        find.descendant(of: today, matching: find.text(label)),
+        find.descendant(of: plan, matching: find.text(label)),
       );
       expect(text.maxLines, isNull);
     }
@@ -771,8 +771,8 @@ void main() {
     await tester.pumpWidget(_screenWithHome(null));
     await tester.pumpAndSettle();
 
-    expect(find.text('AI 造句'), findsNothing);
-    expect(find.text('造句 · 中译 · 文字或语音作答'), findsOneWidget);
+    expect(find.text('AI 造句专项'), findsOneWidget);
+    expect(find.text('造句 · 中译 · 文字或语音作答'), findsNothing);
     expect(find.text('开始训练'), findsOneWidget);
     expect(find.text('查看记录'), findsOneWidget);
   });

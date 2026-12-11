@@ -24,11 +24,12 @@ void main() {
   Future<AppDatabase> pumpScreen(
     WidgetTester tester,
     AiModality modality, {
+    Size size = const Size(900, 1600),
     Future<void> Function(AppDatabase database)? seed,
     Future<void> Function(AppDatabase database, MemorySecureValueStore secure)?
     secureSeed,
   }) async {
-    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(() {
       tester.view.resetPhysicalSize();
@@ -235,6 +236,33 @@ void main() {
     expect(find.text('单词发音'), findsOneWidget);
     expect(find.byType(SegmentedButton<Object>), findsNothing);
     expect(find.text('设为默认'), findsNothing);
+  });
+
+  testWidgets('unconfigured TTS selectors keep labels clear of values', (
+    tester,
+  ) async {
+    await pumpScreen(tester, AiModality.tts, size: const Size(390, 844));
+
+    final selectors = {
+      const Key('tts-chat-default'): 'AI 对话语音',
+      const Key('tts-pronunciation-default'): '单词发音',
+    };
+    for (final entry in selectors.entries) {
+      final selector = find.byKey(entry.key);
+      final label = find.descendant(
+        of: selector,
+        matching: find.text(entry.value),
+      );
+      final value = find.descendant(of: selector, matching: find.text('未设置'));
+
+      expect(label, findsOneWidget);
+      expect(value, findsOneWidget);
+      expect(
+        tester.getRect(label).overlaps(tester.getRect(value)),
+        isFalse,
+        reason: '${entry.value} 的标签不应与未配置值重叠',
+      );
+    }
   });
 
   testWidgets('TTS cards show purpose-specific defaults', (tester) async {

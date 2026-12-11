@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/app_info.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/home/presentation/feature_guide_screen.dart';
 
@@ -15,7 +16,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('AI 造句专项'), findsOneWidget);
+    await _openSection(tester, 'AI 造句专项');
+    expect(find.textContaining('中译'), findsOneWidget);
     expect(find.textContaining('不进入每日任务'), findsOneWidget);
     expect(find.textContaining('不是连续聊天'), findsOneWidget);
     expect(find.textContaining('文字/语音'), findsOneWidget);
@@ -37,11 +39,18 @@ void main() {
     );
     await tester.pump();
 
+    for (final section in ['本地学习', 'AI 对话', '云端语音', '数据与隐私']) {
+      await _openSection(tester, section);
+    }
+
     expect(find.textContaining('数据库快照'), findsWidgets);
     expect(find.textContaining('文本模型与语音识别、语音合成分开切换'), findsOneWidget);
     expect(find.textContaining('开始录音时锁定'), findsOneWidget);
     expect(find.textContaining('首次向一个完整地址上传前'), findsOneWidget);
-    expect(find.textContaining('只提供 MiMo 语音识别'), findsOneWidget);
+    expect(
+      find.textContaining('MiMo 和 Fish Audio 均支持语音识别与语音合成'),
+      findsOneWidget,
+    );
     expect(find.textContaining('不开放自定义语音厂商'), findsOneWidget);
     expect(find.textContaining('自定义语音地址只允许 HTTPS'), findsNothing);
     expect(find.textContaining('前台请求不会自动重试或跨引擎回退'), findsOneWidget);
@@ -56,4 +65,37 @@ void main() {
     expect(find.textContaining('导入后仍需在学习计划中选择'), findsOneWidget);
     expect(find.textContaining('本机加密临时文件'), findsOneWidget);
   });
+
+  testWidgets('guide keeps app information one tap away on a narrow screen', (
+    tester,
+  ) async {
+    useTallSurface(tester, size: const Size(360, 680));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.dark),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(1.6)),
+          child: child!,
+        ),
+        home: const FeatureGuideScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final version = find.text('版本 $appVersion');
+    expect(version, findsNothing);
+    await _openSection(tester, '关于第一句');
+    expect(version, findsOneWidget);
+    await _openSection(tester, '关于第一句');
+    expect(version, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}
+
+Future<void> _openSection(WidgetTester tester, String title) async {
+  final section = find.text(title);
+  await tester.scrollUntilVisible(section, 240);
+  await tester.tap(section);
+  await tester.pumpAndSettle();
 }
