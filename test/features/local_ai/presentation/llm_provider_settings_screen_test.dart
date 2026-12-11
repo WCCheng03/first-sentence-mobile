@@ -7,6 +7,7 @@ import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/llm_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/llm_model_catalog.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -14,6 +15,18 @@ import 'package:first_sentence_mobile/features/local_ai/presentation/llm_provide
 import 'package:first_sentence_mobile/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart';
 
 import '../../../support/local_ai_fakes.dart';
+
+class _StaticModelCatalog implements LlmModelCatalog {
+  const _StaticModelCatalog();
+
+  @override
+  Future<List<String>> fetchModels({
+    required LlmProfileInput input,
+    required String apiKey,
+  }) async {
+    return const ['model-a'];
+  }
+}
 
 void main() {
   late AppDatabase db;
@@ -39,6 +52,7 @@ void main() {
       overrides: [
         appDatabaseProvider.overrideWithValue(db),
         secureValueStoreProvider.overrideWithValue(secure),
+        llmModelCatalogProvider.overrideWithValue(const _StaticModelCatalog()),
       ],
     );
     addTearDown(container.dispose);
@@ -66,6 +80,37 @@ void main() {
     expect(find.byKey(const Key('llm-save')), findsOneWidget);
     expect(find.byKey(const Key('llm-test')), findsNothing);
     expect(find.text('测试连接'), findsNothing);
+  });
+
+  testWidgets('API key comes before fetching a model', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('settings-text-add')));
+    await tester.pumpAndSettle();
+
+    final apiKeyTop = tester
+        .getTopLeft(find.byKey(const Key('llm-api-key')))
+        .dy;
+    final fetchTop = tester
+        .getTopLeft(find.byKey(const Key('llm-fetch-models')))
+        .dy;
+    final modelTop = tester.getTopLeft(find.byKey(const Key('llm-model'))).dy;
+
+    expect(apiKeyTop, lessThan(fetchTop));
+    expect(fetchTop, lessThan(modelTop));
+
+    await tester.enterText(find.byKey(const Key('llm-api-key')), 'sk-test-key');
+    await tester.tap(find.byKey(const Key('llm-fetch-models')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('llm-model-option-model-a')));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('llm-model')))
+          .controller
+          ?.text,
+      'model-a',
+    );
   });
 
   testWidgets('incomplete draft saves without activation or network', (

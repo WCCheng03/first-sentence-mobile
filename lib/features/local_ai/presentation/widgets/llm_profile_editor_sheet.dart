@@ -831,7 +831,7 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
         ? '正在检查已保存的 API Key…'
         : _usingStoredKey
         ? '已保存 API Key；点击眼睛图标可查看原 Key'
-        : '必填，只保存在本机安全存储，不会写入日志或导出';
+        : '必填；填写后可获取模型，只保存在本机安全存储，不会写入日志或导出';
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -891,12 +891,31 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
                 },
               ),
               _textField(
-                fieldKey: const Key('llm-model'),
-                controller: _modelId,
-                label: '模型 ID',
-                hint: '手动输入，或从服务端获取后选择',
-                helper: '模型列表由当前 Base URL 与 API Key 决定',
-                errorText: _modelIdError,
+                fieldKey: const Key('llm-api-key'),
+                controller: _apiKey,
+                label: 'API Key *',
+                hint: '输入 API Key',
+                helper: apiKeyHelper,
+                errorText: _apiKeyError,
+                obscureText: _obscureKey,
+                onTap: _apiKeyIsStoredMask
+                    ? () {
+                        _apiKey.selection = TextSelection(
+                          baseOffset: 0,
+                          extentOffset: _apiKey.text.length,
+                        );
+                      }
+                    : null,
+                onChanged: _onApiKeyChanged,
+                suffixIcon: IconButton(
+                  tooltip: _obscureKey ? '显示 API Key' : '隐藏 API Key',
+                  onPressed: busy ? null : _toggleApiKeyVisibility,
+                  icon: Icon(
+                    _obscureKey
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -925,31 +944,12 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
                   ),
                 ),
               _textField(
-                fieldKey: const Key('llm-api-key'),
-                controller: _apiKey,
-                label: 'API Key *',
-                hint: '输入 API Key',
-                helper: apiKeyHelper,
-                errorText: _apiKeyError,
-                obscureText: _obscureKey,
-                onTap: _apiKeyIsStoredMask
-                    ? () {
-                        _apiKey.selection = TextSelection(
-                          baseOffset: 0,
-                          extentOffset: _apiKey.text.length,
-                        );
-                      }
-                    : null,
-                onChanged: _onApiKeyChanged,
-                suffixIcon: IconButton(
-                  tooltip: _obscureKey ? '显示 API Key' : '隐藏 API Key',
-                  onPressed: busy ? null : _toggleApiKeyVisibility,
-                  icon: Icon(
-                    _obscureKey
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
-                  ),
-                ),
+                fieldKey: const Key('llm-model'),
+                controller: _modelId,
+                label: '模型 ID',
+                hint: '获取后自动填入，也可手动输入',
+                helper: '模型列表由当前 Base URL 与 API Key 决定',
+                errorText: _modelIdError,
               ),
               ExpansionTile(
                 key: const Key('llm-advanced-settings'),
