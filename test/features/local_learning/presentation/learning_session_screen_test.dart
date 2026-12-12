@@ -1037,6 +1037,27 @@ void main() {
     expect(find.byKey(const Key('study-play-audio')), findsOneWidget);
   });
 
+  testWidgets('word card regenerates pronunciation on explicit action', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final pronouncer = _RecordingPronouncer();
+    await tester.pumpWidget(
+      _screenWithSession(
+        _sessionState(phase: LearningSessionPhase.showingWord),
+        pronouncer: pronouncer,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(pronouncer.regenerated, [false]);
+    await tester.tap(find.byKey(const Key('study-regenerate-audio')));
+    await tester.pumpAndSettle();
+
+    expect(pronouncer.spoken, ['study', 'study']);
+    expect(pronouncer.regenerated, [false, true]);
+  });
+
   testWidgets('word card shows loading and disables replay while starting', (
     tester,
   ) async {
@@ -1246,15 +1267,29 @@ class _RecordingPronouncer implements WordPronouncer {
   final WordPronunciationResult result;
   final bool gate;
   final List<String> spoken = <String>[];
+  final List<bool> regenerated = <bool>[];
   final Completer<void> _released = Completer<void>();
   int stops = 0;
 
   @override
-  Future<WordPronunciationResult> speak(
+  Future<WordPronunciationResult> speak(String text, {String? languageCode}) {
+    return _record(text, regenerate: false);
+  }
+
+  @override
+  Future<WordPronunciationResult> regenerate(
     String text, {
     String? languageCode,
+  }) {
+    return _record(text, regenerate: true);
+  }
+
+  Future<WordPronunciationResult> _record(
+    String text, {
+    required bool regenerate,
   }) async {
     spoken.add(text);
+    regenerated.add(regenerate);
     if (gate) {
       await _released.future;
     }

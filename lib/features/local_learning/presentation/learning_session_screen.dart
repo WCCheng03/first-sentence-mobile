@@ -142,6 +142,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
   late final WordPronouncer _pronouncer;
   String? _lastSpokenKey;
   bool _pronunciationBusy = false;
+  bool _pronunciationRegenerating = false;
   String? _pronunciationMessage;
   int _playRequest = 0;
 
@@ -219,6 +220,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
     if (appearanceChanged) {
       _lastSpokenKey = spokenKey;
       _pronunciationBusy = false;
+      _pronunciationRegenerating = false;
       _pronunciationMessage = null;
       _playRequest++;
       unawaited(_pronouncer.stop());
@@ -247,6 +249,16 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
               languageCode: word.languageCode,
             ),
           );
+    final onRegenerateAudio = spokenText == null
+        ? null
+        : () => unawaited(
+            _playPronunciation(
+              pronouncer: _pronouncer,
+              spokenText: spokenText,
+              languageCode: word.languageCode,
+              regenerate: true,
+            ),
+          );
 
     return ListView(
       padding: EdgeInsets.only(
@@ -268,7 +280,9 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
             word: word,
             question: showingQuestion ? question : null,
             onPlayAudio: onPlayAudio,
+            onRegenerateAudio: onRegenerateAudio,
             audioBusy: _pronunciationBusy,
+            audioRegenerating: _pronunciationRegenerating,
             audioMessage: _pronunciationMessage,
           ),
         ),
@@ -339,17 +353,21 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
     required WordPronouncer pronouncer,
     required String spokenText,
     required String? languageCode,
+    bool regenerate = false,
   }) async {
     final request = ++_playRequest;
     if (mounted) {
       setState(() {
         _pronunciationBusy = true;
+        _pronunciationRegenerating = regenerate;
         _pronunciationMessage = null;
       });
     }
     WordPronunciationResult result;
     try {
-      result = await pronouncer.speak(spokenText, languageCode: languageCode);
+      result = regenerate
+          ? await pronouncer.regenerate(spokenText, languageCode: languageCode)
+          : await pronouncer.speak(spokenText, languageCode: languageCode);
     } catch (_) {
       result = const WordPronunciationResult(
         status: WordPronunciationStatus.failed,
@@ -361,6 +379,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
     }
     setState(() {
       _pronunciationBusy = false;
+      _pronunciationRegenerating = false;
       _pronunciationMessage = switch (result.status) {
         WordPronunciationStatus.missingKey ||
         WordPronunciationStatus.failed => result.message,

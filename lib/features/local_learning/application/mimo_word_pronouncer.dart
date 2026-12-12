@@ -109,9 +109,22 @@ class MimoWordPronouncer implements WordPronouncer {
   int _playbackGeneration = 0;
 
   @override
-  Future<WordPronunciationResult> speak(
+  Future<WordPronunciationResult> speak(String text, {String? languageCode}) {
+    return _speak(text, languageCode: languageCode, forceRegenerate: false);
+  }
+
+  @override
+  Future<WordPronunciationResult> regenerate(
     String text, {
     String? languageCode,
+  }) {
+    return _speak(text, languageCode: languageCode, forceRegenerate: true);
+  }
+
+  Future<WordPronunciationResult> _speak(
+    String text, {
+    required String? languageCode,
+    required bool forceRegenerate,
   }) async {
     final spokenText = text.trim();
     if (spokenText.isEmpty) {
@@ -151,31 +164,40 @@ class MimoWordPronouncer implements WordPronouncer {
       snapshot: selection.snapshot,
     );
 
-    try {
-      final cached = await _repository.find(cacheKey);
-      if (cached != null) {
-        final size = await _files.byteSize(cached.relativePath);
-        if (size == cached.byteSize) {
-          await _repository.touch(cacheKey, _clock());
-          return await _playIfCurrent(
-            generation: generation,
-            cacheKey: cacheKey,
-            relativePath: cached.relativePath,
-          );
+    if (!forceRegenerate) {
+      try {
+        final cached = await _repository.find(cacheKey);
+        if (cached != null) {
+          final size = await _files.byteSize(cached.relativePath);
+          if (size == cached.byteSize) {
+            await _repository.touch(cacheKey, _clock());
+            return await _playIfCurrent(
+              generation: generation,
+              cacheKey: cacheKey,
+              relativePath: cached.relativePath,
+            );
+          }
+          await _removeStaleEntry(cacheKey, cached.relativePath);
         }
-        await _removeStaleEntry(cacheKey, cached.relativePath);
+      } catch (error) {
+        _debugFailure('Word pronunciation cache lookup failed', error);
       }
-    } catch (error) {
-      _debugFailure('Word pronunciation cache lookup failed', error);
     }
 
     try {
-      final record = await _sharedSynthesis(
-        cacheKey: cacheKey,
-        text: spokenText,
-        languageCode: languageCode,
-        selection: selection,
-      );
+      final record = forceRegenerate
+          ? await _synthesizeAndStore(
+              cacheKey: cacheKey,
+              text: spokenText,
+              languageCode: languageCode,
+              selection: selection,
+            )
+          : await _sharedSynthesis(
+              cacheKey: cacheKey,
+              text: spokenText,
+              languageCode: languageCode,
+              selection: selection,
+            );
       return await _playIfCurrent(
         generation: generation,
         cacheKey: cacheKey,

@@ -51,6 +51,11 @@ class WordPronunciationResult {
 abstract interface class WordPronouncer {
   Future<WordPronunciationResult> speak(String text, {String? languageCode});
 
+  Future<WordPronunciationResult> regenerate(
+    String text, {
+    String? languageCode,
+  });
+
   Future<void> stop();
 }
 

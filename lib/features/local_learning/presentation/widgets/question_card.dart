@@ -17,7 +17,9 @@ class QuestionCard extends StatelessWidget {
     required this.word,
     this.question,
     this.onPlayAudio,
+    this.onRegenerateAudio,
     this.audioBusy = false,
+    this.audioRegenerating = false,
     this.audioMessage,
   });
 
@@ -28,8 +30,14 @@ class QuestionCard extends StatelessWidget {
   /// for the word card and dictation questions.
   final VoidCallback? onPlayAudio;
 
+  /// Regenerates the current pronunciation instead of reusing cached audio.
+  final VoidCallback? onRegenerateAudio;
+
   /// True while MiMo is generating or starting the current pronunciation.
   final bool audioBusy;
+
+  /// True when the current request is explicitly replacing cached audio.
+  final bool audioRegenerating;
 
   /// Safe, user-facing pronunciation failure copy.
   final String? audioMessage;
@@ -78,7 +86,9 @@ class QuestionCard extends StatelessWidget {
                   padding: const EdgeInsets.only(top: AppSpacing.md),
                   child: _PronunciationControl(
                     onPlayAudio: onPlayAudio!,
+                    onRegenerateAudio: onRegenerateAudio,
                     busy: audioBusy,
+                    regenerating: audioRegenerating,
                     message: audioMessage,
                   ),
                 ),
@@ -159,7 +169,9 @@ class QuestionCard extends StatelessWidget {
           if (onPlayAudio != null) ...[
             _PronunciationControl(
               onPlayAudio: onPlayAudio!,
+              onRegenerateAudio: onRegenerateAudio,
               busy: audioBusy,
+              regenerating: audioRegenerating,
               message: audioMessage,
             ),
           ],
@@ -177,41 +189,65 @@ class QuestionCard extends StatelessWidget {
 class _PronunciationControl extends StatelessWidget {
   const _PronunciationControl({
     required this.onPlayAudio,
+    required this.onRegenerateAudio,
     required this.busy,
+    required this.regenerating,
     required this.message,
   });
 
   final VoidCallback onPlayAudio;
+  final VoidCallback? onRegenerateAudio;
   final bool busy;
+  final bool regenerating;
   final String? message;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
+    final generating = busy && !regenerating;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        OutlinedButton.icon(
-          key: const Key('study-play-audio'),
-          onPressed: busy ? null : onPlayAudio,
-          icon: busy
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Icon(
-                  message == null
-                      ? Icons.volume_up_outlined
-                      : Icons.refresh_outlined,
-                  size: 18,
-                ),
-          label: Text(
-            busy
-                ? '正在生成发音…'
-                : message == null
-                ? '重听发音'
-                : '重试发音',
-          ),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              key: const Key('study-play-audio'),
+              onPressed: busy ? null : onPlayAudio,
+              icon: generating
+                  ? const SizedBox.square(
+                      dimension: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      message == null
+                          ? Icons.volume_up_outlined
+                          : Icons.replay_outlined,
+                      size: 18,
+                    ),
+              label: Text(
+                generating
+                    ? '正在生成发音…'
+                    : message == null
+                    ? '重听发音'
+                    : '重试发音',
+              ),
+            ),
+            if (onRegenerateAudio != null)
+              TextButton.icon(
+                key: const Key('study-regenerate-audio'),
+                onPressed: busy ? null : onRegenerateAudio,
+                icon: regenerating
+                    ? const SizedBox.square(
+                        dimension: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.refresh_outlined, size: 18),
+                label: Text(regenerating ? '正在重新生成…' : '重新生成发音'),
+              ),
+          ],
         ),
         if (message != null) ...[
           const SizedBox(height: AppSpacing.xs),

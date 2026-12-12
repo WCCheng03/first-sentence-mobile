@@ -80,6 +80,51 @@ void main() {
     );
   });
 
+  test('regenerate bypasses cached audio and replaces the file', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: true,
+      synthesizedBytes: Uint8List.fromList([4, 5, 6]),
+    );
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.regenerate(
+      'study',
+      languageCode: 'en',
+    );
+
+    expect(result.status, WordPronunciationStatus.played);
+    expect(fixture.tts.calls, 1);
+    final record = await fixture.repository.find(fixture.cacheKeyFor('study'));
+    expect(record, isNotNull);
+    final file = await fixture.files.resolve(record!.relativePath);
+    expect(file, isNotNull);
+    expect(await file!.readAsBytes(), orderedEquals([4, 5, 6]));
+  });
+
+  test('failed regeneration keeps the cached pronunciation', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: true,
+      ttsFailures: const [
+        TtsException(TtsFailureKind.unauthorized, statusCode: 401),
+      ],
+    );
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.regenerate(
+      'study',
+      languageCode: 'en',
+    );
+
+    expect(result.status, WordPronunciationStatus.failed);
+    expect(fixture.tts.calls, 1);
+    final key = fixture.cacheKeyFor('study');
+    final record = await fixture.repository.find(key);
+    expect(record, isNotNull);
+    expect(await fixture.files.exists(record!.relativePath), isTrue);
+  });
+
   test('superseded request does not play but keeps cache', () async {
     final fixture = await _fixture(
       withKey: true,
@@ -225,6 +270,7 @@ Future<_Fixture> _fixture({
   List<Object> ttsFailures = const [],
   int? cachedByteSize,
   String missingMessage = '请先在 AI 语音设置中配置 MiMo API Key。',
+  Uint8List? synthesizedBytes,
 }) async {
   final root = await Directory.systemTemp.createTemp('pronunciation-service-');
   final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -237,6 +283,7 @@ Future<_Fixture> _fixture({
     hasCredential: withKey,
     failures: ttsFailures,
     missingMessage: missingMessage,
+    synthesizedBytes: synthesizedBytes,
   );
   final player = _RecordingPlayer(fails: playerFails);
   var delayCalls = 0;
@@ -346,12 +393,15 @@ class _FakeTts implements TtsSynthesizer {
     required this.gateFirst,
     required this.hasCredential,
     required this.missingMessage,
+    Uint8List? synthesizedBytes,
     List<Object> failures = const [],
-  }) : _failures = List<Object>.of(failures);
+  }) : _failures = List<Object>.of(failures),
+       _synthesizedBytes = synthesizedBytes ?? Uint8List.fromList([1, 2, 3]);
 
   final bool gateFirst;
   final bool hasCredential;
   final String missingMessage;
+  final Uint8List _synthesizedBytes;
   final List<Object> _failures;
   final Completer<void> _gate = Completer<void>();
   int calls = 0;
@@ -380,7 +430,7 @@ class _FakeTts implements TtsSynthesizer {
     if (_failures.isNotEmpty) {
       throw _failures.removeAt(0);
     }
-    return Uint8List.fromList([1, 2, 3]);
+    return Uint8List.fromList(_synthesizedBytes);
   }
 
   void release() {

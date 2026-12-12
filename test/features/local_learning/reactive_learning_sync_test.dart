@@ -144,6 +144,16 @@ class _NoopPronouncer implements WordPronouncer {
       status: WordPronunciationStatus.played,
     );
   }
+
+  @override
+  Future<WordPronunciationResult> regenerate(
+    String text, {
+    String? languageCode,
+  }) async {
+    return const WordPronunciationResult(
+      status: WordPronunciationStatus.played,
+    );
+  }
 }
 
 class _CountingLibrary extends LearningLibraryRepository {

@@ -1523,5 +1523,12 @@ final class _NoopWordPronouncer implements WordPronouncer {
       const WordPronunciationResult(status: WordPronunciationStatus.played);
 
   @override
+  Future<WordPronunciationResult> regenerate(
+    String text, {
+    String? languageCode,
+  }) async =>
+      const WordPronunciationResult(status: WordPronunciationStatus.played);
+
+  @override
   Future<void> stop() async {}
 }
