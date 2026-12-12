@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/db/app_database.dart';
+import '../domain/canonical_words.dart';
 import '../domain/learning_clock.dart';
 import '../domain/learning_models.dart';
 import 'learning_library_catalog_store.dart';
@@ -114,6 +115,29 @@ class LearningLibraryRepository {
   /// Whether every selected material exists and belongs to the plan language.
   Future<bool> hasValidPlanMaterials(LearningPlan plan) =>
       _plans.hasValidPlanMaterials(plan);
+
+  /// Verifies the active plan and its selected materials in parallel so each
+  /// answer does not pay two sequential database round trips.
+  Future<bool> isCurrentPlanContext(LearningPlan expected) async {
+    final results = await Future.wait<Object?>([
+      currentPlan(),
+      hasValidPlanMaterials(expected),
+    ]);
+    final current = results[0] as LearningPlan?;
+    if (current == null || results[1] != true) {
+      return false;
+    }
+    if (current.id != expected.id ||
+        normalizeLanguageCode(current.languageCode) !=
+            normalizeLanguageCode(expected.languageCode) ||
+        current.dailyNewCount != expected.dailyNewCount) {
+      return false;
+    }
+    final currentMaterials = current.materialIds.toSet();
+    final expectedMaterials = expected.materialIds.toSet();
+    return currentMaterials.length == expectedMaterials.length &&
+        currentMaterials.containsAll(expectedMaterials);
+  }
 
   /// Creates the one plan or updates its material selection in place.
   Future<LearningPlan> savePlan({

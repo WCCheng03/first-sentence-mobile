@@ -250,9 +250,6 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
         );
         preparedDayChanged = !_sameDaySnapshot(current.today, persistedDay);
       }
-      if (planChanged) {
-        await _study.reconcileTodayForPlan(plan, _clock.nowUtc());
-      }
       if (current.plan?.id != plan?.id ||
           planChanged ||
           localDateChanged ||
@@ -315,8 +312,8 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
         trace?.finish();
         return;
       }
-      final now = _clock.nowUtc();
-      await _study.reconcileTodayForPlan(plan, now);
+      // loadOrCreateDay prepares or reconciles the frozen queue atomically.
+      // Keeping that work in one call avoids loading the complete catalog twice.
       final today = await _study.loadOrCreateDay(plan: plan, clock: _clock);
       final resumesSameLearningContext =
           previousStage == LearningSessionStage.learning &&
@@ -1379,10 +1376,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
     required LearningPlan plan,
     required StudyDay today,
   }) async {
-    final currentPlan = await _library.currentPlan();
-    if (currentPlan == null ||
-        !_samePlanContext(currentPlan, plan) ||
-        !await _library.hasValidPlanMaterials(currentPlan)) {
+    if (!await _library.isCurrentPlanContext(plan)) {
       return false;
     }
     return _clock.localDate(_clock.nowUtc()) == today.localDate;

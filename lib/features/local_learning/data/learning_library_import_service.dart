@@ -435,6 +435,10 @@ class LearningLibraryImportService {
           .add(question);
     }
 
+    final keysWithProgress = await _sources.canonicalKeysWithProgress(
+      impactedKeys,
+    );
+
     final impacts = <PackKeyChangeImpact>[];
     for (final change in changes) {
       final stored = questionsByWord[change.canonicalWordKey] ?? const [];
@@ -447,9 +451,7 @@ class LearningLibraryImportService {
           packId: pack.id,
           canonicalWordKey: change.canonicalWordKey,
           affectedQuestionKeys: affected,
-          hasProgress: await _sources.canonicalKeyHasProgress(
-            change.canonicalWordKey,
-          ),
+          hasProgress: keysWithProgress.contains(change.canonicalWordKey),
         ),
       );
     }

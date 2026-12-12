@@ -9,6 +9,21 @@ import 'learning_library_source_store.dart';
 import 'learning_language_repository.dart';
 import 'learning_mappers.dart';
 
+final Expando<_MatchingWordsCache> _matchingWordsCaches =
+    Expando<_MatchingWordsCache>('learning-catalog-matching-words');
+
+class _MatchingWordsCache {
+  final Map<String, List<CanonicalWord>> words = {};
+  final Map<String, Future<List<CanonicalWord>>> inFlight = {};
+  int generation = 0;
+
+  void clear() {
+    generation++;
+    words.clear();
+    inFlight.clear();
+  }
+}
+
 /// Canonical-word catalog queries and rebuilds, plus the unified language
 /// catalog surface. Opens no transactions of its own.
 class LearningLibraryCatalogStore {
@@ -21,6 +36,8 @@ class LearningLibraryCatalogStore {
   final AppDatabase _database;
   final LearningLibrarySourceStore _sources;
   final LearningClock _clock;
+  late final _MatchingWordsCache _cache =
+      _matchingWordsCaches[_database] ??= _MatchingWordsCache();
 
   static const String canonicalDefinitionBackfillMarkerKey =
       'learning.canonical_definitions.pos_merge.v1';
@@ -32,11 +49,46 @@ class LearningLibraryCatalogStore {
   Future<List<CanonicalWord>> matchingWords(LearningPlan plan) async {
     final materialIds = plan.materialIds.toSet();
     if (materialIds.isEmpty) return const [];
+    final cacheKey = _matchingWordsCacheKey(plan, materialIds);
+    final cached = _cache.words[cacheKey];
+    if (cached != null) {
+      return cached;
+    }
+    final pending = _cache.inFlight[cacheKey];
+    if (pending != null) {
+      return pending;
+    }
+    final load = _loadMatchingWords(
+      plan: plan,
+      materialIds: materialIds,
+      cacheKey: cacheKey,
+    );
+    _cache.inFlight[cacheKey] = load;
+    try {
+      return await load;
+    } finally {
+      if (identical(_cache.inFlight[cacheKey], load)) {
+        _cache.inFlight.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<List<CanonicalWord>> _loadMatchingWords({
+    required LearningPlan plan,
+    required Set<String> materialIds,
+    required String cacheKey,
+  }) async {
+    final generation = _cache.generation;
     final sourceJoins = await (_database.select(
       _database.canonicalWordSources,
     )..where((row) => row.packId.isIn(materialIds))).get();
     final keys = sourceJoins.map((row) => row.canonicalWordKey).toSet();
-    if (keys.isEmpty) return const [];
+    if (keys.isEmpty) {
+      if (generation == _cache.generation) {
+        _cache.words[cacheKey] = const [];
+      }
+      return const [];
+    }
     final rows =
         await (_database.select(_database.canonicalWords)
               ..where(
@@ -51,7 +103,20 @@ class LearningLibraryCatalogStore {
                 (row) => OrderingTerm(expression: row.key),
               ]))
             .get();
-    return loadCanonicalWords(rows, materialIds: materialIds);
+    final words = await loadCanonicalWords(rows, materialIds: materialIds);
+    if (generation == _cache.generation) {
+      _cache.words[cacheKey] = words;
+    }
+    return words;
+  }
+
+  String _matchingWordsCacheKey(LearningPlan plan, Set<String> materialIds) {
+    final orderedIds = materialIds.toList()..sort();
+    return '${normalizeLanguageCode(plan.languageCode)}|${orderedIds.join(',')}';
+  }
+
+  void _clearMatchingWordsCache() {
+    _cache.clear();
   }
 
   /// Loads canonical words for an exact set of keys.
@@ -184,6 +249,7 @@ class LearningLibraryCatalogStore {
             updatedAt: Value(_clock.nowUtc()),
           ),
         );
+    _clearMatchingWordsCache();
     return true;
   }
 
@@ -360,6 +426,7 @@ class LearningLibraryCatalogStore {
     Set<(String, String)> extraSources = const {},
   }) async {
     if (keys.isEmpty) return;
+    _clearMatchingWordsCache();
     final orderedPacks = await _sources.orderedPackRows();
     final packById = {for (final pack in orderedPacks) pack.id: pack};
     final joins = await (_database.select(
@@ -394,36 +461,36 @@ class LearningLibraryCatalogStore {
       sources.add(sourceWordFromRow(row, languageCode: pack.languageCode));
     }
     final words = buildCanonicalWords(sources);
+    final canonicalRows = <CanonicalWordRow>[];
+    final questionRows = <CanonicalQuestionRow>[];
+    final sourceRowsToInsert = <CanonicalWordSourceRow>[];
     for (final word in words) {
-      await _database
-          .into(_database.canonicalWords)
-          .insert(canonicalWordToRow(word));
+      canonicalRows.add(canonicalWordToRow(word));
       for (var index = 0; index < word.questions.length; index++) {
-        await _database
-            .into(_database.canonicalQuestions)
-            .insert(
-              canonicalQuestionToRow(
-                canonicalWordKey: word.key,
-                question: word.questions[index],
-                sortIndex: index,
-              ),
-            );
+        questionRows.add(
+          canonicalQuestionToRow(
+            canonicalWordKey: word.key,
+            question: word.questions[index],
+            sortIndex: index,
+          ),
+        );
       }
       for (final source in word.sources) {
-        await _database
-            .into(_database.canonicalWordSources)
-            .insert(
-              canonicalWordSourceToRow(
-                canonicalWordKey: word.key,
-                source: source,
-              ),
-            );
+        sourceRowsToInsert.add(
+          canonicalWordSourceToRow(canonicalWordKey: word.key, source: source),
+        );
       }
     }
+    await _database.batch((batch) {
+      batch.insertAll(_database.canonicalWords, canonicalRows);
+      batch.insertAll(_database.canonicalQuestions, questionRows);
+      batch.insertAll(_database.canonicalWordSources, sourceRowsToInsert);
+    });
   }
 
   /// Recomputes canonical words, questions and provenance from every source.
   Future<void> rebuildCatalog() async {
+    _clearMatchingWordsCache();
     final orderedPacks = await _sources.orderedPackRows();
     final packById = {for (final pack in orderedPacks) pack.id: pack};
     final sourceRows = await _database.select(_database.sourceWords).get();
@@ -450,31 +517,30 @@ class LearningLibraryCatalogStore {
     await _database.delete(_database.canonicalQuestions).go();
     await _database.delete(_database.canonicalWords).go();
 
+    final canonicalRows = <CanonicalWordRow>[];
+    final questionRows = <CanonicalQuestionRow>[];
+    final sourceRowsToInsert = <CanonicalWordSourceRow>[];
     for (final word in words) {
-      await _database
-          .into(_database.canonicalWords)
-          .insert(canonicalWordToRow(word));
+      canonicalRows.add(canonicalWordToRow(word));
       for (var index = 0; index < word.questions.length; index++) {
-        await _database
-            .into(_database.canonicalQuestions)
-            .insert(
-              canonicalQuestionToRow(
-                canonicalWordKey: word.key,
-                question: word.questions[index],
-                sortIndex: index,
-              ),
-            );
+        questionRows.add(
+          canonicalQuestionToRow(
+            canonicalWordKey: word.key,
+            question: word.questions[index],
+            sortIndex: index,
+          ),
+        );
       }
       for (final source in word.sources) {
-        await _database
-            .into(_database.canonicalWordSources)
-            .insert(
-              canonicalWordSourceToRow(
-                canonicalWordKey: word.key,
-                source: source,
-              ),
-            );
+        sourceRowsToInsert.add(
+          canonicalWordSourceToRow(canonicalWordKey: word.key, source: source),
+        );
       }
     }
+    await _database.batch((batch) {
+      batch.insertAll(_database.canonicalWords, canonicalRows);
+      batch.insertAll(_database.canonicalQuestions, questionRows);
+      batch.insertAll(_database.canonicalWordSources, sourceRowsToInsert);
+    });
   }
 }

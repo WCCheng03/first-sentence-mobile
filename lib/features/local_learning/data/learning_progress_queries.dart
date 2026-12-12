@@ -74,12 +74,18 @@ class LearningProgressQueries {
     return watchLatestSnapshot(
       changes: _database.tableChanges(_statsTables),
       load: () async {
-        final overview = await _stats.overviewForPlan(plan);
-        final masteredKeys = await _mastered.masteredWordKeys();
-        // The full filter scope is loaded only by statistics. Mastered words
-        // remain present so their rows show the mastered status.
-        final words = await _library.matchingWordsIncludingMastered(plan);
-        final cards = await _study.cardsForPlan(plan.id);
+        final results = await Future.wait([
+          _stats.overviewForPlan(plan),
+          _mastered.masteredWordKeys(),
+          // The full filter scope is loaded only by statistics. Mastered words
+          // remain present so their rows show the mastered status.
+          _library.matchingWordsIncludingMastered(plan),
+          _study.cardsForPlan(plan.id),
+        ]);
+        final overview = results[0] as LearningOverview;
+        final masteredKeys = results[1] as Set<String>;
+        final words = results[2] as List<CanonicalWord>;
+        final cards = results[3] as List<LearningCard>;
         final cardsByWord = {for (final card in cards) card.wordId: card};
         return LearningStatsData(
           plan: plan,

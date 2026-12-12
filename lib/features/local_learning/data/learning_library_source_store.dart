@@ -406,6 +406,43 @@ class LearningLibrarySourceStore {
     return cards.isNotEmpty;
   }
 
+  /// Returns canonical keys with any persisted study state in one grouped
+  /// read set. Import preview uses this to avoid running five queries for
+  /// every changed word.
+  Future<Set<String>> canonicalKeysWithProgress(
+    Iterable<String> canonicalWordKeys,
+  ) async {
+    final keys = canonicalWordKeys.where((key) => key.isNotEmpty).toSet();
+    if (keys.isEmpty) return const {};
+
+    final reviewRows = await (_database.select(
+      _database.reviewEvents,
+    )..where((row) => row.canonicalWordKey.isIn(keys))).get();
+    final attemptRows = await (_database.select(
+      _database.attempts,
+    )..where((row) => row.canonicalWordKey.isIn(keys))).get();
+    final dailyRows = await (_database.select(
+      _database.dailyItems,
+    )..where((row) => row.canonicalWordKey.isIn(keys))).get();
+    final progressRows = await (_database.select(
+      _database.questionProgress,
+    )..where((row) => row.canonicalWordKey.isIn(keys))).get();
+    final cardRows =
+        await (_database.select(_database.learningCards)..where(
+              (row) =>
+                  row.canonicalWordKey.isIn(keys) & row.lastReview.isNotNull(),
+            ))
+            .get();
+
+    return {
+      for (final row in reviewRows) row.canonicalWordKey,
+      for (final row in attemptRows) row.canonicalWordKey,
+      for (final row in dailyRows) row.canonicalWordKey,
+      for (final row in progressRows) row.canonicalWordKey,
+      for (final row in cardRows) row.canonicalWordKey,
+    };
+  }
+
   Future<void> clearSourceProgress(String packId) async {
     final joins = await (_database.select(
       _database.canonicalWordSources,
@@ -482,17 +519,16 @@ class LearningLibrarySourceStore {
         ),
       );
     }
-    for (var index = 0; index < targetPack.words.length; index++) {
-      await _database
-          .into(_database.sourceWords)
-          .insert(
-            sourceWordToRow(
-              targetPack.words[index],
-              packId: targetId,
-              sortIndex: index,
-            ),
-          );
-    }
+    await _database.batch((batch) {
+      batch.insertAll(_database.sourceWords, [
+        for (var index = 0; index < targetPack.words.length; index++)
+          sourceWordToRow(
+            targetPack.words[index],
+            packId: targetId,
+            sortIndex: index,
+          ),
+      ]);
+    });
   }
 
   ResourceMaterialSummary summaryFromRow(
