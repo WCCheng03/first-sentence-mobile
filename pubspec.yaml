@@ -14,6 +14,7 @@ dependencies:
   dio: ^5.7.0
   drift: ^2.21.0
   sqlite3: 3.8.0
+  sqlite3_flutter_libs: 0.5.42
   path_provider: ^2.1.4
   path: ^1.9.0
   flutter_secure_storage: ^11.2.0
@@ -45,7 +46,7 @@ hooks:
   user_defines:
     sqlite3:
       source:
-        android: sqlite3
+        android: system
         windows: system
         default: sqlite3
       name:
