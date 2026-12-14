@@ -63,6 +63,8 @@ void main() {
     expect(find.textContaining('新建对话时固定选择 MiMo 或 Fish Audio'), findsNothing);
     expect(find.textContaining('学习完成后，再提醒当天尚未进行的 AI 对话'), findsOneWidget);
     expect(find.textContaining('导入后仍需在学习计划中选择'), findsOneWidget);
+    expect(find.textContaining('重新生成发音'), findsOneWidget);
+    expect(find.textContaining('失败时保留原有音频'), findsOneWidget);
     expect(find.textContaining('本机加密临时文件'), findsOneWidget);
   });
 

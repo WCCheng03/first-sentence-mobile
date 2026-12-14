@@ -46,6 +46,10 @@ class _GuideTopics extends StatelessWidget {
         ),
         _GuideItem(title: '每日学习', body: '新词和到期复习自动排入当天任务；答错题回到队尾，当天可分次完成。'),
         _GuideItem(
+          title: '单词发音',
+          body: '单词卡和默写题可重听发音；音频按内容缓存，也可主动重新生成发音并覆盖缓存，生成失败时保留原有音频。',
+        ),
+        _GuideItem(
           title: '资源准备',
           body:
               '支持 JSON / SQLite 导入，也可用 AI 从 PDF / TXT / Markdown 生成；'

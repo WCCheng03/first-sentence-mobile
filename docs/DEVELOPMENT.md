@@ -69,10 +69,15 @@ first-sentence-mobile/
 │   ├── app/build.gradle.kts      # applicationId / namespace / 签名 / R8
 │   ├── app/src/main/             # Manifest、MainActivity、备份与网络规则
 │   └── key.properties.example    # release 签名配置模板
-├── docs/                         # 本文档与 JSON Schema
+├── docs/                         # 项目文档与 JSON Schema
+│   ├── README.md                 # 文档导航与同步约定
 │   ├── DEVELOPMENT.md            # 本文
+│   ├── ai-learning-material-prompts.md
+│   ├── learning-generation-followups.md
+│   ├── local-ai-context-compression-design.md
 │   └── schemas/                  # learning-content / learning-backup Schema
-├── test/                         # 单元测试
+├── scripts/                      # 仓库安全与依赖扫描脚本
+├── test/                         # 单元、Widget 与回归测试
 ├── .github/workflows/ci.yml      # CI
 └── pubspec.yaml                  # 依赖与版本号
 ```
@@ -108,6 +113,13 @@ first-sentence-mobile/
 - 适合集中到功能说明的内容包括：学习流程、造句专项边界、对话模式、角色适用范围、MiMo / Fish Audio 边界、服务失败策略、提醒优先级、导入后是否自动加入计划、生成临时文件处理和 Key / 数据存储范围。
 - 删除、覆盖、权限、网络发送、计费、校验失败和不可逆操作提示必须留在操作现场；不要为了减少页面文字而移走这些会影响当前决策的信息。
 - 调整页面文案时同步更新对应 Widget 测试与 `test/features/home/feature_guide_screen_test.dart`：页面测试确认重复说明已移除，功能说明测试确认迁移后的内容仍可找到。
+
+### 文档同步
+
+- 用户可见流程、默认行为或限制变化时，至少同步 `README.md`、`docs/DEVELOPMENT.md` 和 `FeatureGuideScreen` 中受影响的内容。
+- 维护方式、目录结构、验证命令、数据库 schema、备份格式或安全边界变化时，必须同步 `docs/DEVELOPMENT.md` 与对应 Schema / 设计文档。
+- `docs/ai-learning-material-prompts.md` 是生成文档；修改提示词 Dart 源文件后运行生成器，不要手工维护展开后的提示词正文。
+- 文档中的本地链接应指向仓库内仍然存在的文件；移动文档时同时更新 `docs/README.md` 和各入口链接。
 
 ### 设计检查工具（可选）
 
@@ -158,7 +170,7 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 - 词条按「语言 + 归一化词头 + `senseKey`」合并；不同 `senseKey` 视为不同义项。
 - 每个词至少声明一个 form 且包含 `key: "base"`；题目可带 `formKey` 指向某个词形。
 - 判题题型只有三种：`choice`、`fill_blank`、`dictation`；`translation` 题型已移除，旧资料中的翻译题在导入 / 合并时被丢弃。
-- 单词发音走 MiMo TTS：音频按内容哈希缓存到本地，带加载中与失败重试状态；Android 系统 TTS 桥接已移除。
+- 单词发音读取独立的“单词发音”默认 TTS，可使用 MiMo 或 Fish Audio：音频按内容哈希缓存到本地，支持重听、失败重试和主动重新生成；重新生成会绕过缓存并在成功后覆盖，失败时保留原有音频。Android 系统 TTS 桥接已移除。
 - 新导入或新生成的资料不会自动加入当前计划，需要用户显式选择。
 
 ### 学习提醒
@@ -234,6 +246,8 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 
 一个配置 = 协议 + Base URL + 端点路径 + 模型 ID + 可选认证头 + 可选额外头 / 查询参数。认证值模板必须包含 `{{apiKey}}`；认证类额外 header 也保存模板并在请求时替换。额外 query 不允许保存字面量认证信息。当前只能有一个「当前配置」；切换在下一次请求生效，已发出的请求保持原配置。删除当前配置会清空选择，而不是回退到其他配置，因此文本 AI 会保持阻塞直到重新选择。
 
+新增或编辑配置的表单顺序是 Base URL → API Key → 获取模型 → 模型 ID。获取模型列表不要求先填写模型 ID；当前地址、端点、认证配置和已填写的高级参数仍需有效，并需要存在新输入的 Key 或可复用的已保存 Key。选择返回项后自动回填模型 ID，也可继续手动输入。编辑已有配置时，只有 Base URL、端点路径和认证配置均未变化才允许复用安全存储中的 Key。
+
 ### 数据与隐私
 
 - 所有学习和 AI 数据都在固定 `guest` 空间；没有登录，也没有账号级隔离。
@@ -289,7 +303,7 @@ CI 在 push 到 `main` 和所有 PR 上运行：
 - Android debug APK 构建；
 - R8 release 构建守卫：临时生成一次性签名密钥，验证 `flutter build apk --release` 和 `apksigner verify`。
 
-测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、模型切换与 Key 隔离、同一角色在 MiMo/Fish 会话中的快照与提示词语义、MiMo `audioDirection`、Fish 提供商边界、克隆声音备份排除、造句专项流程与发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、造句、结算、统计、导入、导出等路径的业务服务器请求数为 0；造句验收还断言不写 `daily_items`、不访问提醒网关且不遗留录音文件。
+测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、文本模型列表获取与表单顺序、模型切换与 Key 隔离、同一角色在 MiMo/Fish 会话中的快照与提示词语义、MiMo `audioDirection`、Fish 提供商边界、克隆声音备份排除、造句专项流程与发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、造句、结算、统计、导入、导出等路径的业务服务器请求数为 0；造句验收还断言不写 `daily_items`、不访问提醒网关且不遗留录音文件。
 
 MiMo 和 Fish Audio 不需要真实账号才能完成自动化验收。测试通过 fake HTTP adapter、fake gateway 和参数断言验证请求体、模型、`reference_id`、角色上下文与音频方向边界；真实提供商手工会话不属于必需验收项。
 
@@ -329,8 +343,14 @@ flutter test --concurrency=1
 
 ## 相关文档
 
+- [文档导航](README.md)
 - [返回使用说明](../README.md)
-- 项目许可证：[MIT](../LICENSE)
+- [贡献指南](../CONTRIBUTING.md)
+- [安全策略](../SECURITY.md)
+- [AI 生成学习资料调用链与提示词全集](ai-learning-material-prompts.md)
+- [学习资料生成后续待办与回归基线](learning-generation-followups.md)
+- [Local AI 对话上下文压缩设计](local-ai-context-compression-design.md)
+- [应用内功能说明源码](../lib/features/home/presentation/feature_guide_screen.dart)
 - JSON Schema：[schemas/](schemas/)
   - [learning-content.schema.json](schemas/learning-content.schema.json)
   - [learning-backup.schema.json](schemas/learning-backup.schema.json)
