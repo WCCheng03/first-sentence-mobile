@@ -16,7 +16,7 @@ import '../domain/learning_models.dart';
 import '../domain/learning_reminder.dart';
 import '../domain/merge_planner.dart';
 import 'learning_language_repository.dart';
-import 'learning_library_repository.dart';
+import 'learning_library_models.dart';
 import 'learning_mappers.dart';
 import 'learning_reminder_repository.dart';
 import 'study_repository.dart';
@@ -886,7 +886,7 @@ _RestoreRows _buildRestoreRows(
     packRows.add(
       packToRow(
         source,
-        isBuiltin: existing?.isBuiltin ?? source.id == builtinSamplePackId,
+        isBuiltin: existing?.isBuiltin ?? isBundledLearningPackId(source.id),
         createdAt: createdAt,
         updatedAt: updatedAt,
       ),

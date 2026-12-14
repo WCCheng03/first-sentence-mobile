@@ -116,6 +116,21 @@ void main() {
     },
   );
 
+  test('restore keeps bundled source IDs marked as builtin', () async {
+    final pack = _pack(
+      bundledPepGrade3UpperPackId,
+      wordId: 'builtin.en.test.word',
+    );
+    await library.ensureBuiltinSamples(samplePacks: [pack]);
+    final backup = decodeLearningBackup(await service.buildBackup(now: _now));
+
+    await service.restore(backup: backup, mode: RestoreMode.replaceAll);
+
+    final restored = (await db.select(db.learningPacks).get()).single;
+    expect(restored.id, pack.id);
+    expect(restored.isBuiltin, isTrue);
+  });
+
   test('backup export round-trips v6 canonical data and shares it', () async {
     final seeded = await _seedSingle(library, study);
     await db

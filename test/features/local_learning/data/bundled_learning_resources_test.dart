@@ -1,0 +1,192 @@
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/db/app_database.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/bundled_learning_resources.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('bundled resources install once and remain builtin', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final library = LearningLibraryRepository(db);
+    final service = BundledLearningResourcesService(
+      bundle: rootBundle,
+      library: library,
+      currentDatabaseSchemaVersion: db.schemaVersion,
+    );
+
+    await service.ensureInstalled();
+
+    final materials = await library.listResourceMaterials();
+    expect(
+      materials.map((material) => material.id),
+      containsAll(bundledLearningResources.map((resource) => resource.packId)),
+    );
+    expect(materials, hasLength(bundledLearningResources.length));
+    expect(materials.every((material) => material.isBuiltin), isTrue);
+    expect(await library.hasBundledResourcesSeeded(), isTrue);
+    expect(
+      materials.map((material) => material.wordCount),
+      everyElement(greaterThan(0)),
+    );
+
+    await service.ensureInstalled();
+    expect(
+      await library.listResourceMaterials(),
+      hasLength(bundledLearningResources.length),
+    );
+    expect(await _markerCount(db, bundledResourcesSeededKey), 1);
+  });
+
+  test('v1 installs receive the new bundled resource additions', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final library = LearningLibraryRepository(db);
+    await library.ensureBuiltinSamples(
+      samplePacks: [_testPack(bundledCet4HighFrequencyPackId)],
+    );
+    await _markSeeded(db, bundledResourcesSeededV1Key);
+    final service = BundledLearningResourcesService(
+      bundle: rootBundle,
+      library: library,
+      currentDatabaseSchemaVersion: db.schemaVersion,
+    );
+
+    await service.ensureInstalled();
+
+    expect(
+      await library.listResourceMaterials(),
+      hasLength(bundledLearningResources.length),
+    );
+    expect(await library.hasBundledResourcesSeeded(), isTrue);
+  });
+
+  test(
+    'a restored empty v1 library receives bundled resources on upgrade',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final library = LearningLibraryRepository(db);
+      await _markSeeded(db, bundledResourcesSeededV1Key);
+      final service = BundledLearningResourcesService(
+        bundle: rootBundle,
+        library: library,
+        currentDatabaseSchemaVersion: db.schemaVersion,
+      );
+
+      await service.ensureInstalled();
+
+      expect(
+        await library.listResourceMaterials(),
+        hasLength(bundledLearningResources.length),
+      );
+      expect(await library.hasBundledResourcesSeeded(), isTrue);
+    },
+  );
+
+  test(
+    'existing user libraries receive bundled resources without losing data',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final library = LearningLibraryRepository(db);
+      await db
+          .into(db.learningPacks)
+          .insert(
+            LearningPacksCompanion.insert(
+              id: 'user.pack',
+              version: 1,
+              title: 'User pack',
+              languageCode: 'en',
+              languageName: 'English',
+              contentHash: 'user-hash',
+              createdAt: DateTime.utc(2026, 1, 1),
+              updatedAt: DateTime.utc(2026, 1, 1),
+            ),
+          );
+      // Simulate an installation that already recorded completion but never
+      // materialized the built-in rows.
+      await _markSeeded(db, bundledResourcesSeededKey);
+
+      final service = BundledLearningResourcesService(
+        bundle: rootBundle,
+        library: library,
+        currentDatabaseSchemaVersion: db.schemaVersion,
+      );
+      await service.ensureInstalled();
+
+      final materials = await library.listResourceMaterials();
+      expect(materials, hasLength(bundledLearningResources.length + 1));
+      expect(materials.map((item) => item.id), contains('user.pack'));
+      expect(
+        materials.where((item) => item.isBuiltin),
+        hasLength(bundledLearningResources.length),
+      );
+      expect(await library.hasBundledResourcesSeeded(), isTrue);
+    },
+  );
+}
+
+LearningPack _testPack(String id) {
+  return LearningPack(
+    id: id,
+    version: 1,
+    title: 'Test bundled pack',
+    language: const LearningLanguage(code: 'en', name: 'English'),
+    words: const [
+      LearningWord(
+        id: 'test.word',
+        headword: 'test',
+        senseKey: 'test',
+        definitions: ['测试'],
+        forms: [LearningForm(key: 'base', text: 'test')],
+        questions: [
+          LearningQuestion(
+            id: 'test.general',
+            type: LearningQuestionType.dictation,
+            stem: 'Spell test.',
+            answers: ['test'],
+          ),
+          LearningQuestion(
+            id: 'test.base',
+            type: LearningQuestionType.fillBlank,
+            stem: 'Write the base form: ___',
+            formKey: 'base',
+            answers: ['test'],
+          ),
+          LearningQuestion(
+            id: 'test.base.two',
+            type: LearningQuestionType.dictation,
+            stem: 'Spell the base form: ___',
+            formKey: 'base',
+            answers: ['test'],
+          ),
+        ],
+      ),
+    ],
+  );
+}
+
+Future<void> _markSeeded(AppDatabase db, String key) {
+  return db
+      .into(db.syncState)
+      .insert(
+        SyncStateCompanion.insert(
+          key: key,
+          value: const Value('done'),
+          updatedAt: Value(DateTime.utc(2026, 12, 14)),
+        ),
+      );
+}
+
+Future<int> _markerCount(AppDatabase db, String key) async {
+  final row = await (db.select(
+    db.syncState,
+  )..where((item) => item.key.equals(key))).getSingleOrNull();
+  return row == null ? 0 : 1;
+}

@@ -9,6 +9,28 @@
 - MPL-2.0：<https://www.mozilla.org/MPL/2.0/>
 - BSL-1.0：<https://www.boost.org/LICENSE_1_0.txt>
 
+## 内置学习资料
+
+内置英语学习资料来自 [sqlite-lean](https://github.com/WCCheng03/sqlite-lean)，数据内容按 Apache-2.0 许可证提供。当前随应用分发的资料包为：
+
+| 内置文件 | 原始资料 | 词数 | 题数 |
+| --- | --- | ---: | ---: |
+| `pep_grade3_upper.db` | 人教版三年级起点三年级上 | 64 | 192 |
+| `new_concept_1.db` | 新概念英语第一册（新版） | 865 | 2595 |
+| `gaokao_core_688.db` | 高考历年真题核心高频688 | 689 | 2067 |
+| `cet4_high_frequency.db` | 四级高频词汇2000 | 1101 | 3303 |
+| `cet6_portable.db` | 六级词汇便携版 | 2490 | 7470 |
+| `ielts_true_vocabulary_5.db` | 雅思真词汇（第5版） | 2354 | 7062 |
+| `toefl_ibt_category.db` | 新托福iBT词汇分类突破 | 1978 | 5934 |
+
+上游数据说明、修改内容和许可证全文随应用资源位于 `assets/bundled_learning/`：
+
+- `DATA_NOTICE.md`
+- `provenance.json`
+- `LICENSE-DICTIONARYDATA.txt`
+
+资料包中的出版社名称与版次信息仅用于署名和溯源，不构成对任何商标或品牌权利的授权许可。
+
 Flutter SDK、Dart SDK 及其内置库按 Google 发布的 BSD-3-Clause 许可证使用。品牌字标使用 Noto Sans SC Variable Semibold 转曲生成；字体依 SIL Open Font License 1.1 授权，字体文件未随本项目分发。
 
 ## Android 运行时依赖

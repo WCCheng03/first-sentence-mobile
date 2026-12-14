@@ -16,19 +16,23 @@ class LearningPreparationService {
     required LearningLanguageRepository languages,
     required StudyRepository study,
     required LearningClock clock,
+    Future<void> Function()? seedBundledResources,
   }) : library = library,
        _languages = languages,
        _study = study,
-       _clock = clock;
+       _clock = clock,
+       _seedBundledResources = seedBundledResources;
 
   /// The library facade used by learning preparation entry points.
   final LearningLibraryRepository library;
   final LearningLanguageRepository _languages;
   final StudyRepository _study;
   final LearningClock _clock;
+  final Future<void> Function()? _seedBundledResources;
 
   Future<void> ensureBootstrap() async {
     await library.backfillCanonicalDefinitions();
+    await _seedBundledResources?.call();
     await _languages.seedFromLibrary();
   }
 

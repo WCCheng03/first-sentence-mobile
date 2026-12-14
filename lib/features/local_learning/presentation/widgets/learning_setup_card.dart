@@ -85,7 +85,7 @@ class LearningSetupCard extends ConsumerWidget {
               _SetupStep(
                 title: '准备学习资料',
                 subtitle: hasContent
-                    ? '已导入 ${value.contentPackCount} 套资料'
+                    ? '已有 ${value.contentPackCount} 套资料'
                     : null,
                 complete: hasContent,
                 active: hasLanguage && !hasContent,

@@ -36,8 +36,12 @@ class _GuideTopics extends StatelessWidget {
     _GuideSection(
       icon: Icons.school_outlined,
       title: '本地学习',
-      summary: '导入资料并设定计划，学习、复习和统计都在本机完成。',
+      summary: '内置资料或导入资料后设定计划，学习、复习和统计都在本机完成。',
       items: [
+        _GuideItem(
+          title: '内置资源',
+          body: '首次安装提供七套英语资料：人教版三年级起点三年级上、新概念英语第一册、高考核心高频688、四级高频词汇2000、六级词汇便携版、雅思真词汇（第5版）和新托福iBT词汇分类突破。内置资源只读，可直接用于学习计划。',
+        ),
         _GuideItem(
           title: '学习计划',
           body:
@@ -140,6 +144,10 @@ class _GuideTopics extends StatelessWidget {
       items: [
         _GuideItem(title: '本地优先', body: '学习、复习、统计和备份不需要账号或业务服务器。'),
         _GuideItem(
+          title: '内置资料许可',
+          body: '内置英语资料来自 sqlite-lean 项目，数据内容按 Apache-2.0 许可提供；完整来源和许可文本随应用资源一并分发。',
+        ),
+        _GuideItem(
           title: '统一迁移',
           body: '数据库快照可携带资料、进度、三类 AI 配置、激活项、角色、音色、语言和聊天记录；导入缺少密钥时只为地址与鉴权完全一致的本机配置保留凭证。',
         ),
@@ -161,7 +169,11 @@ class _GuideTopics extends StatelessWidget {
           title: '版本 $appVersion',
           body: '第一句是一款本地优先的 Android 语言学习应用。',
         ),
-        _GuideItem(title: '开源许可', body: '第一句以 MIT 许可证开源。'),
+        _GuideItem(title: '应用许可', body: '第一句以 MIT 许可证开源。'),
+        _GuideItem(
+          title: '资料许可',
+          body: '内置英语资料按 Apache-2.0 许可提供，来源与修改说明见随应用分发的 DATA_NOTICE.md。',
+        ),
       ],
     ),
   ];

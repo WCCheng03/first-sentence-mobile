@@ -247,7 +247,7 @@ class LearningLibrarySourceStore {
       _database.learningPacks,
     )..where((row) => row.id.equals(packId))).getSingleOrNull();
     if (pack == null) return false;
-    if (pack.isBuiltin || pack.id == builtinSamplePackId) {
+    if (pack.isBuiltin || isBundledLearningPackId(pack.id)) {
       throw StateError('The built-in sample source cannot be deleted.');
     }
 

@@ -304,6 +304,11 @@ void main() {
     expect(find.text('/home'), findsOneWidget);
   });
 
+  Future<void> bootstrapWithoutBundledResources(Ref ref) async {
+    await ref.read(libraryRepositoryProvider).backfillCanonicalDefinitions();
+    await ref.read(learningLanguageRepositoryProvider).seedFromLibrary();
+  }
+
   Widget appWithLocalOverrides({
     LearningWordDetailData? wordDetail,
     bool failBootstrap = false,
@@ -325,6 +330,9 @@ void main() {
             removedOrphanFiles: 0,
           );
         }),
+        learningBootstrapProvider.overrideWith(
+          bootstrapWithoutBundledResources,
+        ),
         learningHomeProvider.overrideWithValue(
           AsyncData<LearningHomeData?>(_homeData()),
         ),

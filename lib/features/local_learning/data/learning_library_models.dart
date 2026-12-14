@@ -2,11 +2,52 @@ import '../domain/canonical_words.dart';
 import '../domain/content_codec.dart';
 import '../domain/learning_models.dart';
 
-/// Reserved identity of the read-only sample installed on first launch.
+/// Reserved identity of the legacy read-only sample.
 const String builtinSamplePackId = 'builtin.sample.en.a1';
 
-/// Persistent one-time marker for the bundled sample/default-plan seed.
+/// Stable identities for resources shipped in the first built-in batch.
+const String bundledPepGrade3UpperPackId = 'builtin.en.pep_grade3_upper';
+const String bundledNewConcept1PackId = 'builtin.en.new_concept_1';
+const String bundledGaokaoCore688PackId = 'builtin.en.gaokao_core_688';
+const String bundledCet4HighFrequencyPackId = 'builtin.en.cet4_high_frequency';
+const String bundledCet6PortablePackId = 'builtin.en.cet6_portable';
+const String bundledIeltsTrueVocabulary5PackId =
+    'builtin.en.ielts_true_vocabulary_5';
+const String bundledToeflIbtCategoryPackId = 'builtin.en.toefl_ibt_category';
+
+/// Every source ID that must remain read-only after import or backup restore.
+const Set<String> bundledLearningPackIds = {
+  builtinSamplePackId,
+  bundledPepGrade3UpperPackId,
+  bundledNewConcept1PackId,
+  bundledGaokaoCore688PackId,
+  bundledCet4HighFrequencyPackId,
+  bundledCet6PortablePackId,
+  bundledIeltsTrueVocabulary5PackId,
+  bundledToeflIbtCategoryPackId,
+};
+
+/// Whether [id] is one of the app's reserved read-only learning sources.
+bool isBundledLearningPackId(String id) => bundledLearningPackIds.contains(id);
+
+/// Persistent one-time marker for the legacy bundled sample/default-plan seed.
 const String initialSampleSeededKey = 'local_learning.initial_sample_seeded.v1';
+
+/// Marker written by the first bundled-resource batch.
+///
+/// Kept so an upgraded installation can distinguish a deliberately empty
+/// restored library from a fresh install that has never seen bundled content.
+const String bundledResourcesSeededV1Key =
+    'local_learning.bundled_resources_seeded.v1';
+
+/// Persistent marker for the current bundled-resource batch.
+///
+/// A new version is used instead of [initialSampleSeededKey] so installations
+/// that previously ran the legacy one-pack sample are still eligible for the
+/// resource library, and the v1 key lets existing installs receive the CET-6,
+/// IELTS and TOEFL additions without re-seeding a restored empty library.
+const String bundledResourcesSeededKey =
+    'local_learning.bundled_resources_seeded.v2';
 
 /// Transitional alias until the material summary surface rename completes.
 typedef LearningPackSummary = ResourceMaterialSummary;
