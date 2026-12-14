@@ -1168,6 +1168,10 @@ void main() {
         libraryRepositoryProvider.overrideWithValue(library),
         learningClockProvider.overrideWithValue(clock),
         configTransferServiceProvider.overrideWithValue(service),
+        learningBootstrapProvider.overrideWith((ref) async {
+          await library.backfillCanonicalDefinitions();
+          await ref.read(learningLanguageRepositoryProvider).seedFromLibrary();
+        }),
       ],
     );
     addTearDown(container.dispose);
@@ -1232,7 +1236,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('learning-setup-plan')), findsOneWidget);
-    expect(find.text('已导入 1 套资料'), findsOneWidget);
+    expect(find.text('已有 1 套资料'), findsOneWidget);
     expect(
       await container.read(learningResourceMaterialsProvider.future),
       hasLength(1),

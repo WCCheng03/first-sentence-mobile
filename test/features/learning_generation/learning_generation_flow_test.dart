@@ -234,8 +234,8 @@ void main() {
         appDatabaseProvider.overrideWithValue(fixture.db),
         libraryRepositoryProvider.overrideWithValue(fixture.library),
         learningClockProvider.overrideWithValue(fixture.clock),
-        learningGenerationServiceProvider.overrideWithValue(fixture.service),
         learningBootstrapProvider.overrideWith((ref) async {}),
+        learningGenerationServiceProvider.overrideWithValue(fixture.service),
       ],
     );
     addTearDown(container.dispose);
@@ -337,6 +337,7 @@ void main() {
         appDatabaseProvider.overrideWithValue(fixture.db),
         libraryRepositoryProvider.overrideWithValue(fixture.library),
         learningClockProvider.overrideWithValue(fixture.clock),
+        learningBootstrapProvider.overrideWith((ref) async {}),
         learningGenerationServiceProvider.overrideWithValue(fixture.service),
         learningMaterialFileGatewayProvider.overrideWithValue(gateway),
         learningMaterialReaderProvider.overrideWithValue(

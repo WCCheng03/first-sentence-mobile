@@ -42,8 +42,6 @@ String learningLanguageErrorCopy(LearningLanguageException error) {
     case LearningLanguageErrorKind.wordsExist:
       return '该语言下有 ${error.wordCount} 个单词。'
           '删除将同时移除这些单词及其学习记录。';
-    case LearningLanguageErrorKind.builtinContent:
-      return '该语言包含不可删除的内置示例资料，无法删除该语言。';
   }
 }
 

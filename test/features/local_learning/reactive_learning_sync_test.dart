@@ -195,6 +195,7 @@ void main() {
         appDatabaseProvider.overrideWithValue(database),
         appDataChangeBusProvider.overrideWithValue(bus),
         learningClockProvider.overrideWithValue(clock),
+        learningBootstrapProvider.overrideWith((ref) async {}),
       ],
     );
     addTearDown(container.dispose);
@@ -280,6 +281,7 @@ void main() {
         appDatabaseProvider.overrideWithValue(database),
         appDataChangeBusProvider.overrideWithValue(bus),
         learningClockProvider.overrideWithValue(clock),
+        learningBootstrapProvider.overrideWith((ref) async {}),
         libraryRepositoryProvider.overrideWithValue(counting),
       ],
     );
@@ -442,6 +444,7 @@ void main() {
         appDatabaseProvider.overrideWith((ref) => ref.watch(activeDatabase)),
         learningClockProvider.overrideWithValue(const _FixedLearningClock()),
         wordPronouncerProvider.overrideWithValue(_NoopPronouncer()),
+        learningBootstrapProvider.overrideWith((ref) async {}),
       ],
     );
     addTearDown(container.dispose);

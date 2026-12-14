@@ -1353,15 +1353,17 @@ void main() {
     expect(word.sources.single.packId, 'source.two');
   });
 
-  test('the built-in sample source cannot be deleted', () async {
+  test('built-in sources can be deleted and stay dismissed', () async {
     final sample = _pack(builtinSamplePackId, title: 'Sample');
     await repo.ensureBuiltinSample(samplePack: sample);
 
-    await expectLater(
-      repo.deleteSource(builtinSamplePackId),
-      throwsA(isA<StateError>()),
+    await repo.deleteSource(builtinSamplePackId);
+
+    expect(await repo.listPacks(), isEmpty);
+    expect(
+      await repo.dismissedBundledResourceIds(),
+      contains(builtinSamplePackId),
     );
-    expect((await repo.listPacks()).single.id, builtinSamplePackId);
   });
 
   test('keeping both the built-in sample creates an editable copy', () async {

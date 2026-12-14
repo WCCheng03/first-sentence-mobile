@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/state/app_data_change.dart';
@@ -7,6 +8,7 @@ import '../../../core/db/app_database_provider.dart';
 import '../../../core/diagnostics/diagnostics_providers.dart';
 import '../../../core/diagnostics/performance_tracker.dart';
 import '../../../core/io/device_file_gateway_provider.dart';
+import '../data/bundled_learning_resources.dart';
 import '../data/learning_activity_repository.dart';
 import '../data/learning_backup_service.dart';
 import '../data/learning_catalog_queries.dart';
@@ -227,13 +229,30 @@ final learningCatalogQueriesProvider = Provider<LearningCatalogQueries>((ref) {
   );
 });
 
+final bundledLearningResourcesServiceProvider =
+    Provider<BundledLearningResourcesService>((ref) {
+      return BundledLearningResourcesService(
+        bundle: rootBundle,
+        library: ref.watch(libraryRepositoryProvider),
+        currentDatabaseSchemaVersion: ref
+            .watch(appDatabaseProvider)
+            .schemaVersion,
+      );
+    });
+
+final dismissedBundledResourceIdsProvider = FutureProvider<Set<String>>((ref) {
+  return ref.watch(libraryRepositoryProvider).dismissedBundledResourceIds();
+});
+
 final learningPreparationServiceProvider = Provider<LearningPreparationService>(
   (ref) {
+    final bundledResources = ref.watch(bundledLearningResourcesServiceProvider);
     return LearningPreparationService(
       library: ref.watch(libraryRepositoryProvider),
       languages: ref.watch(learningLanguageRepositoryProvider),
       study: ref.watch(studyRepositoryProvider),
       clock: ref.watch(learningClockProvider),
+      seedBundledResources: bundledResources.ensureInstalled,
     );
   },
 );

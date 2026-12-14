@@ -119,6 +119,7 @@ Future<ProviderContainer> _container({
       learningContentFileGatewayProvider.overrideWithValue(
         gateway as LearningContentFileGateway,
       ),
+      learningBootstrapProvider.overrideWith((ref) async {}),
     ],
   );
   addTearDown(container.dispose);
@@ -471,6 +472,7 @@ void main() {
         deviceFileGatewayProvider.overrideWithValue(gateway),
         learningContentFileGatewayProvider.overrideWithValue(gateway),
         studyRepositoryProvider.overrideWithValue(studySpy),
+        learningBootstrapProvider.overrideWith((ref) async {}),
       ],
     );
     addTearDown(container.dispose);

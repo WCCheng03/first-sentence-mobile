@@ -7,6 +7,7 @@ import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/core/io/device_file_gateway.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/features/local_learning/application/local_learning_providers.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/bundled_learning_resources.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_backup_service.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_language_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
@@ -30,16 +31,22 @@ void main() {
     library = LearningLibraryRepository(db, clock: FixedLearningClock(_now));
   });
 
-  test('fresh provider bootstrap does not seed a sample or plan', () async {
-    final container = _container(db);
-    addTearDown(container.dispose);
+  test(
+    'fresh provider bootstrap seeds bundled resources but not a plan',
+    () async {
+      final container = _container(db);
+      addTearDown(container.dispose);
 
-    await _readLearningProviders(container);
+      await _readLearningProviders(container);
 
-    expect(await library.currentPlan(), isNull);
-    expect(await library.listPacks(), isEmpty);
-    expect(await _seedMarker(db), isNull);
-  });
+      expect(await library.currentPlan(), isNull);
+      expect(
+        await library.listPacks(),
+        hasLength(bundledLearningResources.length),
+      );
+      expect(await _seedMarker(db), isNotNull);
+    },
+  );
 
   test(
     'provider bootstrap seeds the language catalog from imported packs',
@@ -87,10 +94,13 @@ void main() {
     );
 
     expect(result.home, isNull);
-    expect(result.packs, isEmpty);
+    expect(result.packs, hasLength(bundledLearningResources.length));
     expect(await library.currentPlan(), isNull);
-    expect(await library.listPacks(), isEmpty);
-    expect(await _seedMarker(db), isNull);
+    expect(
+      await library.listPacks(),
+      hasLength(bundledLearningResources.length),
+    );
+    expect(await _seedMarker(db), isNotNull);
   });
 
   test('restore preserves a normal imported source and plan', () async {
@@ -112,7 +122,8 @@ void main() {
     );
 
     expect(result.home!.plan.id, backup.plan!.id);
-    expect(result.packs.map((pack) => pack.id), ['backup.source']);
+    expect(result.packs.map((pack) => pack.id), contains('backup.source'));
+    expect(result.packs, hasLength(bundledLearningResources.length + 1));
     expect(
       (await library.loadPack('backup.source'))!.words.single.id,
       'backup.word',
@@ -183,9 +194,9 @@ Future<void> _restore(AppDatabase db, LearningBackup backup) {
 }
 
 Future<SyncStateData?> _seedMarker(AppDatabase db) {
-  return (db.select(
-    db.syncState,
-  )..where((row) => row.key.equals(initialSampleSeededKey))).getSingleOrNull();
+  return (db.select(db.syncState)
+        ..where((row) => row.key.equals(bundledResourcesSeededKey)))
+      .getSingleOrNull();
 }
 
 LearningBackup _backup({

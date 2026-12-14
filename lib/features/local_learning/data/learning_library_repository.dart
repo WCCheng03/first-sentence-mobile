@@ -71,11 +71,31 @@ class LearningLibraryRepository {
     _catalog,
   );
 
-  /// Whether the bundled sample and default plan were seeded once.
+  /// Whether the legacy bundled sample and default plan were seeded once.
   Future<bool> hasInitialSampleSeeded() => _samples.hasInitialSampleSeeded();
 
-  /// Persists the one-time seed marker idempotently.
+  /// Persists the legacy one-time seed marker idempotently.
   Future<void> markInitialSampleSeeded() => _samples.markInitialSampleSeeded();
+
+  /// Whether the first bundled-resource batch was seeded once.
+  Future<bool> hasLegacyBundledResourcesSeeded() =>
+      _samples.hasLegacyBundledResourcesSeeded();
+
+  /// Whether the current bundled learning resources were seeded once.
+  Future<bool> hasBundledResourcesSeeded() =>
+      _samples.hasBundledResourcesSeeded();
+
+  /// Persists the bundled-resource seed marker idempotently.
+  Future<void> markBundledResourcesSeeded() =>
+      _samples.markBundledResourcesSeeded();
+
+  /// Bundled source IDs explicitly deleted by the user.
+  Future<Set<String>> dismissedBundledResourceIds() =>
+      _samples.dismissedBundledResourceIds();
+
+  /// Clears explicit bundled-resource deletions so they can be reinstalled.
+  Future<void> clearBundledResourceDismissals() =>
+      _samples.clearBundledResourceDismissals();
 
   /// Summarizes merged-word, shared-source, and current-plan effects before a
   /// source is deleted.
@@ -275,11 +295,12 @@ class LearningLibraryRepository {
     return result;
   }
 
-  /// Installs or repairs the bundled source without creating or editing a plan.
+  /// Installs or repairs one legacy bundled source without creating or editing
+  /// a plan.
   Future<void> ensureBuiltinSample({
     required LearningPack samplePack,
     bool forceReplace = false,
-  }) async {
+  }) {
     if (samplePack.id != builtinSamplePackId) {
       throw ArgumentError.value(
         samplePack.id,
@@ -287,12 +308,38 @@ class LearningLibraryRepository {
         'The built-in sample must use the reserved source ID.',
       );
     }
+    return ensureBuiltinSamples(
+      samplePacks: [samplePack],
+      forceReplace: forceReplace,
+    );
+  }
+
+  /// Installs or repairs a batch of bundled sources without creating or
+  /// editing a plan.
+  ///
+  /// Bundled IDs are reserved under the `builtin.` prefix. The whole batch is
+  /// validated before the transaction starts, and the canonical catalog is
+  /// rebuilt once after all packs are written.
+  Future<void> ensureBuiltinSamples({
+    required List<LearningPack> samplePacks,
+    bool forceReplace = false,
+  }) async {
+    if (samplePacks.isEmpty) return;
+    for (final pack in samplePacks) {
+      if (!isBundledLearningPackId(pack.id)) {
+        throw ArgumentError.value(
+          pack.id,
+          'samplePacks',
+          'Bundled resources must use a reserved source ID.',
+        );
+      }
+    }
     final validated = validateLearningContentFile(
-      LearningContentFile(packs: [samplePack]),
-    ).packs.single;
+      LearningContentFile(packs: samplePacks),
+    ).packs;
     return _database.transaction(
-      () => _samples.ensureWithinTransaction(
-        samplePack: validated,
+      () => _samples.ensureManyWithinTransaction(
+        samplePacks: validated,
         forceReplace: forceReplace,
       ),
     );
@@ -312,6 +359,9 @@ class LearningLibraryRepository {
         _database.learningPacks,
       )..where((r) => r.id.equals(packId))).getSingleOrNull();
       if (row == null) return;
+      if (row.isBuiltin || isBundledLearningPackId(row.id)) {
+        await _samples.markBundledResourceDismissed(row.id);
+      }
       if (row.storageKind == externalPackStorageKind) {
         final relativePath = row.relativePath;
         if (relativePath != null) {

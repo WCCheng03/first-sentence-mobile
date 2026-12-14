@@ -126,6 +126,12 @@ Widget _screenFromNeedsMaterials(AppDatabase db) {
     overrides: [
       appDatabaseProvider.overrideWithValue(db),
       learningClockProvider.overrideWithValue(FixedLearningClock(_now)),
+      learningBootstrapProvider.overrideWith((ref) async {
+        await ref
+            .read(libraryRepositoryProvider)
+            .backfillCanonicalDefinitions();
+        await ref.read(learningLanguageRepositoryProvider).seedFromLibrary();
+      }),
     ],
     child: MaterialApp.router(
       theme: buildAppTheme(),

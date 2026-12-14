@@ -58,6 +58,7 @@ void main() {
   List<Override> overrides() => [
     appDatabaseProvider.overrideWithValue(db),
     spaceIdProvider.overrideWithValue(SpaceId.guest()),
+    learningBootstrapProvider.overrideWith((ref) async {}),
     localAiHomeControllerProvider(SpaceId.guest())
         .overrideWith((ref) => localHome),
     learningHomeProvider.overrideWithValue(const AsyncData(null)),
