@@ -45,6 +45,32 @@ class LearningLibrarySampleStore {
   Future<void> markBundledResourcesSeeded() =>
       _markMarker(bundledResourcesSeededKey);
 
+  /// Bundled source IDs explicitly deleted by the user.
+  Future<Set<String>> dismissedBundledResourceIds() async {
+    final rows =
+        await (_database.select(_database.syncState)..where(
+              (table) => table.key.like('$bundledResourceDismissedKeyPrefix%'),
+            ))
+            .get();
+    return {
+      for (final row in rows)
+        if (row.key.startsWith(bundledResourceDismissedKeyPrefix))
+          row.key.substring(bundledResourceDismissedKeyPrefix.length),
+    };
+  }
+
+  /// Remembers an explicit deletion so bootstrap does not reinstall it.
+  Future<void> markBundledResourceDismissed(String packId) =>
+      _markMarker(bundledResourceDismissedKey(packId));
+
+  /// Clears every bundled-resource dismissal so they can be installed again.
+  Future<void> clearBundledResourceDismissals() async {
+    await (_database.delete(_database.syncState)..where(
+          (table) => table.key.like('$bundledResourceDismissedKeyPrefix%'),
+        ))
+        .go();
+  }
+
   /// Installs or repairs one legacy bundled sample inside the caller's
   /// transaction.
   Future<void> ensureWithinTransaction({

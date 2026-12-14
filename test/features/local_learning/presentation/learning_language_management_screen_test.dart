@@ -177,31 +177,6 @@ void main() {
     expect(repository.calls, contains('deleteLanguage:en/force=true'));
   });
 
-  testWidgets('builtin material blocks deletion with clear copy', (
-    tester,
-  ) async {
-    _useTallSurface(tester);
-    final repository = _FakeLanguageRepository(
-      AppDatabase.forTesting(NativeDatabase.memory()),
-    );
-    repository.throwOnDelete = const LearningLanguageException(
-      LearningLanguageErrorKind.builtinContent,
-    );
-    await tester.pumpWidget(_screen(repository));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('language-delete-en')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('该语言包含不可删除的内置示例资料，无法删除该语言。'), findsOneWidget);
-    expect(
-      repository.calls.where((call) => call.contains('force=true')),
-      isEmpty,
-    );
-  });
-
   testWidgets('plan-occupied language delete offers a forced reselection', (
     tester,
   ) async {

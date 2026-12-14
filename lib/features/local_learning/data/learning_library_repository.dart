@@ -89,6 +89,14 @@ class LearningLibraryRepository {
   Future<void> markBundledResourcesSeeded() =>
       _samples.markBundledResourcesSeeded();
 
+  /// Bundled source IDs explicitly deleted by the user.
+  Future<Set<String>> dismissedBundledResourceIds() =>
+      _samples.dismissedBundledResourceIds();
+
+  /// Clears explicit bundled-resource deletions so they can be reinstalled.
+  Future<void> clearBundledResourceDismissals() =>
+      _samples.clearBundledResourceDismissals();
+
   /// Summarizes merged-word, shared-source, and current-plan effects before a
   /// source is deleted.
   Future<SourceDeletionImpact> sourceDeletionImpact(String packId) async {
@@ -351,6 +359,9 @@ class LearningLibraryRepository {
         _database.learningPacks,
       )..where((r) => r.id.equals(packId))).getSingleOrNull();
       if (row == null) return;
+      if (row.isBuiltin || isBundledLearningPackId(row.id)) {
+        await _samples.markBundledResourceDismissed(row.id);
+      }
       if (row.storageKind == externalPackStorageKind) {
         final relativePath = row.relativePath;
         if (relativePath != null) {

@@ -27,8 +27,16 @@ const Set<String> bundledLearningPackIds = {
   bundledToeflIbtCategoryPackId,
 };
 
-/// Whether [id] is one of the app's reserved read-only learning sources.
+/// Whether [id] is one of the app's bundled learning sources.
 bool isBundledLearningPackId(String id) => bundledLearningPackIds.contains(id);
+
+/// Prefix for sync-state rows that remember an explicitly deleted bundled
+/// source. Missing bundled sources with a dismissal marker are not re-seeded.
+const String bundledResourceDismissedKeyPrefix =
+    'local_learning.bundled_resource_dismissed.v1.';
+
+String bundledResourceDismissedKey(String packId) =>
+    '$bundledResourceDismissedKeyPrefix$packId';
 
 /// Persistent one-time marker for the legacy bundled sample/default-plan seed.
 const String initialSampleSeededKey = 'local_learning.initial_sample_seeded.v1';

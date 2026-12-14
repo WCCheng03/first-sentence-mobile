@@ -76,9 +76,12 @@ class BundledLearningResourcesService {
   Future<void> ensureInstalled() async {
     final existing = await library.listResourceMaterials();
     final occupiedIds = existing.map((material) => material.id).toSet();
+    final dismissedIds = await library.dismissedBundledResourceIds();
     final missing = [
       for (final resource in bundledLearningResources)
-        if (!occupiedIds.contains(resource.packId)) resource,
+        if (!occupiedIds.contains(resource.packId) &&
+            !dismissedIds.contains(resource.packId))
+          resource,
     ];
     if (missing.isEmpty) {
       if (!await library.hasBundledResourcesSeeded()) {
@@ -108,6 +111,12 @@ class BundledLearningResourcesService {
 
     await library.ensureBuiltinSamples(samplePacks: packs);
     await library.markBundledResourcesSeeded();
+  }
+
+  /// Clears explicit deletions and reinstalls every missing bundled resource.
+  Future<void> restoreDismissedResources() async {
+    await library.clearBundledResourceDismissals();
+    await ensureInstalled();
   }
 }
 

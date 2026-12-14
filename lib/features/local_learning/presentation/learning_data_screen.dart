@@ -62,7 +62,7 @@ class _LearningDataScreenState extends ConsumerState<LearningDataScreen> {
   }
 
   Future<void> _confirmDeleteSource(ResourceMaterialSummary pack) async {
-    if (_busy || pack.isBuiltin) {
+    if (_busy) {
       return;
     }
 
@@ -93,6 +93,10 @@ class _LearningDataScreenState extends ConsumerState<LearningDataScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('删除后，当前计划会按剩余资源素材重新计算匹配范围。'),
+            if (pack.isBuiltin) ...[
+              const SizedBox(height: 8),
+              const Text('这是内置资料。删除后可在本页点击“恢复内置资源”重新安装。'),
+            ],
             const SizedBox(height: 12),
             Text(
               '影响来源：${impact.sourceCount} 个',
@@ -155,8 +159,31 @@ class _LearningDataScreenState extends ConsumerState<LearningDataScreen> {
       if (!mounted) {
         return;
       }
+      ref.invalidate(dismissedBundledResourceIdsProvider);
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('资源素材已删除')));
+    } on Object catch (error) {
+      if (mounted) _showError(learningErrorCopy(error));
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _restoreBuiltinResources() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(bundledLearningResourcesServiceProvider)
+          .restoreDismissedResources();
+      if (!mounted) return;
+      ref.invalidate(dismissedBundledResourceIdsProvider);
+      ref.invalidate(learningResourceMaterialsProvider);
+      ref.invalidate(learningCatalogLanguagesProvider);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('内置资源已恢复')));
     } on Object catch (error) {
       if (mounted) _showError(learningErrorCopy(error));
     } finally {
@@ -183,6 +210,7 @@ class _LearningDataScreenState extends ConsumerState<LearningDataScreen> {
         ? ref.watch(learningGenerationTaskControllerProvider)
         : null;
     final materials = ref.watch(learningResourceMaterialsProvider);
+    final dismissedBuiltins = ref.watch(dismissedBundledResourceIdsProvider);
     final currentPlan = ref.watch(learningCurrentPlanProvider);
     final tokens = context.tokens;
 
@@ -212,6 +240,9 @@ class _LearningDataScreenState extends ConsumerState<LearningDataScreen> {
               busy: _busy,
               generationActive: generationTaskState?.hasActiveTask ?? false,
               onDelete: _confirmDeleteSource,
+              hasDismissedBuiltins:
+                  dismissedBuiltins.valueOrNull?.isNotEmpty ?? false,
+              onRestoreBuiltins: _restoreBuiltinResources,
               onRetryMaterials: () {
                 ref.read(learningCatalogBootstrapRetryProvider)();
                 ref.invalidate(learningResourceMaterialsProvider);
@@ -261,6 +292,8 @@ class _ResourceMaterialManagementCard extends StatelessWidget {
     required this.busy,
     required this.generationActive,
     required this.onDelete,
+    required this.hasDismissedBuiltins,
+    required this.onRestoreBuiltins,
     required this.onRetryMaterials,
   });
 
@@ -268,6 +301,8 @@ class _ResourceMaterialManagementCard extends StatelessWidget {
   final bool busy;
   final bool generationActive;
   final ValueChanged<ResourceMaterialSummary> onDelete;
+  final bool hasDismissedBuiltins;
+  final VoidCallback onRestoreBuiltins;
   final VoidCallback onRetryMaterials;
 
   @override
@@ -294,6 +329,18 @@ class _ResourceMaterialManagementCard extends StatelessWidget {
               label: const Text('添加资源素材'),
             ),
           ),
+          if (hasDismissedBuiltins) ...[
+            const SizedBox(height: AppSpacing.sm),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                key: const Key('restore-builtin-materials'),
+                onPressed: busy ? null : onRestoreBuiltins,
+                icon: const Icon(Icons.restore),
+                label: const Text('恢复内置资源'),
+              ),
+            ),
+          ],
           if (materials.isLoading) ...[
             const SizedBox(height: AppSpacing.lg),
             const LinearProgressIndicator(),
@@ -332,17 +379,12 @@ class _ResourceMaterialManagementCard extends StatelessWidget {
                           : '${material.languageName} · ${material.wordCount} 个词 · '
                                 '${material.questionCount} 道题',
                     ),
-                    trailing: material.isBuiltin
-                        ? const Tooltip(
-                            message: '内置资源素材不可删除',
-                            child: Icon(Icons.lock_outline),
-                          )
-                        : IconButton(
-                            key: Key('delete-data-pack-${material.id}'),
-                            tooltip: '删除资源素材',
-                            onPressed: busy ? null : () => onDelete(material),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
+                    trailing: IconButton(
+                      key: Key('delete-data-pack-${material.id}'),
+                      tooltip: '删除资源素材',
+                      onPressed: busy ? null : () => onDelete(material),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
                   ),
                 ),
           ],

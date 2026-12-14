@@ -94,9 +94,12 @@ void main() {
     );
 
     expect(result.home, isNull);
-    expect(result.packs, isEmpty);
+    expect(result.packs, hasLength(bundledLearningResources.length));
     expect(await library.currentPlan(), isNull);
-    expect(await library.listPacks(), isEmpty);
+    expect(
+      await library.listPacks(),
+      hasLength(bundledLearningResources.length),
+    );
     expect(await _seedMarker(db), isNotNull);
   });
 
@@ -119,7 +122,8 @@ void main() {
     );
 
     expect(result.home!.plan.id, backup.plan!.id);
-    expect(result.packs.map((pack) => pack.id), ['backup.source']);
+    expect(result.packs.map((pack) => pack.id), contains('backup.source'));
+    expect(result.packs, hasLength(bundledLearningResources.length + 1));
     expect(
       (await library.loadPack('backup.source'))!.words.single.id,
       'backup.word',

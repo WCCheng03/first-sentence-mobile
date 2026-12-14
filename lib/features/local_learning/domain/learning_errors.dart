@@ -30,7 +30,6 @@ String learningErrorCopy(
       LearningLanguageErrorKind.duplicate => '该语言已存在。',
       LearningLanguageErrorKind.planInUse => '当前学习计划正在使用该语言，请先调整计划。',
       LearningLanguageErrorKind.wordsExist => '该语言下仍有 ${error.wordCount} 个单词。',
-      LearningLanguageErrorKind.builtinContent => '内置示例资料不能删除。',
     };
   }
   return fallback;

@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -253,7 +254,7 @@ void main() {
     expect(find.text('/learning/data/materials/import'), findsOneWidget);
   });
 
-  testWidgets('material rows show metadata and protect builtins', (
+  testWidgets('material rows show metadata and allow deleting builtins', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -273,13 +274,34 @@ void main() {
     expect(find.text('日语 · 1 个词 · 3 道题'), findsOneWidget);
     expect(
       find.byKey(const Key('delete-data-pack-builtin.pack')),
-      findsNothing,
+      findsOneWidget,
     );
     expect(
       find.byKey(const Key('delete-data-pack-local.pack')),
       findsOneWidget,
     );
   });
+  testWidgets('shows restore action after a builtin was dismissed', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final harness = _screen();
+    await harness.database
+        .into(harness.database.syncState)
+        .insert(
+          SyncStateCompanion.insert(
+            key: bundledResourceDismissedKey(bundledPepGrade3UpperPackId),
+            value: const Value('done'),
+            updatedAt: Value(_now),
+          ),
+        );
+
+    await tester.pumpWidget(harness.widget);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('restore-builtin-materials')), findsOneWidget);
+  });
+
   testWidgets('shows next plan action when packs exist without a plan', (
     tester,
   ) async {

@@ -8,9 +8,6 @@ enum LearningLanguageErrorKind {
 
   /// Canonical words still reference the language and force was not set.
   wordsExist,
-
-  /// The language holds builtin sample material that can never be deleted.
-  builtinContent,
 }
 
 /// Thrown by [LearningLanguageRepository] mutations; [wordCount] carries the

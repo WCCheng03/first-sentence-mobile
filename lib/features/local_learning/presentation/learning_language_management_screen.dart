@@ -171,8 +171,8 @@ class LearningLanguageManagementScreen extends ConsumerWidget {
     if (confirmed != true) return;
     final deleted = await controller.deleteLanguage(summary.language.code);
     if (deleted) return;
-    // wordsExist and planInUse both have a force path. Builtin content and
-    // unexpected failures remain hard blockers.
+    // wordsExist and planInUse both have a force path. Unexpected failures
+    // remain hard blockers.
     final state = ref.read(learningLanguageControllerProvider);
     final errorKind = state.lastErrorKind;
     if (errorKind != LearningLanguageErrorKind.wordsExist &&

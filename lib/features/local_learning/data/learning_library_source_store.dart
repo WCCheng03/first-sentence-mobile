@@ -239,17 +239,14 @@ class LearningLibrarySourceStore {
 
   /// Removes a source row and its words inside the caller's transaction.
   ///
-  /// Returns false when the source does not exist; builtin sources are
-  /// rejected with an error. The canonical catalog rebuild is left to the
-  /// caller so read-only probes can reuse the store.
+  /// Returns false when the source does not exist. Bundled-source dismissal
+  /// markers are written by the repository facade. The canonical catalog
+  /// rebuild is left to the caller so read-only probes can reuse the store.
   Future<bool> deleteSource(String packId) async {
     final pack = await (_database.select(
       _database.learningPacks,
     )..where((row) => row.id.equals(packId))).getSingleOrNull();
     if (pack == null) return false;
-    if (pack.isBuiltin || isBundledLearningPackId(pack.id)) {
-      throw StateError('The built-in sample source cannot be deleted.');
-    }
 
     await deleteSourceWords(packId);
     await (_database.delete(

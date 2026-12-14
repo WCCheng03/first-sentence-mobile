@@ -7,6 +7,7 @@ import '../domain/language_catalog.dart';
 import '../domain/learning_clock.dart';
 import '../domain/learning_language_errors.dart';
 import '../domain/learning_models.dart';
+import 'learning_library_models.dart';
 
 /// Result summary for one catalog language in management lists.
 class LearningLanguageSummary {
@@ -160,14 +161,14 @@ class LearningLanguageRepository {
     });
   }
 
-  /// Deletes one language together with its non-builtin resource materials,
-  /// words and progress, so bootstrap seeding cannot
-  /// re-create the language from leftover packs.
+  /// Deletes one language together with its resource materials, words and
+  /// progress, so bootstrap seeding cannot re-create the language from
+  /// leftover packs.
   ///
-  /// Blocked while builtin sample material exists for the language, and while
-  /// words still reference it unless [force] cascades them away. A force
-  /// deletion may remove the current plan's language data, but preserves the
-  /// plan row with an empty material selection so it can be reconfigured.
+  /// Blocked while words still reference the language unless [force] cascades
+  /// them away. A force deletion may remove the current plan's language data,
+  /// but preserves the plan row with an empty material selection so it can be
+  /// reconfigured. Deleted bundled sources are remembered as dismissed.
   Future<void> deleteLanguage(String code, {bool force = false}) async {
     final normalized = normalizeLanguageCode(code);
     await _database.transaction(() async {
@@ -189,12 +190,21 @@ class LearningLanguageRepository {
       final packs = await (_database.select(
         _database.learningPacks,
       )..where((row) => row.languageCode.equals(normalized))).get();
-      if (packs.any((pack) => pack.isBuiltin)) {
-        throw const LearningLanguageException(
-          LearningLanguageErrorKind.builtinContent,
-        );
-      }
       final packIds = packs.map((pack) => pack.id).toList(growable: false);
+      for (final pack in packs) {
+        if (pack.isBuiltin || isBundledLearningPackId(pack.id)) {
+          await _database
+              .into(_database.syncState)
+              .insert(
+                SyncStateCompanion.insert(
+                  key: bundledResourceDismissedKey(pack.id),
+                  value: const Value('done'),
+                  updatedAt: Value(_clock.nowUtc()),
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+        }
+      }
       if (packIds.isNotEmpty) {
         // Keep the plan and its history, but remove selections that would
         // otherwise point at a pack with a now-invalid language.
@@ -203,9 +213,9 @@ class LearningLanguageRepository {
         )..where((row) => row.packId.isIn(packIds))).go();
       }
       await _deleteWords(normalized, force);
-      // Remove the remaining non-builtin packs of this language; their
-      // source words cascade. Without this, seedFromLibrary would re-insert
-      // the language on the next bootstrap.
+      // Remove the remaining packs of this language; their source words
+      // cascade. Without this, seedFromLibrary would re-insert the language on
+      // the next bootstrap.
       await (_database.delete(
         _database.learningPacks,
       )..where((row) => row.languageCode.equals(normalized))).go();

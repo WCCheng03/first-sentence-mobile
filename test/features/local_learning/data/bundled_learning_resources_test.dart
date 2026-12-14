@@ -43,6 +43,36 @@ void main() {
     expect(await _markerCount(db, bundledResourcesSeededKey), 1);
   });
 
+  test('deleted bundled resources stay deleted until restored', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final library = LearningLibraryRepository(db);
+    final service = BundledLearningResourcesService(
+      bundle: rootBundle,
+      library: library,
+      currentDatabaseSchemaVersion: db.schemaVersion,
+    );
+    await service.ensureInstalled();
+    final target = bundledLearningResources.first.packId;
+
+    await library.deleteSource(target);
+    await service.ensureInstalled();
+
+    expect(
+      (await library.listResourceMaterials()).map((item) => item.id),
+      isNot(contains(target)),
+    );
+    expect(await library.dismissedBundledResourceIds(), contains(target));
+
+    await service.restoreDismissedResources();
+
+    expect(
+      (await library.listResourceMaterials()).map((item) => item.id),
+      contains(target),
+    );
+    expect(await library.dismissedBundledResourceIds(), isEmpty);
+  });
+
   test('v1 installs receive the new bundled resource additions', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);

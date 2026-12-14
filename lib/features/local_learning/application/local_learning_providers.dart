@@ -240,6 +240,10 @@ final bundledLearningResourcesServiceProvider =
       );
     });
 
+final dismissedBundledResourceIdsProvider = FutureProvider<Set<String>>((ref) {
+  return ref.watch(libraryRepositoryProvider).dismissedBundledResourceIds();
+});
+
 final learningPreparationServiceProvider = Provider<LearningPreparationService>(
   (ref) {
     final bundledResources = ref.watch(bundledLearningResourcesServiceProvider);

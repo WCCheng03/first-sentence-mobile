@@ -1,8 +1,9 @@
-import 'package:drift/drift.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_language_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/learning_library_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_language_errors.dart';
@@ -422,39 +423,31 @@ void main() {
       },
     );
 
-    test('deleteLanguage is blocked while builtin material exists', () async {
-      await updatePlanLanguage('es');
-      await insertPack('pack.builtin', builtin: true);
+    test(
+      'deleteLanguage force removes builtin material and records dismissal',
+      () async {
+        await updatePlanLanguage('es');
+        await insertPack(bundledPepGrade3UpperPackId, builtin: true);
 
-      await expectLater(
-        repository.deleteLanguage('en'),
-        throwsA(
-          isA<LearningLanguageException>().having(
-            (error) => error.kind,
-            'kind',
-            LearningLanguageErrorKind.builtinContent,
-          ),
-        ),
-      );
-      await expectLater(
-        repository.deleteLanguage('en', force: true),
-        throwsA(
-          isA<LearningLanguageException>().having(
-            (error) => error.kind,
-            'kind',
-            LearningLanguageErrorKind.builtinContent,
-          ),
-        ),
-      );
+        await repository.deleteLanguage('en', force: true);
 
-      expect(
-        await repository.listLanguages().then(
-          (languages) => languages.map((language) => language.code),
-        ),
-        contains('en'),
-      );
-      expect(await (db.select(db.learningPacks)).get(), hasLength(1));
-    });
+        expect(
+          await repository.listLanguages().then(
+            (languages) => languages.map((language) => language.code),
+          ),
+          isNot(contains('en')),
+        );
+        expect(await (db.select(db.learningPacks)).get(), isEmpty);
+        final marker =
+            await (db.select(db.syncState)..where(
+                  (row) => row.key.equals(
+                    bundledResourceDismissedKey(bundledPepGrade3UpperPackId),
+                  ),
+                ))
+                .getSingleOrNull();
+        expect(marker, isNotNull);
+      },
+    );
   });
 
   group('catalog transfer', () {
