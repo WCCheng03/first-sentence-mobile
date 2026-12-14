@@ -83,6 +83,10 @@ flutter build apk --release --split-per-abi
 - [开发文档](docs/DEVELOPMENT.md)
 - [贡献指南](CONTRIBUTING.md)
 
+## 致谢
+
+感谢 [Linux.do 社区](https://linux.do/) 的关注与认可。
+
 ## 许可证
 
 本项目基于 [MIT](LICENSE) 协议开源。
