@@ -98,7 +98,7 @@ dependencies {
         // Media3 still requests 33.0.0-android transitively.
         implementation("com.google.guava:guava:33.8.0-android")
     }
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     testImplementation("junit:junit:4.13.2")
 }
