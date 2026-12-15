@@ -154,6 +154,12 @@ class StructuredLlmCompletionRunner {
         StructuredOutputMode.jsonObject,
         StructuredOutputMode.textJson,
       ],
+      LlmProtocol.openAiResponses => const [
+        StructuredOutputMode.jsonSchema,
+        StructuredOutputMode.toolCall,
+        StructuredOutputMode.jsonObject,
+        StructuredOutputMode.textJson,
+      ],
       LlmProtocol.anthropicMessages => const [
         StructuredOutputMode.toolCall,
         StructuredOutputMode.textJson,
@@ -164,6 +170,7 @@ class StructuredLlmCompletionRunner {
   static StructuredOutputMode _nativeMode(LlmProtocol protocol) =>
       switch (protocol) {
         LlmProtocol.anthropicMessages => StructuredOutputMode.toolCall,
+        LlmProtocol.openAiResponses => StructuredOutputMode.jsonSchema,
         LlmProtocol.openAiChatCompletions => StructuredOutputMode.jsonSchema,
       };
 

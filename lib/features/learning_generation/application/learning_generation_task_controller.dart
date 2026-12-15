@@ -1565,6 +1565,7 @@ class LearningGenerationTaskController
   String? _nativeStructuredOutputMode(LearningGenerationTaskSnapshot task) {
     return switch (task.model.protocol) {
       LlmProtocol.anthropicMessages => StructuredOutputMode.toolCall.name,
+      LlmProtocol.openAiResponses => StructuredOutputMode.jsonSchema.name,
       LlmProtocol.openAiChatCompletions => StructuredOutputMode.jsonSchema.name,
     };
   }

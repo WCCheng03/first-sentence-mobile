@@ -6,6 +6,7 @@ import 'space_id.dart';
 /// comes from the profile base URL, endpoint path and model id.
 enum LlmProtocol {
   openAiChatCompletions('openai_chat_completions'),
+  openAiResponses('openai_responses'),
   anthropicMessages('anthropic_messages');
 
   const LlmProtocol(this.wire);

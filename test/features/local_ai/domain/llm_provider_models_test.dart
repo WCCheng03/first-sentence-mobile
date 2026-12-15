@@ -5,6 +5,7 @@ import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 void main() {
   test('protocol and failure wire values are stable', () {
     expect(LlmProtocol.openAiChatCompletions.wire, 'openai_chat_completions');
+    expect(LlmProtocol.openAiResponses.wire, 'openai_responses');
     expect(LlmProtocol.anthropicMessages.wire, 'anthropic_messages');
     expect(LlmFailureKind.cancelled.name, 'cancelled');
   });

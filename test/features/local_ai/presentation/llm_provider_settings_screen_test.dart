@@ -202,6 +202,46 @@ void main() {
     );
   });
 
+  testWidgets('selecting OpenAI Responses applies its preset', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('settings-text-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('llm-protocol')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OpenAI Responses').last);
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('llm-base-url')))
+          .controller
+          ?.text,
+      'https://api.openai.com/v1',
+    );
+    await tester.ensureVisible(find.byKey(const Key('llm-advanced-settings')));
+    await tester.tap(find.byKey(const Key('llm-advanced-settings')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('llm-endpoint-path')))
+          .controller
+          ?.text,
+      'responses',
+    );
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('llm-auth-template')))
+          .controller
+          ?.text,
+      'Bearer {{apiKey}}',
+    );
+    expect(find.byKey(const Key('llm-anthropic-version')), findsNothing);
+    expect(
+      tester.widget<TextField>(find.byKey(const Key('llm-max-tokens'))).enabled,
+      isFalse,
+    );
+  });
+
   test('unknown notices are still styled as errors', () {
     expect(
       llmStatusLine(const LlmSettingsState().copyWith(notice: '配置失败'))?.isError,

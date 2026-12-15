@@ -46,6 +46,13 @@ const _ProtocolPreset _anthropicPreset = _ProtocolPreset(
   anthropicVersion: defaultAnthropicVersion,
 );
 
+const _ProtocolPreset _openAiResponsesPreset = _ProtocolPreset(
+  baseUrl: 'https://api.openai.com/v1',
+  endpointPath: 'responses',
+  authHeaderName: 'Authorization',
+  authValueTemplate: 'Bearer {{apiKey}}',
+);
+
 /// Bounds the form reports before a save is attempted. The repository enforces
 /// the same numbers, so a rejected save stays an exception and not the norm.
 const int _maxNameLength = 40;
@@ -414,9 +421,11 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
   }
 
   _ProtocolPreset _presetFor(LlmProtocol protocol) {
-    return protocol == LlmProtocol.anthropicMessages
-        ? _anthropicPreset
-        : _openAiPreset;
+    return switch (protocol) {
+      LlmProtocol.anthropicMessages => _anthropicPreset,
+      LlmProtocol.openAiResponses => _openAiResponsesPreset,
+      LlmProtocol.openAiChatCompletions => _openAiPreset,
+    };
   }
 
   String _joinLines(Map<String, String>? entries) {
@@ -1086,6 +1095,10 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
               DropdownMenuItem(
                 value: LlmProtocol.anthropicMessages,
                 child: Text('Anthropic Messages'),
+              ),
+              DropdownMenuItem(
+                value: LlmProtocol.openAiResponses,
+                child: Text('OpenAI Responses'),
               ),
             ],
             onChanged: _onProtocolChanged,
