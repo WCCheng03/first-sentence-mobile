@@ -416,6 +416,11 @@ class OpenAiResponsesAdapter
         return nested;
       }
     }
+    // Some providers emit the documented error event as top-level fields:
+    // {"type":"error","code":"rate_limit_exceeded","message":"..."}.
+    if (decoded['code'] is String) {
+      return decoded;
+    }
     return null;
   }
 

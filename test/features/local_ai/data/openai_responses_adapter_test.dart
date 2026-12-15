@@ -213,6 +213,28 @@ void main() {
     }
   });
 
+  test('documented top-level SSE error event code is classified', () async {
+    final transport = RecordingAdapter(
+      (_) async => sseBody(
+        'event: error\n'
+        'data: {"type":"error","code":"rate_limit_exceeded",'
+        '"message":"ignored","param":null,"sequence_number":3}\n\n',
+      ),
+    );
+    await expectLater(
+      OpenAiResponsesAdapter(testDio(transport))
+          .stream(profile: responsesProfile, apiKey: 'k', messages: messages)
+          .drain<void>(),
+      throwsA(
+        isA<LlmException>().having(
+          (e) => e.kind,
+          'kind',
+          LlmFailureKind.rateLimited,
+        ),
+      ),
+    );
+  });
+
   test('complete parses output_text content from message items', () async {
     final transport = RecordingAdapter(
       (_) async => jsonBody({
