@@ -249,11 +249,11 @@ void main() {
     },
   );
 
-  test('schema 27 app rejects a v28 snapshot before import', () async {
+  test('schema 28 app rejects a v29 snapshot before import', () async {
     final bytes = await exportBytesFrom(db);
 
     await expectLater(
-      service.inspectSnapshot(bytes, currentSchemaVersion: 27),
+      service.inspectSnapshot(bytes, currentSchemaVersion: 28),
       throwsA(
         isA<SnapshotFormatException>().having(
           (error) => error.code,
@@ -264,18 +264,18 @@ void main() {
     );
   });
 
-  test('schema 27 snapshot imports into current schema 28', () async {
+  test('schema 28 snapshot imports into current schema 29', () async {
     final base = await exportBytesFrom(db);
     final bytes = await _mutateSnapshot(base, (snapshot) {
-      snapshot.execute('PRAGMA user_version = 27');
+      snapshot.execute('PRAGMA user_version = 28');
     });
 
-    expect(db.schemaVersion, 28);
+    expect(db.schemaVersion, 29);
     final preview = await service.inspectSnapshot(
       bytes,
       currentSchemaVersion: db.schemaVersion,
     );
-    expect(preview.schemaVersion, 27);
+    expect(preview.schemaVersion, 28);
   });
 
   test('openai_responses profile survives snapshot export and import', () async {
