@@ -97,42 +97,45 @@ void main() {
     },
   );
 
-  test('OpenAI Responses config round-trips through cloud repository', () async {
-    final db = AppDatabase.forTesting(NativeDatabase.memory());
-    addTearDown(db.close);
-    final repository = CloudConfigRepository(db);
-    final saved = await repository.save(
-      CloudProviderConfig(
-        ref: CloudConfigRef(
-          space: SpaceId.guest(),
-          modality: AiModality.llm,
-          id: 'llm-responses',
+  test(
+    'OpenAI Responses config round-trips through cloud repository',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repository = CloudConfigRepository(db);
+      final saved = await repository.save(
+        CloudProviderConfig(
+          ref: CloudConfigRef(
+            space: SpaceId.guest(),
+            modality: AiModality.llm,
+            id: 'llm-responses',
+          ),
+          adapterType: CloudAdapterType.openAiResponses,
+          displayName: 'Responses',
+          endpoint: const CloudEndpoint(
+            baseUrl: 'https://api.openai.com/v1',
+            path: 'responses',
+          ),
+          modelName: 'gpt-test',
+          auth: const CloudAuthConfig.header(
+            headerName: 'Authorization',
+            valueTemplate: 'Bearer {{apiKey}}',
+          ),
+          extraParams: const {
+            'maxOutputTokens': 4096,
+            'extraHeaders': <String, String>{},
+            'extraQuery': <String, String>{},
+          },
         ),
-        adapterType: CloudAdapterType.openAiResponses,
-        displayName: 'Responses',
-        endpoint: const CloudEndpoint(
-          baseUrl: 'https://api.openai.com/v1',
-          path: 'responses',
-        ),
-        modelName: 'gpt-test',
-        auth: const CloudAuthConfig.header(
-          headerName: 'Authorization',
-          valueTemplate: 'Bearer {{apiKey}}',
-        ),
-        extraParams: const {
-          'maxOutputTokens': 4096,
-          'extraHeaders': <String, String>{},
-          'extraQuery': <String, String>{},
-        },
-      ),
-    );
-    expect(saved.adapterType, CloudAdapterType.openAiResponses);
-    final loaded = await repository.find(saved.ref);
-    expect(loaded?.adapterType, CloudAdapterType.openAiResponses);
-    expect(loaded?.endpoint.path, 'responses');
-    final row = await db.select(db.llmProfiles).getSingle();
-    expect(row.protocol, 'openai_responses');
-  });
+      );
+      expect(saved.adapterType, CloudAdapterType.openAiResponses);
+      final loaded = await repository.find(saved.ref);
+      expect(loaded?.adapterType, CloudAdapterType.openAiResponses);
+      expect(loaded?.endpoint.path, 'responses');
+      final row = await db.select(db.llmProfiles).getSingle();
+      expect(row.protocol, 'openai_responses');
+    },
+  );
 
   test('referenced llm destination edit saves a new profile', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());

@@ -27,7 +27,7 @@ void main() {
     service = LearningTransferService(
       gateway: gateway,
       contentGateway: contentGateway,
-      currentDatabaseSchemaVersion: 28,
+      currentDatabaseSchemaVersion: 29,
     );
   });
 

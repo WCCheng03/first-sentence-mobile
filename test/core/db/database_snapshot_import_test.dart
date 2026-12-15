@@ -278,35 +278,37 @@ void main() {
     expect(preview.schemaVersion, 28);
   });
 
-  test('openai_responses profile survives snapshot export and import', () async {
-    await LlmProviderRepository(db).createProfile(
-      SpaceId.guest(),
-      const LlmProfileInput(
-        displayName: 'Responses',
-        protocol: LlmProtocol.openAiResponses,
-        baseUrl: 'https://api.openai.com/v1',
-        endpointPath: 'responses',
-        modelId: 'gpt-test',
-        authHeaderName: 'Authorization',
-        authValueTemplate: 'Bearer {{apiKey}}',
-      ),
-    );
-    final bytes = await exportBytesFrom(db);
+  test(
+    'openai_responses profile survives snapshot export and import',
+    () async {
+      await LlmProviderRepository(db).createProfile(
+        SpaceId.guest(),
+        const LlmProfileInput(
+          displayName: 'Responses',
+          protocol: LlmProtocol.openAiResponses,
+          baseUrl: 'https://api.openai.com/v1',
+          endpointPath: 'responses',
+          modelId: 'gpt-test',
+          authHeaderName: 'Authorization',
+          authValueTemplate: 'Bearer {{apiKey}}',
+        ),
+      );
+      final bytes = await exportBytesFrom(db);
 
-    final target = AppDatabase.forTesting(NativeDatabase.memory());
-    addTearDown(target.close);
-    final targetService = DatabaseSnapshotService(
-      database: target,
-      gateway: _NoopSnapshotFileGateway(),
-    );
-    await targetService.importPartialSnapshot(bytes, {
-      SnapshotSection.aiServices,
-    });
-    final restored = await LlmProviderRepository(target).listProfiles(
-      SpaceId.guest(),
-    );
-    expect(restored.single.protocol, LlmProtocol.openAiResponses);
-  });
+      final target = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(target.close);
+      final targetService = DatabaseSnapshotService(
+        database: target,
+        gateway: _NoopSnapshotFileGateway(),
+      );
+      await targetService.importPartialSnapshot(bytes, {
+        SnapshotSection.aiServices,
+      });
+      final restored = await LlmProviderRepository(target)
+          .listProfiles(SpaceId.guest());
+      expect(restored.single.protocol, LlmProtocol.openAiResponses);
+    },
+  );
 
   test('inspectSnapshot rejects an unrelated sqlite file', () async {
     final tempDir = await Directory.systemTemp.createTemp('snapshot-foreign-');

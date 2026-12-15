@@ -338,59 +338,62 @@ void main() {
     expect(openAi.completeCalls, 1);
   });
 
-  test('client uses the OpenAI Responses ladder for structured calls', () async {
-    final adapter = LadderStructuredAdapter(
-      failures: {
-        StructuredOutputMode.jsonSchema: const LlmException(
-          LlmFailureKind.invalidResponse,
-          statusCode: 400,
-        ),
-        StructuredOutputMode.toolCall: const LlmException(
-          LlmFailureKind.invalidResponse,
-          statusCode: 400,
-        ),
-        StructuredOutputMode.jsonObject: const LlmException(
-          LlmFailureKind.invalidResponse,
-          statusCode: 422,
-        ),
-      },
-    );
-    final responsesClient = DefaultLlmClient(repo, keyStore, {
-      LlmProtocol.openAiResponses: adapter,
-    });
-    final profile = await repo.createProfile(
-      space,
-      _input(name: 'Responses', protocol: LlmProtocol.openAiResponses),
-    );
-    await keyStore.write(space, profile.id, 'key');
-    await repo.setActiveProfile(space, profile.id);
-    final calls = <StructuredLlmCallKind>[];
+  test(
+    'client uses the OpenAI Responses ladder for structured calls',
+    () async {
+      final adapter = LadderStructuredAdapter(
+        failures: {
+          StructuredOutputMode.jsonSchema: const LlmException(
+            LlmFailureKind.invalidResponse,
+            statusCode: 400,
+          ),
+          StructuredOutputMode.toolCall: const LlmException(
+            LlmFailureKind.invalidResponse,
+            statusCode: 400,
+          ),
+          StructuredOutputMode.jsonObject: const LlmException(
+            LlmFailureKind.invalidResponse,
+            statusCode: 422,
+          ),
+        },
+      );
+      final responsesClient = DefaultLlmClient(repo, keyStore, {
+        LlmProtocol.openAiResponses: adapter,
+      });
+      final profile = await repo.createProfile(
+        space,
+        _input(name: 'Responses', protocol: LlmProtocol.openAiResponses),
+      );
+      await keyStore.write(space, profile.id, 'key');
+      await repo.setActiveProfile(space, profile.id);
+      final calls = <StructuredLlmCallKind>[];
 
-    final result = await responsesClient.completeStructured(
-      space: space,
-      messages: messages,
-      schema: const LlmJsonSchema(
-        name: 'chunk_draft',
-        schema: {'type': 'object'},
-      ),
-      modeCache: StructuredOutputModeCache(),
-      onCall: calls.add,
-    );
+      final result = await responsesClient.completeStructured(
+        space: space,
+        messages: messages,
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        modeCache: StructuredOutputModeCache(),
+        onCall: calls.add,
+      );
 
-    expect(result.value, {'title': 'fallback'});
-    expect(adapter.attemptedModes, [
-      StructuredOutputMode.jsonSchema,
-      StructuredOutputMode.toolCall,
-      StructuredOutputMode.jsonObject,
-    ]);
-    expect(adapter.completeCalls, 1);
-    expect(calls, [
-      StructuredLlmCallKind.primary,
-      StructuredLlmCallKind.toolCallFallback,
-      StructuredLlmCallKind.jsonObjectFallback,
-      StructuredLlmCallKind.jsonOnlyFallback,
-    ]);
-  });
+      expect(result.value, {'title': 'fallback'});
+      expect(adapter.attemptedModes, [
+        StructuredOutputMode.jsonSchema,
+        StructuredOutputMode.toolCall,
+        StructuredOutputMode.jsonObject,
+      ]);
+      expect(adapter.completeCalls, 1);
+      expect(calls, [
+        StructuredLlmCallKind.primary,
+        StructuredLlmCallKind.toolCallFallback,
+        StructuredLlmCallKind.jsonObjectFallback,
+        StructuredLlmCallKind.jsonOnlyFallback,
+      ]);
+    },
+  );
 
   test('routes a Responses profile to its adapter', () async {
     await repo.createProfile(

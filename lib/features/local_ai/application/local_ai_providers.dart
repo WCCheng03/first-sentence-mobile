@@ -752,9 +752,7 @@ final llmProtocolAdaptersProvider =
         LlmProtocol.anthropicMessages: ref.watch(
           anthropicMessagesAdapterProvider,
         ),
-        LlmProtocol.openAiResponses: ref.watch(
-          openAiResponsesAdapterProvider,
-        ),
+        LlmProtocol.openAiResponses: ref.watch(openAiResponsesAdapterProvider),
       };
     });
 

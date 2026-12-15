@@ -1,8 +1,3 @@
-import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
-import 'dart:typed_data';
-
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/openai_responses_adapter.dart';
@@ -134,18 +129,22 @@ void main() {
         ),
       );
       expect(
-        await OpenAiResponsesAdapter(
-          testDio(bad),
-        ).stream(profile: responsesProfile, apiKey: 'k', messages: messages).join(),
+        await OpenAiResponsesAdapter(testDio(bad))
+            .stream(profile: responsesProfile, apiKey: 'k', messages: messages)
+            .join(),
         'valid',
       );
 
       for (final body in ['', 'data: {"type":"response.completed"}\n\n']) {
         final empty = RecordingAdapter((_) async => sseBody(body));
         await expectLater(
-          OpenAiResponsesAdapter(
-            testDio(empty),
-          ).stream(profile: responsesProfile, apiKey: 'k', messages: messages).drain<void>(),
+          OpenAiResponsesAdapter(testDio(empty))
+              .stream(
+                profile: responsesProfile,
+                apiKey: 'k',
+                messages: messages,
+              )
+              .drain<void>(),
           throwsA(
             isA<LlmException>().having(
               (e) => e.kind,
@@ -166,60 +165,53 @@ void main() {
       ),
     );
     expect(
-      await OpenAiResponsesAdapter(
-        testDio(transport),
-      ).stream(profile: responsesProfile, apiKey: 'k', messages: messages).join(),
+      await OpenAiResponsesAdapter(testDio(transport))
+          .stream(profile: responsesProfile, apiKey: 'k', messages: messages)
+          .join(),
       'partial',
     );
   });
 
-  test(
-    'stream error events and response.failed map error codes and throw even after text',
-    () async {
-      final cases = <String, LlmFailureKind>{
-        'invalid_api_key': LlmFailureKind.unauthorized,
-        'rate_limit_exceeded': LlmFailureKind.rateLimited,
-        'server_error': LlmFailureKind.server,
-        'model_not_found': LlmFailureKind.modelOrEndpointNotFound,
-        'mystery_code': LlmFailureKind.invalidResponse,
-      };
-      for (final entry in cases.entries) {
-        final transport = RecordingAdapter(
-          (_) async => sseBody(
-            'data: {"type":"response.output_text.delta","delta":"half"}\n\n'
-            'event: response.failed\n'
-            'data: {"type":"response.failed","response":{"status":"failed",'
-            '"error":{"code":"${entry.key}","message":"ignored"}}}\n\n',
-          ),
-        );
-        final emitted = <String>[];
-        await expectLater(
-          OpenAiResponsesAdapter(testDio(transport))
-              .stream(profile: responsesProfile, apiKey: 'k', messages: messages)
-              .forEach(emitted.add),
-          throwsA(
-            isA<LlmException>().having((e) => e.kind, 'kind', entry.value),
-          ),
-        );
-        expect(emitted, ['half']);
+  test('stream error events and response.failed map error codes and throw even after text', () async {
+    final cases = <String, LlmFailureKind>{
+      'invalid_api_key': LlmFailureKind.unauthorized,
+      'rate_limit_exceeded': LlmFailureKind.rateLimited,
+      'server_error': LlmFailureKind.server,
+      'model_not_found': LlmFailureKind.modelOrEndpointNotFound,
+      'mystery_code': LlmFailureKind.invalidResponse,
+    };
+    for (final entry in cases.entries) {
+      final transport = RecordingAdapter(
+        (_) async => sseBody(
+          'data: {"type":"response.output_text.delta","delta":"half"}\n\n'
+          'event: response.failed\n'
+          'data: {"type":"response.failed","response":{"status":"failed",'
+          '"error":{"code":"${entry.key}","message":"ignored"}}}\n\n',
+        ),
+      );
+      final emitted = <String>[];
+      await expectLater(
+        OpenAiResponsesAdapter(testDio(transport))
+            .stream(profile: responsesProfile, apiKey: 'k', messages: messages)
+            .forEach(emitted.add),
+        throwsA(isA<LlmException>().having((e) => e.kind, 'kind', entry.value)),
+      );
+      expect(emitted, ['half']);
 
-        final sseError = RecordingAdapter(
-          (_) async => sseBody(
-            'event: error\n'
-            'data: {"type":"error","error":{"code":"${entry.key}"}}\n\n',
-          ),
-        );
-        await expectLater(
-          OpenAiResponsesAdapter(
-            testDio(sseError),
-          ).stream(profile: responsesProfile, apiKey: 'k', messages: messages).drain<void>(),
-          throwsA(
-            isA<LlmException>().having((e) => e.kind, 'kind', entry.value),
-          ),
-        );
-      }
-    },
-  );
+      final sseError = RecordingAdapter(
+        (_) async => sseBody(
+          'event: error\n'
+          'data: {"type":"error","error":{"code":"${entry.key}"}}\n\n',
+        ),
+      );
+      await expectLater(
+        OpenAiResponsesAdapter(testDio(sseError))
+            .stream(profile: responsesProfile, apiKey: 'k', messages: messages)
+            .drain<void>(),
+        throwsA(isA<LlmException>().having((e) => e.kind, 'kind', entry.value)),
+      );
+    }
+  });
 
   test('complete parses output_text content from message items', () async {
     final transport = RecordingAdapter(
@@ -267,9 +259,8 @@ void main() {
       }, 200),
     );
     await expectLater(
-      OpenAiResponsesAdapter(
-        testDio(failed),
-      ).complete(profile: responsesProfile, apiKey: 'k', messages: messages),
+      OpenAiResponsesAdapter(testDio(failed))
+          .complete(profile: responsesProfile, apiKey: 'k', messages: messages),
       throwsA(
         isA<LlmException>().having(
           (e) => e.kind,
