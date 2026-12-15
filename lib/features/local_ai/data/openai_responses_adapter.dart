@@ -7,6 +7,7 @@ import 'package:dio/dio.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/structured_llm_models.dart';
 import 'llm_http.dart';
+import 'llm_json_object_parser.dart';
 import 'llm_protocol_adapter.dart';
 import 'llm_sse.dart';
 import 'structured_llm_protocol_adapter.dart';
@@ -153,7 +154,152 @@ class OpenAiResponsesAdapter
     required StructuredOutputMode mode,
     CancelToken? cancelToken,
   }) async {
-    throw const LlmException(LlmFailureKind.configuration);
+    if (mode == StructuredOutputMode.textJson) {
+      throw const LlmException(LlmFailureKind.configuration);
+    }
+    final uri = LlmHttp.buildUri(profile);
+    final headers = LlmHttp.buildHeaders(profile, apiKey);
+
+    try {
+      final response = await _dio.post<Object?>(
+        uri.toString(),
+        data: {
+          ..._requestBody(profile, messages, stream: false),
+          ..._structuredRequestFields(schema, mode),
+        },
+        options: Options(
+          responseType: ResponseType.json,
+          contentType: Headers.jsonContentType,
+          headers: headers,
+        ),
+        cancelToken: cancelToken,
+      );
+
+      final result = _structuredResult(response.data, mode);
+      if (result == null) {
+        throw _invalidResponse();
+      }
+      return result;
+    } on LlmException {
+      rethrow;
+    } on DioException catch (error) {
+      throw LlmHttp.mapDioError(error);
+    } catch (_) {
+      throw _unexpectedFailure(cancelToken);
+    }
+  }
+
+  static Map<String, Object?> _structuredRequestFields(
+    LlmJsonSchema schema,
+    StructuredOutputMode mode,
+  ) {
+    switch (mode) {
+      case StructuredOutputMode.jsonSchema:
+        return {
+          'text': {
+            'format': {
+              'type': 'json_schema',
+              'name': schema.name,
+              'strict': schema.strict,
+              'schema': schema.schema,
+            },
+          },
+        };
+      case StructuredOutputMode.toolCall:
+        return {
+          'tools': [
+            {
+              'type': 'function',
+              'name': schema.name,
+              'description': 'Return the requested JSON object.',
+              'parameters': schema.schema,
+              'strict': schema.strict,
+            },
+          ],
+          'tool_choice': {'type': 'function', 'name': schema.name},
+        };
+      case StructuredOutputMode.jsonObject:
+        return {
+          'text': {
+            'format': {'type': 'json_object'},
+          },
+        };
+      case StructuredOutputMode.textJson:
+        throw const LlmException(LlmFailureKind.configuration);
+    }
+  }
+
+  /// Parses one structured response. A provider `status: failed` payload
+  /// throws its mapped failure; a missing `output` list returns null so the
+  /// caller reports `invalidResponse`.
+  static StructuredLlmResult? _structuredResult(
+    Object? data,
+    StructuredOutputMode requestedMode,
+  ) {
+    final decoded = _asObject(data);
+    if (decoded == null) {
+      return null;
+    }
+    if (decoded['status'] == 'failed') {
+      throw _statusFailure(decoded);
+    }
+    final output = decoded['output'];
+    if (output is! List) {
+      return null;
+    }
+    final finishReason = _finishReason(decoded);
+
+    if (requestedMode == StructuredOutputMode.toolCall) {
+      for (final item in output) {
+        if (item is Map && item['type'] == 'function_call') {
+          final arguments = item['arguments'];
+          if (arguments is String) {
+            return StructuredLlmResult(
+              value: const LlmJsonObjectParser().parse(arguments),
+              rawText: arguments,
+              outputMode: StructuredOutputMode.toolCall,
+              finishReason: finishReason,
+            );
+          }
+        }
+      }
+    }
+
+    final content = _outputText(decoded);
+    if (content == null) {
+      return null;
+    }
+    final outputMode = switch (requestedMode) {
+      StructuredOutputMode.jsonSchema => StructuredOutputMode.jsonSchema,
+      StructuredOutputMode.jsonObject => StructuredOutputMode.jsonObject,
+      _ => StructuredOutputMode.textJson,
+    };
+    return StructuredLlmResult(
+      value: const LlmJsonObjectParser().parse(content),
+      rawText: content,
+      outputMode: outputMode,
+      finishReason: finishReason,
+    );
+  }
+
+  static StructuredLlmFinishReason _finishReason(Map<String, Object?> decoded) {
+    final status = decoded['status'];
+    if (status == 'completed') {
+      return StructuredLlmFinishReason.stop;
+    }
+    if (status != 'incomplete') {
+      return StructuredLlmFinishReason.unknown;
+    }
+    final details = decoded['incomplete_details'];
+    final reason = details is Map ? details['reason'] : null;
+    switch (reason) {
+      case 'max_output_tokens':
+        return StructuredLlmFinishReason.length;
+      case 'content_filter':
+        return StructuredLlmFinishReason.contentFilter;
+      default:
+        return StructuredLlmFinishReason.unknown;
+    }
   }
 
   static Map<String, Object?> _requestBody(
@@ -224,6 +370,7 @@ class OpenAiResponsesAdapter
       return null;
     }
     final buffer = StringBuffer();
+    var found = false;
     for (final item in output) {
       if (item is! Map || item['type'] != 'message') {
         continue;
@@ -236,11 +383,12 @@ class OpenAiResponsesAdapter
         if (part is Map &&
             part['type'] == 'output_text' &&
             part['text'] is String) {
+          found = true;
           buffer.write(part['text'] as String);
         }
       }
     }
-    return buffer.toString();
+    return found ? buffer.toString() : null;
   }
 
   static LlmException _streamFailure(Map<String, Object?>? decoded) {

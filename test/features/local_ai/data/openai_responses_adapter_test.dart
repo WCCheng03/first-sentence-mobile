@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/openai_responses_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 
 import '../../../support/fakes.dart';
 import '../../../support/local_ai_fakes.dart';
@@ -306,5 +307,265 @@ void main() {
         ),
       );
     }
+  });
+
+  test('jsonSchema mode sends text.format and parses output_text', () async {
+    final transport = RecordingAdapter(
+      (_) async => jsonBody({
+        'status': 'completed',
+        'output': [
+          {
+            'type': 'message',
+            'content': [
+              {'type': 'output_text', 'text': '{"title":"x"}'},
+            ],
+          },
+        ],
+      }, 200),
+    );
+    final result = await OpenAiResponsesAdapter(testDio(transport))
+        .completeStructured(
+          profile: responsesProfile,
+          apiKey: 'key',
+          messages: const [LlmMessage(LlmRole.user, 'generate')],
+          schema: const LlmJsonSchema(
+            name: 'chunk_draft',
+            schema: {'type': 'object'},
+          ),
+          mode: StructuredOutputMode.jsonSchema,
+        );
+
+    final body = transport.lastJsonBody;
+    expect(body['text'], {
+      'format': {
+        'type': 'json_schema',
+        'name': 'chunk_draft',
+        'strict': true,
+        'schema': {'type': 'object'},
+      },
+    });
+    expect(body['stream'], isFalse);
+    expect(body['store'], isFalse);
+    expect(body.containsKey('tools'), isFalse);
+    expect(result.value, {'title': 'x'});
+    expect(result.rawText, '{"title":"x"}');
+    expect(result.outputMode, StructuredOutputMode.jsonSchema);
+    expect(result.finishReason, StructuredLlmFinishReason.stop);
+  });
+
+  test(
+    'toolCall mode sends flat tools and parses function_call arguments',
+    () async {
+      final transport = RecordingAdapter(
+        (_) async => jsonBody({
+          'status': 'completed',
+          'output': [
+            {
+              'type': 'function_call',
+              'name': 'chunk_draft',
+              'arguments': '{"title":"from-tool"}',
+            },
+          ],
+        }, 200),
+      );
+      final result = await OpenAiResponsesAdapter(testDio(transport))
+          .completeStructured(
+            profile: responsesProfile,
+            apiKey: 'key',
+            messages: const [LlmMessage(LlmRole.user, 'return JSON')],
+            schema: const LlmJsonSchema(
+              name: 'chunk_draft',
+              schema: {'type': 'object'},
+            ),
+            mode: StructuredOutputMode.toolCall,
+          );
+
+      final body = transport.lastJsonBody;
+      expect(body['tools'], [
+        {
+          'type': 'function',
+          'name': 'chunk_draft',
+          'description': 'Return the requested JSON object.',
+          'parameters': {'type': 'object'},
+          'strict': true,
+        },
+      ]);
+      expect(body['tool_choice'], {'type': 'function', 'name': 'chunk_draft'});
+      expect(body.containsKey('text'), isFalse);
+      expect(result.value, {'title': 'from-tool'});
+      expect(result.rawText, '{"title":"from-tool"}');
+      expect(result.outputMode, StructuredOutputMode.toolCall);
+      expect(result.finishReason, StructuredLlmFinishReason.stop);
+    },
+  );
+
+  test('jsonObject mode sends text.format json_object', () async {
+    final transport = RecordingAdapter(
+      (_) async => jsonBody({
+        'status': 'completed',
+        'output': [
+          {
+            'type': 'message',
+            'content': [
+              {'type': 'output_text', 'text': '{"title":"obj"}'},
+            ],
+          },
+        ],
+      }, 200),
+    );
+    final result = await OpenAiResponsesAdapter(testDio(transport))
+        .completeStructured(
+          profile: responsesProfile,
+          apiKey: 'key',
+          messages: const [LlmMessage(LlmRole.user, 'return JSON')],
+          schema: const LlmJsonSchema(
+            name: 'chunk_draft',
+            schema: {'type': 'object'},
+          ),
+          mode: StructuredOutputMode.jsonObject,
+        );
+    expect(transport.lastJsonBody['text'], {
+      'format': {'type': 'json_object'},
+    });
+    expect(result.value, {'title': 'obj'});
+    expect(result.outputMode, StructuredOutputMode.jsonObject);
+  });
+
+  test('textJson is a configuration error in the adapter', () async {
+    await expectLater(
+      OpenAiResponsesAdapter(
+        testDio(RecordingAdapter((_) async => jsonBody({}, 200))),
+      ).completeStructured(
+        profile: responsesProfile,
+        apiKey: 'key',
+        messages: const [LlmMessage(LlmRole.user, 'return JSON')],
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        mode: StructuredOutputMode.textJson,
+      ),
+      throwsA(
+        isA<LlmException>().having(
+          (e) => e.kind,
+          'kind',
+          LlmFailureKind.configuration,
+        ),
+      ),
+    );
+  });
+
+  test('finish reason maps incomplete_details and content filters', () async {
+    Future<StructuredLlmResult> runWith(Map<String, Object?> response) async {
+      final transport = RecordingAdapter((_) async => jsonBody(response, 200));
+      return OpenAiResponsesAdapter(testDio(transport)).completeStructured(
+        profile: responsesProfile,
+        apiKey: 'key',
+        messages: const [LlmMessage(LlmRole.user, 'return JSON')],
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        mode: StructuredOutputMode.jsonSchema,
+      );
+    }
+
+    expect(
+      (await runWith({
+        'status': 'incomplete',
+        'incomplete_details': {'reason': 'max_output_tokens'},
+        'output': [
+          {
+            'type': 'message',
+            'content': [
+              {'type': 'output_text', 'text': '{"a":1}'},
+            ],
+          },
+        ],
+      })).finishReason,
+      StructuredLlmFinishReason.length,
+    );
+    expect(
+      (await runWith({
+        'status': 'incomplete',
+        'incomplete_details': {'reason': 'content_filter'},
+        'output': [
+          {
+            'type': 'message',
+            'content': [
+              {'type': 'output_text', 'text': '{"a":1}'},
+            ],
+          },
+        ],
+      })).finishReason,
+      StructuredLlmFinishReason.contentFilter,
+    );
+    expect(
+      (await runWith({
+        'status': 'completed',
+        'output': [
+          {
+            'type': 'message',
+            'content': [
+              {'type': 'output_text', 'text': '{"a":1}'},
+            ],
+          },
+        ],
+      })).finishReason,
+      StructuredLlmFinishReason.stop,
+    );
+  });
+
+  test('structured result keeps raw text when JSON is invalid', () async {
+    const raw = '{"title": "x",';
+    final transport = RecordingAdapter(
+      (_) async => jsonBody({
+        'status': 'completed',
+        'output': [
+          {
+            'type': 'message',
+            'content': [
+              {'type': 'output_text', 'text': raw},
+            ],
+          },
+        ],
+      }, 200),
+    );
+    final result = await OpenAiResponsesAdapter(testDio(transport))
+        .completeStructured(
+          profile: responsesProfile,
+          apiKey: 'key',
+          messages: const [LlmMessage(LlmRole.user, 'generate')],
+          schema: const LlmJsonSchema(
+            name: 'chunk_draft',
+            schema: {'type': 'object'},
+          ),
+          mode: StructuredOutputMode.jsonSchema,
+        );
+    expect(result.value, isNull);
+    expect(result.rawText, raw);
+
+    final empty = RecordingAdapter(
+      (_) async => jsonBody({'status': 'completed', 'output': []}, 200),
+    );
+    await expectLater(
+      OpenAiResponsesAdapter(testDio(empty)).completeStructured(
+        profile: responsesProfile,
+        apiKey: 'key',
+        messages: const [LlmMessage(LlmRole.user, 'generate')],
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        mode: StructuredOutputMode.jsonSchema,
+      ),
+      throwsA(
+        isA<LlmException>().having(
+          (e) => e.kind,
+          'kind',
+          LlmFailureKind.invalidResponse,
+        ),
+      ),
+    );
   });
 }
