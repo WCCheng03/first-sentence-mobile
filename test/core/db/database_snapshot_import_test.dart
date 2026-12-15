@@ -12,9 +12,11 @@ import 'package:first_sentence_mobile/features/local_ai/data/conversation_role_r
 import 'package:first_sentence_mobile/features/local_ai/data/fish_tts_settings_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/fish_voice_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/local_voice_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_role.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/conversation_style.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/local_ai_models.dart';
+import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/voice_preset_catalog.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -274,6 +276,36 @@ void main() {
       currentSchemaVersion: db.schemaVersion,
     );
     expect(preview.schemaVersion, 27);
+  });
+
+  test('openai_responses profile survives snapshot export and import', () async {
+    await LlmProviderRepository(db).createProfile(
+      SpaceId.guest(),
+      const LlmProfileInput(
+        displayName: 'Responses',
+        protocol: LlmProtocol.openAiResponses,
+        baseUrl: 'https://api.openai.com/v1',
+        endpointPath: 'responses',
+        modelId: 'gpt-test',
+        authHeaderName: 'Authorization',
+        authValueTemplate: 'Bearer {{apiKey}}',
+      ),
+    );
+    final bytes = await exportBytesFrom(db);
+
+    final target = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(target.close);
+    final targetService = DatabaseSnapshotService(
+      database: target,
+      gateway: _NoopSnapshotFileGateway(),
+    );
+    await targetService.importPartialSnapshot(bytes, {
+      SnapshotSection.aiServices,
+    });
+    final restored = await LlmProviderRepository(target).listProfiles(
+      SpaceId.guest(),
+    );
+    expect(restored.single.protocol, LlmProtocol.openAiResponses);
   });
 
   test('inspectSnapshot rejects an unrelated sqlite file', () async {

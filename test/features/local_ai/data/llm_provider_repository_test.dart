@@ -359,6 +359,23 @@ void main() {
       isNot(contains('secret')),
     );
   });
+  test('openai_responses profile round-trips and transfers', () async {
+    final created = await repo.createProfile(
+      SpaceId.guest(),
+      _input(
+        name: 'Responses',
+        protocol: LlmProtocol.openAiResponses,
+        endpointPath: 'responses',
+        modelId: 'gpt-responses',
+      ),
+    );
+    expect(created.protocol, LlmProtocol.openAiResponses);
+    final stored = await repo.findProfile(SpaceId.guest(), created.id);
+    expect(stored?.protocol, LlmProtocol.openAiResponses);
+    final snapshot = await repo.snapshotAiSettings(SpaceId.guest());
+    expect(snapshot.profiles.single['protocol'], 'openai_responses');
+  });
+
   group('AI settings transfer', () {
     test(
       'snapshot preserves profile fields and active id without keys',

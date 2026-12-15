@@ -9,6 +9,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/openai_chat_completions_adapter.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/openai_responses_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/structured_llm_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -17,6 +18,7 @@ import '../../support/local_ai_fakes.dart';
 
 const _openAiUri = 'https://openai.test/v1/chat/completions';
 const _anthropicUri = 'https://anthropic.test/v1/messages';
+const _responsesUri = 'https://responses.test/v1/responses';
 
 const _messages = [
   LlmMessage(LlmRole.system, 'Be concise.'),
@@ -67,6 +69,11 @@ class SwitchingWire {
           ? _anthropicStreamBody()
           : _anthropicCompleteBody();
     }
+    if (uri == _responsesUri) {
+      return options.responseType == ResponseType.stream
+          ? _responsesStreamBody()
+          : _responsesCompleteBody();
+    }
     return options.responseType == ResponseType.stream
         ? _openAiStreamBody()
         : _openAiCompleteBody();
@@ -108,6 +115,23 @@ class SwitchingWire {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     },
   );
+
+  static ResponseBody _responsesStreamBody() => ResponseBody.fromString(
+    'data: {"type":"response.output_text.delta","delta":"from-responses"}\n\n'
+    'data: {"type":"response.completed","response":{"status":"completed"}}\n\n',
+    200,
+    headers: {
+      Headers.contentTypeHeader: ['text/event-stream'],
+    },
+  );
+
+  static ResponseBody _responsesCompleteBody() => ResponseBody.fromString(
+    '{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"from-responses"}]}]}',
+    200,
+    headers: {
+      Headers.contentTypeHeader: [Headers.jsonContentType],
+    },
+  );
 }
 
 void main() {
@@ -119,6 +143,7 @@ void main() {
   late DefaultLlmClient client;
   late LlmProfile openAiProfile;
   late LlmProfile anthropicProfile;
+  late LlmProfile responsesProfile;
 
   setUp(() async {
     db = app_db.AppDatabase.forTesting(NativeDatabase.memory());
@@ -140,12 +165,15 @@ void main() {
     client = DefaultLlmClient(repo, keyStore, {
       LlmProtocol.openAiChatCompletions: OpenAiChatCompletionsAdapter(dio),
       LlmProtocol.anthropicMessages: AnthropicMessagesAdapter(dio),
+      LlmProtocol.openAiResponses: OpenAiResponsesAdapter(dio),
     });
 
     openAiProfile = await repo.createProfile(space, _openAiInput());
     anthropicProfile = await repo.createProfile(space, _anthropicInput());
+    responsesProfile = await repo.createProfile(space, _responsesInput());
     await keyStore.write(space, openAiProfile.id, 'openai-key');
     await keyStore.write(space, anthropicProfile.id, 'anthropic-key');
+    await keyStore.write(space, responsesProfile.id, 'responses-key');
   });
 
   tearDown(() async {
@@ -251,6 +279,24 @@ void main() {
   });
 
   test(
+    'switching to the Responses profile shapes the next request as Responses',
+    () async {
+      await repo.setActiveProfile(space, responsesProfile.id);
+      final text = await client
+          .streamReply(space: space, messages: _messages)
+          .join();
+      expect(text, 'from-responses');
+      expect(wire.lastRequest.uri.toString(), _responsesUri);
+      final body = wire.lastRequest.data as Map;
+      expect(body['store'], isFalse);
+      expect(body['instructions'], 'Be concise.');
+      expect(body['input'], [
+        {'role': 'user', 'content': 'Hello'},
+      ]);
+    },
+  );
+
+  test(
     'switching back restores the first protocol on the next request',
     () async {
       await repo.setActiveProfile(space, anthropicProfile.id);
@@ -276,6 +322,18 @@ LlmProfileInput _openAiInput() {
     baseUrl: 'https://openai.test/v1',
     endpointPath: 'chat/completions',
     modelId: 'gpt-test',
+    authHeaderName: 'Authorization',
+    authValueTemplate: 'Bearer {{apiKey}}',
+  );
+}
+
+LlmProfileInput _responsesInput() {
+  return const LlmProfileInput(
+    displayName: 'Responses endpoint',
+    protocol: LlmProtocol.openAiResponses,
+    baseUrl: 'https://responses.test/v1',
+    endpointPath: 'responses',
+    modelId: 'gpt-responses',
     authHeaderName: 'Authorization',
     authValueTemplate: 'Bearer {{apiKey}}',
   );

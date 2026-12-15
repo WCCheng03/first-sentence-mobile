@@ -24,6 +24,7 @@ enum CloudAdapterType {
   fishAsr('fish_asr', AiModality.asr),
   openAiTranscription('openai_transcription', AiModality.asr),
   openAiChatCompletions('openai_chat_completions', AiModality.llm),
+  openAiResponses('openai_responses', AiModality.llm),
   anthropicMessages('anthropic_messages', AiModality.llm),
   mimoTts('mimo_tts', AiModality.tts),
   fishTts('fish_tts', AiModality.tts);
