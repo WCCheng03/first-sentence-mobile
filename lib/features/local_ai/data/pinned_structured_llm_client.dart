@@ -6,6 +6,7 @@ import '../domain/structured_llm_models.dart';
 import 'anthropic_messages_adapter.dart';
 import 'llm_protocol_adapter.dart';
 import 'openai_chat_completions_adapter.dart';
+import 'openai_responses_adapter.dart';
 import 'structured_llm_completion_runner.dart';
 
 /// Structured client bound to a task-start profile snapshot.
@@ -25,6 +26,9 @@ class PinnedStructuredLlmClient implements StructuredLlmClient {
                  dio ?? _defaultDio(),
                ),
                LlmProtocol.anthropicMessages: AnthropicMessagesAdapter(
+                 dio ?? _defaultDio(),
+               ),
+               LlmProtocol.openAiResponses: OpenAiResponsesAdapter(
                  dio ?? _defaultDio(),
                ),
              },

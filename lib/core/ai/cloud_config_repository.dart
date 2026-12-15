@@ -645,9 +645,11 @@ class CloudConfigRepository {
     );
     final extraHeaders = _extraStringMap(config.extraParams, 'extraHeaders');
     final extraQuery = _extraStringMap(config.extraParams, 'extraQuery');
-    final protocol = config.adapterType == CloudAdapterType.anthropicMessages
-        ? 'anthropic_messages'
-        : 'openai_chat_completions';
+    final protocol = switch (config.adapterType) {
+      CloudAdapterType.anthropicMessages => 'anthropic_messages',
+      CloudAdapterType.openAiResponses => 'openai_responses',
+      _ => 'openai_chat_completions',
+    };
     return app_db.LlmProfilesCompanion.insert(
       id: config.id,
       spaceId: config.space.value,
@@ -710,6 +712,7 @@ class CloudConfigRepository {
       ),
       adapterType: switch (row.protocol) {
         'anthropic_messages' => CloudAdapterType.anthropicMessages,
+        'openai_responses' => CloudAdapterType.openAiResponses,
         'openai_chat_completions' => CloudAdapterType.openAiChatCompletions,
         _ => throw ArgumentError.value(
           row.protocol,

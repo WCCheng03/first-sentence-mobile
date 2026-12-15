@@ -149,8 +149,8 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  // v28 is a compatibility ceiling for fish_asr snapshots; no table changes.
-  int get schemaVersion => 28;
+  // v29 is a compatibility ceiling for openai_responses snapshots; no table changes.
+  int get schemaVersion => 29;
 
   @override
   MigrationStrategy get migration {

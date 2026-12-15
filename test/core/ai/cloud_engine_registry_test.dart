@@ -382,6 +382,56 @@ void main() {
     expect(adapter.keys, ['tts-key']);
     expect(adapter.texts, ['Hello.']);
   });
+
+  test(
+    'Responses snapshot uses the Responses adapter and maps its protocol',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final repository = CloudConfigRepository(db);
+      final config = await repository.save(
+        CloudProviderConfig(
+          ref: CloudConfigRef(
+            space: SpaceId.guest(),
+            modality: AiModality.llm,
+            id: 'llm-resp',
+          ),
+          adapterType: CloudAdapterType.openAiResponses,
+          displayName: 'Responses',
+          endpoint: const CloudEndpoint(
+            baseUrl: 'https://llm.example.com/v1',
+            path: 'responses',
+          ),
+          modelName: 'gpt-resp',
+          auth: const CloudAuthConfig.header(
+            headerName: 'Authorization',
+            valueTemplate: 'Bearer {{apiKey}}',
+          ),
+        ),
+      );
+      final credentials = CloudCredentialStore(
+        db,
+        secureStore: MemorySecureValueStore(),
+        repository: () => repository,
+      );
+      await credentials.write(config, 'resp-key');
+      final adapter = _RecordingLlmAdapter(fallback: 'responses-reply');
+      final registry = CloudEngineRegistry(
+        credentials: credentials,
+        llmAdapters: {LlmProtocol.openAiResponses: adapter},
+      );
+      final engine = registry.llm(CloudEngineSnapshot.fromConfig(config));
+      expect(
+        await engine.completeReply(
+          space: SpaceId.guest(),
+          messages: const [LlmMessage(LlmRole.user, 'hi')],
+        ),
+        'responses-reply',
+      );
+      expect(adapter.profiles.single.protocol, LlmProtocol.openAiResponses);
+      expect(adapter.keys, ['resp-key']);
+    },
+  );
 }
 
 CloudProviderConfig _llmConfig(String id, {String model = 'model-a'}) =>

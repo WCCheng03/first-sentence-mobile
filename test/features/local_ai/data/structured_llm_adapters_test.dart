@@ -8,6 +8,7 @@ import 'package:first_sentence_mobile/features/local_ai/data/anthropic_messages_
 import 'package:first_sentence_mobile/features/local_ai/data/llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_protocol_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/openai_chat_completions_adapter.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/openai_responses_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/pinned_structured_llm_client.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/structured_llm_protocol_adapter.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
@@ -167,6 +168,33 @@ void main() {
     expect(adapter.lastStructuredMode, StructuredOutputMode.jsonSchema);
   });
 
+  test('OpenAI Responses uses the jsonSchema native structured mode', () async {
+    final adapter = _ObservingAdapter();
+    final client = PinnedStructuredLlmClient(
+      profile: _responsesProfile,
+      apiKey: 'key',
+      adapters: {_responsesProfile.protocol: adapter},
+    );
+    final calls = <StructuredLlmCallKind>[];
+    await client.completeStructured(
+      space: SpaceId.guest(),
+      messages: const [LlmMessage(LlmRole.user, 'test')],
+      schema: schema,
+      onCall: calls.add,
+    );
+    expect(calls, [StructuredLlmCallKind.primary]);
+    expect(adapter.lastStructuredMode, StructuredOutputMode.jsonSchema);
+  });
+
+  test('llmProtocolAdaptersProvider registers the Responses adapter', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    expect(
+      container.read(llmProtocolAdaptersProvider)[LlmProtocol.openAiResponses],
+      isA<OpenAiResponsesAdapter>(),
+    );
+  });
+
   test('text-only primary emits only the primary call', () async {
     final calls = <StructuredLlmCallKind>[];
     final adapter = _TextOnlyAdapter('{"title":"primary"}');
@@ -213,6 +241,20 @@ final _anthropicProfile = LlmProfile(
   modelId: 'claude-test',
   authHeaderName: 'x-api-key',
   authValueTemplate: '{{apiKey}}',
+  createdAt: DateTime.utc(2026),
+  updatedAt: DateTime.utc(2026),
+);
+
+final _responsesProfile = LlmProfile(
+  id: 'profile-3',
+  spaceId: SpaceId.guest(),
+  displayName: 'OpenAI Responses',
+  protocol: LlmProtocol.openAiResponses,
+  baseUrl: 'https://api.openai.com/v1',
+  endpointPath: 'responses',
+  modelId: 'gpt-responses',
+  authHeaderName: 'Authorization',
+  authValueTemplate: 'Bearer {{apiKey}}',
   createdAt: DateTime.utc(2026),
   updatedAt: DateTime.utc(2026),
 );

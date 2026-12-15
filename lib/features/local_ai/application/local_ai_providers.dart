@@ -61,6 +61,7 @@ import '../data/llm_provider_migration.dart';
 import '../data/llm_provider_repository.dart';
 import '../data/mimo_service_config.dart';
 import '../data/openai_chat_completions_adapter.dart';
+import '../data/openai_responses_adapter.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/structured_llm_models.dart';
 import 'llm_settings_controller.dart';
@@ -736,6 +737,10 @@ final anthropicMessagesAdapterProvider = Provider<LlmProtocolAdapter>(
   (ref) => AnthropicMessagesAdapter(ref.watch(llmDioProvider)),
 );
 
+final openAiResponsesAdapterProvider = Provider<LlmProtocolAdapter>(
+  (ref) => OpenAiResponsesAdapter(ref.watch(llmDioProvider)),
+);
+
 /// One adapter per wire protocol; an unknown protocol is a configuration
 /// error instead of a silent fallback to another protocol.
 final llmProtocolAdaptersProvider =
@@ -747,6 +752,7 @@ final llmProtocolAdaptersProvider =
         LlmProtocol.anthropicMessages: ref.watch(
           anthropicMessagesAdapterProvider,
         ),
+        LlmProtocol.openAiResponses: ref.watch(openAiResponsesAdapterProvider),
       };
     });
 

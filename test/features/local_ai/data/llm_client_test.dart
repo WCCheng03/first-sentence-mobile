@@ -27,6 +27,7 @@ void main() {
   late LlmProviderKeyStore keyStore;
   late RecordingProtocolAdapter openAi;
   late RecordingProtocolAdapter anthropic;
+  late RecordingProtocolAdapter responses;
   late DefaultLlmClient client;
 
   setUp(() {
@@ -41,9 +42,14 @@ void main() {
       streamText: 'anthropic',
       completeText: 'anthropic-complete',
     );
+    responses = RecordingProtocolAdapter(
+      streamText: 'responses',
+      completeText: 'responses-complete',
+    );
     client = DefaultLlmClient(repo, keyStore, {
       LlmProtocol.openAiChatCompletions: openAi,
       LlmProtocol.anthropicMessages: anthropic,
+      LlmProtocol.openAiResponses: responses,
     });
   });
 
@@ -330,6 +336,83 @@ void main() {
 
     expect(calls, [StructuredLlmCallKind.primary]);
     expect(openAi.completeCalls, 1);
+  });
+
+  test(
+    'client uses the OpenAI Responses ladder for structured calls',
+    () async {
+      final adapter = LadderStructuredAdapter(
+        failures: {
+          StructuredOutputMode.jsonSchema: const LlmException(
+            LlmFailureKind.invalidResponse,
+            statusCode: 400,
+          ),
+          StructuredOutputMode.toolCall: const LlmException(
+            LlmFailureKind.invalidResponse,
+            statusCode: 400,
+          ),
+          StructuredOutputMode.jsonObject: const LlmException(
+            LlmFailureKind.invalidResponse,
+            statusCode: 422,
+          ),
+        },
+      );
+      final responsesClient = DefaultLlmClient(repo, keyStore, {
+        LlmProtocol.openAiResponses: adapter,
+      });
+      final profile = await repo.createProfile(
+        space,
+        _input(name: 'Responses', protocol: LlmProtocol.openAiResponses),
+      );
+      await keyStore.write(space, profile.id, 'key');
+      await repo.setActiveProfile(space, profile.id);
+      final calls = <StructuredLlmCallKind>[];
+
+      final result = await responsesClient.completeStructured(
+        space: space,
+        messages: messages,
+        schema: const LlmJsonSchema(
+          name: 'chunk_draft',
+          schema: {'type': 'object'},
+        ),
+        modeCache: StructuredOutputModeCache(),
+        onCall: calls.add,
+      );
+
+      expect(result.value, {'title': 'fallback'});
+      expect(adapter.attemptedModes, [
+        StructuredOutputMode.jsonSchema,
+        StructuredOutputMode.toolCall,
+        StructuredOutputMode.jsonObject,
+      ]);
+      expect(adapter.completeCalls, 1);
+      expect(calls, [
+        StructuredLlmCallKind.primary,
+        StructuredLlmCallKind.toolCallFallback,
+        StructuredLlmCallKind.jsonObjectFallback,
+        StructuredLlmCallKind.jsonOnlyFallback,
+      ]);
+    },
+  );
+
+  test('routes a Responses profile to its adapter', () async {
+    await repo.createProfile(
+      space,
+      _input(name: 'Responses', protocol: LlmProtocol.openAiResponses),
+    );
+
+    expect(
+      await client.streamReply(space: space, messages: messages).join(),
+      'responses',
+    );
+    expect(
+      await client.completeReply(space: space, messages: messages),
+      'responses-complete',
+    );
+    expect(responses.streamCalls, 1);
+    expect(responses.completeCalls, 1);
+    expect(openAi.streamCalls, 0);
+    expect(openAi.completeCalls, 0);
   });
 
   test('client selects toolCall for Anthropic structured calls', () async {
@@ -770,14 +853,23 @@ LlmProfileInput _input({
   LlmProtocol protocol = LlmProtocol.openAiChatCompletions,
 }) {
   final anthropic = protocol == LlmProtocol.anthropicMessages;
+  final responses = protocol == LlmProtocol.openAiResponses;
   return LlmProfileInput(
     displayName: name,
     protocol: protocol,
     baseUrl: anthropic
         ? 'https://api.anthropic.com/v1'
         : 'https://api.openai.com/v1',
-    endpointPath: anthropic ? 'messages' : 'chat/completions',
-    modelId: anthropic ? 'claude-test' : 'gpt-test',
+    endpointPath: anthropic
+        ? 'messages'
+        : responses
+        ? 'responses'
+        : 'chat/completions',
+    modelId: anthropic
+        ? 'claude-test'
+        : responses
+        ? 'gpt-responses'
+        : 'gpt-test',
     authHeaderName: anthropic ? 'x-api-key' : 'Authorization',
     authValueTemplate: anthropic ? '{{apiKey}}' : 'Bearer {{apiKey}}',
   );

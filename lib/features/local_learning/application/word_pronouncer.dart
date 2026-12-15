@@ -181,6 +181,7 @@ Future<PronunciationSelection?> _resolvePronunciationSelection(
     case CloudAdapterType.fishAsr:
     case CloudAdapterType.openAiTranscription:
     case CloudAdapterType.openAiChatCompletions:
+    case CloudAdapterType.openAiResponses:
     case CloudAdapterType.anthropicMessages:
       throw const TtsException(
         TtsFailureKind.notConfigured,

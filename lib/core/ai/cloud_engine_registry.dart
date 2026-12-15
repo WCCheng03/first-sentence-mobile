@@ -10,6 +10,7 @@ import '../../features/local_ai/data/llm_protocol_adapter.dart';
 import '../../features/local_ai/data/mimo_asr_client.dart';
 import '../../features/local_ai/data/mimo_tts_client.dart';
 import '../../features/local_ai/data/openai_chat_completions_adapter.dart';
+import '../../features/local_ai/data/openai_responses_adapter.dart';
 import '../../features/local_ai/data/openai_transcription_client.dart';
 import '../../features/local_ai/data/structured_llm_completion_runner.dart';
 import '../../features/local_ai/data/think_tag_filter.dart';
@@ -132,6 +133,9 @@ class CloudEngineRegistry {
                  llmDio ?? _defaultDio(),
                ),
                LlmProtocol.anthropicMessages: AnthropicMessagesAdapter(
+                 llmDio ?? _defaultDio(),
+               ),
+               LlmProtocol.openAiResponses: OpenAiResponsesAdapter(
                  llmDio ?? _defaultDio(),
                ),
              },
@@ -878,9 +882,11 @@ LlmProfile _profileFromSnapshot(CloudEngineSnapshot snapshot) {
     id: snapshot.ref.id,
     spaceId: snapshot.ref.space,
     displayName: snapshot.displayName,
-    protocol: snapshot.adapterType == CloudAdapterType.anthropicMessages
-        ? LlmProtocol.anthropicMessages
-        : LlmProtocol.openAiChatCompletions,
+    protocol: switch (snapshot.adapterType) {
+      CloudAdapterType.anthropicMessages => LlmProtocol.anthropicMessages,
+      CloudAdapterType.openAiResponses => LlmProtocol.openAiResponses,
+      _ => LlmProtocol.openAiChatCompletions,
+    },
     baseUrl: snapshot.endpoint.baseUrl,
     endpointPath: snapshot.endpoint.path,
     modelId: snapshot.modelName,

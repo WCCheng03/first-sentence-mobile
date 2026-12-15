@@ -86,7 +86,7 @@ first-sentence-mobile/
 
 | 路径                                  | 职责                                               |
 | ----------------------------------- | ------------------------------------------------ |
-| `lib/core/`                         | Drift 数据库（schema v28）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
+| `lib/core/`                         | Drift 数据库（schema v29）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
 | `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
 | `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
 | `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo/Fish 共用文本角色、独立 MiMo 声音、可切换 MiMo/Fish ASR、Fish TTS、Fish 参考音频配置。 |
@@ -246,6 +246,8 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 
 一个配置 = 协议 + Base URL + 端点路径 + 模型 ID + 可选认证头 + 可选额外头 / 查询参数。认证值模板必须包含 `{{apiKey}}`；认证类额外 header 也保存模板并在请求时替换。额外 query 不允许保存字面量认证信息。当前只能有一个「当前配置」；切换在下一次请求生效，已发出的请求保持原配置。删除当前配置会清空选择，而不是回退到其他配置，因此文本 AI 会保持阻塞直到重新选择。
 
+文本模型支持三种协议：`openai_chat_completions`（OpenAI Chat Completions）、`openai_responses`（OpenAI Responses，预设 `https://api.openai.com/v1` + `responses`，认证 `Bearer {{apiKey}}`）和 `anthropic_messages`（Anthropic Messages）。OpenAI Responses 每次请求显式携带 `store: false`、不发送 `max_output_tokens`，不使用服务端会话状态；「最大输出 token」仅对 Anthropic 启用。
+
 新增或编辑配置的表单顺序是 Base URL → API Key → 获取模型 → 模型 ID。获取模型列表不要求先填写模型 ID；当前地址、端点、认证配置和已填写的高级参数仍需有效，并需要存在新输入的 Key 或可复用的已保存 Key。选择返回项后自动回填模型 ID，也可继续手动输入。编辑已有配置时，只有 Base URL、端点路径和认证配置均未变化才允许复用安全存储中的 Key。
 
 ### 数据与隐私
@@ -270,14 +272,14 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 
 ## 数据库与数据迁移
 
-- Drift / SQLite，schema 当前为 **v28**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。v28 不改变表结构，只作为 `fish_asr` 快照兼容边界；旧版 v27 会在导入前拒绝 v28，新版继续支持 v23-v27 迁移。
+- Drift / SQLite，schema 当前为 **v29**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。v29 不改变表结构，只作为 `openai_responses` 快照兼容边界；旧版 v28 会在导入前拒绝 v29，新版继续支持 v23-v28 迁移。
 - 修改表定义的固定流程：
   1. `dart run build_runner build` 重新生成 `app_database.g.dart`；
   2. `schemaVersion` +1；
   3. 在 `onUpgrade` 中为旧库补齐新结构（加列 / 建表），迁移必须**幂等、可重放**——先查表 / 列是否存在再操作；
   4. 同步更新 `test/` 里的 schemaVersion 断言和迁移用例。
 - 学习数据历史上经历过 v7 / v10 的不兼容重建（旧表整表重建为空规范 schema），本地 AI、语音、聊天表始终保留行。
-- 配置迁移接受带类别清单的 v23-v27 SQLite 配置快照并迁移到 v28；更旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
+- 配置迁移接受带类别清单的 v23-v28 SQLite 配置快照并迁移到 v29；更旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
 - 学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件，但它们不属于配置备份路径。
 - 完整配置恢复在单个事务中覆盖五项非聊天配置；部分配置恢复只替换清单声明的便携配置，并在本机克隆声音与音频文件之上修复默认指针。
 - 导入前会校验角色 JSON、结构化枚举、声音来源、克隆资产引用和配置清单；当前 schema 的损坏数据会让整段导入失败，现有配置保持不变。
