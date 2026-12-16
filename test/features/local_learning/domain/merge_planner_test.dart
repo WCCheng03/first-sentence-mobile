@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/backup_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_errors.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/merge_planner.dart';
@@ -906,21 +907,36 @@ LearningPack _pack(
   String senseKey = 'learning',
   List<String> definitions = const ['学习'],
 }) {
+  return _hashPack(
+    LearningPack(
+      id: id,
+      version: 1,
+      title: title,
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      words: [
+        LearningWord(
+          id: wordId ?? '$id.word',
+          headword: headword,
+          senseKey: senseKey,
+          forms: [LearningForm(key: 'base', text: headword)],
+          definitions: definitions,
+          questions: _wordQuestions(wordId ?? '$id.word', headword),
+        ),
+      ],
+    ),
+  );
+}
+
+LearningPack _hashPack(LearningPack pack) {
   return LearningPack(
-    id: id,
-    version: 1,
-    title: title,
-    language: const LearningLanguage(code: 'en', name: 'English'),
-    words: [
-      LearningWord(
-        id: wordId ?? '$id.word',
-        headword: headword,
-        senseKey: senseKey,
-        forms: [LearningForm(key: 'base', text: headword)],
-        definitions: definitions,
-        questions: _wordQuestions(wordId ?? '$id.word', headword),
-      ),
-    ],
+    id: pack.id,
+    version: pack.version,
+    title: pack.title,
+    description: pack.description,
+    language: pack.language,
+    words: pack.words,
+    source: pack.source,
+    contentHash: computeContentHash(pack),
   );
 }
 

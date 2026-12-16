@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://langrage.app/schemas/learning-backup.schema.json",
-  "title": "LangRage learning backup v8",
-  "description": "Strict v3-v8 complete backup of sources, canonical words, one optional plan, canonical-key history, global mastered-word marks, and reminder settings. Schema v6 removes the domain catalog and all domain fields and stores the plan material selection in materialIds; schema v7 adds the masteredWords marks; schema v8 adds the reminder object. v3-v7 remain readable; their legacy domain fields are ignored after strict material derivation and v4/v5 daily state uses safe defaults where appropriate. Runtime validation also enforces cross-record references, rebuilds canonical words from sources, and the 500,000 review-event plus attempt limit across the combined reviewEvents and attempts arrays.",
+  "title": "LangRage learning backup v10",
+  "description": "Strict v3-v10 complete backup of sources, canonical words, one optional plan, canonical-key history, global mastered-word marks, and reminder settings. Schema v6 removes the domain catalog and all domain fields and stores the plan material selection in materialIds; schema v7 adds the masteredWords marks; schema v8 adds the reminder object; schema v9 requires learningDictationPassedAt on daily items; schema v10 adds optional question optionWords labels and requires a contentHash on every source pack. v3-v9 remain readable; their legacy domain fields are ignored after strict material derivation, v4/v5 daily state uses safe defaults where appropriate, and v3-v9 sources recompute their content hash from decoded content. Runtime validation also enforces cross-record references, rebuilds canonical words from sources, and the 500,000 review-event plus attempt limit across the combined reviewEvents and attempts arrays.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -30,7 +30,8 @@
         6,
         7,
         8,
-        9
+        9,
+        10
       ]
     },
     "createdAt": {
@@ -250,7 +251,8 @@
               6,
               7,
               8,
-              9
+              9,
+              10
             ]
           }
         },
@@ -286,7 +288,8 @@
               6,
               7,
               8,
-              9
+              9,
+              10
             ]
           }
         },
@@ -342,7 +345,8 @@
           "schemaVersion": {
             "enum": [
               8,
-              9
+              9,
+              10
             ]
           }
         },
@@ -360,7 +364,10 @@
       "if": {
         "properties": {
           "schemaVersion": {
-            "const": 9
+            "enum": [
+              9,
+              10
+            ]
           }
         },
         "required": [
@@ -373,6 +380,29 @@
             "items": {
               "required": [
                 "learningDictationPassedAt"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "const": 10
+          }
+        },
+        "required": [
+          "schemaVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "sources": {
+            "items": {
+              "required": [
+                "contentHash"
               ]
             }
           }
@@ -434,6 +464,11 @@
         "source": {
           "description": "Optional metadata describing where this pack content came from.",
           "$ref": "#/$defs/importOrigin"
+        },
+        "contentHash": {
+          "description": "SHA-256 hash of the source content before generated questions were added. Required for schema v10.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         },
         "words": {
           "type": "array",
@@ -733,6 +768,13 @@
             "$ref": "#/$defs/nonEmptyString"
           }
         },
+        "optionWords": {
+          "description": "Optional word labels aligned with options for choice questions. Must have the same length as options, entries must be non-empty strings, and an empty array is treated as absent.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nonEmptyString"
+          }
+        },
         "answers": {
           "type": "array",
           "minItems": 1,
@@ -801,8 +843,17 @@
           },
           "then": {
             "not": {
-              "required": [
-                "options"
+              "anyOf": [
+                {
+                  "required": [
+                    "options"
+                  ]
+                },
+                {
+                  "required": [
+                    "optionWords"
+                  ]
+                }
               ]
             }
           }

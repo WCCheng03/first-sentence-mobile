@@ -14,6 +14,7 @@ import 'package:first_sentence_mobile/features/local_learning/data/learning_back
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/backup_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/merge_planner.dart';
@@ -181,42 +182,44 @@ LearningBackup _emptyBackup() => LearningBackup(
 );
 
 LearningBackup _onePlanBackup() {
-  final pack = LearningPack(
-    id: 'backup.source',
-    version: 1,
-    title: 'Backup source',
-    language: const LearningLanguage(code: 'en', name: 'English'),
-    words: const [
-      LearningWord(
-        id: 'backup.word',
-        headword: 'travel',
-        senseKey: 'journey',
-        forms: [LearningForm(key: 'base', text: 'travel')],
-        definitions: ['旅行'],
-        questions: [
-          LearningQuestion(
-            id: 'backup.word.general',
-            type: LearningQuestionType.dictation,
-            stem: 'Spell the word travel.',
-            answers: ['travel'],
-          ),
-          LearningQuestion(
-            id: 'backup.word.base',
-            type: LearningQuestionType.fillBlank,
-            stem: 'Write the base form: ___',
-            formKey: 'base',
-            answers: ['travel'],
-          ),
-          LearningQuestion(
-            id: 'backup.word.base.two',
-            type: LearningQuestionType.dictation,
-            stem: 'Spell the base form: ___',
-            formKey: 'base',
-            answers: ['travel'],
-          ),
-        ],
-      ),
-    ],
+  final pack = _hashPack(
+    LearningPack(
+      id: 'backup.source',
+      version: 1,
+      title: 'Backup source',
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      words: const [
+        LearningWord(
+          id: 'backup.word',
+          headword: 'travel',
+          senseKey: 'journey',
+          forms: [LearningForm(key: 'base', text: 'travel')],
+          definitions: ['旅行'],
+          questions: [
+            LearningQuestion(
+              id: 'backup.word.general',
+              type: LearningQuestionType.dictation,
+              stem: 'Spell the word travel.',
+              answers: ['travel'],
+            ),
+            LearningQuestion(
+              id: 'backup.word.base',
+              type: LearningQuestionType.fillBlank,
+              stem: 'Write the base form: ___',
+              formKey: 'base',
+              answers: ['travel'],
+            ),
+            LearningQuestion(
+              id: 'backup.word.base.two',
+              type: LearningQuestionType.dictation,
+              stem: 'Spell the base form: ___',
+              formKey: 'base',
+              answers: ['travel'],
+            ),
+          ],
+        ),
+      ],
+    ),
   );
   final canonical = buildCanonicalWords([
     SourceWord(
@@ -243,6 +246,19 @@ LearningBackup _onePlanBackup() {
     attempts: const [],
     dailyItems: const [],
     questionProgress: const [],
+  );
+}
+
+LearningPack _hashPack(LearningPack pack) {
+  return LearningPack(
+    id: pack.id,
+    version: pack.version,
+    title: pack.title,
+    description: pack.description,
+    language: pack.language,
+    words: pack.words,
+    source: pack.source,
+    contentHash: computeContentHash(pack),
   );
 }
 

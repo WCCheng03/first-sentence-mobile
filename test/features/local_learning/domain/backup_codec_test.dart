@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:json_schema/json_schema.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/backup_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_errors.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_reminder.dart';
@@ -88,7 +89,7 @@ void main() {
 
       final decoded = decodeLearningBackup(jsonEncode(json));
 
-      expect(decoded.schemaVersion, 9);
+      expect(decoded.schemaVersion, 10);
       expect(decoded.reminder.enabled, isTrue);
       expect(decoded.reminder.minuteOfDay, 435);
     });
@@ -121,7 +122,7 @@ void main() {
       final source = encodeLearningBackup(backup);
       final decoded = decodeLearningBackup(source);
 
-      expect(decoded.schemaVersion, 9);
+      expect(decoded.schemaVersion, 10);
       expect(decoded.plan!.id, 'plan.single');
       expect(decoded.plan!.materialIds, ['source.en', 'source.en.copy']);
       expect(decoded.sources, hasLength(2));
@@ -141,7 +142,7 @@ void main() {
       );
 
       final raw = jsonDecode(source) as Map<String, Object?>;
-      expect(raw['schemaVersion'], 9);
+      expect(raw['schemaVersion'], 10);
       expect(raw.containsKey('domains'), isFalse);
       expect(_containsJsonKey(raw, 'domain'), isFalse);
       expect((raw['plan']! as Map<String, Object?>)['materialIds'], [
@@ -172,7 +173,7 @@ void main() {
 
       final decoded = decodeLearningBackup(encodeLearningBackup(backup));
 
-      expect(decoded.schemaVersion, 9);
+      expect(decoded.schemaVersion, 10);
       expect(decoded.masteredWords, hasLength(1));
       expect(decoded.masteredWords.single.canonicalWordKey, _wordKey);
       expect(decoded.masteredWords.single.languageCode, 'en');
@@ -193,7 +194,7 @@ void main() {
 
       final decoded = decodeLearningBackup(encodeLearningBackup(backup));
 
-      expect(decoded.schemaVersion, 9);
+      expect(decoded.schemaVersion, 10);
       expect(decoded.dailyItems.single.learningDictationPassedAt, timestamp);
     });
 
@@ -231,6 +232,143 @@ void main() {
       );
     });
 
+    test('v10 round-trips optionWords and source contentHash', () {
+      final pack = _labeledPack(contentHash: 'a' * 64);
+      final decoded = decodeLearningBackup(
+        encodeLearningBackup(
+          _backup(sources: [pack], plan: null, events: const []),
+        ),
+      );
+      expect(decoded.schemaVersion, 10);
+      expect(decoded.sources.single.contentHash, 'a' * 64);
+      expect(
+        decoded.sources.single.words.single.questions
+            .firstWhere((q) => q.type == LearningQuestionType.choice)
+            .optionWords,
+        ['study', 'travel'],
+      );
+      expect(
+        decoded.canonicalWords.single.questions
+            .firstWhere((q) => q.type == LearningQuestionType.choice)
+            .optionWords,
+        ['study', 'travel'],
+      );
+      final raw = jsonDecode(
+        encodeLearningBackup(
+          _backup(sources: [pack], plan: null, events: const []),
+        ),
+      ) as Map<String, Object?>;
+      expect(
+        ((raw['sources']! as List).single as Map)['contentHash'],
+        'a' * 64,
+      );
+    });
+
+    test('v10 rejects an empty-question source word', () {
+      final json = _validBackupJson();
+      final source =
+          (json['sources']! as List<Object?>).first! as Map<String, Object?>;
+      final word =
+          (source['words']! as List<Object?>).single! as Map<String, Object?>;
+      word['questions'] = <Object?>[];
+      _expectBackupError(jsonEncode(json), 'sources[0].words[0].questions');
+    });
+
+    test('v10 requires a valid source contentHash', () {
+      final json = _validBackupJson();
+      final source =
+          (json['sources']! as List<Object?>).first! as Map<String, Object?>;
+      source.remove('contentHash');
+      _expectBackupError(jsonEncode(json), 'sources[0].contentHash');
+
+      final upper = _validBackupJson();
+      final upperSource =
+          (upper['sources']! as List<Object?>).first! as Map<String, Object?>;
+      upperSource['contentHash'] = 'A' * 64;
+      _expectBackupError(jsonEncode(upper), 'sources[0].contentHash');
+    });
+
+    test('v10 validates optionWords on choice questions only', () {
+      Map<String, Object?> mutate(void Function(Map<String, Object?> q) edit) {
+        final json = _validLabeledBackupJson();
+        final source =
+            (json['sources']! as List).single as Map<String, Object?>;
+        final word = (source['words']! as List).single as Map<String, Object?>;
+        final question =
+            (word['questions']! as List).first as Map<String, Object?>;
+        edit(question);
+        return json;
+      }
+
+      _expectBackupError(
+        jsonEncode(mutate((q) => q['optionWords'] = ['only-one'])),
+        'sources[0].words[0].questions[0].optionWords',
+      );
+      _expectBackupError(
+        jsonEncode(mutate((q) => q['optionWords'] = ['study', ''])),
+        'sources[0].words[0].questions[0].optionWords[1]',
+      );
+      _expectBackupError(
+        jsonEncode(
+          mutate((q) {
+            q['type'] = 'dictation';
+            q.remove('options');
+            q['optionWords'] = ['study', 'travel'];
+          }),
+        ),
+        'sources[0].words[0].questions[0].optionWords',
+      );
+      final emptyArrayJson = _validLabeledBackupJson(optionWords: const []);
+      final emptyArraySource =
+          (emptyArrayJson['sources']! as List).single as Map<String, Object?>;
+      final emptyArrayQuestion =
+          (((emptyArraySource['words']! as List).single
+                          as Map<String, Object?>)['questions']!
+                      as List<Object?>)
+                  .first
+              as Map<String, Object?>;
+      emptyArrayQuestion['optionWords'] = <Object?>[];
+      expect(
+        decodeLearningBackup(jsonEncode(emptyArrayJson))
+            .sources
+            .single
+            .words
+            .single
+            .questions
+            .first
+            .optionWords,
+        isEmpty,
+      );
+    });
+
+    test('v9 backups decode with empty optionWords and recomputed hash', () {
+      final json = _validLabeledBackupJson();
+      json['schemaVersion'] = 9;
+      for (final rawSource in json['sources']! as List<Object?>) {
+        final source = rawSource! as Map<String, Object?>;
+        source.remove('contentHash');
+        for (final rawQuestion in _allQuestions(source)) {
+          rawQuestion.remove('optionWords');
+        }
+      }
+      for (final rawWord in json['canonicalWords']! as List<Object?>) {
+        for (final rawQuestion
+            in (rawWord! as Map<String, Object?>)['questions']!
+                as List<Object?>) {
+          (rawQuestion! as Map).remove('optionWords');
+        }
+      }
+      final decoded = decodeLearningBackup(jsonEncode(json));
+      expect(decoded.schemaVersion, 9);
+      expect(decoded.sources.single.contentHash, isNotEmpty);
+      expect(
+        decoded.sources.single.words.single.questions.every(
+          (q) => q.optionWords.isEmpty,
+        ),
+        isTrue,
+      );
+    });
+
     test('a v6 backup decodes with empty mastered words', () {
       final json = jsonDecode(
         encodeLearningBackup(_singlePlanBackup()),
@@ -245,11 +383,11 @@ void main() {
       expect(decoded.masteredWords, isEmpty);
     });
 
-    test('rejects schema version 10', () {
+    test('rejects schema version 11', () {
       final json = jsonDecode(
         encodeLearningBackup(_singlePlanBackup()),
       ) as Map<String, Object?>;
-      json['schemaVersion'] = 10;
+      json['schemaVersion'] = 11;
 
       _expectBackupError(jsonEncode(json), 'schemaVersion');
     });
@@ -297,7 +435,7 @@ void main() {
         encodeLearningBackup(_senseFormBackup()),
       );
 
-      expect(decoded.schemaVersion, 9);
+      expect(decoded.schemaVersion, 10);
       expect(decoded.sources.single.words.single.senseKey, 'river-edge');
       expect(decoded.sources.single.words.single.forms.first.key, 'base');
       expect(
@@ -352,7 +490,7 @@ void main() {
       );
       final decoded = decodeLearningBackup(encodeLearningBackup(withCatalog));
 
-      expect(decoded.schemaVersion, 9);
+      expect(decoded.schemaVersion, 10);
       expect(decoded.languages.single.code, 'en');
       expect(decoded.languages.single.name, '英语');
       expect(decoded.languages.single.nativeName, 'English');
@@ -492,7 +630,7 @@ void main() {
       final decoded = decodeLearningBackup(encodeLearningBackup(backup));
       final item = decoded.dailyItems.single;
 
-      expect(decoded.schemaVersion, 9);
+      expect(decoded.schemaVersion, 10);
       expect(decoded.canonicalWords.single.key, _wordKey);
       expect(decoded.reviewEvents.first.canonicalWordKey, _wordKey);
       expect(decoded.dailyItems.single.canonicalWordKey, _wordKey);
@@ -754,6 +892,13 @@ void main() {
             .isValid,
         isTrue,
       );
+      expect(schema.validate(_validLabeledBackupJson()).isValid, isTrue);
+
+      final missingHash = _validLabeledBackupJson();
+      ((missingHash['sources']! as List<Object?>).single! as Map).remove(
+        'contentHash',
+      );
+      expect(schema.validate(missingHash).isValid, isFalse);
 
       final invalid = _validBackupJson();
       invalid['schemaVersion'] = 99;
@@ -768,13 +913,13 @@ void main() {
       expect(v4Result.isValid, isTrue, reason: '$v4Result');
     });
 
-    test('backup schema advertises versions 3 through 9', () {
+    test('backup schema advertises versions 3 through 10', () {
       final schema = jsonDecode(
         File('docs/schemas/learning-backup.schema.json').readAsStringSync(),
       ) as Map<String, dynamic>;
       expect(
         (schema['properties']['schemaVersion']['enum'] as List),
-        containsAll([3, 4, 5, 6, 7, 8, 9]),
+        containsAll([3, 4, 5, 6, 7, 8, 9, 10]),
       );
     });
 
@@ -946,12 +1091,14 @@ LearningPack _packWithDomains(String id, List<String> domains) {
         ),
       ),
   ];
-  return LearningPack(
-    id: id,
-    version: 1,
-    title: 'English source $id',
-    language: const LearningLanguage(code: 'en', name: 'English'),
-    words: words,
+  return _hashPack(
+    LearningPack(
+      id: id,
+      version: 1,
+      title: 'English source $id',
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      words: words,
+    ),
   );
 }
 
@@ -964,23 +1111,111 @@ LearningPack _pack(
   List<String> definitions = const ['学习'],
   LearningSourceMetadata? source,
 }) {
-  return LearningPack(
-    id: id,
-    version: 1,
-    title: title,
-    language: const LearningLanguage(code: 'en', name: 'English'),
-    source: source,
-    words: [
-      LearningWord(
-        id: wordId,
-        headword: headword,
-        senseKey: senseKey,
-        forms: [LearningForm(key: 'base', text: headword)],
-        definitions: definitions,
-        questions: _wordQuestions(wordId, headword),
-      ),
-    ],
+  return _hashPack(
+    LearningPack(
+      id: id,
+      version: 1,
+      title: title,
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      source: source,
+      words: [
+        LearningWord(
+          id: wordId,
+          headword: headword,
+          senseKey: senseKey,
+          forms: [LearningForm(key: 'base', text: headword)],
+          definitions: definitions,
+          questions: _wordQuestions(wordId, headword),
+        ),
+      ],
+    ),
   );
+}
+
+LearningPack _hashPack(LearningPack pack, {String? contentHash}) {
+  return LearningPack(
+    id: pack.id,
+    version: pack.version,
+    title: pack.title,
+    description: pack.description,
+    language: pack.language,
+    words: pack.words,
+    source: pack.source,
+    contentHash: contentHash ?? computeContentHash(pack),
+  );
+}
+
+LearningPack _labeledPack({
+  String? contentHash,
+  List<String> optionWords = const ['study', 'travel'],
+}) {
+  return _hashPack(
+    LearningPack(
+      id: 'source.label',
+      version: 1,
+      title: 'English labeled source',
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      words: [
+        LearningWord(
+          id: 'label.word',
+          headword: 'study',
+          senseKey: 'learning',
+          forms: const [LearningForm(key: 'base', text: 'study')],
+          definitions: const ['学习'],
+          questions: [
+            LearningQuestion(
+              id: 'label.word.general',
+              type: LearningQuestionType.choice,
+              stem: 'Choose the Chinese meaning of study.',
+              options: const ['学习', '旅行'],
+              optionWords: optionWords,
+              answers: const ['学习'],
+            ),
+            const LearningQuestion(
+              id: 'label.word.base',
+              type: LearningQuestionType.fillBlank,
+              stem: 'Write the base form: ___',
+              formKey: 'base',
+              answers: ['study'],
+            ),
+            const LearningQuestion(
+              id: 'label.word.base.two',
+              type: LearningQuestionType.dictation,
+              stem: 'Spell the base form: ___',
+              formKey: 'base',
+              answers: ['study'],
+            ),
+          ],
+        ),
+      ],
+    ),
+    contentHash: contentHash,
+  );
+}
+
+Map<String, Object?> _validLabeledBackupJson({
+  List<String> optionWords = const ['study', 'travel'],
+}) {
+  return jsonDecode(
+    encodeLearningBackup(
+      _backup(
+        sources: [_labeledPack(optionWords: optionWords)],
+        plan: null,
+        events: const [],
+      ),
+    ),
+  ) as Map<String, Object?>;
+}
+
+Iterable<Map<String, Object?>> _allQuestions(
+  Map<String, Object?> source,
+) sync* {
+  for (final rawWord in source['words']! as List<Object?>) {
+    final word = rawWord! as Map<String, Object?>;
+    for (final rawQuestion in word['questions']! as List<Object?>) {
+      yield rawQuestion! as Map<String, Object?>;
+    }
+  }
 }
 
 /// One playable general question plus two distinct playable form questions,
@@ -1257,6 +1492,9 @@ Map<String, Object?> _convertToLegacyV5(
   for (final rawWord in canonicalWords) {
     final word = rawWord! as Map<String, Object?>;
     word['domain'] = '商务';
+    for (final rawQuestion in word['questions']! as List<Object?>) {
+      (rawQuestion! as Map).remove('optionWords');
+    }
     final newKey = word['key']! as String;
     final oldKey = jsonEncode([
       normalizeLanguageCode(word['languageCode']! as String),
@@ -1284,12 +1522,15 @@ Map<String, Object?> _convertToLegacyV5(
   final sources = json['sources']! as List<Object?>;
   for (final rawSource in sources) {
     final source = rawSource! as Map<String, Object?>;
+    source.remove('contentHash');
     final domains = packWordDomains[source['id']] ?? const <String>[];
     final words = source['words']! as List<Object?>;
     for (var index = 0; index < words.length; index++) {
-      (words[index]! as Map<String, Object?>)['domain'] = domains.isEmpty
-          ? ''
-          : domains[index % domains.length];
+      final word = words[index]! as Map<String, Object?>;
+      word['domain'] = domains.isEmpty ? '' : domains[index % domains.length];
+      for (final rawQuestion in word['questions']! as List<Object?>) {
+        (rawQuestion! as Map).remove('optionWords');
+      }
     }
   }
   return json;

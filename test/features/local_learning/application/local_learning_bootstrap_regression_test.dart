@@ -13,6 +13,7 @@ import 'package:first_sentence_mobile/features/local_learning/data/learning_lang
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/backup_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/merge_planner.dart';
@@ -229,46 +230,61 @@ LearningPack _pack({
   required String wordId,
   required String headword,
 }) {
+  return _hashPack(
+    LearningPack(
+      id: id,
+      version: 1,
+      title: 'Pack $id',
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      words: [
+        LearningWord(
+          id: wordId,
+          headword: headword,
+          senseKey: 'definition',
+          definitions: const ['definition'],
+          forms: [LearningForm(key: 'base', text: headword)],
+          questions: [
+            LearningQuestion(
+              id: '$wordId.general',
+              wordId: wordId,
+              type: LearningQuestionType.dictation,
+              stem: 'Spell the word.',
+              answers: [headword],
+            ),
+            LearningQuestion(
+              id: '$wordId.base.meaning',
+              wordId: wordId,
+              type: LearningQuestionType.choice,
+              stem: 'Choose the meaning.',
+              options: const ['definition', 'other'],
+              answers: const ['definition'],
+              formKey: 'base',
+            ),
+            LearningQuestion(
+              id: '$wordId.base.spelling',
+              wordId: wordId,
+              type: LearningQuestionType.fillBlank,
+              stem: 'Write the base form: ___',
+              answers: [headword],
+              formKey: 'base',
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+LearningPack _hashPack(LearningPack pack) {
   return LearningPack(
-    id: id,
-    version: 1,
-    title: 'Pack $id',
-    language: const LearningLanguage(code: 'en', name: 'English'),
-    words: [
-      LearningWord(
-        id: wordId,
-        headword: headword,
-        senseKey: 'definition',
-        definitions: const ['definition'],
-        forms: [LearningForm(key: 'base', text: headword)],
-        questions: [
-          LearningQuestion(
-            id: '$wordId.general',
-            wordId: wordId,
-            type: LearningQuestionType.dictation,
-            stem: 'Spell the word.',
-            answers: [headword],
-          ),
-          LearningQuestion(
-            id: '$wordId.base.meaning',
-            wordId: wordId,
-            type: LearningQuestionType.choice,
-            stem: 'Choose the meaning.',
-            options: const ['definition', 'other'],
-            answers: const ['definition'],
-            formKey: 'base',
-          ),
-          LearningQuestion(
-            id: '$wordId.base.spelling',
-            wordId: wordId,
-            type: LearningQuestionType.fillBlank,
-            stem: 'Write the base form: ___',
-            answers: [headword],
-            formKey: 'base',
-          ),
-        ],
-      ),
-    ],
+    id: pack.id,
+    version: pack.version,
+    title: pack.title,
+    description: pack.description,
+    language: pack.language,
+    words: pack.words,
+    source: pack.source,
+    contentHash: computeContentHash(pack),
   );
 }
 

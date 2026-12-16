@@ -52,7 +52,7 @@ class LearningBackup {
 
   static const String format = 'langrage.learning-backup';
   static const String formatValue = format;
-  static const int currentSchemaVersion = 9;
+  static const int currentSchemaVersion = 10;
 
   final int schemaVersion;
   final DateTime createdAt;
@@ -307,6 +307,7 @@ const Set<String> _questionFields = {
   'explanation',
   'caseSensitive',
   'formKey',
+  'optionWords',
 };
 const Set<String> _exampleFields = {'text', 'translation'};
 const Set<String> _formFields = {'key', 'text', 'label'};
@@ -321,8 +322,9 @@ final RegExp _iso8601DateTimePattern = RegExp(
   r'(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2})$',
 );
 final RegExp _fillBlankPattern = RegExp(r'_{3,}');
+final RegExp _contentHashPattern = RegExp(r'^[0-9a-f]{64}$');
 
-/// Decodes and strictly validates a complete v3-v6 local learning backup.
+/// Decodes and strictly validates a complete v3-v10 local learning backup.
 LearningBackup decodeLearningBackup(String source) {
   _checkSourceSize(source);
 
@@ -349,13 +351,15 @@ LearningBackup decodeLearningBackup(String source) {
   return _BackupValidator(_asStringKeyedMap(decoded)).validate();
 }
 
-/// Encodes and validates a complete v6 local learning backup.
+/// Encodes and validates a complete v10 local learning backup.
 String encodeLearningBackup(LearningBackup backup) {
   if (backup.schemaVersion != LearningBackup.currentSchemaVersion) {
     throw const LearningFormatException([
       LearningValidationError(
         path: 'schemaVersion',
-        message: 'Only learning backup schema version 8 is supported.',
+        message:
+            'Only learning backup schema version '
+            '${LearningBackup.currentSchemaVersion} is supported.',
       ),
     ]);
   }
@@ -425,16 +429,17 @@ class _BackupValidator {
         schemaVersion != 6 &&
         schemaVersion != 7 &&
         schemaVersion != 8 &&
+        schemaVersion != 9 &&
         schemaVersion != LearningBackup.currentSchemaVersion) {
       _error(
         'schemaVersion',
-        'Unsupported schema version. Expected 3, 4, 5, 6, 7, 8, or '
+        'Unsupported schema version. Expected 3, 4, 5, 6, 7, 8, 9, or '
             '${LearningBackup.currentSchemaVersion}.',
       );
     }
     if (schemaVersion != null) {
       _checkAllowedFields(root, switch (schemaVersion) {
-        9 || 8 => _rootFields,
+        9 || 8 || 10 => _rootFields,
         7 => _v7RootFields,
         6 => _v6RootFields,
         _ => _legacyRootFields,
@@ -671,23 +676,110 @@ class _BackupValidator {
     }
   }
 
-  Map<String, Object?> _sourceForContentDecoder(
+  ({
+    Map<String, Object?> source,
+    String? contentHash,
+    Map<String, List<String>> optionWordsByQuestionId,
+  })
+  _prepareSourceForContentDecoder(
     Object? raw, {
     required int schemaVersion,
+    required int index,
   }) {
-    if (raw is! Map) return const <String, Object?>{};
+    const emptyOptionWords = <String, List<String>>{};
+    if (raw is! Map) {
+      return (
+        source: const <String, Object?>{},
+        contentHash: null,
+        optionWordsByQuestionId: emptyOptionWords,
+      );
+    }
+    final path = 'sources[$index]';
     final source = _asStringKeyedMap(raw);
-    if (schemaVersion >= 6) return source;
+    final hasContentHash = source.containsKey('contentHash');
+    final rawContentHash = source.remove('contentHash');
+    String? contentHash;
+    if (schemaVersion >= 10) {
+      if (!hasContentHash) {
+        _error('$path.contentHash', 'Is required.');
+      } else if (rawContentHash is! String ||
+          !_contentHashPattern.hasMatch(rawContentHash)) {
+        _error(
+          '$path.contentHash',
+          'Must be 64 lowercase hexadecimal characters.',
+        );
+      } else {
+        contentHash = rawContentHash;
+      }
+    }
+
+    final optionWordsByQuestionId = <String, List<String>>{};
     final rawWords = source['words'];
-    if (rawWords is! List) return source;
-    source['words'] = [
-      for (final rawWord in rawWords)
-        if (rawWord is Map)
-          _asStringKeyedMap(rawWord)..remove('domain')
-        else
-          rawWord,
+    if (rawWords is List) {
+      final words = <Object?>[];
+      for (var wordIndex = 0; wordIndex < rawWords.length; wordIndex++) {
+        final rawWord = rawWords[wordIndex];
+        if (rawWord is! Map) {
+          words.add(rawWord);
+          continue;
+        }
+        final word = _asStringKeyedMap(rawWord);
+        if (schemaVersion < 6) {
+          word.remove('domain');
+        }
+        final rawQuestions = word['questions'];
+        if (rawQuestions is List) {
+          final questions = <Object?>[];
+          for (
+            var questionIndex = 0;
+            questionIndex < rawQuestions.length;
+            questionIndex++
+          ) {
+            final rawQuestion = rawQuestions[questionIndex];
+            if (rawQuestion is! Map) {
+              questions.add(rawQuestion);
+              continue;
+            }
+            final question = _asStringKeyedMap(rawQuestion);
+            if (question.containsKey('optionWords')) {
+              final questionPath =
+                  '$path.words[$wordIndex].questions[$questionIndex]';
+              final parsedOptionWords = _parseOptionWordsField(
+                question,
+                path: questionPath,
+                isChoice:
+                    question['type'] == LearningQuestionType.choice.jsonValue,
+                options: _rawQuestionOptions(question),
+              );
+              question.remove('optionWords');
+              final id = question['id'];
+              if (id is String && id.isNotEmpty) {
+                optionWordsByQuestionId[id] = parsedOptionWords;
+              }
+            }
+            questions.add(question);
+          }
+          word['questions'] = questions;
+        }
+        words.add(word);
+      }
+      source['words'] = words;
+    }
+    return (
+      source: source,
+      contentHash: contentHash,
+      optionWordsByQuestionId: optionWordsByQuestionId,
+    );
+  }
+
+  List<String> _rawQuestionOptions(Map<String, Object?> question) {
+    final raw = question['options'];
+    if (raw is! List) return const [];
+    return [
+      for (final option in raw)
+        if (option is String && option.trim().isNotEmpty)
+          normalizeDisplayText(option),
     ];
-    return source;
   }
 
   List<LearningPack> _parseSources(
@@ -711,14 +803,62 @@ class _BackupValidator {
         _error(path, 'Must be an object.');
         continue;
       }
+      final prepared = _prepareSourceForContentDecoder(
+        raw,
+        schemaVersion: schemaVersion,
+        index: index,
+      );
       final wrapper = {
         'format': LearningContentFile.formatValue,
         'schemaVersion': LearningContentFile.currentSchemaVersion,
         'exportedAt': '1970-01-01T00:00:00Z',
-        'packs': [_sourceForContentDecoder(raw, schemaVersion: schemaVersion)],
+        'packs': [prepared.source],
       };
       try {
-        final pack = decodeLearningContent(jsonEncode(wrapper)).packs.single;
+        final decoded = decodeLearningContent(jsonEncode(wrapper)).packs.single;
+        final words = <LearningWord>[];
+        for (var wordIndex = 0; wordIndex < decoded.words.length; wordIndex++) {
+          final word = decoded.words[wordIndex];
+          if (word.questions.isEmpty) {
+            _error(
+              '$path.words[$wordIndex].questions',
+              'Must contain at least one question.',
+            );
+            words.add(word);
+            continue;
+          }
+          words.add(
+            LearningWord(
+              id: word.id,
+              headword: word.headword,
+              reading: word.reading,
+              partOfSpeech: word.partOfSpeech,
+              definitions: word.definitions,
+              examples: word.examples,
+              senseKey: word.senseKey,
+              forms: word.forms,
+              questions: [
+                for (final question in word.questions)
+                  _withOptionWords(
+                    question,
+                    prepared.optionWordsByQuestionId[question.id],
+                  ),
+              ],
+            ),
+          );
+        }
+        final pack = LearningPack(
+          id: decoded.id,
+          version: decoded.version,
+          title: decoded.title,
+          description: decoded.description,
+          language: decoded.language,
+          words: words,
+          source: decoded.source,
+          contentHash: schemaVersion >= 10
+              ? prepared.contentHash ?? decoded.contentHash
+              : decoded.contentHash,
+        );
         if (!ids.add(pack.id)) {
           _error('$path.id', 'Duplicate source ID.');
         }
@@ -746,6 +886,25 @@ class _BackupValidator {
       );
     }
     return sources;
+  }
+
+  LearningQuestion _withOptionWords(
+    LearningQuestion question,
+    List<String>? optionWords,
+  ) {
+    if (optionWords == null || optionWords.isEmpty) return question;
+    return LearningQuestion(
+      id: question.id,
+      wordId: question.wordId,
+      type: question.type,
+      stem: question.stem,
+      options: question.options,
+      optionWords: optionWords,
+      answers: question.answers,
+      explanation: question.explanation,
+      caseSensitive: question.caseSensitive,
+      formKey: question.formKey,
+    );
   }
 
   List<CanonicalWord> _parseCanonicalWords(
@@ -1587,6 +1746,12 @@ class _BackupValidator {
         );
       }
     }
+    final optionWords = _parseOptionWordsField(
+      map,
+      path: path,
+      isChoice: type == LearningQuestionType.choice,
+      options: options,
+    );
     if (id == null || type == null || stem == null) return null;
     return LearningQuestion(
       id: id,
@@ -1594,11 +1759,51 @@ class _BackupValidator {
       type: type,
       stem: stem,
       options: options,
+      optionWords: optionWords,
       answers: answers,
       explanation: explanation,
       caseSensitive: caseSensitive ?? false,
       formKey: formKey,
     );
+  }
+
+  List<String> _parseOptionWordsField(
+    Map<String, Object?> map, {
+    required String path,
+    required bool isChoice,
+    required List<String> options,
+  }) {
+    if (!map.containsKey('optionWords')) return const [];
+    final raw = map['optionWords'];
+    if (raw is List && raw.isEmpty) return const [];
+    if (!isChoice) {
+      _error(
+        '$path.optionWords',
+        'Only choice questions may provide optionWords.',
+      );
+      return const [];
+    }
+    if (raw is! List) {
+      _error('$path.optionWords', 'Must be an array.');
+      return const [];
+    }
+    final values = <String>[];
+    var hadError = false;
+    for (var index = 0; index < raw.length; index++) {
+      final value = raw[index];
+      if (value is! String || value.trim().isEmpty) {
+        _error('$path.optionWords[$index]', 'Must be a non-empty string.');
+        hadError = true;
+        continue;
+      }
+      values.add(normalizeDisplayText(value));
+    }
+    if (values.length != options.length) {
+      _error('$path.optionWords', 'Must match the option count.');
+      return const [];
+    }
+    if (hadError) return const [];
+    return values;
   }
 
   /// Parses the canonical [forms] array and enforces the base-form invariant.
@@ -2244,6 +2449,7 @@ Map<String, Object?> _packToJson(LearningPack pack) => {
       'nativeName': pack.language.nativeName,
   },
   if (pack.source != null) 'source': _sourceToJson(pack.source!),
+  'contentHash': pack.contentHash,
   'words': pack.words.map(_wordToJson).toList(growable: false),
 };
 
@@ -2304,6 +2510,7 @@ Map<String, Object?> _questionToJson(LearningQuestion question) => {
   if (question.explanation != null) 'explanation': question.explanation,
   if (question.type != LearningQuestionType.choice || question.caseSensitive)
     'caseSensitive': question.caseSensitive,
+  if (question.optionWords.isNotEmpty) 'optionWords': question.optionWords,
 };
 
 Map<String, Object?> _languageToJson(LearningLanguage language) => {

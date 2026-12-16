@@ -16,6 +16,7 @@ import 'package:first_sentence_mobile/features/local_learning/data/study_reposit
 import 'package:first_sentence_mobile/features/local_learning/domain/backup_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/config_transfer.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/daily_learning_scheduler.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_errors.dart';
@@ -155,7 +156,7 @@ void main() {
     final bytes = await service.exportBackup(now: _now);
     final backup = decodeLearningBackup(utf8.decode(bytes));
 
-    expect(backup.schemaVersion, 9);
+    expect(backup.schemaVersion, 10);
     expect(backup.reminder.enabled, isTrue);
     expect(backup.reminder.minuteOfDay, 435);
     // The export carries the language catalog captured at export time.
@@ -212,6 +213,55 @@ void main() {
     expect(row.enabled, isTrue);
     expect(row.minuteOfDay, 390);
   });
+
+  test(
+    'generated questions and original content hash survive backup restore',
+    () async {
+      final emptyPack = LearningPack(
+        id: 'gen.pack',
+        version: 1,
+        title: 'Generated',
+        language: const LearningLanguage(code: 'en', name: 'English'),
+        words: [
+          _emptyQuestionWord('gen.alpha', 'alpha', '甲'),
+          _emptyQuestionWord('gen.beta', 'beta', '乙'),
+        ],
+      );
+      final file = LearningContentFile(packs: [emptyPack]);
+      final originalHash = validateLearningContentFile(file)
+          .packs
+          .single
+          .contentHash;
+      await library.applyContentImport(
+        ContentImportPlan.fromPreview(await library.previewContentImport(file)),
+      );
+      final generated = await library.loadPack('gen.pack');
+      expect(
+        generated!.words.first.questions
+            .firstWhere((q) => q.type == LearningQuestionType.choice)
+            .optionWords,
+        isNotEmpty,
+      );
+
+      final source = await service.buildBackup(now: _now);
+      final decoded = decodeLearningBackup(source);
+      expect(decoded.sources.single.contentHash, originalHash);
+      await service.restore(backup: decoded, mode: RestoreMode.replaceAll);
+
+      final restored = await library.loadPack('gen.pack');
+      expect(restored!.contentHash, originalHash);
+      expect(
+        restored.words.first.questions
+            .firstWhere((q) => q.type == LearningQuestionType.choice)
+            .optionWords,
+        isNotEmpty,
+      );
+      final reimport = await library.applyContentImport(
+        ContentImportPlan.fromPreview(await library.previewContentImport(file)),
+      );
+      expect(reimport.noOpPackIds, ['gen.pack']);
+    },
+  );
 
   test('learning backup excludes pronunciation cache metadata', () async {
     await _seedSingle(library, study);
@@ -401,7 +451,7 @@ void main() {
 
     final backup = decodeLearningBackup(await service.buildBackup(now: _now));
 
-    expect(backup.schemaVersion, 9);
+    expect(backup.schemaVersion, 10);
     expect(backup.masteredWords, hasLength(1));
     expect(backup.masteredWords.single.canonicalWordKey, seeded.key);
     expect(backup.masteredWords.single.masteredAt.toUtc(), _t0);
@@ -732,7 +782,7 @@ void main() {
     final raw = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
     final rawItem =
         (raw['dailyItems']! as List<Object?>).single! as Map<String, Object?>;
-    expect(backup.schemaVersion, 9);
+    expect(backup.schemaVersion, 10);
     expect(rawItem['learningStage'], 'practice');
     expect(rawItem['learningCorrectCount'], 2);
     expect(rawItem['learningWrongStreak'], 1);
@@ -918,7 +968,7 @@ void main() {
 
       final bytes = await service.exportBackup(now: _now);
       final backup = decodeLearningBackup(utf8.decode(bytes));
-      expect(backup.schemaVersion, 9);
+      expect(backup.schemaVersion, 10);
       await _clearLearningTables(db);
       expect(await db.select(db.dailyItems).get(), isEmpty);
       expect(await db.select(db.reviewEvents).get(), isEmpty);
@@ -1780,6 +1830,9 @@ Map<String, Object?> _legacyV5Json({
   json['schemaVersion'] = 5;
   json.remove('reminder');
   json.remove('masteredWords');
+  for (final rawSource in json['sources']! as List<Object?>) {
+    (rawSource! as Map<String, Object?>).remove('contentHash');
+  }
   final rawPlan = json['plan']! as Map<String, Object?>;
   rawPlan.remove('materialIds');
   rawPlan['domain'] = '商务';
@@ -1845,12 +1898,14 @@ LearningPack _packWithDomains(String id, List<String> wordDomains) {
         ),
       ),
   ];
-  return LearningPack(
-    id: id,
-    version: 1,
-    title: 'Source $id',
-    language: const LearningLanguage(code: 'en', name: 'English'),
-    words: words,
+  return _hashPack(
+    LearningPack(
+      id: id,
+      version: 1,
+      title: 'Source $id',
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      words: words,
+    ),
   );
 }
 
@@ -1909,22 +1964,48 @@ LearningPack _orderedPack(
   List<String> definitions = const ['学习'],
   String? title,
 }) {
+  return _hashPack(
+    LearningPack(
+      id: id,
+      version: 1,
+      title: title ?? 'Source $id',
+      language: const LearningLanguage(code: 'en', name: 'English'),
+      words: [
+        LearningWord(
+          id: '$id.word',
+          headword: headword,
+          reading: reading,
+          senseKey: 'learning',
+          forms: [LearningForm(key: 'base', text: headword)],
+          definitions: definitions,
+          questions: _wordQuestions('$id.word', headword),
+        ),
+      ],
+    ),
+  );
+}
+
+LearningPack _hashPack(LearningPack pack) {
   return LearningPack(
+    id: pack.id,
+    version: pack.version,
+    title: pack.title,
+    description: pack.description,
+    language: pack.language,
+    words: pack.words,
+    source: pack.source,
+    contentHash: computeContentHash(pack),
+  );
+}
+
+LearningWord _emptyQuestionWord(String id, String headword, String definition) {
+  return LearningWord(
     id: id,
-    version: 1,
-    title: title ?? 'Source $id',
-    language: const LearningLanguage(code: 'en', name: 'English'),
-    words: [
-      LearningWord(
-        id: '$id.word',
-        headword: headword,
-        reading: reading,
-        senseKey: 'learning',
-        forms: [LearningForm(key: 'base', text: headword)],
-        definitions: definitions,
-        questions: _wordQuestions('$id.word', headword),
-      ),
-    ],
+    headword: headword,
+    senseKey: 'learning',
+    forms: [LearningForm(key: 'base', text: headword)],
+    definitions: [definition],
+    questions: const [],
   );
 }
 
@@ -1938,21 +2019,23 @@ LearningPack _pack(
   ),
 }) {
   final headword = id == 'backup.only' ? 'backup' : 'study';
-  return LearningPack(
-    id: id,
-    version: 1,
-    title: title ?? 'Source $id',
-    language: language,
-    words: [
-      LearningWord(
-        id: wordId,
-        headword: headword,
-        senseKey: 'learning',
-        forms: [LearningForm(key: 'base', text: headword)],
-        definitions: const ['学习'],
-        questions: _wordQuestions(wordId, headword),
-      ),
-    ],
+  return _hashPack(
+    LearningPack(
+      id: id,
+      version: 1,
+      title: title ?? 'Source $id',
+      language: language,
+      words: [
+        LearningWord(
+          id: wordId,
+          headword: headword,
+          senseKey: 'learning',
+          forms: [LearningForm(key: 'base', text: headword)],
+          definitions: const ['学习'],
+          questions: _wordQuestions(wordId, headword),
+        ),
+      ],
+    ),
   );
 }
 
