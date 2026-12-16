@@ -536,10 +536,16 @@ class _ContentValidator {
       _field(path, 'questions'),
     );
     final questions = <LearningQuestion>[];
+    final baseOnly = forms.length == 1 && forms.single.key == 'base';
     if (rawQuestions == null) {
       // The required-field error already identifies this path.
     } else if (rawQuestions.isEmpty) {
-      _error(_field(path, 'questions'), 'Must contain at least one question.');
+      if (!baseOnly) {
+        _error(
+          _field(path, 'questions'),
+          'Must contain at least one question.',
+        );
+      }
     } else {
       final formKeys = forms.map((form) => form.key).toSet();
       for (

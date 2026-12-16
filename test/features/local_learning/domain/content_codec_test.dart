@@ -213,6 +213,31 @@ void main() {
       expect(decoded.schemaVersion, 4);
       expect(decoded.packs.single.words.single.headword, 'bank');
     });
+
+    test('allows an empty question list only for a single base form', () {
+      final baseOnly = _jsonWithPacks([
+        _packJson(words: [_wordJson(questions: const [])]),
+      ]);
+      expect(
+        decodeLearningContent(baseOnly).packs.single.words.single.questions,
+        isEmpty,
+      );
+
+      final multiForm = _jsonWithPacks([
+        _packJson(
+          words: [
+            _wordJson(
+              forms: const [
+                {'key': 'base', 'text': 'study'},
+                {'key': 'plural', 'text': 'studies'},
+              ],
+              questions: const [],
+            ),
+          ],
+        ),
+      ]);
+      _expectFormatError(multiForm, 'packs[0].words[0].questions');
+    });
   });
 
   group('decodeLearningContent', () {
@@ -335,7 +360,16 @@ void main() {
       final file = _jsonWithPacks([
         _packJson(
           id: 'pack.one',
-          words: [_wordJson(id: 'one', questions: const [])],
+          words: [
+            _wordJson(
+              id: 'one',
+              forms: const [
+                {'key': 'base', 'text': 'study'},
+                {'key': 'plural', 'text': 'studies'},
+              ],
+              questions: const [],
+            ),
+          ],
         ),
         _packJson(id: 'pack.two'),
       ]);
@@ -1216,6 +1250,17 @@ void main() {
         word.remove('questions');
 
         expect(schema.validate(invalid).isValid, isFalse);
+
+        final emptyQuestions =
+            jsonDecode(_builtInSampleJson) as Map<String, Object?>;
+        final emptyPacks = emptyQuestions['packs']! as List<Object?>;
+        final emptyWord =
+            ((emptyPacks.single as Map<String, Object?>)['words']!
+                        as List<Object?>)
+                    .single
+                as Map<String, Object?>;
+        emptyWord['questions'] = <Object?>[];
+        expect(schema.validate(emptyQuestions).isValid, isTrue);
       },
     );
 
