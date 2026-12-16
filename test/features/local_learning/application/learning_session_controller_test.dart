@@ -1325,6 +1325,70 @@ void main() {
     },
   );
 
+  test('optionWords-only source change reloads the active question', () async {
+    final container = await _containerWithDay();
+    final controller = container.read(learningSessionProvider.notifier);
+    final db = container.read(appDatabaseProvider);
+    await controller.start();
+    final before = container.read(learningSessionProvider);
+    final source = before.word!.sources.single;
+    final sourceRow =
+        await (db.select(db.sourceWords)..where(
+              (row) =>
+                  row.packId.equals(source.packId) &
+                  row.id.equals(source.word.id),
+            ))
+            .getSingle();
+    final updated = LearningWord(
+      id: source.word.id,
+      headword: source.word.headword,
+      reading: source.word.reading,
+      partOfSpeech: source.word.partOfSpeech,
+      senseKey: source.word.senseKey,
+      definitions: source.word.definitions,
+      examples: source.word.examples,
+      forms: source.word.forms,
+      questions: [
+        for (final question in source.word.questions)
+          if (question.type == LearningQuestionType.choice)
+            LearningQuestion(
+              id: question.id,
+              wordId: question.wordId,
+              type: question.type,
+              stem: question.stem,
+              options: question.options,
+              answers: question.answers,
+              optionWords: const ['study', 'travel'],
+              explanation: question.explanation,
+              caseSensitive: question.caseSensitive,
+            )
+          else
+            question,
+      ],
+    );
+    final updatedRow = sourceWordToRow(
+      updated,
+      packId: source.packId,
+      sortIndex: sourceRow.sortIndex,
+    );
+    await (db.update(db.sourceWords)..where(
+          (row) =>
+              row.packId.equals(source.packId) & row.id.equals(source.word.id),
+        ))
+        .write(
+          SourceWordsCompanion(questionsJson: Value(updatedRow.questionsJson)),
+        );
+
+    await controller.ensureCurrentContext();
+
+    final afterChoice = container
+        .read(learningSessionProvider)
+        .word!
+        .questions
+        .firstWhere((question) => question.type == LearningQuestionType.choice);
+    expect(afterChoice.optionWords, ['study', 'travel']);
+  });
+
   test('session resume continues the persisted two-phase state', () async {
     final container = await _containerWithDay(
       packs: [_multiWordPack(count: 2)],

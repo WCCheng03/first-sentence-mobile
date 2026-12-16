@@ -1287,6 +1287,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
       question.formKey,
       question.stem,
       Object.hashAll(question.options),
+      Object.hashAll(question.optionWords),
       Object.hashAll(question.answers),
       question.explanation,
       question.caseSensitive,

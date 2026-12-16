@@ -1695,13 +1695,18 @@ class StudyRepository {
     if (type == null) {
       return null;
     }
+    final options = _stringList(row.optionsJson);
     return LearningQuestion(
       id: row.key,
       wordId: row.canonicalWordKey,
       type: type,
       formKey: row.formKey,
       stem: row.stem,
-      options: _stringList(row.optionsJson),
+      options: options,
+      optionWords: optionWordsFromJson(
+        row.optionWordsJson,
+        optionsLength: options.length,
+      ),
       answers: _stringList(row.answersJson),
       explanation: row.explanation,
       caseSensitive: row.caseSensitive,
