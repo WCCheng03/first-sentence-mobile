@@ -544,6 +544,7 @@ class StudyRepository {
         referenceAnswer: grade.referenceAnswer,
         questionPassed: grade.correct,
         item: updated,
+        selectedOptionIndex: optionIndex,
       );
     });
   }
@@ -785,6 +786,7 @@ class StudyRepository {
         referenceAnswer: grade.referenceAnswer,
         questionPassed: grade.correct,
         item: updated,
+        selectedOptionIndex: optionIndex,
       );
     });
   }
@@ -952,6 +954,7 @@ class StudyRepository {
         referenceAnswer: grade.referenceAnswer,
         questionPassed: questionPassed,
         item: item,
+        selectedOptionIndex: optionIndex,
       );
     });
   }

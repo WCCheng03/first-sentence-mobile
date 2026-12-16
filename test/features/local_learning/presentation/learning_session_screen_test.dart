@@ -167,6 +167,7 @@ LearningSessionState _sessionState({
 AnswerWriteResult _wrongAnswer({
   String attemptId = 'attempt.wrong',
   DailyItemType itemType = DailyItemType.newItem,
+  int? selectedOptionIndex,
 }) {
   return AnswerWriteResult(
     attemptId: attemptId,
@@ -174,6 +175,7 @@ AnswerWriteResult _wrongAnswer({
     userAnswer: '旅行',
     referenceAnswer: '学习',
     questionPassed: false,
+    selectedOptionIndex: selectedOptionIndex,
     item: DailyItem(
       planId: _planId,
       localDate: '2026-10-22',
@@ -531,6 +533,31 @@ void main() {
 
     expect(controller.continueCalls, 1);
     expect(find.byKey(const Key('submit-answer')), findsOneWidget);
+  });
+
+  testWidgets('wrong choice feedback marks the submitted option from state', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    final question = const LearningQuestion(
+      id: 'question.1',
+      wordId: 'word.study',
+      type: LearningQuestionType.choice,
+      stem: '选择 study 的意思。',
+      options: ['学习', '旅行', '唱歌', '吃饭'],
+      answers: ['学习'],
+      optionWords: ['study', 'travel', 'sing', 'eat'],
+    );
+    final state = _sessionState(
+      phase: LearningSessionPhase.answering,
+      question: question,
+      lastAnswer: _wrongAnswer(selectedOptionIndex: 1),
+      learningStage: LearningWordStage.practice,
+    );
+    await tester.pumpWidget(_screenWithSession(state));
+    await tester.pumpAndSettle();
+    expect(find.text('travel'), findsOneWidget);
+    expect(find.text('study'), findsNothing);
   });
 
   testWidgets('learning progress shows remembered and correct counts', (

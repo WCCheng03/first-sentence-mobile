@@ -332,6 +332,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
               wrongAnswer: state.wrongAnswer,
               attemptId: state.lastAnswer?.attemptId,
               referenceAnswer: state.referenceAnswer,
+              selectedOptionIndex: state.lastAnswer?.selectedOptionIndex,
               explanation: state.explanation,
               onChoice: (index) => ref
                   .read(learningSessionProvider.notifier)

@@ -1288,6 +1288,31 @@ void main() {
     expect(repeated.learningRelearnCount, 0);
   });
 
+  test('choice answer result carries the selected option index', () async {
+    final seeded = await seedNewWord();
+    await study.beginLearningWord(
+      planId: seeded.plan.id,
+      localDate: seeded.item.localDate,
+      canonicalWordKey: seeded.word.key,
+      changedAt: _t0.add(const Duration(minutes: 1)),
+    );
+    final choice = filterStudyQuestions(seeded.word).questions
+        .firstWhere((question) => question.type == LearningQuestionType.choice);
+    final wrongIndex =
+        (choice.options.indexOf(choice.answers.first) + 1) %
+        choice.options.length;
+    final result = await study.submitLearningAnswer(
+      plan: seeded.plan,
+      canonicalWordKey: seeded.word.key,
+      canonicalQuestionKey: choice.id,
+      localDate: seeded.item.localDate,
+      optionIndex: wrongIndex,
+      answeredAt: _t0.add(const Duration(minutes: 2)),
+    );
+    expect(result.correct, isFalse);
+    expect(result.selectedOptionIndex, wrongIndex);
+  });
+
   test(
     'first wrong keeps count, second consecutive wrong resets to relearn',
     () async {

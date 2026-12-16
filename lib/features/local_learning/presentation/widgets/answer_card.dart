@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
 import '../../domain/learning_models.dart';
+import '../../domain/question_grading.dart';
 
 /// The local answer surface for choice and text questions.
 ///
@@ -20,6 +21,7 @@ class AnswerCard extends StatefulWidget {
     required this.attemptId,
     this.referenceAnswer,
     this.explanation,
+    this.selectedOptionIndex,
     required this.onChoice,
     required this.onText,
     required this.onContinue,
@@ -34,6 +36,10 @@ class AnswerCard extends StatefulWidget {
   final String? attemptId;
   final String? referenceAnswer;
   final String? explanation;
+
+  /// Canonical index of the submitted choice option, used for wrong-answer
+  /// feedback after the card remounts.
+  final int? selectedOptionIndex;
   final ValueChanged<int> onChoice;
   final ValueChanged<String> onText;
   final Future<void> Function() onContinue;
@@ -134,6 +140,130 @@ class _AnswerCardState extends State<AnswerCard> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
+  Widget _choiceOption(AppTokens tokens, int displayIndex) {
+    final canonicalIndex = _optionOrder[displayIndex];
+    final optionText = widget.question.options[canonicalIndex];
+    final selectedIndex = widget.wrongAnswer
+        ? widget.selectedOptionIndex
+        : _selectedIndex;
+    final isSelected = selectedIndex == canonicalIndex;
+    final referenceAnswer = widget.referenceAnswer;
+    final isCorrect =
+        widget.wrongAnswer &&
+        referenceAnswer != null &&
+        normalizeTextAnswer(
+              optionText,
+              caseSensitive: widget.question.caseSensitive,
+            ) ==
+            normalizeTextAnswer(
+              referenceAnswer,
+              caseSensitive: widget.question.caseSensitive,
+            );
+    final isWrongSelected =
+        widget.wrongAnswer &&
+        !isCorrect &&
+        widget.selectedOptionIndex == canonicalIndex;
+    final optionWords = widget.question.optionWords;
+    final word = canonicalIndex < optionWords.length
+        ? optionWords[canonicalIndex].trim()
+        : '';
+    final showWord = isWrongSelected && word.isNotEmpty;
+
+    final Color backgroundColor;
+    final Color borderColor;
+    final Color iconColor;
+    final IconData icon;
+    if (isCorrect) {
+      backgroundColor = Color.alphaBlend(
+        tokens.green.withValues(alpha: 0.12),
+        tokens.paper,
+      );
+      borderColor = tokens.green;
+      icon = Icons.radio_button_checked;
+      iconColor = tokens.green;
+    } else if (isWrongSelected) {
+      backgroundColor = Color.alphaBlend(
+        tokens.red.withValues(alpha: 0.12),
+        tokens.paper,
+      );
+      borderColor = tokens.red;
+      icon = Icons.radio_button_checked;
+      iconColor = tokens.red;
+    } else if (isSelected) {
+      backgroundColor = tokens.primary.withValues(alpha: 0.12);
+      borderColor = tokens.primary;
+      icon = Icons.radio_button_checked;
+      iconColor = tokens.primary;
+    } else {
+      backgroundColor = tokens.paper;
+      borderColor = tokens.line;
+      icon = Icons.radio_button_off;
+      iconColor = tokens.inkSoft;
+    }
+
+    final label = isCorrect
+        ? '$optionText，正确答案'
+        : isWrongSelected
+        ? (showWord ? '$optionText，你的选择，对应 $word' : '$optionText，你的选择')
+        : optionText;
+    final enabled = widget.enabled && !widget.wrongAnswer;
+    final onTap = enabled
+        ? () => setState(() => _selectedIndex = canonicalIndex)
+        : null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        inMutuallyExclusiveGroup: true,
+        label: label,
+        enabled: enabled,
+        onTap: onTap,
+        excludeSemantics: true,
+        child: InkWell(
+          key: Key('choice-option-$displayIndex'),
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: backgroundColor,
+              border: Border.all(color: borderColor),
+              borderRadius: BorderRadius.circular(AppRadius.md),
+            ),
+            child: Row(
+              children: [
+                Icon(icon, color: iconColor),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        optionText,
+                        style: AppType.body.copyWith(color: tokens.ink),
+                      ),
+                      if (showWord)
+                        Text(
+                          word,
+                          key: Key('choice-option-word-$displayIndex'),
+                          style: AppType.caption.copyWith(
+                            color: tokens.redText,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.tokens;
@@ -152,73 +282,7 @@ class _AnswerCardState extends State<AnswerCard> {
                   displayIndex < _optionOrder.length;
                   displayIndex++
                 )
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    child: Semantics(
-                      button: true,
-                      selected: _selectedIndex == _optionOrder[displayIndex],
-                      inMutuallyExclusiveGroup: true,
-                      label:
-                          widget.question.options[_optionOrder[displayIndex]],
-                      enabled: widget.enabled && !widget.wrongAnswer,
-                      onTap: widget.enabled && !widget.wrongAnswer
-                          ? () => setState(
-                              () => _selectedIndex = _optionOrder[displayIndex],
-                            )
-                          : null,
-                      excludeSemantics: true,
-                      child: InkWell(
-                        key: Key('choice-option-$displayIndex'),
-                        onTap: widget.enabled && !widget.wrongAnswer
-                            ? () => setState(
-                                () =>
-                                    _selectedIndex = _optionOrder[displayIndex],
-                              )
-                            : null,
-                        borderRadius: BorderRadius.circular(AppRadius.md),
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          decoration: BoxDecoration(
-                            color: _selectedIndex == _optionOrder[displayIndex]
-                                ? tokens.primary.withValues(alpha: 0.12)
-                                : tokens.paper,
-                            border: Border.all(
-                              color:
-                                  _selectedIndex == _optionOrder[displayIndex]
-                                  ? tokens.primary
-                                  : tokens.line,
-                            ),
-                            borderRadius: BorderRadius.circular(AppRadius.md),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                _selectedIndex == _optionOrder[displayIndex]
-                                    ? Icons.radio_button_checked
-                                    : Icons.radio_button_off,
-                                color:
-                                    _selectedIndex == _optionOrder[displayIndex]
-                                    ? tokens.primary
-                                    : tokens.inkSoft,
-                              ),
-                              const SizedBox(width: AppSpacing.md),
-                              Expanded(
-                                child: Text(
-                                  widget
-                                      .question
-                                      .options[_optionOrder[displayIndex]],
-                                  style: AppType.body.copyWith(
-                                    color: tokens.ink,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  _choiceOption(tokens, displayIndex),
               ],
             ),
           )

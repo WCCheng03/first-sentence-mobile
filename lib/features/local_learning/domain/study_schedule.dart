@@ -91,6 +91,7 @@ class AnswerWriteResult {
     required this.referenceAnswer,
     required this.questionPassed,
     required this.item,
+    this.selectedOptionIndex,
   });
 
   final String attemptId;
@@ -107,6 +108,9 @@ class AnswerWriteResult {
 
   /// Complete daily item after the answer transaction committed.
   final DailyItem item;
+
+  /// Canonical index of the submitted choice option, or null for text answers.
+  final int? selectedOptionIndex;
 
   /// True when the daily item is done after this submission.
   bool get wordComplete => item.status == DailyItemStatus.done;
