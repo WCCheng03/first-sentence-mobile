@@ -149,8 +149,8 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  // v29 is a compatibility ceiling for openai_responses snapshots; no table changes.
-  int get schemaVersion => 29;
+  // v30 adds canonical_questions.option_words_json for generated choice labels.
+  int get schemaVersion => 30;
 
   @override
   MigrationStrategy get migration {
@@ -560,6 +560,9 @@ class AppDatabase extends _$AppDatabase {
         if (from < 27) {
           await _addTtsUsageDefaults(this, m);
         }
+        if (from < 30) {
+          await _addCanonicalQuestionOptionWordsColumn(this, m);
+        }
       },
     );
   }
@@ -664,6 +667,31 @@ Future<void> _addLearningDictationColumn(AppDatabase db, Migrator m) async {
   final columnNames = columnRows.map((row) => row.read<String>('name')).toSet();
   if (!columnNames.contains('learning_dictation_passed_at')) {
     await m.addColumn(db.dailyItems, db.dailyItems.learningDictationPassedAt);
+  }
+}
+
+Future<void> _addCanonicalQuestionOptionWordsColumn(
+  AppDatabase db,
+  Migrator m,
+) async {
+  final tableRows = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'canonical_questions'",
+      )
+      .get();
+  if (tableRows.isEmpty) {
+    return;
+  }
+  final columnRows = await db
+      .customSelect('PRAGMA table_info(canonical_questions)')
+      .get();
+  final names = columnRows.map((row) => row.read<String>('name')).toSet();
+  if (!names.contains('option_words_json')) {
+    await m.addColumn(
+      db.canonicalQuestions,
+      db.canonicalQuestions.optionWordsJson,
+    );
   }
 }
 

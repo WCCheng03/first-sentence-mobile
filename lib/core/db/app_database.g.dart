@@ -12009,6 +12009,18 @@ class $CanonicalQuestionsTable extends CanonicalQuestions
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _optionWordsJsonMeta = const VerificationMeta(
+    'optionWordsJson',
+  );
+  @override
+  late final GeneratedColumn<String> optionWordsJson = GeneratedColumn<String>(
+    'option_words_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  );
   static const VerificationMeta _answersJsonMeta = const VerificationMeta(
     'answersJson',
   );
@@ -12055,6 +12067,7 @@ class $CanonicalQuestionsTable extends CanonicalQuestions
     formKey,
     stem,
     optionsJson,
+    optionWordsJson,
     answersJson,
     explanation,
     caseSensitive,
@@ -12129,6 +12142,15 @@ class $CanonicalQuestionsTable extends CanonicalQuestions
         ),
       );
     }
+    if (data.containsKey('option_words_json')) {
+      context.handle(
+        _optionWordsJsonMeta,
+        optionWordsJson.isAcceptableOrUnknown(
+          data['option_words_json']!,
+          _optionWordsJsonMeta,
+        ),
+      );
+    }
     if (data.containsKey('answers_json')) {
       context.handle(
         _answersJsonMeta,
@@ -12195,6 +12217,10 @@ class $CanonicalQuestionsTable extends CanonicalQuestions
         DriftSqlType.string,
         data['${effectivePrefix}options_json'],
       )!,
+      optionWordsJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}option_words_json'],
+      )!,
       answersJson: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}answers_json'],
@@ -12228,6 +12254,7 @@ class CanonicalQuestionRow extends DataClass
   final String? formKey;
   final String stem;
   final String optionsJson;
+  final String optionWordsJson;
   final String answersJson;
   final String? explanation;
   final bool caseSensitive;
@@ -12239,6 +12266,7 @@ class CanonicalQuestionRow extends DataClass
     this.formKey,
     required this.stem,
     required this.optionsJson,
+    required this.optionWordsJson,
     required this.answersJson,
     this.explanation,
     required this.caseSensitive,
@@ -12255,6 +12283,7 @@ class CanonicalQuestionRow extends DataClass
     }
     map['stem'] = Variable<String>(stem);
     map['options_json'] = Variable<String>(optionsJson);
+    map['option_words_json'] = Variable<String>(optionWordsJson);
     map['answers_json'] = Variable<String>(answersJson);
     if (!nullToAbsent || explanation != null) {
       map['explanation'] = Variable<String>(explanation);
@@ -12274,6 +12303,7 @@ class CanonicalQuestionRow extends DataClass
           : Value(formKey),
       stem: Value(stem),
       optionsJson: Value(optionsJson),
+      optionWordsJson: Value(optionWordsJson),
       answersJson: Value(answersJson),
       explanation: explanation == null && nullToAbsent
           ? const Value.absent()
@@ -12295,6 +12325,7 @@ class CanonicalQuestionRow extends DataClass
       formKey: serializer.fromJson<String?>(json['formKey']),
       stem: serializer.fromJson<String>(json['stem']),
       optionsJson: serializer.fromJson<String>(json['optionsJson']),
+      optionWordsJson: serializer.fromJson<String>(json['optionWordsJson']),
       answersJson: serializer.fromJson<String>(json['answersJson']),
       explanation: serializer.fromJson<String?>(json['explanation']),
       caseSensitive: serializer.fromJson<bool>(json['caseSensitive']),
@@ -12311,6 +12342,7 @@ class CanonicalQuestionRow extends DataClass
       'formKey': serializer.toJson<String?>(formKey),
       'stem': serializer.toJson<String>(stem),
       'optionsJson': serializer.toJson<String>(optionsJson),
+      'optionWordsJson': serializer.toJson<String>(optionWordsJson),
       'answersJson': serializer.toJson<String>(answersJson),
       'explanation': serializer.toJson<String?>(explanation),
       'caseSensitive': serializer.toJson<bool>(caseSensitive),
@@ -12325,6 +12357,7 @@ class CanonicalQuestionRow extends DataClass
     Value<String?> formKey = const Value.absent(),
     String? stem,
     String? optionsJson,
+    String? optionWordsJson,
     String? answersJson,
     Value<String?> explanation = const Value.absent(),
     bool? caseSensitive,
@@ -12336,6 +12369,7 @@ class CanonicalQuestionRow extends DataClass
     formKey: formKey.present ? formKey.value : this.formKey,
     stem: stem ?? this.stem,
     optionsJson: optionsJson ?? this.optionsJson,
+    optionWordsJson: optionWordsJson ?? this.optionWordsJson,
     answersJson: answersJson ?? this.answersJson,
     explanation: explanation.present ? explanation.value : this.explanation,
     caseSensitive: caseSensitive ?? this.caseSensitive,
@@ -12353,6 +12387,9 @@ class CanonicalQuestionRow extends DataClass
       optionsJson: data.optionsJson.present
           ? data.optionsJson.value
           : this.optionsJson,
+      optionWordsJson: data.optionWordsJson.present
+          ? data.optionWordsJson.value
+          : this.optionWordsJson,
       answersJson: data.answersJson.present
           ? data.answersJson.value
           : this.answersJson,
@@ -12375,6 +12412,7 @@ class CanonicalQuestionRow extends DataClass
           ..write('formKey: $formKey, ')
           ..write('stem: $stem, ')
           ..write('optionsJson: $optionsJson, ')
+          ..write('optionWordsJson: $optionWordsJson, ')
           ..write('answersJson: $answersJson, ')
           ..write('explanation: $explanation, ')
           ..write('caseSensitive: $caseSensitive')
@@ -12391,6 +12429,7 @@ class CanonicalQuestionRow extends DataClass
     formKey,
     stem,
     optionsJson,
+    optionWordsJson,
     answersJson,
     explanation,
     caseSensitive,
@@ -12406,6 +12445,7 @@ class CanonicalQuestionRow extends DataClass
           other.formKey == this.formKey &&
           other.stem == this.stem &&
           other.optionsJson == this.optionsJson &&
+          other.optionWordsJson == this.optionWordsJson &&
           other.answersJson == this.answersJson &&
           other.explanation == this.explanation &&
           other.caseSensitive == this.caseSensitive);
@@ -12420,6 +12460,7 @@ class CanonicalQuestionsCompanion
   final Value<String?> formKey;
   final Value<String> stem;
   final Value<String> optionsJson;
+  final Value<String> optionWordsJson;
   final Value<String> answersJson;
   final Value<String?> explanation;
   final Value<bool> caseSensitive;
@@ -12432,6 +12473,7 @@ class CanonicalQuestionsCompanion
     this.formKey = const Value.absent(),
     this.stem = const Value.absent(),
     this.optionsJson = const Value.absent(),
+    this.optionWordsJson = const Value.absent(),
     this.answersJson = const Value.absent(),
     this.explanation = const Value.absent(),
     this.caseSensitive = const Value.absent(),
@@ -12445,6 +12487,7 @@ class CanonicalQuestionsCompanion
     this.formKey = const Value.absent(),
     required String stem,
     this.optionsJson = const Value.absent(),
+    this.optionWordsJson = const Value.absent(),
     required String answersJson,
     this.explanation = const Value.absent(),
     this.caseSensitive = const Value.absent(),
@@ -12463,6 +12506,7 @@ class CanonicalQuestionsCompanion
     Expression<String>? formKey,
     Expression<String>? stem,
     Expression<String>? optionsJson,
+    Expression<String>? optionWordsJson,
     Expression<String>? answersJson,
     Expression<String>? explanation,
     Expression<bool>? caseSensitive,
@@ -12476,6 +12520,7 @@ class CanonicalQuestionsCompanion
       if (formKey != null) 'form_key': formKey,
       if (stem != null) 'stem': stem,
       if (optionsJson != null) 'options_json': optionsJson,
+      if (optionWordsJson != null) 'option_words_json': optionWordsJson,
       if (answersJson != null) 'answers_json': answersJson,
       if (explanation != null) 'explanation': explanation,
       if (caseSensitive != null) 'case_sensitive': caseSensitive,
@@ -12491,6 +12536,7 @@ class CanonicalQuestionsCompanion
     Value<String?>? formKey,
     Value<String>? stem,
     Value<String>? optionsJson,
+    Value<String>? optionWordsJson,
     Value<String>? answersJson,
     Value<String?>? explanation,
     Value<bool>? caseSensitive,
@@ -12504,6 +12550,7 @@ class CanonicalQuestionsCompanion
       formKey: formKey ?? this.formKey,
       stem: stem ?? this.stem,
       optionsJson: optionsJson ?? this.optionsJson,
+      optionWordsJson: optionWordsJson ?? this.optionWordsJson,
       answersJson: answersJson ?? this.answersJson,
       explanation: explanation ?? this.explanation,
       caseSensitive: caseSensitive ?? this.caseSensitive,
@@ -12535,6 +12582,9 @@ class CanonicalQuestionsCompanion
     if (optionsJson.present) {
       map['options_json'] = Variable<String>(optionsJson.value);
     }
+    if (optionWordsJson.present) {
+      map['option_words_json'] = Variable<String>(optionWordsJson.value);
+    }
     if (answersJson.present) {
       map['answers_json'] = Variable<String>(answersJson.value);
     }
@@ -12560,6 +12610,7 @@ class CanonicalQuestionsCompanion
           ..write('formKey: $formKey, ')
           ..write('stem: $stem, ')
           ..write('optionsJson: $optionsJson, ')
+          ..write('optionWordsJson: $optionWordsJson, ')
           ..write('answersJson: $answersJson, ')
           ..write('explanation: $explanation, ')
           ..write('caseSensitive: $caseSensitive, ')
@@ -30548,6 +30599,7 @@ typedef $$CanonicalQuestionsTableCreateCompanionBuilder =
       Value<String?> formKey,
       required String stem,
       Value<String> optionsJson,
+      Value<String> optionWordsJson,
       required String answersJson,
       Value<String?> explanation,
       Value<bool> caseSensitive,
@@ -30562,6 +30614,7 @@ typedef $$CanonicalQuestionsTableUpdateCompanionBuilder =
       Value<String?> formKey,
       Value<String> stem,
       Value<String> optionsJson,
+      Value<String> optionWordsJson,
       Value<String> answersJson,
       Value<String?> explanation,
       Value<bool> caseSensitive,
@@ -30637,6 +30690,11 @@ class $$CanonicalQuestionsTableFilterComposer
 
   ColumnFilters<String> get optionsJson => $composableBuilder(
     column: $table.optionsJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get optionWordsJson => $composableBuilder(
+    column: $table.optionWordsJson,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -30718,6 +30776,11 @@ class $$CanonicalQuestionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get optionWordsJson => $composableBuilder(
+    column: $table.optionWordsJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get answersJson => $composableBuilder(
     column: $table.answersJson,
     builder: (column) => ColumnOrderings(column),
@@ -30783,6 +30846,11 @@ class $$CanonicalQuestionsTableAnnotationComposer
 
   GeneratedColumn<String> get optionsJson => $composableBuilder(
     column: $table.optionsJson,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get optionWordsJson => $composableBuilder(
+    column: $table.optionWordsJson,
     builder: (column) => column,
   );
 
@@ -30865,6 +30933,7 @@ class $$CanonicalQuestionsTableTableManager
                 Value<String?> formKey = const Value.absent(),
                 Value<String> stem = const Value.absent(),
                 Value<String> optionsJson = const Value.absent(),
+                Value<String> optionWordsJson = const Value.absent(),
                 Value<String> answersJson = const Value.absent(),
                 Value<String?> explanation = const Value.absent(),
                 Value<bool> caseSensitive = const Value.absent(),
@@ -30877,6 +30946,7 @@ class $$CanonicalQuestionsTableTableManager
                 formKey: formKey,
                 stem: stem,
                 optionsJson: optionsJson,
+                optionWordsJson: optionWordsJson,
                 answersJson: answersJson,
                 explanation: explanation,
                 caseSensitive: caseSensitive,
@@ -30891,6 +30961,7 @@ class $$CanonicalQuestionsTableTableManager
                 Value<String?> formKey = const Value.absent(),
                 required String stem,
                 Value<String> optionsJson = const Value.absent(),
+                Value<String> optionWordsJson = const Value.absent(),
                 required String answersJson,
                 Value<String?> explanation = const Value.absent(),
                 Value<bool> caseSensitive = const Value.absent(),
@@ -30903,6 +30974,7 @@ class $$CanonicalQuestionsTableTableManager
                 formKey: formKey,
                 stem: stem,
                 optionsJson: optionsJson,
+                optionWordsJson: optionWordsJson,
                 answersJson: answersJson,
                 explanation: explanation,
                 caseSensitive: caseSensitive,

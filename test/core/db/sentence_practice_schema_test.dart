@@ -8,7 +8,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
 
-      expect(db.schemaVersion, 29);
+      expect(db.schemaVersion, 30);
       expect(await db.select(db.sentencePracticeSessions).get(), isEmpty);
       expect(await db.select(db.sentencePracticeItems).get(), isEmpty);
       expect(await db.select(db.sentencePracticeAttempts).get(), isEmpty);

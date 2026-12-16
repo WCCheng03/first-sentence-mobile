@@ -86,7 +86,7 @@ first-sentence-mobile/
 
 | 路径                                  | 职责                                               |
 | ----------------------------------- | ------------------------------------------------ |
-| `lib/core/`                         | Drift 数据库（schema v29）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
+| `lib/core/`                         | Drift 数据库（schema v30）、诊断、性能追踪、状态通知、主题、共享 UI 组件。  |
 | `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
 | `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
 | `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo/Fish 共用文本角色、独立 MiMo 声音、可切换 MiMo/Fish ASR、Fish TTS、Fish 参考音频配置。 |
@@ -272,14 +272,14 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 
 ## 数据库与数据迁移
 
-- Drift / SQLite，schema 当前为 **v29**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。v29 不改变表结构，只作为 `openai_responses` 快照兼容边界；旧版 v28 会在导入前拒绝 v29，新版继续支持 v23-v28 迁移。
+- Drift / SQLite，schema 当前为 **v30**（`lib/core/db/app_database.dart` 的 `schemaVersion`）。v30 为 `canonical_questions` 新增 `option_words_json` 列（默认 `'[]'`）；旧版 v29 会在导入前拒绝 v30，新版继续支持 v23-v29 迁移。
 - 修改表定义的固定流程：
   1. `dart run build_runner build` 重新生成 `app_database.g.dart`；
   2. `schemaVersion` +1；
   3. 在 `onUpgrade` 中为旧库补齐新结构（加列 / 建表），迁移必须**幂等、可重放**——先查表 / 列是否存在再操作；
   4. 同步更新 `test/` 里的 schemaVersion 断言和迁移用例。
 - 学习数据历史上经历过 v7 / v10 的不兼容重建（旧表整表重建为空规范 schema），本地 AI、语音、聊天表始终保留行。
-- 配置迁移接受带类别清单的 v23-v28 SQLite 配置快照并迁移到 v29；更旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
+- 配置迁移接受带类别清单的 v23-v29 SQLite 配置快照并迁移到 v30；更旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
 - 学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件，但它们不属于配置备份路径。
 - 完整配置恢复在单个事务中覆盖五项非聊天配置；部分配置恢复只替换清单声明的便携配置，并在本机克隆声音与音频文件之上修复默认指针。
 - 导入前会校验角色 JSON、结构化枚举、声音来源、克隆资产引用和配置清单；当前 schema 的损坏数据会让整段导入失败，现有配置保持不变。

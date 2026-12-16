@@ -537,7 +537,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 29);
+      expect(db.schemaVersion, 30);
       // The upgrade keeps unrelated sync state and adds the reset notice.
       final syncRows = {
         for (final row in await db.select(db.syncState).get())
@@ -610,7 +610,7 @@ void main() {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
 
-    expect(db.schemaVersion, 29);
+    expect(db.schemaVersion, 30);
 
     final source = await tableInfo(db, 'source_words');
     expect(source.keys, containsAll(['sense_key', 'forms_json']));
@@ -630,6 +630,10 @@ void main() {
     expect(question.keys, contains('form_key'));
     expect(question['form_key']?['type'], 'TEXT');
     expect(question['form_key']?['notnull'], 0);
+    expect(question.keys, contains('option_words_json'));
+    expect(question['option_words_json']?['type'], 'TEXT');
+    expect(question['option_words_json']?['notnull'], 1);
+    expect(question['option_words_json']?['dflt'], "'[]'");
 
     final plan = await tableInfo(db, 'learning_plans');
     expect(plan.keys, isNot(contains('tags_json')));
@@ -836,7 +840,7 @@ void main() {
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 29);
+    expect(db.schemaVersion, 30);
     final columns = await tableInfo(db, 'pronunciation_audio');
     expect(
       columns.keys,
@@ -934,7 +938,7 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase(file));
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
-    expect(db.schemaVersion, 29);
+    expect(db.schemaVersion, 30);
     expect(
       (await tableInfo(db, 'mastered_words')).keys,
       containsAll(['canonical_word_key', 'language_code', 'mastered_at']),

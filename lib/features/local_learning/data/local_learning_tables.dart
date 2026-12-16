@@ -126,6 +126,7 @@ class CanonicalQuestions extends Table {
   TextColumn get formKey => text().nullable()();
   TextColumn get stem => text()();
   TextColumn get optionsJson => text().withDefault(const Constant('[]'))();
+  TextColumn get optionWordsJson => text().withDefault(const Constant('[]'))();
   TextColumn get answersJson => text()();
   TextColumn get explanation => text().nullable()();
   BoolColumn get caseSensitive =>

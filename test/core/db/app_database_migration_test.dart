@@ -17,37 +17,89 @@ import 'package:first_sentence_mobile/features/local_learning/domain/canonical_w
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
 void main() {
+  test('v28 to v30 preserves data and adds canonical option words', () async {
+    final directory = await Directory.systemTemp.createTemp('langrage-v30-');
+    addTearDown(() async {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    final file = p.join(directory.path, 'db.sqlite');
+    final first = AppDatabase.forTesting(NativeDatabase(File(file)));
+    await first
+        .into(first.syncState)
+        .insert(
+          SyncStateCompanion.insert(
+            key: 'schema-30-probe',
+            value: const Value('preserved'),
+            updatedAt: Value(DateTime.utc(2026, 12, 10)),
+          ),
+        );
+    await first.customStatement('PRAGMA user_version = 28');
+    await first.close();
+
+    final reopened = AppDatabase.forTesting(NativeDatabase(File(file)));
+    addTearDown(reopened.close);
+    await reopened.customSelect('SELECT 1').get();
+
+    expect(reopened.schemaVersion, 30);
+    expect(
+      (await reopened.select(reopened.syncState).getSingle()).value,
+      'preserved',
+    );
+  });
+
   test(
-    'v28 to v29 raises the compatibility ceiling without data loss',
+    'v29 to v30 adds canonical option_words_json once and keeps rows',
     () async {
-      final directory = await Directory.systemTemp.createTemp('langrage-v29-');
+      final directory = await Directory.systemTemp.createTemp('langrage-v30-');
       addTearDown(() async {
-        if (await directory.exists()) {
-          await directory.delete(recursive: true);
-        }
+        if (await directory.exists()) await directory.delete(recursive: true);
       });
       final file = p.join(directory.path, 'db.sqlite');
-      final first = AppDatabase.forTesting(NativeDatabase(File(file)));
-      await first
-          .into(first.syncState)
-          .insert(
-            SyncStateCompanion.insert(
-              key: 'schema-29-probe',
-              value: const Value('preserved'),
-              updatedAt: Value(DateTime.utc(2026, 12, 10)),
-            ),
-          );
-      await first.customStatement('PRAGMA user_version = 28');
-      await first.close();
+      final raw = sqlite3.open(file);
+      raw.execute(
+        'CREATE TABLE canonical_questions ('
+        'canonical_word_key TEXT NOT NULL, key TEXT NOT NULL, '
+        'sort_index INTEGER NOT NULL, type TEXT NOT NULL, form_key TEXT NULL, '
+        'stem TEXT NOT NULL, options_json TEXT NOT NULL DEFAULT \'[]\', '
+        'answers_json TEXT NOT NULL, explanation TEXT NULL, '
+        'case_sensitive INTEGER NOT NULL DEFAULT 0, '
+        'PRIMARY KEY (canonical_word_key, key))',
+      );
+      raw.execute(
+        "INSERT INTO canonical_questions "
+        "(canonical_word_key, key, sort_index, type, stem, answers_json) "
+        "VALUES ('word', 'q', 0, 'dictation', 'stem', '[\"a\"]')",
+      );
+      raw.execute('PRAGMA user_version = 29');
+      raw.close();
 
+      final db = AppDatabase.forTesting(NativeDatabase(File(file)));
+      addTearDown(db.close);
+      await db.customSelect('SELECT 1').get();
+      final columns = await db
+          .customSelect('PRAGMA table_info(canonical_questions)')
+          .get();
+      expect(
+        columns.map((row) => row.read<String>('name')),
+        contains('option_words_json'),
+      );
+      final row = await db.select(db.canonicalQuestions).getSingle();
+      expect(row.stem, 'stem');
+      expect(row.optionWordsJson, '[]');
+      await db.close();
+
+      final replay = sqlite3.open(file);
+      replay.execute('PRAGMA user_version = 29');
+      replay.close();
       final reopened = AppDatabase.forTesting(NativeDatabase(File(file)));
       addTearDown(reopened.close);
       await reopened.customSelect('SELECT 1').get();
-
-      expect(reopened.schemaVersion, 29);
+      expect(reopened.schemaVersion, 30);
       expect(
-        (await reopened.select(reopened.syncState).getSingle()).value,
-        'preserved',
+        await reopened.select(reopened.canonicalQuestions).get(),
+        hasLength(1),
       );
     },
   );
@@ -61,7 +113,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 29);
+        expect(db.schemaVersion, 30);
         final dailyItems = await db.select(db.dailyItems).get();
         expect(dailyItems, hasLength(1));
         expect(dailyItems.single.canonicalWordKey, 'preserved-word');
@@ -98,7 +150,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 29);
+      expect(retry.schemaVersion, 30);
       expect(await retry.select(retry.dailyItems).get(), hasLength(1));
       expect(await retry.select(retry.sentencePracticeSessions).get(), isEmpty);
       expect(await retry.select(retry.sentencePracticeItems).get(), isEmpty);
@@ -125,7 +177,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 29);
+        expect(db.schemaVersion, 30);
         final llm = await db.select(db.llmProfiles).getSingle();
         expect(llm.id, 'legacy-llm');
         expect(llm.isArchived, isFalse);
@@ -201,7 +253,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 29);
+      expect(db.schemaVersion, 30);
       expect(await db.select(db.learningPlanMaterials).get(), isEmpty);
       expect(
         await db
@@ -691,7 +743,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 29);
+      expect(db.schemaVersion, 30);
       final table = await db
           .customSelect(
             "SELECT name FROM sqlite_master "
@@ -746,7 +798,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 29);
+        expect(db.schemaVersion, 30);
         expect(await db.select(db.pronunciationAudio).get(), isEmpty);
         expect(await db.select(db.learningPacks).get(), hasLength(1));
         expect(await db.select(db.reviewEvents).get(), hasLength(1));
@@ -822,7 +874,7 @@ void main() {
       addTearDown(retry.close);
       await retry.customSelect('SELECT 1').get();
 
-      expect(retry.schemaVersion, 29);
+      expect(retry.schemaVersion, 30);
       expect(
         await retry
             .customSelect(
@@ -1006,7 +1058,7 @@ void main() {
 
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 29);
+      expect(db.schemaVersion, 30);
       final packs = await db.select(db.learningPacks).get();
       expect(packs, hasLength(1));
       expect(packs.single.id, 'ext.pack');
@@ -1052,7 +1104,7 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 29);
+      expect(db.schemaVersion, 30);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -1072,7 +1124,7 @@ void main() {
       final db = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
-      expect(db.schemaVersion, 29);
+      expect(db.schemaVersion, 30);
       final columns = await db
           .customSelect('PRAGMA table_info(learning_packs)')
           .get();
@@ -1188,7 +1240,7 @@ void main() {
 
         await db.customSelect('SELECT 1').get();
 
-        expect(db.schemaVersion, 29);
+        expect(db.schemaVersion, 30);
         final row = await db.select(db.dailyItems).getSingle();
         expect(row.learningDictationPassedAt, isNull);
         expect(row.learningCorrectCount, 2);
@@ -1206,7 +1258,7 @@ void main() {
     final row = await db.select(db.chatSessions).getSingle();
     final session = LocalSessionRowSupport(db).sessionFromRow(row);
 
-    expect(db.schemaVersion, 29);
+    expect(db.schemaVersion, 30);
     expect(session.ttsContext.provider, TtsProviderKind.mimo);
     expect(session.ttsContext.fishReferenceId, isNull);
     expect(session.ttsContext.fishModel, isNull);
@@ -1256,9 +1308,9 @@ void main() {
       addTearDown(db.close);
       await db.customSelect('SELECT 1').get();
 
-      expect(db.schemaVersion, 29);
+      expect(db.schemaVersion, 30);
       final version = await db.customSelect('PRAGMA user_version').get();
-      expect(version.single.read<int>('user_version'), 29);
+      expect(version.single.read<int>('user_version'), 30);
 
       final voices = await db.select(db.fishVoices).get();
       expect(voices, hasLength(2));
@@ -1313,7 +1365,7 @@ void main() {
     addTearDown(db.close);
     await db.customSelect('SELECT 1').get();
 
-    expect(db.schemaVersion, 29);
+    expect(db.schemaVersion, 30);
     expect(await db.select(db.fishVoices).get(), hasLength(1));
     final voice = await db.select(db.fishVoices).getSingle();
     expect(voice.name, '默认 Fish 声音');

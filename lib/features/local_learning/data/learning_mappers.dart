@@ -230,17 +230,7 @@ CanonicalWord canonicalWordFromRows({
       for (final question in orderedQuestions)
         if (_questionTypeFromJson(question.type)
             case final LearningQuestionType type?)
-          LearningQuestion(
-            id: question.key,
-            wordId: row.key,
-            type: type,
-            formKey: question.formKey,
-            stem: question.stem,
-            options: _stringList(question.optionsJson),
-            answers: _stringList(question.answersJson),
-            explanation: question.explanation,
-            caseSensitive: question.caseSensitive,
-          ),
+          _canonicalQuestionFromRow(question, wordKey: row.key, type: type),
     ]),
     sources: List<SourceWord>.unmodifiable(sources),
   );
@@ -281,6 +271,9 @@ CanonicalQuestionRow canonicalQuestionToRow({
   optionsJson: jsonEncode(
     question.options.map(normalizeDisplayText).toList(growable: false),
   ),
+  optionWordsJson: jsonEncode(
+    question.optionWords.map(normalizeDisplayText).toList(growable: false),
+  ),
   answersJson: jsonEncode(
     question.answers.map(normalizeDisplayText).toList(growable: false),
   ),
@@ -303,11 +296,47 @@ Map<String, Object?> _questionToJson(LearningQuestion question) => {
   if (question.formKey case final formKey?) 'formKey': formKey,
   'stem': normalizeDisplayText(question.stem),
   'options': question.options.map(normalizeDisplayText).toList(),
+  if (question.optionWords.isNotEmpty)
+    'optionWords': question.optionWords
+        .map(normalizeDisplayText)
+        .toList(growable: false),
   'answers': question.answers.map(normalizeDisplayText).toList(),
   if (_nullableDisplayText(question.explanation) case final explanation?)
     'explanation': explanation,
   'caseSensitive': question.caseSensitive,
 };
+
+/// Parses persisted option word labels leniently.
+///
+/// Malformed JSON, non-string entries, blank labels or a length that does not
+/// match [optionsLength] all fall back to an empty list so generated labels
+/// never block study.
+List<String> optionWordsFromJson(String source, {required int optionsLength}) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(source);
+  } on FormatException {
+    return const [];
+  }
+  return _optionWordsFromValue(decoded, optionsLength: optionsLength);
+}
+
+List<String> _optionWordsFromValue(
+  Object? value, {
+  required int optionsLength,
+}) {
+  if (value is! List || value.length != optionsLength) {
+    return const [];
+  }
+  final result = <String>[];
+  for (final item in value) {
+    if (item is! String || item.trim().isEmpty) {
+      return const [];
+    }
+    result.add(normalizeDisplayText(item));
+  }
+  return result;
+}
 
 List<LearningQuestion> _questionsFromJson(
   String source, {
@@ -341,7 +370,10 @@ List<LearningQuestion> _parsePersistedQuestion(
   if (type == null) {
     return const [];
   }
-  final options = map['options'];
+  final rawOptions = map['options'];
+  final options = rawOptions == null
+      ? const <String>[]
+      : _stringList(jsonEncode(rawOptions));
   final answers = map['answers'];
   final formKey = map['formKey'];
   return [
@@ -351,12 +383,39 @@ List<LearningQuestion> _parsePersistedQuestion(
       type: type,
       formKey: formKey is String ? normalizeIdentityText(formKey) : null,
       stem: stem,
-      options: options == null ? const [] : _stringList(jsonEncode(options)),
+      options: options,
+      optionWords: _optionWordsFromValue(
+        map['optionWords'],
+        optionsLength: options.length,
+      ),
       answers: answers == null ? const [] : _stringList(jsonEncode(answers)),
       explanation: map['explanation'] as String?,
       caseSensitive: map['caseSensitive'] == true,
     ),
   ];
+}
+
+LearningQuestion _canonicalQuestionFromRow(
+  CanonicalQuestionRow question, {
+  required String wordKey,
+  required LearningQuestionType type,
+}) {
+  final options = _stringList(question.optionsJson);
+  return LearningQuestion(
+    id: question.key,
+    wordId: wordKey,
+    type: type,
+    formKey: question.formKey,
+    stem: question.stem,
+    options: options,
+    optionWords: optionWordsFromJson(
+      question.optionWordsJson,
+      optionsLength: options.length,
+    ),
+    answers: _stringList(question.answersJson),
+    explanation: question.explanation,
+    caseSensitive: question.caseSensitive,
+  );
 }
 
 LearningQuestionType? _questionTypeFromJson(String value) {

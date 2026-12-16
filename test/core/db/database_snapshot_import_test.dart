@@ -249,7 +249,7 @@ void main() {
     },
   );
 
-  test('schema 28 app rejects a v29 snapshot before import', () async {
+  test('schema 28 app rejects a v30 snapshot before import', () async {
     final bytes = await exportBytesFrom(db);
 
     await expectLater(
@@ -264,13 +264,13 @@ void main() {
     );
   });
 
-  test('schema 28 snapshot imports into current schema 29', () async {
+  test('schema 28 snapshot imports into current schema 30', () async {
     final base = await exportBytesFrom(db);
     final bytes = await _mutateSnapshot(base, (snapshot) {
       snapshot.execute('PRAGMA user_version = 28');
     });
 
-    expect(db.schemaVersion, 29);
+    expect(db.schemaVersion, 30);
     final preview = await service.inspectSnapshot(
       bytes,
       currentSchemaVersion: db.schemaVersion,
