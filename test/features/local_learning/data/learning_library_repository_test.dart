@@ -17,7 +17,6 @@ import '../../../support/learning_content_sqlite_fixtures.dart';
 
 import 'package:first_sentence_mobile/features/local_learning/data/mastered_word_store.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
-import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 

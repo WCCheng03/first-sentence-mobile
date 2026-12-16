@@ -70,6 +70,7 @@ List<LearningQuestion> _questions(String id, String headword) {
 LearningWord _word({
   required String id,
   required String headword,
+  List<String> definitions = const ['释义'],
   List<LearningQuestion>? questions,
 }) {
   return LearningWord(
@@ -77,7 +78,7 @@ LearningWord _word({
     headword: headword,
     senseKey: 'definition',
     forms: [LearningForm(key: 'base', text: headword)],
-    definitions: const ['释义'],
+    definitions: definitions,
     questions: questions ?? _questions(id, headword),
   );
 }
@@ -1981,6 +1982,82 @@ void main() {
             .get(),
         isEmpty,
       );
+    },
+  );
+
+  test(
+    'generated questions run the learning phase and both review slots',
+    () async {
+      final clock = _MutableLearningClock(_now);
+      final pack = _pack(
+        id: 'test.pack.generated',
+        words: [
+          _word(
+            id: 'gen.alpha',
+            headword: 'alpha',
+            definitions: const ['甲'],
+            questions: const [],
+          ),
+          _word(
+            id: 'gen.beta',
+            headword: 'beta',
+            definitions: const ['乙'],
+            questions: const [],
+          ),
+        ],
+      );
+      final container = await _containerWithDay(
+        clock: clock,
+        packs: [pack],
+        dailyNewCount: 2,
+        scheduler: DailyLearningScheduler(random: Random(11)),
+      );
+      final controller = container.read(learningSessionProvider.notifier);
+      final db = container.read(appDatabaseProvider);
+
+      await controller.start();
+      final first = container.read(learningSessionProvider);
+      expect(first.phase, LearningSessionPhase.showingWord);
+      expect(first.word!.questions, hasLength(3));
+      final choice = first.word!.questions.firstWhere(
+        (question) => question.type == LearningQuestionType.choice,
+      );
+      expect(choice.optionWords, hasLength(2));
+      expect(choice.optionWords.first, first.word!.headword);
+
+      await _completeLearningPhase(container);
+      expect(
+        container.read(learningSessionProvider).phase,
+        LearningSessionPhase.finished,
+      );
+
+      final learnedKeys = first.today!.items
+          .map((view) => view.wordKey)
+          .toList();
+      await _makeWordsDue(db, learnedKeys);
+      clock.advance(const Duration(days: 1));
+      await controller.ensureCurrentContext();
+
+      var state = container.read(learningSessionProvider);
+      expect(state.stage, LearningSessionStage.reinforcement);
+      expect(state.phase, LearningSessionPhase.answering);
+      var reviewed = 0;
+      while (state.phase != LearningSessionPhase.finished) {
+        expect(state.phase, LearningSessionPhase.answering);
+        if (state.wrongAnswer) {
+          await controller.continueAfterWrong();
+          state = container.read(learningSessionProvider);
+          continue;
+        }
+        final question = state.currentQuestion!;
+        if (question.type == LearningQuestionType.choice) {
+          expect(question.optionWords, isNotEmpty);
+        }
+        await _answerCorrect(container);
+        reviewed++;
+        state = container.read(learningSessionProvider);
+      }
+      expect(reviewed, greaterThanOrEqualTo(4));
     },
   );
 }
