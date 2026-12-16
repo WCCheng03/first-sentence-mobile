@@ -1,5 +1,6 @@
 import '../domain/canonical_words.dart';
 import '../domain/content_codec.dart';
+import '../domain/generated_questions.dart';
 import '../domain/learning_models.dart';
 
 /// Reserved identity of the legacy read-only sample.
@@ -192,15 +193,11 @@ class ContentImportPreview {
   int get totalQuestions => questionCount;
   int get wordCount =>
       file.packs.fold(0, (total, pack) => total + pack.words.length);
-  int get questionCount => file.packs.fold(
-    0,
-    (total, pack) =>
-        total +
-        pack.words.fold(
-          0,
-          (wordTotal, word) => wordTotal + word.questions.length,
-        ),
-  );
+  int get questionCount =>
+      file.packs.fold(0, (total, pack) => total + questionCountForPack(pack));
+
+  /// Questions [pack] will have after empty-question words are generated.
+  int questionCountForPack(LearningPack pack) => effectiveQuestionCount(pack);
 
   /// Translation questions retained by the source but skipped by study.
   int get ignoredQuestionCount {
@@ -225,6 +222,10 @@ class ContentImportPreview {
     var count = 0;
     for (final pack in file.packs) {
       for (final word in pack.words) {
+        if (word.questions.isEmpty) {
+          // Generated questions always include a playable choice question.
+          continue;
+        }
         if (word.questions.every(
           (question) => isExcludedStudyQuestionType(
             question.type,

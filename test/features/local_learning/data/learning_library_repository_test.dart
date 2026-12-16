@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -16,6 +17,7 @@ import '../../../support/learning_content_sqlite_fixtures.dart';
 
 import 'package:first_sentence_mobile/features/local_learning/data/mastered_word_store.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/content_codec.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
@@ -466,6 +468,7 @@ void main() {
       required String packId,
       required String title,
       required int wordCount,
+      bool emptyQuestions = false,
     }) async {
       final path = p.join(externalDir.path, 'raw-$packId.db');
       final rawFile = File(path);
@@ -518,24 +521,26 @@ void main() {
       final statement = database.prepare(
         "INSERT INTO source_words (pack_id, id, sort_index, headword, "
         "sense_key, definitions_json, forms_json, questions_json) "
-        "VALUES (?, ?, ?, ?, ?, '[\"meaning\"]', ?, ?)",
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       );
       for (var index = 0; index < wordCount; index++) {
         final headword = 'w$index';
         final forms = '[{"key":"base","text":"$headword"}]';
-        final questions =
-            '[{"id":"q-$index-choice","type":"choice","stem":"s",'
-            '"options":["a","b"],"answers":["a"],"caseSensitive":false},'
-            '{"id":"q-$index-fill","type":"fill_blank","formKey":"base",'
-            '"stem":"___","answers":["$headword"],"caseSensitive":false},'
-            '{"id":"q-$index-dict","type":"dictation","formKey":"base",'
-            '"stem":"listen","answers":["$headword"],"caseSensitive":false}]';
+        final questions = emptyQuestions
+            ? '[]'
+            : '[{"id":"q-$index-choice","type":"choice","stem":"s",'
+                  '"options":["a","b"],"answers":["a"],"caseSensitive":false},'
+                  '{"id":"q-$index-fill","type":"fill_blank","formKey":"base",'
+                  '"stem":"___","answers":["$headword"],"caseSensitive":false},'
+                  '{"id":"q-$index-dict","type":"dictation","formKey":"base",'
+                  '"stem":"listen","answers":["$headword"],"caseSensitive":false}]';
         statement.execute([
           packId,
           'word-$index',
           index,
           headword,
           'w$index',
+          emptyQuestions ? '["meaning $index"]' : '["meaning"]',
           forms,
           questions,
         ]);
@@ -676,6 +681,34 @@ void main() {
         });
       },
     );
+
+    test('sqlite import generates questions for empty-question rows', () async {
+      final bytes = await buildRawDictionaryDb(
+        packId: 'gen.pack',
+        title: 'Gen',
+        wordCount: 2,
+        emptyQuestions: true,
+      );
+      final file = await decodeLearningContentSqlite(
+        bytes,
+        currentDatabaseSchemaVersion: db.schemaVersion,
+      );
+      final preview = await repo.previewContentImport(
+        file,
+        enforceLibraryLimits: false,
+      );
+      expect(preview.questionCount, 6);
+
+      final result = await importSqlite(bytes, 'gen.pack.db');
+      expect(result.appliedPackIds, ['gen.pack']);
+      final choices = (await db.select(db.canonicalQuestions).get()).where(
+        (row) => row.type == 'choice',
+      );
+      expect(choices.every((row) => row.optionWordsJson != '[]'), isTrue);
+
+      final again = await importSqlite(bytes, 'gen.pack.db');
+      expect(again.noOpPackIds, ['gen.pack']);
+    });
   });
 
   test('summaries use metadata counts for external rows', () async {
@@ -1884,6 +1917,68 @@ void main() {
     expect(matched, hasLength(1));
     expect(matched.single.headword, 'river');
   });
+
+  test(
+    'imports empty-question words with generated questions and stable hash',
+    () async {
+      final pack = _pack(
+        'source.generated',
+        words: [
+          _word(
+            id: 'gen.alpha',
+            headword: 'alpha',
+            definitions: const ['甲'],
+            questions: const [],
+          ),
+          _word(
+            id: 'gen.beta',
+            headword: 'beta',
+            definitions: const ['乙'],
+            questions: const [],
+          ),
+        ],
+      );
+      final originalHash = validateLearningContentFile(_file([pack]))
+          .packs
+          .single
+          .contentHash;
+      final preview = await repo.previewContentImport(_file([pack]));
+      expect(preview.questionCount, 6);
+      expect(preview.questionCountForPack(pack), 6);
+      expect(preview.wordsWithoutStudyQuestions, 0);
+
+      await repo.applyContentImport(ContentImportPlan.fromPreview(preview));
+
+      final packRow = await (db.select(
+        db.learningPacks,
+      )..where((row) => row.id.equals('source.generated'))).getSingle();
+      expect(packRow.contentHash, originalHash);
+      final wordRows = await (db.select(
+        db.sourceWords,
+      )..where((row) => row.packId.equals('source.generated'))).get();
+      expect(wordRows, hasLength(2));
+      for (final row in wordRows) {
+        final questions = jsonDecode(row.questionsJson) as List;
+        expect(questions, hasLength(3));
+        final choice = (questions.first as Map).cast<String, Object?>();
+        expect(choice['optionWords'], hasLength(2));
+      }
+      final canonicalQuestions = await db.select(db.canonicalQuestions).get();
+      expect(
+        canonicalQuestions
+            .where((row) => row.type == 'choice')
+            .every((row) => row.optionWordsJson != '[]'),
+        isTrue,
+      );
+
+      final again = await repo.previewContentImport(_file([pack]));
+      expect(again.conflicts, isEmpty);
+      final result = await repo.applyContentImport(
+        ContentImportPlan.fromPreview(again),
+      );
+      expect(result.noOpPackIds, ['source.generated']);
+    },
+  );
 }
 
 class _DeletionFailingStore implements LearningLibraryExternalStore {

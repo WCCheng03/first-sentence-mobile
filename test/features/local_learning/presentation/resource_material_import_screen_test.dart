@@ -30,6 +30,7 @@ LearningPack _pack({
   String headword = 'journey',
   String languageCode = 'en',
   String languageName = '英语',
+  bool withQuestions = true,
 }) {
   return LearningPack(
     id: id,
@@ -43,29 +44,31 @@ LearningPack _pack({
         senseKey: headword,
         definitions: const ['旅行'],
         forms: [LearningForm(key: 'base', text: headword)],
-        questions: [
-          LearningQuestion(
-            id: '$headword.choice',
-            type: LearningQuestionType.choice,
-            stem: '选择 $headword 的释义',
-            options: const ['旅行', '工作'],
-            answers: const ['旅行'],
-          ),
-          LearningQuestion(
-            id: '$headword.base.fill',
-            type: LearningQuestionType.dictation,
-            stem: '朗读 $headword 的形式',
-            formKey: 'base',
-            answers: [headword],
-          ),
-          LearningQuestion(
-            id: '$headword.base.spell',
-            type: LearningQuestionType.dictation,
-            stem: '拼写 $headword',
-            formKey: 'base',
-            answers: [headword],
-          ),
-        ],
+        questions: withQuestions
+            ? [
+                LearningQuestion(
+                  id: '$headword.choice',
+                  type: LearningQuestionType.choice,
+                  stem: '选择 $headword 的释义',
+                  options: const ['旅行', '工作'],
+                  answers: const ['旅行'],
+                ),
+                LearningQuestion(
+                  id: '$headword.base.fill',
+                  type: LearningQuestionType.dictation,
+                  stem: '朗读 $headword 的形式',
+                  formKey: 'base',
+                  answers: [headword],
+                ),
+                LearningQuestion(
+                  id: '$headword.base.spell',
+                  type: LearningQuestionType.dictation,
+                  stem: '拼写 $headword',
+                  formKey: 'base',
+                  answers: [headword],
+                ),
+              ]
+            : const [],
       ),
     ],
   );
@@ -218,6 +221,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('/home'), findsOneWidget);
   });
+
+  testWidgets(
+    'preview card counts generated questions for empty-question words',
+    (tester) async {
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      final repository = FakeLearningLibraryRepository(database);
+      await _pumpScreen(
+        tester,
+        database: database,
+        repository: repository,
+        file: _contentFile([_pack(withQuestions: false)]),
+      );
+      await tester.tap(find.byKey(const Key('pick-resource-material-file')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 个词 · 3 道题'), findsOneWidget);
+    },
+  );
+
   testWidgets('requires an explicit conflict choice before import', (
     tester,
   ) async {

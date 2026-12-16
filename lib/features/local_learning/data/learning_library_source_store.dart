@@ -479,8 +479,17 @@ class LearningLibrarySourceStore {
     required LearningPackRow? existing,
     required bool isBuiltin,
     required DateTime now,
+    List<LearningWord>? persistedWords,
   }) async {
     final targetPack = copyPackWithId(pack, targetId);
+    final words = persistedWords ?? targetPack.words;
+    if (words.length != targetPack.words.length) {
+      throw ArgumentError.value(
+        persistedWords,
+        'persistedWords',
+        'Must contain one word per pack word.',
+      );
+    }
     if (existing == null) {
       await _database
           .into(_database.learningPacks)
@@ -518,12 +527,8 @@ class LearningLibrarySourceStore {
     }
     await _database.batch((batch) {
       batch.insertAll(_database.sourceWords, [
-        for (var index = 0; index < targetPack.words.length; index++)
-          sourceWordToRow(
-            targetPack.words[index],
-            packId: targetId,
-            sortIndex: index,
-          ),
+        for (var index = 0; index < words.length; index++)
+          sourceWordToRow(words[index], packId: targetId, sortIndex: index),
       ]);
     });
   }

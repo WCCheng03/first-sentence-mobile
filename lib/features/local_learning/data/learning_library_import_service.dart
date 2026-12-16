@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../../../core/db/app_database.dart';
 import '../domain/canonical_words.dart';
 import '../domain/content_codec.dart';
+import '../domain/generated_questions.dart';
 import '../domain/learning_errors.dart';
 import '../domain/learning_models.dart';
 import 'learning_library_catalog_store.dart';
@@ -226,12 +227,14 @@ class LearningLibraryImportService {
           targetId == builtinSamplePackId &&
           existing?.isBuiltin == true &&
           choice != PackConflictChoice.keepBoth;
+      final generatedWords = generateQuestionsForPack(pack).words;
       await _sources.writeSource(
         pack: targetPack,
         targetId: targetId,
         existing: replacing ? existing : null,
         isBuiltin: targetIsBuiltin,
         now: now,
+        persistedWords: generatedWords,
       );
       appliedPackIds.add(pack.id);
     }
@@ -287,10 +290,7 @@ class LearningLibraryImportService {
       if (noOps.contains(pack.id) || choice == PackConflictChoice.skip) {
         continue;
       }
-      final incomingQuestions = pack.words.fold<int>(
-        0,
-        (sum, word) => sum + word.questions.length,
-      );
+      final incomingQuestions = effectiveQuestionCount(pack);
       final keepingBoth = choice == PackConflictChoice.keepBoth;
       if (existing == null || keepingBoth) {
         packCount++;

@@ -197,7 +197,7 @@ class _PreviewCard extends StatelessWidget {
             ),
             Text(
               '${pack.words.length} 个词 · '
-              '${pack.words.fold<int>(0, (total, word) => total + word.questions.length)} 道题',
+              '${preview.questionCountForPack(pack)} 道题',
               style: AppType.caption.copyWith(
                 color: tokens.inkSoft,
                 fontFeatures: AppType.numeric,
