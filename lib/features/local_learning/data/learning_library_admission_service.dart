@@ -11,6 +11,7 @@ import 'learning_library_source_store.dart';
 import 'learning_mappers.dart';
 import 'mastered_word_store.dart';
 import '../domain/canonical_words.dart';
+import '../domain/generated_questions.dart';
 import '../domain/learning_clock.dart';
 import '../domain/learning_errors.dart';
 import '../domain/learning_models.dart';
@@ -23,6 +24,7 @@ class _AdmissionCandidate {
     required this.wordId,
     required this.sortIndex,
     required this.canonicalKey,
+    required this.languageCode,
   });
 
   final String packId;
@@ -30,6 +32,7 @@ class _AdmissionCandidate {
   final String wordId;
   final int sortIndex;
   final String canonicalKey;
+  final String languageCode;
 }
 
 /// Materializes external-pack words into the main database when they enter the
@@ -92,10 +95,11 @@ class LearningLibraryAdmissionService {
     var admitted = 0;
     final affectedKeys = <String>{};
     final newSourcePairs = <(String, String)>{};
+    final pools = <String, List<QuestionGenerationWord>>{};
     for (final candidate in candidates) {
-      final LearningWord word;
+      final LearningWord loaded;
       try {
-        word = await _reader.wordById(
+        loaded = await _reader.wordById(
           packId: candidate.packId,
           relativePath: candidate.relativePath,
           wordId: candidate.wordId,
@@ -103,6 +107,27 @@ class LearningLibraryAdmissionService {
       } on LearningFormatException {
         // The file vanished mid-admission: skip this candidate.
         continue;
+      }
+      var word = loaded;
+      if (word.questions.isEmpty) {
+        var pool = pools[candidate.packId];
+        if (pool == null) {
+          try {
+            pool = await _reader.definitionPool(
+              packId: candidate.packId,
+              relativePath: candidate.relativePath,
+            );
+          } on LearningFormatException {
+            // The file vanished mid-admission: skip this candidate.
+            continue;
+          }
+          pools[candidate.packId] = pool;
+        }
+        word = generateQuestionsForWord(
+          word: loaded,
+          languageCode: candidate.languageCode,
+          pool: pool,
+        );
       }
       await _database
           .into(_database.sourceWords)
@@ -252,6 +277,7 @@ class LearningLibraryAdmissionService {
             wordId: headword.id,
             sortIndex: headword.sortIndex,
             canonicalKey: key,
+            languageCode: pack.languageCode,
           ),
         );
         if (batch.length >= limit) {

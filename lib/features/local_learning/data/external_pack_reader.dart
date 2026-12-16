@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 
 import 'learning_library_external_store.dart';
+import '../domain/generated_questions.dart';
 import '../domain/learning_errors.dart';
 import 'learning_mappers.dart';
 import '../domain/learning_models.dart';
@@ -75,6 +77,37 @@ class ExternalPackReader {
               sortIndex: row['sort_index'] as int,
             ),
           )
+          .toList(growable: false),
+    );
+  }
+
+  /// Reads the whole pack's word identities and definitions as a distractor
+  /// pool for generated questions, independent of the admission quota.
+  Future<List<QuestionGenerationWord>> definitionPool({
+    required String packId,
+    required String relativePath,
+  }) {
+    return _query(
+      relativePath,
+      (database) => database
+          .select(
+            'SELECT headword, sense_key, sort_index, definitions_json '
+            'FROM source_words WHERE pack_id = ? ORDER BY sort_index, rowid',
+            [packId],
+          )
+          .map((row) {
+            final decoded = jsonDecode(row['definitions_json'] as String);
+            if (decoded is! List ||
+                decoded.any((entry) => entry is! String)) {
+              throw const FormatException('Invalid definitions_json');
+            }
+            return QuestionGenerationWord(
+              headword: row['headword'] as String,
+              senseKey: row['sense_key'] as String,
+              definitions: List<String>.unmodifiable(decoded.cast<String>()),
+              sortIndex: row['sort_index'] as int,
+            );
+          })
           .toList(growable: false),
     );
   }

@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../core/db/app_database.dart';
 import '../domain/canonical_words.dart';
+import '../domain/generated_questions.dart';
 import '../domain/learning_models.dart';
 import 'learning_library_models.dart';
 
@@ -257,10 +258,7 @@ class LearningLibraryExternalStore {
   }) async {
     final fileSha256 = staged.fileSha256;
     final wordCount = pack.words.length;
-    final questionCount = pack.words.fold<int>(
-      0,
-      (sum, word) => sum + word.questions.length,
-    );
+    final questionCount = effectiveQuestionCount(pack);
     if (existing == null) {
       await _database
           .into(_database.learningPacks)

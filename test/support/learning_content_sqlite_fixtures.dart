@@ -54,6 +54,26 @@ Uint8List padSqliteTo(Uint8List bytes, int targetLength) {
   return padded;
 }
 
+/// Empties `questions_json` in a copy of a built snapshot.
+Uint8List clearSqliteQuestions(Uint8List bytes) {
+  final directory = Directory.systemTemp.createTempSync(
+    'langrage-empty-questions-',
+  );
+  final path = p.join(directory.path, 'content.sqlite');
+  try {
+    File(path).writeAsBytesSync(bytes, flush: true);
+    final database = sqlite3.open(path);
+    try {
+      database.execute("UPDATE source_words SET questions_json = '[]'");
+    } finally {
+      database.close();
+    }
+    return Uint8List.fromList(File(path).readAsBytesSync());
+  } finally {
+    if (directory.existsSync()) directory.deleteSync(recursive: true);
+  }
+}
+
 /// Rewrites `PRAGMA user_version` in a copied database file.
 Uint8List rewriteSqliteUserVersion(Uint8List bytes, int version) {
   final directory = Directory.systemTemp.createTempSync(

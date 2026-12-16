@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -50,6 +51,16 @@ LearningWord _word(String id, String headword) {
   );
 }
 
+LearningWord _emptyWord(String id, String headword, String definition) =>
+    LearningWord(
+      id: id,
+      headword: headword,
+      senseKey: headword,
+      forms: [LearningForm(key: 'base', text: headword)],
+      definitions: [definition],
+      questions: const [],
+    );
+
 LearningPack _inlinePack(String id, List<LearningWord> words) {
   return LearningPack(
     id: id,
@@ -91,15 +102,19 @@ void main() {
 
   /// Registers a real SQLite fixture as a legacy external pack: the words
   /// stay in the backing file and only metadata rows are written.
-  Future<void> importExternalPacks(List<LearningPack> packs) async {
+  Future<void> importExternalPacks(
+    List<LearningPack> packs, {
+    bool clearQuestions = false,
+  }) async {
     final bytes = await buildLearningContentSqlite(packs: packs);
+    final stored = clearQuestions ? clearSqliteQuestions(bytes) : bytes;
     final fileName = store.externalFileName(
       packs.length == 1
           ? packs.single.id
           : 'multi-${packs.map((pack) => pack.id).join('.')}',
       'db',
     );
-    final staged = await store.stageExternalFile(bytes, fileName: fileName);
+    final staged = await store.stageExternalFile(stored, fileName: fileName);
     await db.transaction(() async {
       for (final pack in packs) {
         await store.registerPack(pack: pack, staged: staged, now: _now);
@@ -112,6 +127,7 @@ void main() {
     String packId, {
     required List<LearningWord> words,
     String title = 'External',
+    bool clearQuestions = false,
   }) {
     return importExternalPacks([
       LearningPack(
@@ -121,7 +137,7 @@ void main() {
         language: const LearningLanguage(code: 'en', name: 'English'),
         words: words,
       ),
-    ]);
+    ], clearQuestions: clearQuestions);
   }
 
   LearningPlan plan(List<String> materialIds, {int dailyNewCount = 10}) {
@@ -432,6 +448,48 @@ void main() {
     expect((await db.select(db.sourceWords).get()).length, 1);
     expect(await db.select(db.canonicalWords).get(), hasLength(1));
   });
+
+  test(
+    'admits empty-question external words with the full-pack distractor pool',
+    () async {
+      await importExternalPack(
+        'ext.gen',
+        words: [
+          _emptyWord('ext-1', 'alpha', '甲'),
+          _emptyWord('ext-2', 'beta', '乙'),
+          _emptyWord('ext-3', 'gamma', '丙'),
+        ],
+        clearQuestions: true,
+      );
+      final packRow = await (db.select(db.learningPacks)
+            ..where((row) => row.id.equals('ext.gen')))
+          .getSingle();
+      expect(packRow.questionCount, 9);
+
+      final current = plan(['ext.gen'], dailyNewCount: 1);
+      await repo.savePlan(
+        languageCode: 'en',
+        materialIds: current.materialIds,
+        dailyNewCount: 1,
+      );
+      final admitted = await repo.admitExternalWords(current);
+      expect(admitted, 1);
+
+      final sourceRow = (await db.select(db.sourceWords).get()).single;
+      final questions = jsonDecode(sourceRow.questionsJson) as List;
+      expect(questions, hasLength(3));
+      final choice = (questions.first as Map).cast<String, Object?>();
+      expect(choice['options'], hasLength(3));
+      expect(
+        (choice['optionWords'] as List).toSet(),
+        {'alpha', 'beta', 'gamma'},
+      );
+
+      final canonicalChoice = (await db.select(db.canonicalQuestions).get())
+          .firstWhere((row) => row.type == 'choice');
+      expect(jsonDecode(canonicalChoice.optionWordsJson), hasLength(3));
+    },
+  );
 
   test('scoped rebuild keeps unrelated canonical rows intact', () async {
     await repo.applyContentImport(

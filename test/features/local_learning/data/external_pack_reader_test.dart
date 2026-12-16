@@ -39,6 +39,18 @@ void main() {
     expect(words.single.sortIndex, 0);
   });
 
+  test('loads the pack-wide definition pool', () async {
+    final reader = ExternalPackReader(directoryResolver: () async => directory);
+    final pool = await reader.definitionPool(
+      packId: 'pack.reader',
+      relativePath: 'external_packs/pack.db',
+    );
+    expect(pool.single.headword, 'letter');
+    expect(pool.single.senseKey, 'letter');
+    expect(pool.single.definitions, ['信件']);
+    expect(pool.single.sortIndex, 0);
+  });
+
   test('loads full word by id', () async {
     final reader = ExternalPackReader(directoryResolver: () async => directory);
 
