@@ -700,9 +700,10 @@ void main() {
 
       final result = await importSqlite(bytes, 'gen.pack.db');
       expect(result.appliedPackIds, ['gen.pack']);
-      final choices = (await db.select(db.canonicalQuestions).get()).where(
-        (row) => row.type == 'choice',
-      );
+      final choices = (await db.select(db.canonicalQuestions).get())
+          .where((row) => row.type == 'choice')
+          .toList();
+      expect(choices, isNotEmpty);
       expect(choices.every((row) => row.optionWordsJson != '[]'), isTrue);
 
       final again = await importSqlite(bytes, 'gen.pack.db');
@@ -1963,12 +1964,11 @@ void main() {
         expect(choice['optionWords'], hasLength(2));
       }
       final canonicalQuestions = await db.select(db.canonicalQuestions).get();
-      expect(
-        canonicalQuestions
-            .where((row) => row.type == 'choice')
-            .every((row) => row.optionWordsJson != '[]'),
-        isTrue,
-      );
+      final choiceRows = canonicalQuestions
+          .where((row) => row.type == 'choice')
+          .toList();
+      expect(choiceRows, isNotEmpty);
+      expect(choiceRows.every((row) => row.optionWordsJson != '[]'), isTrue);
 
       final again = await repo.previewContentImport(_file([pack]));
       expect(again.conflicts, isEmpty);
@@ -1976,6 +1976,237 @@ void main() {
         ContentImportPlan.fromPreview(again),
       );
       expect(result.noOpPackIds, ['source.generated']);
+    },
+  );
+
+  test(
+    'stores the validated hash for empty-question packs with source metadata',
+    () async {
+      const source = LearningSourceMetadata(
+        kind: 'dictionary-data',
+        fileName: 'word.csv',
+      );
+      final pack = _pack(
+        'source.meta',
+        source: source,
+        words: [
+          _word(
+            id: 'gen.alpha',
+            headword: 'alpha',
+            definitions: const ['甲'],
+            questions: const [],
+          ),
+          _word(
+            id: 'gen.beta',
+            headword: 'beta',
+            definitions: const ['乙'],
+            questions: const [],
+          ),
+        ],
+      );
+      final originalHash = validateLearningContentFile(_file([pack]))
+          .packs
+          .single
+          .contentHash;
+
+      await _applyNew(repo, pack);
+
+      final row = await (db.select(
+        db.learningPacks,
+      )..where((row) => row.id.equals('source.meta'))).getSingle();
+      expect(row.contentHash, originalHash);
+      expect(row.sourceKind, 'dictionary-data');
+      expect(row.sourceFileName, 'word.csv');
+
+      final again = await repo.previewContentImport(_file([pack]));
+      expect(again.conflicts, isEmpty);
+      final result = await repo.applyContentImport(
+        ContentImportPlan.fromPreview(again),
+      );
+      expect(result.noOpPackIds, ['source.meta']);
+    },
+  );
+
+  test(
+    'replace and keepBoth with source metadata keep the pre-generation hash',
+    () async {
+      const source = LearningSourceMetadata(
+        kind: 'dictionary-data',
+        fileName: 'word.csv',
+      );
+      final original = _pack(
+        'source.meta',
+        source: source,
+        words: [
+          _word(
+            id: 'gen.alpha',
+            headword: 'alpha',
+            definitions: const ['甲'],
+            questions: const [],
+          ),
+        ],
+      );
+      await _applyNew(repo, original);
+
+      final changed = _pack(
+        'source.meta',
+        version: 2,
+        title: 'Changed',
+        source: source,
+        words: [
+          _word(
+            id: 'gen.alpha',
+            headword: 'alpha',
+            definitions: const ['甲改'],
+            questions: const [],
+          ),
+          _word(
+            id: 'gen.beta',
+            headword: 'beta',
+            definitions: const ['乙'],
+            questions: const [],
+          ),
+        ],
+      );
+      final changedHash = validateLearningContentFile(_file([changed]))
+          .packs
+          .single
+          .contentHash;
+      final replacePreview = await repo.previewContentImport(_file([changed]));
+      expect(
+        replacePreview.conflicts.single.allowedChoices,
+        contains(PackConflictChoice.replace),
+      );
+      await repo.applyContentImport(
+        ContentImportPlan.fromPreview(
+          replacePreview,
+          choices: {'source.meta': PackConflictChoice.replace},
+        ),
+      );
+      final replacedRow = await (db.select(
+        db.learningPacks,
+      )..where((row) => row.id.equals('source.meta'))).getSingle();
+      expect(replacedRow.contentHash, changedHash);
+
+      final replacedAgain = await repo.previewContentImport(_file([changed]));
+      expect(replacedAgain.conflicts, isEmpty);
+      final replacedResult = await repo.applyContentImport(
+        ContentImportPlan.fromPreview(replacedAgain),
+      );
+      expect(replacedResult.noOpPackIds, ['source.meta']);
+
+      final copied = _pack(
+        'source.meta',
+        version: 3,
+        title: 'Copied',
+        source: source,
+        words: [
+          _word(
+            id: 'gen.alpha',
+            headword: 'alpha',
+            definitions: const ['甲再改'],
+            questions: const [],
+          ),
+          _word(
+            id: 'gen.beta',
+            headword: 'beta',
+            definitions: const ['乙'],
+            questions: const [],
+          ),
+        ],
+      );
+      const copyId = 'source.meta.copy';
+      final expectedCopyHash = validateLearningContentFile(
+        _file([
+          _pack(
+            copyId,
+            version: 3,
+            title: 'Copied',
+            source: source,
+            words: copied.words,
+          ),
+        ]),
+      ).packs.single.contentHash;
+      final copyPreview = await repo.previewContentImport(_file([copied]));
+      await repo.applyContentImport(
+        ContentImportPlan.fromPreview(
+          copyPreview,
+          choices: {'source.meta': PackConflictChoice.keepBoth},
+        ),
+      );
+
+      final copyRow = await (db.select(
+        db.learningPacks,
+      )..where((row) => row.id.equals(copyId))).getSingle();
+      expect(copyRow.contentHash, expectedCopyHash);
+      expect(copyRow.sourceKind, 'dictionary-data');
+      expect(copyRow.sourceFileName, 'word.csv');
+      final copyWords = await (db.select(
+        db.sourceWords,
+      )..where((row) => row.packId.equals(copyId))).get();
+      expect(copyWords, hasLength(2));
+      expect(
+        copyWords.every(
+          (row) => (jsonDecode(row.questionsJson) as List).length == 3,
+        ),
+        isTrue,
+      );
+      final originalRow = await (db.select(
+        db.learningPacks,
+      )..where((row) => row.id.equals('source.meta'))).getSingle();
+      expect(originalRow.contentHash, changedHash);
+    },
+  );
+
+  test(
+    'imports a larger empty-question pack through background generation',
+    () async {
+      final pack = _pack(
+        'source.large',
+        words: [
+          for (var index = 0; index < 150; index++)
+            _word(
+              id: 'gen.$index',
+              headword: 'word$index',
+              senseKey: 'word$index',
+              definitions: ['释义$index'],
+              questions: const [],
+            ),
+        ],
+      );
+      final originalHash = validateLearningContentFile(_file([pack]))
+          .packs
+          .single
+          .contentHash;
+      final preview = await repo.previewContentImport(_file([pack]));
+      expect(preview.questionCount, 450);
+
+      final result = await repo.applyContentImport(
+        ContentImportPlan.fromPreview(preview),
+      );
+      expect(result.appliedPackIds, ['source.large']);
+      final row = await (db.select(
+        db.learningPacks,
+      )..where((row) => row.id.equals('source.large'))).getSingle();
+      expect(row.contentHash, originalHash);
+      final rows = await (db.select(
+        db.sourceWords,
+      )..where((row) => row.packId.equals('source.large'))).get();
+      expect(rows, hasLength(150));
+      expect(
+        rows.every(
+          (row) => (jsonDecode(row.questionsJson) as List).length == 3,
+        ),
+        isTrue,
+      );
+      expect(await db.select(db.canonicalQuestions).get(), hasLength(450));
+
+      final again = await repo.previewContentImport(_file([pack]));
+      expect(again.conflicts, isEmpty);
+      final againResult = await repo.applyContentImport(
+        ContentImportPlan.fromPreview(again),
+      );
+      expect(againResult.noOpPackIds, ['source.large']);
     },
   );
 

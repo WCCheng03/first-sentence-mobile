@@ -72,7 +72,16 @@ LearningWord generateQuestionsForWord({
     return word;
   }
   final candidates = _prepareCandidates(pool, languageCode);
-  return _generateWord(word, languageCode, candidates);
+  return _generateWord(
+    word,
+    languageCode,
+    candidates,
+    _questionIdSuffixFor(
+      word: word,
+      languageCode: languageCode,
+      canonicalKeysByHeadword: _canonicalKeysByHeadword(pool, languageCode),
+    ),
+  );
 }
 
 /// Returns [pack] with empty-question words replaced by generated ones.
@@ -85,15 +94,23 @@ LearningPack generateQuestionsForPack(LearningPack pack) {
     return pack;
   }
   final languageCode = pack.language.code;
-  final candidates = _prepareCandidates(
-    questionGenerationPoolFromWords(pack.words),
-    languageCode,
-  );
+  final pool = questionGenerationPoolFromWords(pack.words);
+  final candidates = _prepareCandidates(pool, languageCode);
+  final canonicalKeysByHeadword = _canonicalKeysByHeadword(pool, languageCode);
   final words = <LearningWord>[
     for (final word in pack.words)
       word.questions.isNotEmpty
           ? word
-          : _generateWord(word, languageCode, candidates),
+          : _generateWord(
+              word,
+              languageCode,
+              candidates,
+              _questionIdSuffixFor(
+                word: word,
+                languageCode: languageCode,
+                canonicalKeysByHeadword: canonicalKeysByHeadword,
+              ),
+            ),
   ];
   return LearningPack(
     id: pack.id,
@@ -121,6 +138,51 @@ class _Candidate {
   final String definitionText;
   final String identity;
   final int sortIndex;
+}
+
+Map<String, Set<String>> _canonicalKeysByHeadword(
+  List<QuestionGenerationWord> pool,
+  String languageCode,
+) {
+  final result = <String, Set<String>>{};
+  for (final entry in pool) {
+    result
+        .putIfAbsent(normalizeIdentityText(entry.headword), () => <String>{})
+        .add(
+          canonicalWordKey(
+            languageCode: languageCode,
+            headword: entry.headword,
+            senseKey: entry.senseKey,
+          ),
+        );
+  }
+  return result;
+}
+
+/// Returns the generated question ID suffix for one word.
+///
+/// Two distinct canonical words can share a normalized headword (homograph
+/// senses). Their generated stems, options and answers can then be identical,
+/// so [canonicalQuestionKey] alone would produce duplicate question IDs within
+/// one pack. Such words get a deterministic `:` plus 16 hexadecimal characters
+/// derived from their own canonical word key. Every other word keeps the plain
+/// canonical question key as its ID.
+String _questionIdSuffixFor({
+  required LearningWord word,
+  required String languageCode,
+  required Map<String, Set<String>> canonicalKeysByHeadword,
+}) {
+  final currentKey = canonicalWordKey(
+    languageCode: languageCode,
+    headword: word.headword,
+    senseKey: word.senseKey,
+  );
+  final keys = canonicalKeysByHeadword[normalizeIdentityText(word.headword)];
+  if (keys == null || !keys.any((key) => key != currentKey)) {
+    return '';
+  }
+  final digest = sha256.convert(utf8.encode(currentKey)).toString();
+  return ':${digest.substring(0, 16)}';
 }
 
 List<_Candidate> _prepareCandidates(
@@ -170,6 +232,7 @@ LearningWord _generateWord(
   LearningWord word,
   String languageCode,
   List<_Candidate> candidates,
+  String questionIdSuffix,
 ) {
   final headword = normalizeDisplayText(word.headword);
   final definitionText = normalizeDisplayText(word.definitions.join(''));
@@ -242,6 +305,7 @@ LearningWord _generateWord(
       optionWords: optionWords,
       answers: List<String>.unmodifiable([definitionText]),
     ),
+    idSuffix: questionIdSuffix,
   );
   final dictation = _withCanonicalId(
     LearningQuestion(
@@ -252,6 +316,7 @@ LearningWord _generateWord(
       stem: '听写单词：',
       answers: List<String>.unmodifiable([headword]),
     ),
+    idSuffix: questionIdSuffix,
   );
   final fillBlank = _withCanonicalId(
     LearningQuestion(
@@ -262,6 +327,7 @@ LearningWord _generateWord(
       stem: normalizeDisplayText('释义：$definitionText。对应的英文单词是 ____。'),
       answers: List<String>.unmodifiable([headword]),
     ),
+    idSuffix: questionIdSuffix,
   );
 
   return LearningWord(
@@ -281,9 +347,12 @@ LearningWord _generateWord(
   );
 }
 
-LearningQuestion _withCanonicalId(LearningQuestion question) {
+LearningQuestion _withCanonicalId(
+  LearningQuestion question, {
+  required String idSuffix,
+}) {
   return LearningQuestion(
-    id: canonicalQuestionKey(question),
+    id: '${canonicalQuestionKey(question)}$idSuffix',
     wordId: question.wordId,
     type: question.type,
     stem: question.stem,

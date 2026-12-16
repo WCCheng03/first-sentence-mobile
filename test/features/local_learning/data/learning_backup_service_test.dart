@@ -222,6 +222,10 @@ void main() {
         version: 1,
         title: 'Generated',
         language: const LearningLanguage(code: 'en', name: 'English'),
+        source: const LearningSourceMetadata(
+          kind: 'dictionary-data',
+          fileName: 'word.csv',
+        ),
         words: [
           _emptyQuestionWord('gen.alpha', 'alpha', '甲'),
           _emptyQuestionWord('gen.beta', 'beta', '乙'),
@@ -260,6 +264,67 @@ void main() {
         ContentImportPlan.fromPreview(await library.previewContentImport(file)),
       );
       expect(reimport.noOpPackIds, ['gen.pack']);
+    },
+  );
+
+  test(
+    'generated questions for same-headword senses survive backup round trip',
+    () async {
+      final pack = LearningPack(
+        id: 'gen.homograph',
+        version: 1,
+        title: 'Homographs',
+        language: const LearningLanguage(code: 'en', name: 'English'),
+        words: [
+          _emptyQuestionWord(
+            'gen.bank.one',
+            'bank',
+            '河岸',
+            senseKey: 'river-edge',
+          ),
+          _emptyQuestionWord(
+            'gen.bank.two',
+            'bank',
+            '银行',
+            senseKey: 'financial',
+          ),
+        ],
+      );
+      final file = LearningContentFile(packs: [pack]);
+      final originalHash = validateLearningContentFile(file)
+          .packs
+          .single
+          .contentHash;
+      await library.applyContentImport(
+        ContentImportPlan.fromPreview(await library.previewContentImport(file)),
+      );
+      final generated = await library.loadPack('gen.homograph');
+      final generatedIds = [
+        for (final word in generated!.words)
+          for (final question in word.questions) question.id,
+      ];
+      expect(generatedIds, hasLength(6));
+      expect(generatedIds.every((id) => id.isNotEmpty), isTrue);
+      expect(generatedIds.toSet(), hasLength(6));
+
+      final source = await service.buildBackup(now: _now);
+      final decoded = decodeLearningBackup(source);
+      expect(decoded.sources.single.contentHash, originalHash);
+      await service.restore(backup: decoded, mode: RestoreMode.replaceAll);
+
+      final restored = await library.loadPack('gen.homograph');
+      expect(restored!.contentHash, originalHash);
+      final restoredIds = [
+        for (final word in restored.words)
+          for (final question in word.questions) question.id,
+      ];
+      expect(restoredIds.toSet(), hasLength(6));
+      expect(restoredIds.toSet(), generatedIds.toSet());
+
+      final reimport = await library.applyContentImport(
+        ContentImportPlan.fromPreview(await library.previewContentImport(file)),
+      );
+      expect(reimport.noOpPackIds, ['gen.homograph']);
     },
   );
 
@@ -1998,11 +2063,16 @@ LearningPack _hashPack(LearningPack pack) {
   );
 }
 
-LearningWord _emptyQuestionWord(String id, String headword, String definition) {
+LearningWord _emptyQuestionWord(
+  String id,
+  String headword,
+  String definition, {
+  String senseKey = 'learning',
+}) {
   return LearningWord(
     id: id,
     headword: headword,
-    senseKey: 'learning',
+    senseKey: senseKey,
     forms: [LearningForm(key: 'base', text: headword)],
     definitions: [definition],
     questions: const [],

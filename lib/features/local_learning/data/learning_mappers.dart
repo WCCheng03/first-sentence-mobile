@@ -384,10 +384,15 @@ List<LearningQuestion> _parsePersistedQuestion(
       formKey: formKey is String ? normalizeIdentityText(formKey) : null,
       stem: stem,
       options: options,
-      optionWords: _optionWordsFromValue(
-        map['optionWords'],
-        optionsLength: options.length,
-      ),
+      // Non-choice questions cannot carry option labels in any export format,
+      // so drop any locally persisted labels instead of failing a later
+      // backup encode.
+      optionWords: type == LearningQuestionType.choice
+          ? _optionWordsFromValue(
+              map['optionWords'],
+              optionsLength: options.length,
+            )
+          : const [],
       answers: answers == null ? const [] : _stringList(jsonEncode(answers)),
       explanation: map['explanation'] as String?,
       caseSensitive: map['caseSensitive'] == true,
@@ -408,10 +413,12 @@ LearningQuestion _canonicalQuestionFromRow(
     formKey: question.formKey,
     stem: question.stem,
     options: options,
-    optionWords: optionWordsFromJson(
-      question.optionWordsJson,
-      optionsLength: options.length,
-    ),
+    optionWords: type == LearningQuestionType.choice
+        ? optionWordsFromJson(
+            question.optionWordsJson,
+            optionsLength: options.length,
+          )
+        : const [],
     answers: _stringList(question.answersJson),
     explanation: question.explanation,
     caseSensitive: question.caseSensitive,

@@ -1,8 +1,11 @@
+import 'dart:isolate';
+
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/db/app_database.dart';
 import '../domain/canonical_words.dart';
+import '../domain/generated_questions.dart';
 import '../domain/learning_clock.dart';
 import '../domain/learning_models.dart';
 import 'learning_library_catalog_store.dart';
@@ -274,6 +277,7 @@ class LearningLibraryRepository {
       plan.file,
       enforceLibraryLimits: enforceLibraryLimits,
     );
+    final generatedWordsByPack = await _generatedWordsForPacks(validated.packs);
     final now = _clock.nowUtc();
     final result = await _database.transaction(
       () => _imports.applyWithinTransaction(
@@ -281,6 +285,7 @@ class LearningLibraryRepository {
         plan.choices,
         now,
         enforceLibraryLimits: enforceLibraryLimits,
+        generatedWordsByPack: generatedWordsByPack,
       ),
     );
     // Replacing a legacy external pack inline can orphan its backing file.
@@ -337,12 +342,36 @@ class LearningLibraryRepository {
     final validated = validateLearningContentFile(
       LearningContentFile(packs: samplePacks),
     ).packs;
+    final generatedWordsByPack = await _generatedWordsForPacks(validated);
     return _database.transaction(
       () => _samples.ensureManyWithinTransaction(
         samplePacks: validated,
         forceReplace: forceReplace,
+        generatedWordsByPack: generatedWordsByPack,
       ),
     );
+  }
+
+  /// Generates questions for every pack that has empty-question words.
+  ///
+  /// Generation ranks each word against the full pack pool, so large packs are
+  /// quadratic; keep that work off the UI isolate and before the transaction
+  /// opens. Packs without empty-question words are skipped, and the closure
+  /// captures only plain pack data so it can cross the isolate boundary.
+  Future<Map<String, List<LearningWord>>> _generatedWordsForPacks(
+    List<LearningPack> packs,
+  ) async {
+    final needingGeneration = <LearningPack>[
+      for (final pack in packs)
+        if (pack.words.any((word) => word.questions.isEmpty)) pack,
+    ];
+    if (needingGeneration.isEmpty) return const {};
+    return Isolate.run(() {
+      return <String, List<LearningWord>>{
+        for (final pack in needingGeneration)
+          pack.id: generateQuestionsForPack(pack).words,
+      };
+    });
   }
 
   /// Removes a source and rebuilds the canonical catalog.

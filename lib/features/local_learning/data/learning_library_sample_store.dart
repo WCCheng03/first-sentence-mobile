@@ -89,6 +89,7 @@ class LearningLibrarySampleStore {
   Future<void> ensureManyWithinTransaction({
     required List<LearningPack> samplePacks,
     required bool forceReplace,
+    Map<String, List<LearningWord>>? generatedWordsByPack,
   }) async {
     if (samplePacks.isEmpty) return;
 
@@ -148,7 +149,9 @@ class LearningLibrarySampleStore {
         existing: existing,
         isBuiltin: true,
         now: now,
-        persistedWords: generateQuestionsForPack(pack).words,
+        persistedWords:
+            generatedWordsByPack?[pack.id] ??
+            generateQuestionsForPack(pack).words,
       );
       changed = true;
     }

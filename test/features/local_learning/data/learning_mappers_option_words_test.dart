@@ -77,6 +77,50 @@ void main() {
     );
     expect(word.questions.single.optionWords, ['study', 'travel']);
   });
+
+  test('non-choice questions drop persisted optionWords on read', () {
+    final dictation = LearningQuestion(
+      id: 'study.dictation',
+      type: LearningQuestionType.dictation,
+      formKey: 'base',
+      stem: '听写单词：',
+      optionWords: const ['study'],
+      answers: const ['study'],
+    );
+    final sourceRow = sourceWordToRow(
+      _word(questions: [dictation]),
+      packId: 'p',
+      sortIndex: 0,
+    );
+    expect(
+      sourceWordFromRow(
+        sourceRow,
+        languageCode: 'en',
+      ).word.questions.single.optionWords,
+      isEmpty,
+    );
+
+    final canonicalRow = canonicalQuestionToRow(
+      canonicalWordKey: 'word',
+      question: dictation,
+      sortIndex: 0,
+    );
+    expect(jsonDecode(canonicalRow.optionWordsJson), ['study']);
+    final canonicalWord = canonicalWordFromRows(
+      row: CanonicalWordRow(
+        key: 'word',
+        languageCode: 'en',
+        headword: 'study',
+        senseKey: 'study',
+        definitionsJson: '["学习"]',
+        examplesJson: '[]',
+        formsJson: '[]',
+      ),
+      questions: [canonicalRow],
+      sources: const [],
+    );
+    expect(canonicalWord.questions.single.optionWords, isEmpty);
+  });
 }
 
 LearningWord _word({List<LearningQuestion> questions = const []}) =>

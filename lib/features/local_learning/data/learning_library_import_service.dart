@@ -103,6 +103,7 @@ class LearningLibraryImportService {
     Map<String, PackConflictChoice> choices,
     DateTime now, {
     bool enforceLibraryLimits = true,
+    Map<String, List<LearningWord>>? generatedWordsByPack,
   }) async {
     final existingRows = await _database.select(_database.learningPacks).get();
     final existingById = {for (final row in existingRows) row.id: row};
@@ -227,7 +228,9 @@ class LearningLibraryImportService {
           targetId == builtinSamplePackId &&
           existing?.isBuiltin == true &&
           choice != PackConflictChoice.keepBoth;
-      final generatedWords = generateQuestionsForPack(pack).words;
+      final generatedWords =
+          generatedWordsByPack?[pack.id] ??
+          generateQuestionsForPack(pack).words;
       await _sources.writeSource(
         pack: targetPack,
         targetId: targetId,

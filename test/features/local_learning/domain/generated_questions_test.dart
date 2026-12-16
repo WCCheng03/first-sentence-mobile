@@ -8,10 +8,11 @@ import 'package:first_sentence_mobile/features/local_learning/domain/learning_mo
 LearningWord _word(
   String headword,
   List<String> definitions, {
+  String? id,
   String? senseKey,
   List<LearningQuestion> questions = const [],
 }) => LearningWord(
-  id: headword,
+  id: id ?? headword,
   headword: headword,
   senseKey: senseKey ?? headword,
   definitions: definitions,
@@ -286,6 +287,66 @@ void main() {
     );
     expect(encoded, isNotEmpty);
   });
+
+  test(
+    'suffixes question IDs when the pool has another sense of the headword',
+    () {
+      final bankRiver = _word(
+        'bank',
+        const ['河岸'],
+        id: 'bank.river',
+        senseKey: 'river-edge',
+      );
+      final bankFinance = _word(
+        'bank',
+        const ['银行'],
+        id: 'bank.finance',
+        senseKey: 'financial',
+      );
+      final alpha = _word('alpha', const ['甲']);
+      final pack = generateQuestionsForPack(
+        LearningPack(
+          id: 'homographs',
+          version: 1,
+          title: 'Homographs',
+          language: _language,
+          words: [bankRiver, bankFinance, alpha],
+        ),
+      );
+
+      final firstIds = pack.words[0].questions.map((q) => q.id).toList();
+      final secondIds = pack.words[1].questions.map((q) => q.id).toList();
+      expect(pack.words[0].questions, hasLength(3));
+      expect(pack.words[1].questions, hasLength(3));
+      final homographIds = [...firstIds, ...secondIds];
+      expect(homographIds.every((id) => id.isNotEmpty), isTrue);
+      expect(homographIds.toSet(), hasLength(6));
+      for (final id in homographIds) {
+        expect(id, matches(RegExp(r'^[0-9a-f]{64}:[0-9a-f]{16}$')));
+      }
+      // Canonical question keys still ignore the disambiguating ID suffix.
+      for (final word in pack.words.take(2)) {
+        for (final question in word.questions) {
+          expect(question.id, startsWith(canonicalQuestionKey(question)));
+        }
+      }
+
+      // A word without a homograph sense keeps the plain canonical key as ID.
+      for (final question in pack.words[2].questions) {
+        expect(question.id, canonicalQuestionKey(question));
+      }
+
+      // The per-word generation API uses the same rule and stays deterministic.
+      final direct = _generate(bankRiver, [alpha, bankFinance, bankRiver]);
+      expect(direct.map((q) => q.id).toList(), firstIds);
+      expect(direct.map((q) => q.id).toSet(), hasLength(3));
+
+      expect(
+        () => encodeLearningContent(LearningContentFile(packs: [pack])),
+        returnsNormally,
+      );
+    },
+  );
 
   test('treats phrase headwords like any word', () {
     final phrase = _word('take off', const ['起飞']);

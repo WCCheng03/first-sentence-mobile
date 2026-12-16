@@ -584,6 +584,10 @@ class LearningLibrarySourceStore {
       description: pack.description,
       language: pack.language,
       words: pack.words,
+      // Source metadata is part of the content hash, so it must be attached
+      // before hashing for the copy to keep the validated identity of a
+      // same-ID import.
+      source: pack.source,
     );
     return LearningPack(
       id: copy.id,
@@ -593,9 +597,7 @@ class LearningLibrarySourceStore {
       language: copy.language,
       words: copy.words,
       contentHash: computeContentHash(copy),
-      // Source metadata is not part of the content hash but must survive the
-      // copy so every import keeps its file origin.
-      source: pack.source,
+      source: copy.source,
     );
   }
 }
