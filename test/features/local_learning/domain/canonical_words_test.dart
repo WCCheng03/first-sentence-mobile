@@ -94,6 +94,15 @@ void main() {
         isNot(canonicalQuestionKey(_question(formKey: 'past'))),
       );
     });
+
+    test('canonicalQuestionKey ignores optionWords', () {
+      expect(
+        canonicalQuestionKey(_question(id: 'a')),
+        canonicalQuestionKey(
+          _question(id: 'b', optionWords: const ['bank', 'river']),
+        ),
+      );
+    });
   });
 
   group('study question filtering', () {
@@ -382,6 +391,49 @@ void main() {
 
       expect(merged.single.questions, hasLength(2));
     });
+
+    test('normalizes optionWords with filtered options', () {
+      final merged = buildCanonicalWords([
+        _sourceWord(
+          questions: [
+            _question(
+              options: const ['A', '  ', 'B'],
+              optionWords: const [' alpha ', 'x', 'beta'],
+            ),
+          ],
+        ),
+      ]).single;
+      expect(merged.questions.single.options, ['A', 'B']);
+      expect(merged.questions.single.optionWords, ['alpha', 'beta']);
+    });
+
+    test('drops optionWords when the length does not match options', () {
+      final merged = buildCanonicalWords([
+        _sourceWord(
+          questions: [_question(optionWords: const ['only-one'])],
+        ),
+      ]).single;
+      expect(merged.questions.single.optionWords, isEmpty);
+    });
+
+    test('merges the first non-empty optionWords from sources', () {
+      final merged = buildCanonicalWords([
+        _sourceWord(packId: 'a', questions: [_question(id: 'a.q')]),
+        _sourceWord(
+          packId: 'b',
+          questions: [
+            _question(id: 'b.q', optionWords: const ['bank', 'river']),
+          ],
+        ),
+        _sourceWord(
+          packId: 'c',
+          questions: [
+            _question(id: 'c.q', optionWords: const ['other', 'x']),
+          ],
+        ),
+      ]).single;
+      expect(merged.questions.single.optionWords, ['bank', 'river']);
+    });
   });
 
   group('senseKey and formKey contracts', () {
@@ -487,6 +539,7 @@ LearningQuestion _question({
   String? explanation,
   bool caseSensitive = false,
   String? formKey,
+  List<String> optionWords = const [],
 }) {
   return LearningQuestion(
     id: id,
@@ -497,5 +550,6 @@ LearningQuestion _question({
     explanation: explanation,
     caseSensitive: caseSensitive,
     formKey: formKey,
+    optionWords: optionWords,
   );
 }

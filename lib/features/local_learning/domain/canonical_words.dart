@@ -237,15 +237,14 @@ class _CanonicalWordBuilder {
       _addForm(form);
     }
     for (final question in word.questions) {
+      final normalized = _normalizeQuestion(question);
       final questionKey = canonicalQuestionKey(question);
       final builder = _questions.putIfAbsent(
         questionKey,
-        () => _CanonicalQuestionBuilder(
-          key: questionKey,
-          question: _normalizeQuestion(question),
-        ),
+        () => _CanonicalQuestionBuilder(key: questionKey, question: normalized),
       );
       builder.addExplanation(question.explanation);
+      builder.addOptionWords(normalized.optionWords);
     }
   }
 
@@ -349,17 +348,29 @@ class _CanonicalWordBuilder {
 
 class _CanonicalQuestionBuilder {
   _CanonicalQuestionBuilder({required this.key, required this.question})
-    : explanation = _nonEmptyDisplayText(question.explanation);
+    : explanation = _nonEmptyDisplayText(question.explanation),
+      optionWords = question.optionWords;
 
   final String key;
   final LearningQuestion question;
   String? explanation;
+  List<String> optionWords;
 
   void addExplanation(String? candidate) {
     if (explanation != null) {
       return;
     }
     explanation = _nonEmptyDisplayText(candidate);
+  }
+
+  void addOptionWords(List<String> candidate) {
+    if (optionWords.isNotEmpty) {
+      return;
+    }
+    if (candidate.isEmpty || candidate.length != question.options.length) {
+      return;
+    }
+    optionWords = List<String>.unmodifiable(candidate);
   }
 
   LearningQuestion build(String wordKey) {
@@ -369,6 +380,7 @@ class _CanonicalQuestionBuilder {
       type: question.type,
       stem: question.stem,
       options: List<String>.unmodifiable(question.options),
+      optionWords: List<String>.unmodifiable(optionWords),
       answers: List<String>.unmodifiable(question.answers),
       explanation: explanation,
       caseSensitive: question.caseSensitive,
@@ -383,6 +395,19 @@ LearningQuestion _normalizeQuestion(LearningQuestion question) {
       .map(normalizeDisplayText)
       .where((value) => value.isNotEmpty)
       .toList(growable: false);
+  final rawOptionWords = question.optionWords;
+  final List<String> optionWords;
+  if (rawOptionWords.isEmpty ||
+      rawOptionWords.length != question.options.length) {
+    optionWords = const [];
+  } else {
+    final aligned = <String>[
+      for (var index = 0; index < question.options.length; index++)
+        if (normalizeDisplayText(question.options[index]).isNotEmpty)
+          normalizeDisplayText(rawOptionWords[index]),
+    ];
+    optionWords = aligned.length == options.length ? aligned : const [];
+  }
   final answers = question.answers
       .map(normalizeDisplayText)
       .where((value) => value.isNotEmpty)
@@ -393,6 +418,7 @@ LearningQuestion _normalizeQuestion(LearningQuestion question) {
     type: question.type,
     stem: stem,
     options: options,
+    optionWords: optionWords,
     answers: answers,
     explanation: _nonEmptyDisplayText(question.explanation),
     caseSensitive: question.caseSensitive,

@@ -188,6 +188,7 @@ class LearningQuestion {
     required this.answers,
     this.wordId = '',
     this.options = const [],
+    this.optionWords = const [],
     this.explanation,
     this.caseSensitive = false,
     this.formKey,
@@ -201,6 +202,7 @@ class LearningQuestion {
   final String? formKey;
   final String stem;
   final List<String> options;
+  final List<String> optionWords;
   final List<String> answers;
   final String? explanation;
   final bool caseSensitive;
