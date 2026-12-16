@@ -34,6 +34,17 @@ void main() {
       materials.map((material) => material.wordCount),
       everyElement(greaterThan(0)),
     );
+    final storedWords = await db.select(db.sourceWords).get();
+    expect(storedWords, isNotEmpty);
+    expect(storedWords.every((row) => row.questionsJson != '[]'), isTrue);
+    final choiceQuestions = await (db.select(db.canonicalQuestions)
+          ..where((row) => row.type.equals('choice')))
+        .get();
+    expect(choiceQuestions, isNotEmpty);
+    expect(
+      choiceQuestions.every((row) => row.optionWordsJson != '[]'),
+      isTrue,
+    );
 
     await service.ensureInstalled();
     expect(
@@ -41,7 +52,7 @@ void main() {
       hasLength(bundledLearningResources.length),
     );
     expect(await _markerCount(db, bundledResourcesSeededKey), 1);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('deleted bundled resources stay deleted until restored', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -71,7 +82,7 @@ void main() {
       contains(target),
     );
     expect(await library.dismissedBundledResourceIds(), isEmpty);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('v1 installs receive the new bundled resource additions', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -94,7 +105,7 @@ void main() {
       hasLength(bundledLearningResources.length),
     );
     expect(await library.hasBundledResourcesSeeded(), isTrue);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test(
     'a restored empty v1 library receives bundled resources on upgrade',
@@ -117,6 +128,7 @@ void main() {
       );
       expect(await library.hasBundledResourcesSeeded(), isTrue);
     },
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 
   test(
@@ -159,6 +171,7 @@ void main() {
       );
       expect(await library.hasBundledResourcesSeeded(), isTrue);
     },
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 }
 

@@ -47,6 +47,7 @@ void main() {
       );
       expect(await _seedMarker(db), isNotNull);
     },
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 
   test(
@@ -81,6 +82,7 @@ void main() {
         contains('en'),
       );
     },
+    timeout: const Timeout(Duration(minutes: 3)),
   );
   test('restored empty plan stays empty after provider re-bootstrap', () async {
     final container = _container(db);
@@ -102,7 +104,7 @@ void main() {
       hasLength(bundledLearningResources.length),
     );
     expect(await _seedMarker(db), isNotNull);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('restore preserves a normal imported source and plan', () async {
     final container = _container(db);
@@ -129,7 +131,7 @@ void main() {
       (await library.loadPack('backup.source'))!.words.single.id,
       'backup.word',
     );
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test(
     'production bootstrap leaves the v3 reset notice for the data screen',
@@ -148,6 +150,7 @@ void main() {
               .getSingleOrNull();
       expect(row, isNotNull);
     },
+    timeout: const Timeout(Duration(minutes: 3)),
   );
 }
 
@@ -172,6 +175,10 @@ _invalidateAndReadLearningProviders(
   container.invalidate(learningPlanContextProvider);
   container.invalidate(learningHomeProvider);
   container.invalidate(learningResourceMaterialsProvider);
+  // Bundled resources are regenerated on bootstrap now that the asset
+  // databases no longer store questions, so wait for bootstrap instead of
+  // relying on the short polling window below.
+  await container.read(learningBootstrapProvider.future);
   for (var attempt = 0; attempt < 100; attempt++) {
     final home = container.read(learningHomeProvider);
     if (!home.isLoading && home.value?.plan.id == expectedPlanId) {

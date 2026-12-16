@@ -11,9 +11,9 @@
 
 ## 内置学习资料
 
-内置英语学习资料来自 [sqlite-lean](https://github.com/WCCheng03/sqlite-lean)，数据内容按 Apache-2.0 许可证提供。当前随应用分发的资料包为：
+内置英语学习资料来自 [sqlite-lean](https://github.com/WCCheng03/sqlite-lean)，数据内容按 Apache-2.0 许可证提供。数据库不存储题目，题目由应用安装时按词条生成。当前随应用分发的资料包为：
 
-| 内置文件 | 原始资料 | 词数 | 题数 |
+| 内置文件 | 原始资料 | 词数 | 题数（应用生成） |
 | --- | --- | ---: | ---: |
 | `pep_grade3_upper.db` | 人教版三年级起点三年级上 | 64 | 192 |
 | `new_concept_1.db` | 新概念英语第一册（新版） | 865 | 2595 |

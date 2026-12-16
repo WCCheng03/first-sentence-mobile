@@ -366,12 +366,19 @@ class LearningLibraryRepository {
         if (pack.words.any((word) => word.questions.isEmpty)) pack,
     ];
     if (needingGeneration.isEmpty) return const {};
-    return Isolate.run(() {
-      return <String, List<LearningWord>>{
-        for (final pack in needingGeneration)
+    // One isolate per pack so a multi-pack bootstrap (for example the seven
+    // bundled resources) runs on several cores instead of one. Each closure
+    // captures only one plain pack, and the per-pack result maps merge back
+    // into the same `pack.id` keyed shape.
+    final generated = await Future.wait([
+      for (final pack in needingGeneration)
+        Isolate.run(() => {
           pack.id: generateQuestionsForPack(pack).words,
-      };
-    });
+        }),
+    ]);
+    return <String, List<LearningWord>>{
+      for (final map in generated) ...map,
+    };
   }
 
   /// Removes a source and rebuilds the canonical catalog.

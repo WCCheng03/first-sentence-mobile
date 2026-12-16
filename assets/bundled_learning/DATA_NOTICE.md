@@ -19,7 +19,7 @@
 
 1. CSV 数据抽取（CSV extraction）。
 2. 按书籍拆分（book splitting）。
-3. 生成练习题目（generated questions）。
+3. 数据库不存储练习题目：`questions_json` 为空数组，题目由应用在导入时生成。
 4. 字段选择（field selection）。
 5. 两表 SQLite 转换（two-table SQLite conversion）。
 6. VACUUM 空间整理。
