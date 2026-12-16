@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -260,6 +261,95 @@ void main() {
     expect(result.status, WordPronunciationStatus.superseded);
     expect(fixture.tts.calls, 0);
   });
+
+  test('corrupted cached audio with matching size is regenerated', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: true,
+      corruptCachedAudio: true,
+    );
+    addTearDown(fixture.close);
+
+    final result = await fixture.pronouncer.speak('study', languageCode: 'en');
+
+    expect(result.status, WordPronunciationStatus.played);
+    expect(fixture.tts.calls, 1);
+    final record = await fixture.repository.find(fixture.cacheKeyFor('study'));
+    expect(record, isNotNull);
+    expect(record!.sha256, sha256.convert([1, 2, 3]).toString());
+  });
+
+  test('prefetch caches audio without playing or superseding', () async {
+    final fixture = await _fixture(withKey: true, withCachedAudio: false);
+    addTearDown(fixture.close);
+
+    await fixture.pronouncer.prefetch('travel', languageCode: 'en');
+
+    expect(fixture.tts.calls, 1);
+    expect(fixture.player.paths, isEmpty);
+    expect(
+      await fixture.repository.find(fixture.cacheKeyFor('travel')),
+      isNotNull,
+    );
+
+    final result = await fixture.pronouncer.speak('travel', languageCode: 'en');
+
+    expect(result.status, WordPronunciationStatus.played);
+    expect(fixture.tts.calls, 1);
+    expect(fixture.player.paths, hasLength(1));
+  });
+
+  test('prefetch shares an in-flight synthesis with speak', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: false,
+      gateFirstTts: true,
+    );
+    addTearDown(fixture.close);
+
+    final prefetch = fixture.pronouncer.prefetch('study', languageCode: 'en');
+    final speak = fixture.pronouncer.speak('study', languageCode: 'en');
+    fixture.releaseTts();
+    await prefetch;
+    final result = await speak;
+
+    expect(result.status, WordPronunciationStatus.played);
+    expect(fixture.tts.calls, 1);
+    expect(fixture.player.paths, hasLength(1));
+  });
+
+  test('prefetch swallows failures', () async {
+    final fixture = await _fixture(
+      withKey: true,
+      withCachedAudio: false,
+      ttsFailures: const [
+        TtsException(TtsFailureKind.unauthorized, statusCode: 401),
+      ],
+    );
+    addTearDown(fixture.close);
+
+    await fixture.pronouncer.prefetch('study', languageCode: 'en');
+
+    expect(await fixture.repository.find(fixture.cacheKeyFor('study')), isNull);
+  });
+
+  test('not configured default reports missingKey-style message', () async {
+    final fixture = await _fixture(withKey: true, withCachedAudio: false);
+    addTearDown(fixture.close);
+    final unresolved = MimoWordPronouncer(
+      tts: fixture.tts,
+      repository: fixture.repository,
+      files: fixture.files,
+      player: fixture.player,
+      clock: () => _now,
+      resolveSelection: (_) async => null,
+    );
+
+    final result = await unresolved.speak('study', languageCode: 'en');
+
+    expect(result.status, WordPronunciationStatus.notConfigured);
+    expect(result.message, '请先在 AI 服务设置中选择默认语音合成服务');
+  });
 }
 
 Future<_Fixture> _fixture({
@@ -269,6 +359,7 @@ Future<_Fixture> _fixture({
   bool playerFails = false,
   List<Object> ttsFailures = const [],
   int? cachedByteSize,
+  bool corruptCachedAudio = false,
   String missingMessage = '请先在 AI 语音设置中配置 MiMo API Key。',
   Uint8List? synthesizedBytes,
 }) async {
@@ -312,6 +403,7 @@ Future<_Fixture> _fixture({
       text: 'study',
       languageCode: 'en',
       byteSize: cachedByteSize,
+      corruptAudio: corruptCachedAudio,
     );
   }
   return fixture;
@@ -351,6 +443,7 @@ class _Fixture {
     required String text,
     required String languageCode,
     int? byteSize,
+    bool corruptAudio = false,
   }) async {
     final voiceId = pronunciationVoiceIdFor(languageCode);
     final key = pronunciationCacheKey(
@@ -360,7 +453,9 @@ class _Fixture {
     );
     final relativePath = await files.write(
       cacheKey: key,
-      bytes: Uint8List.fromList([1, 2, 3]),
+      bytes: corruptAudio
+          ? Uint8List.fromList([9, 8, 7])
+          : Uint8List.fromList([1, 2, 3]),
     );
     await repository.upsertReady(
       PronunciationAudioRecord(
@@ -371,7 +466,7 @@ class _Fixture {
         voiceFingerprint: pronunciationVoiceFingerprint(voiceId: voiceId),
         relativePath: relativePath,
         byteSize: byteSize ?? 3,
-        sha256: 'sha',
+        sha256: sha256.convert([1, 2, 3]).toString(),
         createdAt: _now,
         lastUsedAt: _now,
       ),

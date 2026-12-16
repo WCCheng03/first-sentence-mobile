@@ -38,6 +38,11 @@ void main() {
     expect(base, matches(RegExp(r'^[0-9a-f]{64}$')));
   });
 
+  test('director prompt does not repeat the default reading head', () {
+    expect(pronunciationDirectorPrompt, isNot(contains('请清晰')));
+    expect(pronunciationVoiceStyle.instruction, startsWith('请自然、清晰地朗读。'));
+  });
+
   test(
     'cache key changes across engine configuration and reuses legacy MiMo',
     () {
@@ -79,6 +84,105 @@ void main() {
       );
     },
   );
+
+  test('cache key ignores display name, config id and auth template', () {
+    final fish = CloudEngineSnapshot.fromConfig(
+      CloudBuiltInConfigs.fishTts(SpaceId.guest())
+          .copyWith(extraParams: const {'defaultVoiceId': 'fish-voice'}),
+    );
+    final renamed = CloudEngineSnapshot.fromConfig(
+      CloudBuiltInConfigs.fishTts(SpaceId.guest()).copyWith(
+        ref: CloudConfigRef(
+          space: SpaceId.guest(),
+          modality: AiModality.tts,
+          id: 'renamed-config',
+        ),
+        displayName: '另一个名字',
+        auth: const CloudAuthConfig.header(
+          headerName: 'X-Custom-Auth',
+          valueTemplate: 'Token {{apiKey}}',
+        ),
+        extraParams: const {'defaultVoiceId': 'fish-voice'},
+      ),
+    );
+
+    expect(
+      pronunciationCacheKey(
+        text: 'study',
+        languageCode: 'en',
+        voiceId: 'fish-voice',
+        snapshot: fish,
+      ),
+      pronunciationCacheKey(
+        text: 'study',
+        languageCode: 'en',
+        voiceId: 'fish-voice',
+        snapshot: renamed,
+      ),
+    );
+    expect(
+      pronunciationVoiceFingerprint(voiceId: 'fish-voice', snapshot: fish),
+      pronunciationVoiceFingerprint(voiceId: 'fish-voice', snapshot: renamed),
+    );
+  });
+
+  test('cache key changes with provider-visible model and endpoint', () {
+    final base = CloudEngineSnapshot.fromConfig(
+      CloudBuiltInConfigs.fishTts(SpaceId.guest()),
+    );
+    final otherModel = CloudEngineSnapshot.fromConfig(
+      CloudBuiltInConfigs.fishTts(SpaceId.guest(), modelName: 's3-pro-free'),
+    );
+    final otherEndpoint = CloudEngineSnapshot.fromConfig(
+      CloudBuiltInConfigs.fishTts(SpaceId.guest()).copyWith(
+        endpoint: const CloudEndpoint(
+          baseUrl: 'https://proxy.example.com',
+          path: 'v1/tts',
+        ),
+      ),
+    );
+
+    String key(CloudEngineSnapshot snapshot) => pronunciationCacheKey(
+      text: 'study',
+      languageCode: 'en',
+      voiceId: 'fish-voice',
+      snapshot: snapshot,
+    );
+
+    expect(key(otherModel), isNot(key(base)));
+    expect(key(otherEndpoint), isNot(key(base)));
+  });
+
+  test('cache key isolates non-guest spaces only', () {
+    final guest = pronunciationCacheKey(
+      text: 'study',
+      languageCode: 'en',
+      voiceId: 'Mia',
+      space: SpaceId.guest(),
+    );
+    final legacyNoSpace = pronunciationCacheKey(
+      text: 'study',
+      languageCode: 'en',
+      voiceId: 'Mia',
+    );
+    final user = pronunciationCacheKey(
+      text: 'study',
+      languageCode: 'en',
+      voiceId: 'Mia',
+      space: SpaceId.forUser(1),
+    );
+    final otherUser = pronunciationCacheKey(
+      text: 'study',
+      languageCode: 'en',
+      voiceId: 'Mia',
+      space: SpaceId.forUser(2),
+    );
+
+    expect(guest, legacyNoSpace);
+    expect(user, isNot(guest));
+    expect(user, isNot(otherUser));
+  });
+
   test('voice fingerprint is stable per voice and request contract', () {
     final first = pronunciationVoiceFingerprint(voiceId: 'Mia');
     expect(pronunciationVoiceFingerprint(voiceId: 'Mia'), first);

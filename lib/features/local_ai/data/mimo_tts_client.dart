@@ -14,6 +14,7 @@ class MimoTtsRequestBuilder {
     required VoiceSnapshot voice,
     required String text,
     String? cloneSampleBase64,
+    String? modelName,
   }) {
     if (text.trim().isEmpty) {
       throw _invalid('待朗读文本不能为空');
@@ -23,6 +24,7 @@ class MimoTtsRequestBuilder {
     final audio = <String, Object>{'format': 'mp3'};
     final audioDirection = voice.style.instruction;
     final String model;
+    final configuredModel = modelName?.trim();
 
     switch (voice.sourceKind) {
       case VoiceSourceKind.presetCopy:
@@ -30,7 +32,9 @@ class MimoTtsRequestBuilder {
         if (presetVoiceId == null || presetVoiceId.isEmpty) {
           throw _invalid('预设音色标识无效');
         }
-        model = 'mimo-v2.5-tts';
+        model = configuredModel == null || configuredModel.isEmpty
+            ? 'mimo-v2.5-tts'
+            : configuredModel;
         _addAudioDirectionMessage(
           messages,
           style: voice.style,
@@ -128,6 +132,7 @@ class MimoTtsClient implements MimoTtsSynthesizer {
     MimoTtsRequestBuilder? requestBuilder,
     Uri? endpoint,
     Map<String, String> Function(String apiKey)? headers,
+    this.modelName,
   }) : _requestBuilder = requestBuilder ?? MimoTtsRequestBuilder(),
        _endpoint = endpoint ?? Uri.parse('$baseUrl/chat/completions'),
        _headers = headers ?? ((apiKey) => {'Authorization': 'Bearer $apiKey'});
@@ -138,6 +143,7 @@ class MimoTtsClient implements MimoTtsSynthesizer {
   final MimoTtsRequestBuilder _requestBuilder;
   final Uri _endpoint;
   final Map<String, String> Function(String apiKey) _headers;
+  final String? modelName;
 
   @override
   Future<Uint8List> synthesize({
@@ -152,6 +158,7 @@ class MimoTtsClient implements MimoTtsSynthesizer {
         voice: voice,
         text: text,
         cloneSampleBase64: cloneSampleBase64,
+        modelName: modelName,
       );
       final response = await _dio.post<Object?>(
         _endpoint.toString(),

@@ -58,9 +58,8 @@ class PronunciationAudioFileStore {
     );
     try {
       await _byteWriter(temporary, bytes);
-      if (await target.exists()) {
-        await target.delete();
-      }
+      // Replace atomically instead of deleting first, so a concurrent reader
+      // never observes a missing file between delete and rename.
       await temporary.rename(target.path);
     } catch (_) {
       if (await temporary.exists()) {

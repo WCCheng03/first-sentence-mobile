@@ -77,6 +77,20 @@ void main() {
       ]);
     });
 
+    test('preset request uses configured model when provided', () {
+      final body = MimoTtsRequestBuilder().build(
+        voice: const VoiceSnapshot(
+          profileName: 'Mia',
+          sourceKind: VoiceSourceKind.presetCopy,
+          presetVoiceId: 'Mia',
+        ),
+        text: 'Hello.',
+        modelName: 'mimo-v2.5-tts-next',
+      );
+
+      expect(body['model'], 'mimo-v2.5-tts-next');
+    });
+
     test('preset request includes structured voice style', () {
       final body = MimoTtsRequestBuilder().build(
         voice: const VoiceSnapshot(
@@ -260,6 +274,24 @@ void main() {
         ],
         'audio': {'voice': 'Mia', 'format': 'mp3'},
       });
+    });
+
+    test('client sends its configured model for preset voices', () async {
+      final adapter = RecordingAdapter(
+        (_) async => _audioBody(base64Encode([1])),
+      );
+      final client = MimoTtsClient(
+        testDio(adapter),
+        modelName: 'mimo-v2.5-tts-next',
+      );
+
+      await client.synthesize(
+        apiKey: 'k',
+        voice: VoiceSnapshot.forTest(),
+        text: 'Hi',
+      );
+
+      expect(adapter.lastOptions.data['model'], 'mimo-v2.5-tts-next');
     });
 
     test('empty audio is invalidResponse', () async {

@@ -1309,6 +1309,9 @@ class _RecordingPronouncer implements WordPronouncer {
   Future<void> stop() async {
     stops++;
   }
+
+  @override
+  Future<void> prefetch(String text, {String? languageCode}) async {}
 }
 
 final class _MutableLearningClock extends LearningClock {

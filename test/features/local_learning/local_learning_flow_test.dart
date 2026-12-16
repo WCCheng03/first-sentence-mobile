@@ -1531,4 +1531,7 @@ final class _NoopWordPronouncer implements WordPronouncer {
 
   @override
   Future<void> stop() async {}
+
+  @override
+  Future<void> prefetch(String text, {String? languageCode}) async {}
 }

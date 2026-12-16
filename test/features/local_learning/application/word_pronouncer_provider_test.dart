@@ -78,6 +78,47 @@ void main() {
     },
   );
 
+  test('pronunciation selection is cached within a session', () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    final cloudConfigs = CloudConfigRepository(db);
+    await cloudConfigs.ensureBuiltIns(SpaceId.guest());
+    final defaults = TtsUsageDefaultsRepository(db);
+    await defaults.write(
+      SpaceId.guest(),
+      CloudTtsUsage.pronunciation,
+      CloudAdapterType.mimoTts,
+    );
+    final root = await Directory.systemTemp.createTemp(
+      'pronunciation-selection-',
+    );
+    final tts = _FakeTts();
+    final player = _FakePlayer();
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        pronunciationFileRootProvider.overrideWithValue(root),
+        pronunciationTtsProvider.overrideWithValue(tts),
+        wordAudioPlayerProvider.overrideWithValue(player),
+      ],
+    );
+    addTearDown(() async {
+      container.dispose();
+      await db.close();
+      if (await root.exists()) {
+        await root.delete(recursive: true);
+      }
+    });
+
+    final pronouncer = container.read(wordPronouncerProvider);
+    final first = await pronouncer.speak('study', languageCode: 'en');
+    final second = await pronouncer.speak('travel', languageCode: 'en');
+
+    expect(first.status, WordPronunciationStatus.played);
+    expect(second.status, WordPronunciationStatus.played);
+    expect(tts.contexts, hasLength(2));
+    expect(tts.contexts[0].engineSnapshot?.ref.id, 'builtin-mimo-tts');
+  });
+
   test('chat TTS providers ignore the pronunciation default', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     final cloudConfigs = CloudConfigRepository(db);

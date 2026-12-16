@@ -117,6 +117,25 @@ class LearningSessionState {
   LearningCard? get currentCard => card;
   LearningQuestion? get currentQuestion => question;
 
+  /// Next unseen new-word card that will be shown after the current item.
+  /// Used to warm its pronunciation audio before it appears.
+  CanonicalWord? get nextPronunciationWord {
+    final day = today;
+    final current = currentItem;
+    if (day == null || current == null) {
+      return null;
+    }
+    for (final view in day.newItems) {
+      if (view.item.status != DailyItemStatus.pending ||
+          view.item.learningStage != LearningWordStage.card ||
+          view.wordKey == current.wordKey) {
+        continue;
+      }
+      return view.word;
+    }
+    return null;
+  }
+
   LearningSessionState copyWith({
     LearningSessionPhase? phase,
     LearningSessionStage? stage,

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/ai/cloud_config_repository.dart';
 import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/db/app_database_provider.dart';
+import '../../../core/state/app_data_change.dart';
 import '../../local_ai/domain/space_id.dart';
 import '../../local_ai/application/tts_gateway.dart';
 import '../../local_ai/domain/tts_exception.dart';
@@ -18,7 +19,13 @@ import '../data/pronunciation_audio_repository.dart';
 import '../domain/pronunciation_audio.dart';
 import 'mimo_word_pronouncer.dart';
 
-enum WordPronunciationStatus { played, missingKey, failed, superseded }
+enum WordPronunciationStatus {
+  played,
+  missingKey,
+  notConfigured,
+  failed,
+  superseded,
+}
 
 class PronunciationSelection {
   const PronunciationSelection({
@@ -26,12 +33,14 @@ class PronunciationSelection {
     required this.voice,
     required this.voiceId,
     required this.snapshot,
+    this.space,
   });
 
   final TtsExecutionContext context;
   final VoiceSnapshot voice;
   final String voiceId;
   final CloudEngineSnapshot? snapshot;
+  final SpaceId? space;
 }
 
 typedef PronunciationSelectionResolver =
@@ -57,6 +66,10 @@ abstract interface class WordPronouncer {
   });
 
   Future<void> stop();
+
+  /// Generates and stores audio for [text] without playing it, so the next
+  /// study step can play from cache. Must never throw.
+  Future<void> prefetch(String text, {String? languageCode});
 }
 
 final pronunciationFileRootProvider = Provider<Directory>((ref) {
@@ -76,6 +89,78 @@ final pronunciationTtsDefaultsProvider = Provider<TtsUsageDefaultsRepository>(
 );
 
 final pronunciationSpaceProvider = Provider<SpaceId>((ref) => SpaceId.guest());
+
+Future<PronunciationSelection?> _resolvePronunciationSelection(
+  Ref ref,
+  SpaceId space,
+) async {
+  final configs = ref.read(pronunciationCloudConfigsProvider);
+  await configs.ensureBuiltIns(space);
+  final defaults = await ref.read(pronunciationTtsDefaultsProvider).read(space);
+  final adapter = defaults.forUsage(CloudTtsUsage.pronunciation);
+  if (adapter == null) {
+    return null;
+  }
+  final config = await configs.find(
+    CloudConfigRef(
+      space: space,
+      modality: AiModality.tts,
+      id: CloudBuiltInConfigs.voiceProviderId(adapter),
+    ),
+  );
+  if (config == null) {
+    return null;
+  }
+  final snapshot = CloudEngineSnapshot.fromConfig(config);
+  switch (snapshot.adapterType) {
+    case CloudAdapterType.mimoTts:
+      return PronunciationSelection(
+        context: TtsExecutionContext.mimo().copyWith(engineSnapshot: snapshot),
+        voice: VoiceSnapshot(
+          profileName: '单词发音',
+          sourceKind: VoiceSourceKind.presetCopy,
+          presetVoiceId: pronunciationVoiceIdFor(null),
+          style: pronunciationVoiceStyle,
+        ),
+        voiceId: pronunciationVoiceIdFor(null),
+        snapshot: snapshot,
+        space: space,
+      );
+    case CloudAdapterType.fishTts:
+      final referenceId = snapshot.extraParams['defaultVoiceId'];
+      if (referenceId is! String || referenceId.trim().isEmpty) {
+        throw const TtsException(
+          TtsFailureKind.notConfigured,
+          message: '当前 Fish Audio 配置尚未选择默认发音音色',
+        );
+      }
+      final normalizedReference = referenceId.trim();
+      return PronunciationSelection(
+        context: TtsExecutionContext.fish(
+          model:
+              FishTtsModel.tryParse(snapshot.modelName) ?? FishTtsModel.s3Pro,
+          referenceId: normalizedReference,
+        ).copyWith(engineSnapshot: snapshot),
+        voice: VoiceSnapshot.fishAudioCompatibility(
+          normalizedReference,
+          profileName: snapshot.displayName,
+        ),
+        voiceId: normalizedReference,
+        snapshot: snapshot,
+        space: space,
+      );
+    case CloudAdapterType.mimoAsr:
+    case CloudAdapterType.fishAsr:
+    case CloudAdapterType.openAiTranscription:
+    case CloudAdapterType.openAiChatCompletions:
+    case CloudAdapterType.openAiResponses:
+    case CloudAdapterType.anthropicMessages:
+      throw const TtsException(
+        TtsFailureKind.notConfigured,
+        message: '当前默认语音服务不是语音合成服务，请重新选择单词发音服务',
+      );
+  }
+}
 
 final pronunciationTtsProvider = Provider<TtsSynthesizer>((ref) {
   throw UnimplementedError(
@@ -105,87 +190,57 @@ final wordAudioPlayerProvider = Provider<WordAudioPlayer>((ref) {
   return player;
 });
 
+/// Default pronunciation TTS selection, resolved once per session and reused
+/// for every word in the session.
+final pronunciationSelectionProvider = FutureProvider<PronunciationSelection?>((
+  ref,
+) async {
+  final space = ref.watch(pronunciationSpaceProvider);
+  ref.watch(appDataRevisionProvider);
+  return _resolvePronunciationSelection(ref, space);
+});
+
 final wordPronouncerProvider = Provider<WordPronouncer>((ref) {
+  final selection = ref.watch(pronunciationSelectionProvider.future);
   return MimoWordPronouncer(
     tts: ref.watch(pronunciationTtsProvider),
     repository: ref.watch(pronunciationAudioRepositoryProvider),
     files: ref.watch(pronunciationAudioFileStoreProvider),
     player: ref.watch(wordAudioPlayerProvider),
     clock: DateTime.now,
-    resolveSelection: (languageCode) =>
-        _resolvePronunciationSelection(ref, languageCode),
-    allowForegroundRetry: false,
+    resolveSelection: (languageCode) async {
+      final selected = await selection;
+      if (selected == null) {
+        return null;
+      }
+      return _withLanguageVoice(selected, languageCode);
+    },
+    allowForegroundRetry: true,
   );
 });
 
-Future<PronunciationSelection?> _resolvePronunciationSelection(
-  Ref ref,
+PronunciationSelection? _withLanguageVoice(
+  PronunciationSelection selection,
   String? languageCode,
-) async {
-  final space = ref.read(pronunciationSpaceProvider);
-  final configs = ref.read(pronunciationCloudConfigsProvider);
-  await configs.ensureBuiltIns(space);
-  final defaults = await ref.read(pronunciationTtsDefaultsProvider).read(space);
-  final adapter = defaults.forUsage(CloudTtsUsage.pronunciation);
-  if (adapter == null) {
-    return null;
+) {
+  if (selection.snapshot == null ||
+      selection.snapshot!.adapterType != CloudAdapterType.mimoTts) {
+    return selection;
   }
-  final config = await configs.find(
-    CloudConfigRef(
-      space: space,
-      modality: AiModality.tts,
-      id: CloudBuiltInConfigs.voiceProviderId(adapter),
+  if (selection.voice.presetVoiceId == pronunciationVoiceIdFor(languageCode)) {
+    return selection;
+  }
+  final voiceId = pronunciationVoiceIdFor(languageCode);
+  return PronunciationSelection(
+    context: selection.context,
+    voice: VoiceSnapshot(
+      profileName: '单词发音',
+      sourceKind: VoiceSourceKind.presetCopy,
+      presetVoiceId: voiceId,
+      style: pronunciationVoiceStyle,
     ),
+    voiceId: voiceId,
+    snapshot: selection.snapshot,
+    space: selection.space,
   );
-  if (config == null) {
-    return null;
-  }
-  final snapshot = CloudEngineSnapshot.fromConfig(config);
-  switch (snapshot.adapterType) {
-    case CloudAdapterType.mimoTts:
-      final voiceId = pronunciationVoiceIdFor(languageCode);
-      return PronunciationSelection(
-        context: TtsExecutionContext.mimo().copyWith(engineSnapshot: snapshot),
-        voice: VoiceSnapshot(
-          profileName: '单词发音',
-          sourceKind: VoiceSourceKind.presetCopy,
-          presetVoiceId: voiceId,
-          style: pronunciationVoiceStyle,
-        ),
-        voiceId: voiceId,
-        snapshot: snapshot,
-      );
-    case CloudAdapterType.fishTts:
-      final referenceId = snapshot.extraParams['defaultVoiceId'];
-      if (referenceId is! String || referenceId.trim().isEmpty) {
-        throw const TtsException(
-          TtsFailureKind.notConfigured,
-          message: '当前 Fish Audio 配置尚未选择默认发音音色',
-        );
-      }
-      final normalizedReference = referenceId.trim();
-      return PronunciationSelection(
-        context: TtsExecutionContext.fish(
-          model:
-              FishTtsModel.tryParse(snapshot.modelName) ?? FishTtsModel.s3Pro,
-          referenceId: normalizedReference,
-        ).copyWith(engineSnapshot: snapshot),
-        voice: VoiceSnapshot.fishAudioCompatibility(
-          normalizedReference,
-          profileName: snapshot.displayName,
-        ),
-        voiceId: normalizedReference,
-        snapshot: snapshot,
-      );
-    case CloudAdapterType.mimoAsr:
-    case CloudAdapterType.fishAsr:
-    case CloudAdapterType.openAiTranscription:
-    case CloudAdapterType.openAiChatCompletions:
-    case CloudAdapterType.openAiResponses:
-    case CloudAdapterType.anthropicMessages:
-      throw const TtsException(
-        TtsFailureKind.notConfigured,
-        message: '当前默认云端配置不是语音合成服务',
-      );
-  }
 }

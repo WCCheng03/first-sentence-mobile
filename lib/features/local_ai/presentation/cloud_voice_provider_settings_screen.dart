@@ -624,7 +624,8 @@ class _CloudVoiceEditorSheetState
               Text(
                 widget.config.adapterType == CloudAdapterType.mimoTts
                     ? 'MiMo 会按文本中的情绪与角色标记派发合成。'
-                    : 'Fish Audio 使用声音库中的 reference_id；切换默认不影响已有对话。',
+                    : 'Fish Audio 使用声音库中的 reference_id；切换默认不影响已有对话。'
+                          '单词发音的语速和语调由所选音色决定，不支持额外的提示词控制。',
                 style: AppType.caption.copyWith(color: tokens.inkSoft),
               ),
             ],

@@ -121,6 +121,86 @@ class MimoWordPronouncer implements WordPronouncer {
     return _speak(text, languageCode: languageCode, forceRegenerate: true);
   }
 
+  Future<PronunciationSelection> _legacySelection(String? languageCode) async {
+    final voiceId = pronunciationVoiceIdFor(languageCode);
+    return PronunciationSelection(
+      context: const TtsExecutionContext.mimo(),
+      voice: VoiceSnapshot(
+        profileName: '单词发音',
+        sourceKind: VoiceSourceKind.presetCopy,
+        presetVoiceId: voiceId,
+        style: pronunciationVoiceStyle,
+      ),
+      voiceId: voiceId,
+      snapshot: null,
+    );
+  }
+
+  @override
+  Future<void> prefetch(String text, {String? languageCode}) async {
+    final spokenText = text.trim();
+    if (spokenText.isEmpty) {
+      return;
+    }
+    try {
+      final selection = await _resolve(languageCode);
+      if (selection == null) {
+        return;
+      }
+      final cacheKey = pronunciationCacheKey(
+        text: spokenText,
+        languageCode: languageCode,
+        voiceId: selection.voiceId,
+        snapshot: selection.snapshot,
+        space: selection.space,
+      );
+      final cached = await _repository.find(cacheKey);
+      if (cached != null && await _isCacheEntryValid(cacheKey, cached)) {
+        return;
+      }
+      await _sharedSynthesis(
+        cacheKey: cacheKey,
+        text: spokenText,
+        languageCode: languageCode,
+        selection: selection,
+      );
+    } catch (error) {
+      _debugFailure('Word pronunciation prefetch failed', error);
+    }
+  }
+
+  Future<PronunciationSelection?> _resolve(String? languageCode) async {
+    final resolver = _resolveSelection;
+    return resolver == null
+        ? await _legacySelection(languageCode)
+        : await resolver(languageCode);
+  }
+
+  Future<bool> _isCacheEntryValid(
+    String cacheKey,
+    PronunciationAudioRecord cached,
+  ) async {
+    final file = await _files.resolve(cached.relativePath);
+    if (file == null) {
+      await _removeStaleEntry(cacheKey, cached.relativePath);
+      return false;
+    }
+    try {
+      final bytes = await file.readAsBytes();
+      if (bytes.length != cached.byteSize ||
+          sha256.convert(bytes).toString() != cached.sha256) {
+        await _removeStaleEntry(cacheKey, cached.relativePath);
+        return false;
+      }
+    } catch (error) {
+      _debugFailure('Word pronunciation cache validation failed', error);
+      await _removeStaleEntry(cacheKey, cached.relativePath);
+      return false;
+    }
+    await _repository.touch(cacheKey, _clock());
+    return true;
+  }
+
   Future<WordPronunciationResult> _speak(
     String text, {
     required String? languageCode,
@@ -138,21 +218,16 @@ class MimoWordPronouncer implements WordPronouncer {
 
     PronunciationSelection? selection;
     try {
-      final resolver = _resolveSelection;
-      selection = resolver == null
-          ? _legacySelection(languageCode)
-          : await resolver(languageCode);
+      selection = await _resolve(languageCode);
     } on TtsException catch (error) {
       return WordPronunciationResult(
-        status: error.kind == TtsFailureKind.notConfigured
-            ? WordPronunciationStatus.missingKey
-            : WordPronunciationStatus.failed,
+        status: _statusForFailure(error.kind),
         message: error.message,
       );
     }
     if (selection == null) {
       return const WordPronunciationResult(
-        status: WordPronunciationStatus.missingKey,
+        status: WordPronunciationStatus.notConfigured,
         message: '请先在 AI 服务设置中选择默认语音合成服务',
       );
     }
@@ -162,22 +237,18 @@ class MimoWordPronouncer implements WordPronouncer {
       languageCode: languageCode,
       voiceId: selection.voiceId,
       snapshot: selection.snapshot,
+      space: selection.space,
     );
 
     if (!forceRegenerate) {
       try {
         final cached = await _repository.find(cacheKey);
-        if (cached != null) {
-          final size = await _files.byteSize(cached.relativePath);
-          if (size == cached.byteSize) {
-            await _repository.touch(cacheKey, _clock());
-            return await _playIfCurrent(
-              generation: generation,
-              cacheKey: cacheKey,
-              relativePath: cached.relativePath,
-            );
-          }
-          await _removeStaleEntry(cacheKey, cached.relativePath);
+        if (cached != null && await _isCacheEntryValid(cacheKey, cached)) {
+          return await _playIfCurrent(
+            generation: generation,
+            cacheKey: cacheKey,
+            relativePath: cached.relativePath,
+          );
         }
       } catch (error) {
         _debugFailure('Word pronunciation cache lookup failed', error);
@@ -204,14 +275,8 @@ class MimoWordPronouncer implements WordPronouncer {
         relativePath: record.relativePath,
       );
     } on TtsException catch (error) {
-      if (error.kind == TtsFailureKind.notConfigured) {
-        return WordPronunciationResult(
-          status: WordPronunciationStatus.missingKey,
-          message: error.message,
-        );
-      }
       return WordPronunciationResult(
-        status: WordPronunciationStatus.failed,
+        status: _statusForFailure(error.kind),
         message: error.message,
       );
     } catch (error) {
@@ -300,21 +365,6 @@ class MimoWordPronouncer implements WordPronouncer {
     }
     unawaited(_pruneBestEffort());
     return record;
-  }
-
-  PronunciationSelection _legacySelection(String? languageCode) {
-    final voiceId = pronunciationVoiceIdFor(languageCode);
-    return PronunciationSelection(
-      context: const TtsExecutionContext.mimo(),
-      voice: VoiceSnapshot(
-        profileName: '单词发音',
-        sourceKind: VoiceSourceKind.presetCopy,
-        presetVoiceId: voiceId,
-        style: pronunciationVoiceStyle,
-      ),
-      voiceId: voiceId,
-      snapshot: null,
-    );
   }
 
   Future<Uint8List> _synthesizeWithRetry({
@@ -440,6 +490,16 @@ class MimoWordPronouncer implements WordPronouncer {
     } catch (error) {
       _debugFailure('Word pronunciation stop failed', error);
     }
+  }
+
+  static WordPronunciationStatus _statusForFailure(TtsFailureKind kind) {
+    if (kind == TtsFailureKind.notConfigured) {
+      return WordPronunciationStatus.missingKey;
+    }
+    if (kind == TtsFailureKind.invalidRequest) {
+      return WordPronunciationStatus.notConfigured;
+    }
+    return WordPronunciationStatus.failed;
   }
 
   static bool _isRetryable(TtsFailureKind kind) {

@@ -227,6 +227,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
     }
     if (spokenText != null && appearanceChanged) {
       final languageCode = word.languageCode;
+      final nextWord = state.nextPronunciationWord;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _lastSpokenKey != spokenKey) {
           return;
@@ -238,6 +239,14 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
             languageCode: languageCode,
           ),
         );
+        if (nextWord != null && nextWord.headword != spokenText) {
+          unawaited(
+            _pronouncer.prefetch(
+              nextWord.headword,
+              languageCode: nextWord.languageCode,
+            ),
+          );
+        }
       });
     }
     final onPlayAudio = spokenText == null
@@ -382,6 +391,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
       _pronunciationRegenerating = false;
       _pronunciationMessage = switch (result.status) {
         WordPronunciationStatus.missingKey ||
+        WordPronunciationStatus.notConfigured ||
         WordPronunciationStatus.failed => result.message,
         WordPronunciationStatus.played ||
         WordPronunciationStatus.superseded => null,

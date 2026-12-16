@@ -136,6 +136,9 @@ class _NoopPronouncer implements WordPronouncer {
   Future<void> stop() async {}
 
   @override
+  Future<void> prefetch(String text, {String? languageCode}) async {}
+
+  @override
   Future<WordPronunciationResult> speak(
     String text, {
     String? languageCode,

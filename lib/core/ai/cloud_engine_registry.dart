@@ -296,6 +296,7 @@ class _MimoTtsAdapter implements CloudTtsAdapter {
       context.dio,
       endpoint: context.snapshot.endpoint.uri,
       headers: context.buildHeaders,
+      modelName: context.snapshot.modelName,
     ).synthesize(
       apiKey: key ?? '',
       voice: voice,
@@ -733,6 +734,7 @@ class _PinnedTtsEngine implements TtsEngine {
             dio,
             endpoint: snapshot.endpoint.uri,
             headers: _headers,
+            modelName: snapshot.modelName,
           ).synthesize(
             apiKey: key ?? '',
             voice: voice,
