@@ -1979,6 +1979,54 @@ void main() {
       expect(result.noOpPackIds, ['source.generated']);
     },
   );
+
+  test(
+    'built-in sample with empty questions generates and stays idempotent',
+    () async {
+      final pack = _pack(
+        builtinSamplePackId,
+        words: [
+          _word(
+            id: 'gen.alpha',
+            headword: 'alpha',
+            definitions: const ['甲'],
+            questions: const [],
+          ),
+          _word(
+            id: 'gen.beta',
+            headword: 'beta',
+            definitions: const ['乙'],
+            questions: const [],
+          ),
+        ],
+      );
+      final originalHash = validateLearningContentFile(
+        LearningContentFile(packs: [pack]),
+      ).packs.single.contentHash;
+      await repo.ensureBuiltinSamples(samplePacks: [pack]);
+
+      final row = await (db.select(
+        db.learningPacks,
+      )..where((row) => row.id.equals(builtinSamplePackId))).getSingle();
+      expect(row.contentHash, originalHash);
+      final rows = await db.select(db.sourceWords).get();
+      expect(rows, hasLength(2));
+      expect(
+        rows.every(
+          (row) => (jsonDecode(row.questionsJson) as List).length == 3,
+        ),
+        isTrue,
+      );
+      final before = rows.map((row) => row.questionsJson).toList();
+      await repo.ensureBuiltinSamples(samplePacks: [pack]);
+      expect(
+        (await db.select(db.sourceWords).get())
+            .map((row) => row.questionsJson)
+            .toList(),
+        before,
+      );
+    },
+  );
 }
 
 class _DeletionFailingStore implements LearningLibraryExternalStore {

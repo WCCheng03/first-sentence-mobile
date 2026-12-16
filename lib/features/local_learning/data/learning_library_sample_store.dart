@@ -4,6 +4,7 @@ import '../../../core/db/app_database.dart';
 import '../domain/learning_clock.dart';
 import '../domain/learning_errors.dart';
 import '../domain/content_codec.dart';
+import '../domain/generated_questions.dart';
 import '../domain/learning_models.dart';
 import 'learning_library_catalog_store.dart';
 import 'learning_library_models.dart';
@@ -147,6 +148,7 @@ class LearningLibrarySampleStore {
         existing: existing,
         isBuiltin: true,
         now: now,
+        persistedWords: generateQuestionsForPack(pack).words,
       );
       changed = true;
     }
