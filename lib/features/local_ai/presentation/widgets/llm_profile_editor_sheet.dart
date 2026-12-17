@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/ai/cloud_engine_config.dart';
 import '../../../../core/theme.dart';
 import '../../application/llm_settings_controller.dart';
 import '../../application/local_ai_providers.dart';
+import '../../data/mimo_service_config.dart';
 import '../../domain/llm_credential_policy.dart';
 import '../../domain/llm_provider_models.dart';
 import '../../domain/space_id.dart';
@@ -201,6 +203,16 @@ bool usesCleartextHttp(String baseUrl) {
     return false;
   }
   return trimmed.length > 'http://'.length;
+}
+
+/// True when [baseUrl] points at the built-in MiMo OpenAI-compatible endpoint.
+bool isMimoTextBaseUrl(String baseUrl) {
+  final normalized = baseUrl
+      .trim()
+      .replaceFirst(RegExp(r'/+$'), '')
+      .toLowerCase();
+  return normalized ==
+      CloudBuiltInConfigs.mimoEndpoint.baseUrl.trim().toLowerCase();
 }
 
 /// Editor for one text model profile.
@@ -926,39 +938,56 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
                   ),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
-                    key: const Key('llm-fetch-models'),
-                    onPressed: busy ? null : _fetchModels,
-                    icon: _fetchingModels
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.cloud_download_outlined),
-                    label: Text(_fetchingModels ? '正在获取模型…' : '从服务端获取模型'),
-                  ),
-                ),
-              ),
-              if (_modelFetchError != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                  child: LlmStatusBanner(
-                    message: _modelFetchError!,
-                    isError: true,
-                  ),
-                ),
-              _textField(
-                fieldKey: const Key('llm-model'),
-                controller: _modelId,
-                label: '模型 ID',
-                hint: '获取后自动填入，也可手动输入',
-                helper: '模型列表由当前 Base URL 与 API Key 决定',
-                errorText: _modelIdError,
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: _baseUrl,
+                builder: (context, value, _) {
+                  if (isMimoTextBaseUrl(value.text)) {
+                    return _mimoModelField(busy: busy);
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            key: const Key('llm-fetch-models'),
+                            onPressed: busy ? null : _fetchModels,
+                            icon: _fetchingModels
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.cloud_download_outlined),
+                            label: Text(
+                              _fetchingModels ? '正在获取模型…' : '从服务端获取模型',
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_modelFetchError != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                          child: LlmStatusBanner(
+                            message: _modelFetchError!,
+                            isError: true,
+                          ),
+                        ),
+                      _textField(
+                        fieldKey: const Key('llm-model'),
+                        controller: _modelId,
+                        label: '模型 ID',
+                        hint: '获取后自动填入，也可手动输入',
+                        helper: '模型列表由当前 Base URL 与 API Key 决定',
+                        errorText: _modelIdError,
+                      ),
+                    ],
+                  );
+                },
               ),
               ExpansionTile(
                 key: const Key('llm-advanced-settings'),
@@ -1070,6 +1099,48 @@ class _LlmProfileEditorSheetState extends ConsumerState<LlmProfileEditorSheet> {
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mimoModelField({required bool busy}) {
+    final current = _modelId.text.trim();
+    final options = <String>[
+      ...mimoTextModels,
+      if (current.isNotEmpty && !mimoTextModels.contains(current)) current,
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.md),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: '模型 ID',
+          helperText: 'MiMo 按量付费模型，默认 $mimoDefaultTextModel',
+          errorText: _modelIdError,
+        ),
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            key: const Key('llm-mimo-model'),
+            value: current.isEmpty ? null : current,
+            hint: const Text('选择模型'),
+            isDense: true,
+            isExpanded: true,
+            items: [
+              for (final model in options)
+                DropdownMenuItem<String>(value: model, child: Text(model)),
+            ],
+            onChanged: busy
+                ? null
+                : (value) {
+                    if (value == null) {
+                      return;
+                    }
+                    setState(() {
+                      _modelId.text = value;
+                      _modelIdError = null;
+                    });
+                  },
           ),
         ),
       ),

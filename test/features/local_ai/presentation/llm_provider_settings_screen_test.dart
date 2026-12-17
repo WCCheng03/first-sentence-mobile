@@ -9,6 +9,7 @@ import 'package:first_sentence_mobile/core/theme.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/llm_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/application/local_ai_providers.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_model_catalog.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
@@ -256,5 +257,146 @@ void main() {
           ?.isError,
       isFalse,
     );
+  });
+
+  test('isMimoTextBaseUrl recognizes the MiMo endpoint', () {
+    expect(isMimoTextBaseUrl('https://api.xiaomimimo.com/v1'), isTrue);
+    expect(isMimoTextBaseUrl('https://api.xiaomimimo.com/v1/'), isTrue);
+    expect(isMimoTextBaseUrl(' HTTPS://API.XIAOMIMIMO.COM/v1 '), isTrue);
+    expect(isMimoTextBaseUrl('https://api.xiaomimimo.com/v2'), isFalse);
+    expect(isMimoTextBaseUrl('https://api.openai.com/v1'), isFalse);
+    expect(isMimoTextBaseUrl(''), isFalse);
+  });
+
+  testWidgets('auto-created MiMo card fills the key and picks a model', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+
+    expect(
+      find.byKey(Key('llm-profile-${CloudBuiltInConfigs.mimoLlmId}')),
+      findsOneWidget,
+    );
+    expect(find.text('MiMo'), findsOneWidget);
+    expect(
+      find.text('openai_chat_completions · mimo-v2.6-flash'),
+      findsOneWidget,
+    );
+
+    await tester.tap(
+      find.byKey(Key('llm-edit-${CloudBuiltInConfigs.mimoLlmId}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('llm-base-url')))
+          .controller
+          ?.text,
+      'https://api.xiaomimimo.com/v1',
+    );
+    expect(find.byKey(const Key('llm-model')), findsNothing);
+    expect(find.byKey(const Key('llm-fetch-models')), findsNothing);
+    expect(find.byKey(const Key('llm-mimo-model')), findsOneWidget);
+    expect(find.text('mimo-v2.6-flash'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('llm-api-key')),
+      'sk-mimo-test',
+    );
+    await tester.tap(find.byKey(const Key('llm-mimo-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('mimo-v2.6-pro').last);
+    await tester.pumpAndSettle();
+
+    final save = find.byKey(const Key('llm-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    final repo = LlmProviderRepository(db);
+    final saved = await repo.findProfile(
+      SpaceId.guest(),
+      CloudBuiltInConfigs.mimoLlmId,
+    );
+    expect(saved?.modelId, 'mimo-v2.6-pro');
+    expect(
+      (await repo.activeProfile(SpaceId.guest()))?.id,
+      CloudBuiltInConfigs.mimoLlmId,
+    );
+    expect(
+      await LlmProviderKeyStore(secure)
+          .read(SpaceId.guest(), CloudBuiltInConfigs.mimoLlmId),
+      'sk-mimo-test',
+    );
+  });
+
+  testWidgets('changing the base URL toggles the MiMo model dropdown', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('settings-text-add')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('llm-model')), findsOneWidget);
+    expect(find.byKey(const Key('llm-fetch-models')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('llm-base-url')),
+      'https://api.xiaomimimo.com/v1',
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('llm-mimo-model')), findsOneWidget);
+    expect(find.byKey(const Key('llm-model')), findsNothing);
+    expect(find.byKey(const Key('llm-fetch-models')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('llm-mimo-model')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('mimo-v2.6-pro').last);
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.byKey(const Key('llm-base-url')),
+      'https://api.openai.com/v1',
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('llm-model')), findsOneWidget);
+    expect(find.byKey(const Key('llm-fetch-models')), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('llm-model')))
+          .controller
+          ?.text,
+      'mimo-v2.6-pro',
+    );
+  });
+
+  testWidgets('MiMo dropdown keeps a model id outside the documented list', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      seed: (database) async {
+        await LlmProviderRepository(database).createProfile(
+          SpaceId.guest(),
+          const LlmProfileInput(
+            displayName: 'Custom MiMo',
+            protocol: LlmProtocol.openAiChatCompletions,
+            baseUrl: 'https://api.xiaomimimo.com/v1',
+            endpointPath: 'chat/completions',
+            modelId: 'mimo-v2.5',
+            authHeaderName: 'Authorization',
+            authValueTemplate: 'Bearer {{apiKey}}',
+          ),
+          id: 'custom-mimo',
+        );
+      },
+    );
+
+    await tester.tap(find.byKey(const Key('llm-edit-custom-mimo')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('llm-mimo-model')), findsOneWidget);
+    expect(find.text('mimo-v2.5'), findsOneWidget);
   });
 }

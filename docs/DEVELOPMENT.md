@@ -137,7 +137,7 @@ first-sentence-mobile/
 | 包名 / applicationId | `android/app/build.gradle.kts`                                               | 同时改 `namespace` 和 `applicationId`。                                             |
 | MainActivity 包名    | `android/app/src/main/kotlin/com/langrage/langrage_mobile/MainActivity.kt`   | 目录结构和 `package` 声明一起改。                                                         |
 | 版本号                | `pubspec.yaml`                                                               | `version: 1.0.0-rc1+2004`，`+` 后是 build number。不要手改 `android/local.properties`。 |
-| 默认模型预设             | `lib/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart`   | OpenAI / Anthropic 默认 Base URL 示例。                                             |
+| 默认模型预设             | `lib/features/local_ai/presentation/widgets/llm_profile_editor_sheet.dart`   | 新增预设、MiMo 地址识别与 MiMo 模型下拉。                                         |
 | 语音厂商与后端地址          | `lib/core/ai/cloud_engine_registry.dart`、`cloud_engine_config.dart`、`lib/features/local_ai/data/` | 产品只开放已适配的 MiMo/Fish ASR、MiMo TTS 和 Fish TTS；厂商新增按下方“语音厂商扩展”执行。 |
 | 功能说明与页面文案           | `lib/features/home/presentation/feature_guide_screen.dart` 及 `lib/features/*/presentation/` | 功能解释集中到“功能说明”；页面只保留操作、状态、错误和现场必要限制。 |
 | 主题与配色              | `lib/core/theme.dart`                                                        | Material 主题。                                                                   |
@@ -254,6 +254,9 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 文本模型支持三种协议：`openai_chat_completions`（OpenAI Chat Completions）、`openai_responses`（OpenAI Responses，预设 `https://api.openai.com/v1` + `responses`，认证 `Bearer {{apiKey}}`）和 `anthropic_messages`（Anthropic Messages）。OpenAI Responses 每次请求显式携带 `store: false`、不发送 `max_output_tokens`，不使用服务端会话状态；「最大输出 token」仅对 Anthropic 启用。
 
 新增或编辑配置的表单顺序是 Base URL → API Key → 获取模型 → 模型 ID。获取模型列表不要求先填写模型 ID；当前地址、端点、认证配置和已填写的高级参数仍需有效，并需要存在新输入的 Key 或可复用的已保存 Key。选择返回项后自动回填模型 ID，也可继续手动输入。编辑已有配置时，只有 Base URL、端点路径和认证配置均未变化才允许复用安全存储中的 Key。
+
+- 每个空间首次进入文本模型设置时，`LlmProviderRepository.ensureBuiltInMimo` 一次性自动创建普通配置卡片「MiMo」：协议 `openai_chat_completions`，Base URL `https://api.xiaomimimo.com/v1`，路径 `chat/completions`，认证 `Authorization: Bearer {{apiKey}}`，模型默认 `mimo-v2.6-flash`。用 `sync_state` 标记记录创建，删除或归档后不再重建；空间没有当前配置时按现有规则成为当前配置。
+- 编辑 Base URL 为 MiMo 端点（`https://api.xiaomimimo.com/v1`）的配置时，模型字段显示 `mimo-v2.6-flash`、`mimo-v2.6-pro`、`mimo-v2.6-pro-ultraspeed` 下拉（当前值不在列表时保留为选项），并隐藏「从服务端获取模型」；其他地址仍手动填写模型 ID 并可获取模型。
 
 ### 数据与隐私
 
