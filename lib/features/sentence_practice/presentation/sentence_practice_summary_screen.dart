@@ -128,11 +128,11 @@ class _SentencePracticeSummaryScreenState
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.replay_outlined),
-                  label: const Text('用相同配置再练一次'),
+                  label: const Text('继续这个场景'),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  '沿用本次练习的语言、题型、题材、难度和题目数。',
+                  '沿用本次场景，从一道新题开始。',
                   textAlign: TextAlign.center,
                   style: AppType.caption.copyWith(
                     color: context.tokens.inkSoft,
@@ -172,7 +172,6 @@ class _SentencePracticeSummaryScreenState
         exerciseMode: snapshot.session.exerciseMode,
         topic: snapshot.session.topic ?? '',
         difficulty: snapshot.session.difficulty,
-        questionCount: snapshot.session.questionCount,
       );
       final started = await ref.read(sentencePracticeStartCallbackProvider)(
         config: config,
@@ -273,7 +272,7 @@ class _FactCard extends StatelessWidget {
             runSpacing: AppSpacing.md,
             children: [
               _Fact(label: '已作答', value: answeredCount),
-              _Fact(label: '已跳过', value: skippedCount),
+              if (skippedCount > 0) _Fact(label: '已跳过', value: skippedCount),
               _Fact(label: '尝试', value: attemptCount),
               _Fact(label: '重答', value: retryCount),
             ],
@@ -375,7 +374,7 @@ class _QuestionCard extends StatelessWidget {
     };
     final prompt = item.prompt;
     final promptText = prompt.type == SentencePracticeQuestionType.sentence
-        ? '${prompt.targetExpression} · ${prompt.targetExpressionGloss}'
+        ? prompt.targetExpression ?? '造句练习'
         : prompt.sourceText ?? prompt.instruction;
 
     return AppCard(

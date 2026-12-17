@@ -587,7 +587,7 @@ void main() {
     final activity = find.byKey(const Key('learning-activity-card'));
     final nav = find.byType(NavigationBar);
 
-    expect(tester.getTopLeft(today).dy, lessThan(tester.getTopLeft(plan).dy));
+    expect(tester.getTopLeft(plan).dy, lessThan(tester.getTopLeft(today).dy));
     expect(
       tester.getTopLeft(plan).dy,
       lessThan(tester.getTopLeft(practice).dy),
@@ -705,6 +705,12 @@ void main() {
     final plan = find.byKey(const Key('learning-plan-overview-card'));
     final today = find.byKey(const Key('today-task-card'));
 
+    await tester.scrollUntilVisible(
+      today,
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     for (final label in ['新词', '待复习', '已完成']) {
       final text = tester.widget<Text>(
         find.descendant(of: today, matching: find.text(label)),
@@ -713,7 +719,7 @@ void main() {
     }
     await tester.scrollUntilVisible(
       plan,
-      400,
+      -400,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();

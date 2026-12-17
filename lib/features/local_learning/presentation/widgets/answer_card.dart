@@ -22,6 +22,7 @@ class AnswerCard extends StatefulWidget {
     this.referenceAnswer,
     this.explanation,
     this.selectedOptionIndex,
+    this.wrongOptionDefinition,
     required this.onChoice,
     required this.onText,
     required this.onContinue,
@@ -37,9 +38,10 @@ class AnswerCard extends StatefulWidget {
   final String? referenceAnswer;
   final String? explanation;
 
-  /// Canonical index of the submitted choice option, used for wrong-answer
-  /// feedback after the card remounts.
+  /// Canonical index of the submitted choice option, used in wrong-answer
+  /// feedback independently of the display order.
   final int? selectedOptionIndex;
+  final String? wrongOptionDefinition;
   final ValueChanged<int> onChoice;
   final ValueChanged<String> onText;
   final Future<void> Function() onContinue;
@@ -167,7 +169,9 @@ class _AnswerCardState extends State<AnswerCard> {
     final word = canonicalIndex < optionWords.length
         ? optionWords[canonicalIndex].trim()
         : '';
-    final showWord = isWrongSelected && word.isNotEmpty;
+    final definition = widget.wrongOptionDefinition;
+    final detail = definition == null ? word : '释义 · $definition';
+    final showDetail = isWrongSelected && detail.isNotEmpty;
 
     final Color backgroundColor;
     final Color borderColor;
@@ -204,7 +208,8 @@ class _AnswerCardState extends State<AnswerCard> {
     final label = isCorrect
         ? '$optionText，正确答案'
         : isWrongSelected
-        ? (showWord ? '$optionText，你的选择，对应 $word' : '$optionText，你的选择')
+        ? '$optionText，你的选择'
+              '${showDetail ? (definition == null ? '，对应 $word' : '，释义 $definition') : ''}'
         : optionText;
     final enabled = widget.enabled && !widget.wrongAnswer;
     final onTap = enabled
@@ -245,9 +250,9 @@ class _AnswerCardState extends State<AnswerCard> {
                         optionText,
                         style: AppType.body.copyWith(color: tokens.ink),
                       ),
-                      if (showWord)
+                      if (showDetail)
                         Text(
-                          word,
+                          detail,
                           key: Key('choice-option-word-$displayIndex'),
                           style: AppType.caption.copyWith(
                             color: tokens.redText,

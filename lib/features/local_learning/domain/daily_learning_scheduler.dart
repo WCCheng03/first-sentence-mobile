@@ -68,23 +68,28 @@ class DailyLearningScheduler {
   LearningQuestion pickLearningPractice(
     CanonicalWord word, {
     bool includeDictation = true,
+    Set<String> passedQuestionKeys = const {},
   }) {
     final questions = _studyQuestions(word);
-    if (!includeDictation) {
-      final nonDictation = questions
-          .where((question) => question.type != LearningQuestionType.dictation)
-          .toList(growable: false);
-      if (nonDictation.isEmpty) {
-        throw StateError('Word ${word.key} has no non-dictation practice.');
-      }
-      final choices = _ofType(nonDictation, LearningQuestionType.choice);
-      return _pick(choices.isNotEmpty ? choices : nonDictation);
+    final eligible = includeDictation
+        ? questions
+        : questions
+              .where(
+                (question) => question.type != LearningQuestionType.dictation,
+              )
+              .toList(growable: false);
+    if (eligible.isEmpty) {
+      throw StateError('Word ${word.key} has no non-dictation practice.');
     }
+    final unpassed = eligible
+        .where((question) => !passedQuestionKeys.contains(question.id))
+        .toList(growable: false);
+    final candidates = unpassed.isNotEmpty ? unpassed : eligible;
     final preferred = [
-      ..._baseDictations(questions),
-      ..._ofType(questions, LearningQuestionType.choice),
+      ..._baseDictations(candidates),
+      ..._ofType(candidates, LearningQuestionType.choice),
     ];
-    return _pick(preferred.isNotEmpty ? preferred : questions);
+    return _pick(preferred.isNotEmpty ? preferred : candidates);
   }
 
   /// The fixed two-question set for one review item: dictation + other.

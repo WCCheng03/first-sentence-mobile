@@ -459,6 +459,43 @@ void main() {
       expect(prompts.single.targetExpression, 'target expression 1');
     });
 
+    test(
+      'retries a recent situation and accepts the same phrase in a new one',
+      () async {
+        llm.result = _oneQuestionPayload(type: 'sentence');
+        final recent = SentencePracticeQuestionPrompt.sentence(
+          targetExpression: 'target expression 1',
+          targetExpressionGloss: '目标释义',
+          situation: '情境 1。',
+          instruction: '请用目标表达说一句英语。',
+          suggestedSentenceCount: 1,
+        );
+        llm.resultForCall = (call) => call == 1
+            ? llm.result
+            : {
+                'questions': [
+                  {
+                    ..._question(type: 'sentence', index: 1),
+                    'situation': '你在机场办理登机手续。',
+                  },
+                ],
+              };
+
+        final prompts = await generator.generate(
+          space: SpaceId.guest(),
+          config: _config(topic: '旅行', questionCount: 1),
+          source: _topicSource(),
+          recentPrompts: [recent],
+        );
+
+        expect(llm.calls, 2);
+        expect(llm.messages.first.last.content, contains('情境 1。'));
+        expect(llm.messages.last.last.content, contains('上一批与近期题目重复'));
+        expect(prompts.single.situation, '你在机场办理登机手续。');
+        expect(prompts.single.targetExpression, recent.targetExpression);
+      },
+    );
+
     test('enforces the sentence-count range for every difficulty', () async {
       const cases =
           <
@@ -594,6 +631,7 @@ void main() {
 
 class _FakeStructuredLlmClient implements StructuredLlmClient {
   Object? result;
+  Object? Function(int)? resultForCall;
 
   int calls = 0;
   final List<List<LlmMessage>> messages = [];
@@ -619,7 +657,7 @@ class _FakeStructuredLlmClient implements StructuredLlmClient {
     modeCaches.add(modeCache);
     onCall?.call(StructuredLlmCallKind.primary);
 
-    final value = result;
+    final value = resultForCall?.call(calls) ?? result;
     if (value is Map) {
       return StructuredLlmResult(
         value: value.map((key, item) => MapEntry(key.toString(), item)),

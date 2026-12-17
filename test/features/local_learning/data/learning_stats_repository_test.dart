@@ -147,7 +147,7 @@ void main() {
       expect(overview.totalCount, 2);
       expect(overview.learnedCount, 1);
       expect(overview.masteredCount, 1);
-      expect(overview.dueCount, 1);
+      expect(overview.dueCount, 0);
     },
   );
 
@@ -236,7 +236,7 @@ void main() {
               canonicalWordKey: 'word-key-$index',
               stability: 1,
               difficulty: 1,
-              dueDate: index >= 1000 && index < 1500
+              dueDate: index >= 500 && index < 1500
                   ? _now.subtract(const Duration(days: 1))
                   : _now.add(const Duration(days: 1)),
               lastReview: index < 1000

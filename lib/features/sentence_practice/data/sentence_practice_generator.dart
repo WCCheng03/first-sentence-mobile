@@ -34,6 +34,7 @@ class SentencePracticeGenerator {
     required SpaceId space,
     required SentencePracticeConfig config,
     required SentencePracticeSourceSelection source,
+    List<SentencePracticeQuestionPrompt> recentPrompts = const [],
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     StructuredOutputModeCache? modeCache,
@@ -48,6 +49,7 @@ class SentencePracticeGenerator {
       config: validated,
       source: source,
       plan: plan,
+      recentPrompts: recentPrompts,
       cancelToken: cancelToken,
       onCall: onCall,
       modeCache: modeCache,
@@ -59,6 +61,7 @@ class SentencePracticeGenerator {
     required SentencePracticeConfig config,
     required SentencePracticeSourceSelection source,
     required SentencePracticeQuestionType requestedType,
+    List<SentencePracticeQuestionPrompt> recentPrompts = const [],
     CancelToken? cancelToken,
     StructuredLlmCallObserver? onCall,
     StructuredOutputModeCache? modeCache,
@@ -87,6 +90,7 @@ class SentencePracticeGenerator {
       config: replacementConfig,
       source: source,
       plan: plan,
+      recentPrompts: recentPrompts,
       cancelToken: cancelToken,
       onCall: onCall,
       modeCache: modeCache,
@@ -102,44 +106,62 @@ class SentencePracticeGenerator {
     required SentencePracticeConfig config,
     required SentencePracticeSourceSelection source,
     required SentencePracticeTypePlan plan,
+    required List<SentencePracticeQuestionPrompt> recentPrompts,
     required CancelToken? cancelToken,
     required StructuredLlmCallObserver? onCall,
     required StructuredOutputModeCache? modeCache,
   }) async {
-    _throwIfCancelled(cancelToken);
-    final messages = buildSentencePracticeMessages(
-      config: config,
-      source: source,
-      plan: plan,
-    );
-    final result = await llm.completeStructured(
-      space: space,
-      messages: messages,
-      schema: LlmJsonSchema(
-        name: _schemaName,
-        schema: sentencePracticeQuestionsSchema(),
-        strict: true,
-      ),
-      cancelToken: cancelToken,
-      onCall: onCall,
-      modeCache: modeCache,
-    );
-    _throwIfCancelled(cancelToken);
-
-    try {
-      final prompts = _decoder.decode(
-        result.value ?? result.rawText,
+    final relevant = recentPrompts
+        .where(
+          (prompt) => switch (prompt.type) {
+            SentencePracticeQuestionType.sentence => plan.sentenceCount > 0,
+            SentencePracticeQuestionType.translation =>
+              plan.translationCount > 0,
+          },
+        )
+        .toList(growable: false);
+    final seen = relevant.map(_scenarioKey).toSet();
+    for (var attempt = 0; attempt < 2; attempt++) {
+      _throwIfCancelled(cancelToken);
+      final messages = buildSentencePracticeMessages(
         config: config,
         source: source,
-        expectedPlan: plan,
+        plan: plan,
+        recentPrompts: relevant.take(30).toList(growable: false),
+        retryAfterDuplicate: attempt > 0,
+      );
+      final result = await llm.completeStructured(
+        space: space,
+        messages: messages,
+        schema: LlmJsonSchema(
+          name: _schemaName,
+          schema: sentencePracticeQuestionsSchema(),
+          strict: true,
+        ),
+        cancelToken: cancelToken,
+        onCall: onCall,
+        modeCache: modeCache,
       );
       _throwIfCancelled(cancelToken);
-      return prompts;
-    } on SentencePracticeGenerationException {
-      rethrow;
-    } on FormatException {
-      throw const SentencePracticeGenerationException();
+
+      try {
+        final prompts = _decoder.decode(
+          result.value ?? result.rawText,
+          config: config,
+          source: source,
+          expectedPlan: plan,
+        );
+        _throwIfCancelled(cancelToken);
+        if (!prompts.any((prompt) => seen.contains(_scenarioKey(prompt)))) {
+          return prompts;
+        }
+      } on SentencePracticeGenerationException {
+        rethrow;
+      } on FormatException {
+        throw const SentencePracticeGenerationException();
+      }
     }
+    throw const SentencePracticeGenerationException('生成了重复题目，请重试');
   }
 
   SentencePracticeConfig _validateConfig(SentencePracticeConfig config) {
@@ -156,6 +178,17 @@ class SentencePracticeGenerator {
       throw const SentencePracticeGenerationException('题目生成已取消');
     }
   }
+}
+
+String _scenarioKey(SentencePracticeQuestionPrompt prompt) {
+  final text = prompt.type == SentencePracticeQuestionType.sentence
+      ? prompt.situation!
+      : prompt.sourceText!;
+  final normalized = text.toLowerCase().replaceAll(
+    RegExp(r'[\p{P}\s]+', unicode: true),
+    '',
+  );
+  return '${prompt.type.wireValue}:$normalized';
 }
 
 bool _isChineseLanguage(String languageCode) {

@@ -66,7 +66,6 @@ void main() {
       exerciseMode: SentencePracticeExerciseMode.sentence,
       topic: '旅行',
       difficulty: SentencePracticeDifficulty.a1,
-      questionCount: 2,
     );
     final persistence = _FakeConfigPersistence(settings: persisted);
     final router = _summaryRouter(snapshot);
@@ -102,8 +101,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('沿用本次练习的语言、题型、题材、难度和题目数。'), findsOneWidget);
-    await tester.tap(find.text('用相同配置再练一次'));
+    expect(find.text('沿用本次场景，从一道新题开始。'), findsOneWidget);
+    await tester.tap(find.text('继续这个场景'));
     await tester.pumpAndSettle();
 
     expect(started, hasLength(1));
@@ -112,7 +111,7 @@ void main() {
     expect(started.single.exerciseMode, SentencePracticeExerciseMode.mixed);
     expect(started.single.topic, '工作复盘');
     expect(started.single.difficulty, SentencePracticeDifficulty.c1);
-    expect(started.single.questionCount, 9);
+    expect(started.single.questionCount, 1);
     expect(persistence.reads, 0);
     expect(find.textContaining('sessionId=session.new'), findsOneWidget);
   });

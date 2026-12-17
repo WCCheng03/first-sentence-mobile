@@ -25,24 +25,23 @@ void main() {
   });
 
   test('settings round-trip without persisting override language', () async {
-    await store.write(
-      const SentencePracticeSettings(topic: '旅行', questionCount: 7),
+    await _writeSyncValue(
+      db,
+      _settingsKey,
+      '{"exerciseMode":"mixed","topic":"旅行","difficulty":"B1","questionCount":7}',
     );
 
     final settings = await store.read();
+    await store.write(settings);
     final raw = await _syncValue(db, _settingsKey);
 
     expect(settings.topic, '旅行');
-    expect(settings.questionCount, 7);
+    expect(settings.exerciseMode, SentencePracticeExerciseMode.mixed);
+    expect(settings.difficulty, SentencePracticeDifficulty.b1);
     expect(raw, isNotNull);
     expect(raw, isNot(contains('languageCode')));
     final decoded = jsonDecode(raw!) as Map<String, Object?>;
-    expect(decoded.keys.toSet(), {
-      'exerciseMode',
-      'topic',
-      'difficulty',
-      'questionCount',
-    });
+    expect(decoded.keys.toSet(), {'exerciseMode', 'topic', 'difficulty'});
   });
 
   test('invalid settings JSON falls back to defaults', () async {

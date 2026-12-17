@@ -502,7 +502,7 @@ void main() {
     await _startToday(tester, app.container);
     expect(find.text('没记住'), findsNothing);
     expect(find.byKey(const Key('remember-word')), findsOneWidget);
-    expect(find.text('记住了'), findsOneWidget);
+    expect(find.text('开始自测'), findsOneWidget);
   });
 
   testWidgets('airplane-mode learning completes fully offline', (tester) async {
@@ -565,7 +565,7 @@ void main() {
         await _answerCurrentCorrectly(tester, app.container);
       }
 
-      expect(find.text('开始强化复习'), findsOneWidget);
+      expect(find.text('开始复习'), findsOneWidget);
       final newItems = await tester.runAsync(
         () =>
             (database.select(database.dailyItems)..where(

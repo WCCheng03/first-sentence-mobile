@@ -8,6 +8,7 @@ import '../../../core/async/watch_latest_snapshot.dart';
 import '../../../core/db/app_database.dart';
 import '../domain/backup_codec.dart';
 import '../domain/canonical_words.dart';
+import '../domain/english_meaning_choice.dart';
 import '../domain/learning_clock.dart';
 import '../domain/learning_models.dart';
 import '../domain/question_grading.dart';
@@ -421,6 +422,12 @@ class StudyRepository {
       answerText: answerText,
       optionIndex: optionIndex,
     );
+    final wrongOptionDefinition = await _wrongOptionDefinition(
+      question,
+      grade,
+      languageCode: plan.languageCode,
+      optionIndex: optionIndex,
+    );
 
     return _database.transaction(() async {
       final item = dailyItemFromRow(
@@ -511,13 +518,13 @@ class StudyRepository {
 
       var ratedAt = item.ratedAt;
       if (status == DailyItemStatus.done && ratedAt == null) {
-        final rating = item.learningRelearnCount == 0
-            ? LearningRating.good
-            : LearningRating.hard;
+        final missedAnswer =
+            item.learningRelearnCount > 0 ||
+            await _hasLearningMistake(item, instant);
         await _appendReviewEventLocked(
           planId: plan.id,
           canonicalWordKey: canonicalWordKey,
-          rating: rating,
+          rating: missedAnswer ? LearningRating.hard : LearningRating.good,
           reviewedAt: instant,
         );
         ratedAt = instant;
@@ -545,6 +552,7 @@ class StudyRepository {
         questionPassed: grade.correct,
         item: updated,
         selectedOptionIndex: optionIndex,
+        wrongOptionDefinition: wrongOptionDefinition,
       );
     });
   }
@@ -561,14 +569,16 @@ class StudyRepository {
     required String canonicalWordKey,
     required ReviewQuestionSlot slot,
     required String canonicalQuestionKey,
+    EnglishMeaningChoice? meaningChoice,
     bool replace = false,
     required DateTime selectedAt,
   }) async {
-    final question = await _loadCanonicalQuestion(
-      canonicalWordKey,
-      canonicalQuestionKey,
-    );
-    if (question == null) {
+    final question =
+        meaningChoice ??
+        await _loadCanonicalQuestion(canonicalWordKey, canonicalQuestionKey);
+    if (question == null ||
+        question.wordId != canonicalWordKey ||
+        question.id != canonicalQuestionKey) {
       throw ArgumentError.value(
         canonicalQuestionKey,
         'canonicalQuestionKey',
@@ -643,17 +653,19 @@ class StudyRepository {
     required String canonicalWordKey,
     required ReviewQuestionSlot slot,
     required String canonicalQuestionKey,
+    EnglishMeaningChoice? meaningChoice,
     required String localDate,
     String? answerText,
     int? optionIndex,
     required DateTime answeredAt,
   }) async {
     final instant = answeredAt.toUtc();
-    final question = await _loadCanonicalQuestion(
-      canonicalWordKey,
-      canonicalQuestionKey,
-    );
-    if (question == null) {
+    final question =
+        meaningChoice ??
+        await _loadCanonicalQuestion(canonicalWordKey, canonicalQuestionKey);
+    if (question == null ||
+        question.wordId != canonicalWordKey ||
+        question.id != canonicalQuestionKey) {
       throw ArgumentError.value(
         canonicalQuestionKey,
         'canonicalQuestionKey',
@@ -663,6 +675,12 @@ class StudyRepository {
     final grade = gradeAnswer(
       question,
       answerText: answerText,
+      optionIndex: optionIndex,
+    );
+    final wrongOptionDefinition = await _wrongOptionDefinition(
+      question,
+      grade,
+      languageCode: plan.languageCode,
       optionIndex: optionIndex,
     );
 
@@ -746,9 +764,11 @@ class StudyRepository {
 
       var ratedAt = item.ratedAt;
       if (status == DailyItemStatus.done && ratedAt == null) {
-        final rating = wrongCount == 0
-            ? LearningRating.good
-            : LearningRating.hard;
+        final rating = switch (wrongCount) {
+          0 => LearningRating.good,
+          1 => LearningRating.hard,
+          _ => LearningRating.again,
+        };
         await _appendReviewEventLocked(
           planId: plan.id,
           canonicalWordKey: canonicalWordKey,
@@ -787,11 +807,13 @@ class StudyRepository {
         questionPassed: grade.correct,
         item: updated,
         selectedOptionIndex: optionIndex,
+        wrongOptionDefinition: wrongOptionDefinition,
       );
     });
   }
 
   /// Appends one canonical-word rating event and rewrites its card projection.
+  /// Direct ratings retain the original scheduler configuration.
   Future<RatingWriteResult> rate({
     required LearningPlan plan,
     required String canonicalWordKey,
@@ -828,6 +850,7 @@ class StudyRepository {
         canonicalWordKey: canonicalWordKey,
         rating: rating,
         reviewedAt: instant,
+        algorithmVersion: fsrsAlgorithmVersion,
       );
 
       if (localDate != null) {
@@ -1425,16 +1448,18 @@ class StudyRepository {
     required String canonicalWordKey,
     required LearningRating rating,
     required DateTime reviewedAt,
+    String algorithmVersion = dailyFsrsAlgorithmVersion,
   }) async {
     final instant = reviewedAt.toUtc();
     final existing = await _cards.find(planId, canonicalWordKey);
     final card =
         existing ??
         _cards.newCard(planId: planId, wordKey: canonicalWordKey, now: instant);
-    final outcome = _cards.review(
+    final outcome = LocalCardStateStore.review(
       card: card,
       rating: rating,
       reviewedAt: instant,
+      algorithmVersion: algorithmVersion,
     );
     final event = ReviewEvent(
       id: _uuid.v4(),
@@ -1442,7 +1467,7 @@ class StudyRepository {
       wordId: canonicalWordKey,
       rating: rating,
       reviewedAt: instant,
-      algorithmVersion: fsrsAlgorithmVersion,
+      algorithmVersion: algorithmVersion,
       elapsedDays: outcome.elapsedDays,
       scheduledDays: outcome.scheduledDays,
       stability: outcome.card.stability,
@@ -1629,6 +1654,20 @@ class StudyRepository {
       );
     final row = await query.getSingle();
     return row.read(count) ?? 0;
+  }
+
+  Future<bool> _hasLearningMistake(DailyItem item, DateTime answeredAt) async {
+    final startOfDay = _clock.startOfLocalDay(item.localDate);
+    final query = _database.select(_database.attempts)
+      ..where(
+        (row) =>
+            row.planId.equals(item.planId) &
+            row.canonicalWordKey.equals(item.wordId) &
+            row.correct.equals(false) &
+            row.answeredAt.isBetweenValues(startOfDay, answeredAt),
+      )
+      ..limit(1);
+    return await query.getSingleOrNull() != null;
   }
 
   List<CanonicalWord> _studyWords(Iterable<CanonicalWord> words) {
@@ -1844,6 +1883,33 @@ class StudyRepository {
       throw StateError('Expected a persisted JSON string array.');
     }
     return decoded.cast<String>().toList(growable: false);
+  }
+
+  Future<String?> _wrongOptionDefinition(
+    LearningQuestion question,
+    GradeResult grade, {
+    required String languageCode,
+    required int? optionIndex,
+  }) async {
+    if (grade.correct ||
+        question.type != LearningQuestionType.choice ||
+        optionIndex == null ||
+        !isEnglishOption(grade.userAnswer)) {
+      return null;
+    }
+    if (question is EnglishMeaningChoice) {
+      return question.optionDefinitions[optionIndex];
+    }
+
+    final matches = await _library.findCanonicalWordsByHeadwords(
+      languageCode: languageCode,
+      headwords: [grade.userAnswer],
+    );
+    final definitions = {
+      for (final word in matches)
+        ...word.definitions.map((definition) => definition.trim()),
+    }..remove('');
+    return definitions.isEmpty ? null : definitions.take(3).join('；');
   }
 
   String _answerJson(

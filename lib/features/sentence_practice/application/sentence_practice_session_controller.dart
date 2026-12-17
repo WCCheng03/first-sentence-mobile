@@ -90,10 +90,7 @@ class SentencePracticeSessionState {
     if (current == null || isCompleted) {
       return false;
     }
-    if (current.items.length != current.session.questionCount ||
-        current.items.any(
-          (item) => item.status == SentencePracticeItemStatus.pending,
-        )) {
+    if (current.items.length != current.session.questionCount) {
       return false;
     }
     return !current.attempts.any(
@@ -301,23 +298,49 @@ class SentencePracticeSessionController
     });
   }
 
-  /// Advances only from a successfully graded or explicitly skipped item.
+  /// Advances from a graded item or a legacy skipped item.
   Future<void> next() {
     return _withBusy(() async {
       final snapshot = _requireSnapshot();
       _requireMutable(snapshot);
       final item = _requireCurrentItem(snapshot);
       if (!state.canGoNext) {
-        throw const SentencePracticeStateException('当前题尚未成功评价或跳过');
+        throw const SentencePracticeStateException('当前题尚未完成评价');
       }
 
       final index = snapshot.items.indexWhere(
         (candidate) => candidate.id == item.id,
       );
-      if (index < 0 || index >= snapshot.items.length - 1) {
-        throw const SentencePracticeStateException('已经是最后一题');
+      if (index < snapshot.items.length - 1) {
+        _selectItem(snapshot.items[index + 1].id);
+        return;
       }
-      _selectItem(snapshot.items[index + 1].id);
+
+      final session = snapshot.session;
+      final nextType =
+          session.exerciseMode == SentencePracticeExerciseMode.mixed
+          ? switch (item.type) {
+              SentencePracticeQuestionType.sentence =>
+                SentencePracticeQuestionType.translation,
+              SentencePracticeQuestionType.translation =>
+                SentencePracticeQuestionType.sentence,
+            }
+          : item.type;
+      try {
+        final prompt = await _generateQuestion(session, nextType);
+        if (prompt == null) return;
+        final itemId = await repository.appendQuestion(
+          sessionId: session.id,
+          afterItemId: item.id,
+          prompt: prompt,
+        );
+        if (!mounted) return;
+        await _refreshSnapshot();
+        if (mounted) _selectItem(itemId);
+      } on Object catch (error) {
+        _setError(_safeMessage(error, '无法继续出题，请稍后重试'));
+        rethrow;
+      }
     });
   }
 
@@ -343,34 +366,6 @@ class SentencePracticeSessionController
     });
   }
 
-  /// Marks the current item skipped without implicitly advancing.
-  Future<void> skip() {
-    return _withBusy(() async {
-      final snapshot = _requireSnapshot();
-      _requireMutable(snapshot);
-      final item = _requireCurrentItem(snapshot);
-      if (item.status == SentencePracticeItemStatus.completed) {
-        throw const SentencePracticeStateException('已作答的题目不能跳过');
-      }
-      if (state._hasPendingAttempt(item.id)) {
-        throw const SentencePracticeStateException('存在待评价作答，不能跳过');
-      }
-
-      try {
-        await repository.skipItem(item.id);
-      } on Object catch (error) {
-        _setError(_safeMessage(error, '跳过题目失败，请重试'));
-        rethrow;
-      }
-      await _refreshSnapshot();
-      state = state.copyWith(
-        draftText: '',
-        referenceViewedItemIds: _withoutViewedReference(item.id),
-        clearError: true,
-      );
-    });
-  }
-
   /// Generates and persists a replacement only while the item has no attempts.
   Future<void> replaceQuestion() {
     return _withBusy(() async {
@@ -381,29 +376,9 @@ class SentencePracticeSessionController
         throw const SentencePracticeStateException('已有作答记录的题目不能换题');
       }
 
-      final session = snapshot.session;
-      final config = SentencePracticeConfig(
-        languageCode: session.languageCode,
-        languageName: session.languageName,
-        exerciseMode: session.exerciseMode,
-        topic: session.topic ?? '',
-        difficulty: session.difficulty,
-        questionCount: session.questionCount,
-      );
-      SentencePracticeQuestionPrompt prompt;
       try {
-        final source = await resolver.resolve(config);
-        final pinnedSession = await _ensureBoundLlm(session);
-        if (pinnedSession == null) {
-          _setError('请先确认当前文本模型后再继续练习');
-          return;
-        }
-        prompt = await _generatorFor(pinnedSession).replaceOne(
-          space: space,
-          config: config,
-          source: source,
-          requestedType: item.type,
-        );
+        final prompt = await _generateQuestion(snapshot.session, item.type);
+        if (prompt == null) return;
         await repository.replacePendingItem(itemId: item.id, prompt: prompt);
       } on Object catch (error) {
         _setError(_safeMessage(error, '换题失败，请稍后重试'));
@@ -417,6 +392,37 @@ class SentencePracticeSessionController
         clearError: true,
       );
     });
+  }
+
+  Future<SentencePracticeQuestionPrompt?> _generateQuestion(
+    SentencePracticeSession session,
+    SentencePracticeQuestionType type,
+  ) async {
+    final config = SentencePracticeConfig(
+      languageCode: session.languageCode,
+      languageName: session.languageName,
+      exerciseMode: session.exerciseMode,
+      topic: session.topic ?? '',
+      difficulty: session.difficulty,
+      questionCount: 1,
+    );
+    final source = await resolver.resolve(config);
+    final pinnedSession = await _ensureBoundLlm(session);
+    if (pinnedSession == null) {
+      _setError('请先确认当前文本模型后再继续练习');
+      return null;
+    }
+    final recentPrompts = await repository.recentScenarioPrompts(
+      config: config,
+      source: source,
+    );
+    return _generatorFor(pinnedSession).replaceOne(
+      space: space,
+      config: config,
+      source: source,
+      requestedType: type,
+      recentPrompts: recentPrompts,
+    );
   }
 
   /// Marks reference viewing for exactly the next persisted attempt.
@@ -444,20 +450,11 @@ class SentencePracticeSessionController
     state = state.copyWith(inputMode: mode, clearError: true);
   }
 
-  /// Ends the session only after every item is graded/skipped and no attempt is pending.
+  /// Ends the session while retaining any unanswered items in its history.
   Future<void> complete() {
     return _withBusy(() async {
       final snapshot = _requireSnapshot();
       _requireMutable(snapshot);
-      if (!state.canComplete) {
-        if (snapshot.items.any(
-          (item) => item.status == SentencePracticeItemStatus.pending,
-        )) {
-          throw const SentencePracticeStateException('仍有未完成题目');
-        }
-        throw const SentencePracticeStateException('仍有待评价作答');
-      }
-
       try {
         await repository.completeSession(snapshot.session.id);
       } on Object catch (error) {
@@ -665,7 +662,10 @@ class SentencePracticeSessionController
         return item.id;
       }
     }
-    return snapshot.items.isEmpty ? null : snapshot.items.first.id;
+    if (snapshot.items.isEmpty) return null;
+    return snapshot.session.isCompleted
+        ? snapshot.items.first.id
+        : snapshot.items.last.id;
   }
 
   SentencePracticeAttempt? _latestAttempt(

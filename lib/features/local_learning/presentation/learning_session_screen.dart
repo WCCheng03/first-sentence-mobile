@@ -111,14 +111,17 @@ class _LearningSessionScreenState extends ConsumerState<LearningSessionScreen>
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: switch (state.phase) {
-        LearningSessionPhase.idle ||
-        LearningSessionPhase.loading => const LoadingView(message: '正在准备今日学习…'),
+        LearningSessionPhase.idle => const LoadingView(message: '正在准备今日学习…'),
+        // Keep the current answer card mounted while its answer is graded.
+        LearningSessionPhase.loading when state.question == null =>
+          const LoadingView(message: '正在准备今日学习…'),
         LearningSessionPhase.finished => const _SessionFinished(),
         LearningSessionPhase.error => ErrorView(
           message: state.errorMessage ?? '本地学习数据读取失败，请稍后重试。',
           onRetry: _retryLoad,
         ),
         LearningSessionPhase.needsMaterials => const _NeedsMaterialsView(),
+        LearningSessionPhase.loading ||
         LearningSessionPhase.showingWord ||
         LearningSessionPhase.transitioning ||
         LearningSessionPhase.answering => _SessionBody(state: state),
@@ -205,6 +208,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
         state.phase == LearningSessionPhase.showingWord && isWordCard;
     final showingQuestion =
         state.phase == LearningSessionPhase.answering ||
+        (state.phase == LearningSessionPhase.loading && question != null) ||
         (state.phase == LearningSessionPhase.showingWord && !isWordCard);
 
     // Pronunciation: speak the headword on the word card and the target form
@@ -301,7 +305,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
             child: _AsyncActionButton(
               buttonKey: const Key('remember-word'),
-              label: '记住了',
+              label: '开始自测',
               onPressed: ref.read(learningSessionProvider.notifier).remember,
             ),
           ),
@@ -325,7 +329,8 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
             child: AnswerCard(
               key: ValueKey(
                 '${state.currentItem?.wordKey}:${question.id}:'
-                '${state.currentReviewSlot?.wire ?? state.stage.name}',
+                '${state.currentReviewSlot?.wire ?? state.stage.name}:'
+                '${state.pronunciationAppearanceId}',
               ),
               question: question,
               enabled: !state.busy,
@@ -333,6 +338,7 @@ class _SessionBodyState extends ConsumerState<_SessionBody> {
               attemptId: state.lastAnswer?.attemptId,
               referenceAnswer: state.referenceAnswer,
               selectedOptionIndex: state.lastAnswer?.selectedOptionIndex,
+              wrongOptionDefinition: state.lastAnswer?.wrongOptionDefinition,
               explanation: state.explanation,
               onChoice: (index) => ref
                   .read(learningSessionProvider.notifier)
@@ -448,8 +454,8 @@ class _SessionProgress extends StatelessWidget {
     final completed = state.phaseCompletedCount.clamp(0, total);
     final value = total == 0 ? 0.0 : completed / total;
     final label = isLearning
-        ? '学习阶段 · 已记住 $completed/$total'
-        : '强化阶段 · 已完成 $completed/$total';
+        ? '新词自测 · 已通过 $completed/$total'
+        : '到期复习 · 已完成 $completed/$total';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -526,13 +532,13 @@ class _TransitionBody extends ConsumerWidget {
                 Icon(Icons.check_circle_outline, size: 40, color: tokens.green),
                 const SizedBox(height: AppSpacing.md),
                 Text(
-                  '今日新词已记住，开始强化复习',
+                  '今日新词自测已完成',
                   textAlign: TextAlign.center,
                   style: AppType.headline.copyWith(color: tokens.ink),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Text(
-                  '接下来完成今天到期的旧词复习。',
+                  '还有 ${state.today?.pendingReviewCount ?? 0} 个到期词待复习。',
                   textAlign: TextAlign.center,
                   style: AppType.body.copyWith(color: tokens.inkSoft),
                 ),
@@ -541,7 +547,7 @@ class _TransitionBody extends ConsumerWidget {
                   width: double.infinity,
                   child: _AsyncActionButton(
                     buttonKey: const Key('start-reinforcement'),
-                    label: '开始强化复习',
+                    label: '开始复习',
                     onPressed: ref
                         .read(learningSessionProvider.notifier)
                         .beginReinforcement,

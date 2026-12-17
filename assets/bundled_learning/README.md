@@ -3,7 +3,9 @@
 本目录存放随应用分发的内置英语学习资料。源文件来自
 [WCCheng03/sqlite-lean](https://github.com/WCCheng03/sqlite-lean)，应用启动时会检查缺失的内置资源并写入本机数据库，使用 `builtin.` 前缀作为保留 ID。
 
-数据库不存储题目（`questions_json` 均为 `[]`）；应用安装内置资源时按词条确定性生成选择题、默写和填空题，因此下表的题数为应用生成后的数量。
+数据库的 `questions_json` 均为 `[]`。应用安装内置资源时按词条确定性生成选择题、默写和填空题，下表为生成后的数量。
+
+`distractors-v1.json` 保存预先算好的选择题干扰项索引，应用通过数据库的 SHA-256 匹配索引。更新词库文件或干扰项排序规则后，在仓库根目录运行 `flutter test scripts/generate_bundled_distractors_test.dart` 重新生成索引。
 
 | 文件 | 应用内 ID | 内容 | 词数 | 题数（应用生成） | SHA-256 |
 | --- | --- | --- | ---: | ---: | --- |

@@ -4,11 +4,16 @@ import 'package:crypto/crypto.dart';
 
 import 'learning_models.dart';
 
-/// Algorithm version recorded on every review event.
-///
-/// Restoring a backup whose events carry a different version must fail instead
-/// of silently producing a different schedule.
+/// Scheduler used by events written before the daily FSRS configuration.
 const String fsrsAlgorithmVersion = 'fsrs-2.0.1';
+
+/// Daily sessions already handle short-term practice before recording a rating.
+const String dailyFsrsAlgorithmVersion = 'fsrs-2.0.1-daily';
+
+const supportedFsrsAlgorithmVersions = {
+  fsrsAlgorithmVersion,
+  dailyFsrsAlgorithmVersion,
+};
 
 /// Business identity of one card: `<planId>/<wordId>`.
 String cardKeyFor(String planId, String wordId) => '$planId/$wordId';
@@ -46,6 +51,10 @@ class StudyDay {
   final List<DailyStudyItemView> reviewItems;
 
   List<DailyStudyItemView> get items => [...newItems, ...reviewItems];
+
+  int get pendingReviewCount => reviewItems
+      .where((view) => view.item.status == DailyItemStatus.pending)
+      .length;
 
   int get completedCount =>
       items.where((item) => item.item.status == DailyItemStatus.done).length;
@@ -92,6 +101,7 @@ class AnswerWriteResult {
     required this.questionPassed,
     required this.item,
     this.selectedOptionIndex,
+    this.wrongOptionDefinition,
   });
 
   final String attemptId;
@@ -111,6 +121,9 @@ class AnswerWriteResult {
 
   /// Canonical index of the submitted choice option, or null for text answers.
   final int? selectedOptionIndex;
+
+  /// The selected distractor's dictionary meaning, when available.
+  final String? wrongOptionDefinition;
 
   /// True when the daily item is done after this submission.
   bool get wordComplete => item.status == DailyItemStatus.done;

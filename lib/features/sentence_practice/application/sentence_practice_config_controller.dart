@@ -161,7 +161,6 @@ class SentencePracticeConfigController
         exerciseMode: mode,
         topic: _truncateTopic(settings.topic),
         difficulty: settings.difficulty,
-        questionCount: settings.questionCount,
       ),
       loading: false,
       privacyNoticeVisible: !privacyAcknowledged,
@@ -233,21 +232,6 @@ class SentencePracticeConfigController
 
   void selectDifficulty(SentencePracticeDifficulty difficulty) {
     setDifficulty(difficulty);
-  }
-
-  void setQuestionCount(int count) {
-    if (count < sentencePracticeMinQuestionCount ||
-        count > sentencePracticeMaxQuestionCount) {
-      return;
-    }
-    state = state.copyWith(
-      config: state.config.copyWith(questionCount: count),
-      clearError: true,
-    );
-  }
-
-  void selectQuestionCount(int count) {
-    setQuestionCount(count);
   }
 
   /// Hides the non-blocking notice immediately while persisting acknowledgement.
@@ -363,7 +347,6 @@ SentencePracticeConfigState _initialState({
       exerciseMode: SentencePracticeExerciseMode.sentence,
       topic: '',
       difficulty: SentencePracticeDifficulty.a1,
-      questionCount: 5,
     ),
     loading: true,
     starting: false,

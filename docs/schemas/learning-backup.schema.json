@@ -919,7 +919,7 @@
           "$ref": "#/$defs/dateTime"
         },
         "algorithmVersion": {
-          "const": "fsrs-2.0.1"
+          "enum": ["fsrs-2.0.1", "fsrs-2.0.1-daily"]
         },
         "elapsedDays": {
           "type": "integer",

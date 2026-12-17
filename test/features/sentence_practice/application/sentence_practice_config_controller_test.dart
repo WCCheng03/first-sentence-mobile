@@ -68,7 +68,6 @@ void main() {
           exerciseMode: SentencePracticeExerciseMode.mixed,
           topic: '旅行',
           difficulty: SentencePracticeDifficulty.b1,
-          questionCount: 7,
         ),
       );
 
@@ -81,7 +80,7 @@ void main() {
       expect(controller.state.modeRestrictionVisible, isTrue);
       expect(controller.state.config.topic, '旅行');
       expect(controller.state.config.difficulty, SentencePracticeDifficulty.b1);
-      expect(controller.state.config.questionCount, 7);
+      expect(controller.state.config.questionCount, 1);
     },
   );
 

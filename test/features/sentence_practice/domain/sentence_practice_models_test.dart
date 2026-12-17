@@ -7,7 +7,6 @@ void main() {
     const settings = SentencePracticeSettings();
     expect(settings.exerciseMode, SentencePracticeExerciseMode.sentence);
     expect(settings.difficulty, SentencePracticeDifficulty.a1);
-    expect(settings.questionCount, 5);
     expect(settings.topic, isEmpty);
   });
 
@@ -109,7 +108,6 @@ void main() {
       exerciseMode: SentencePracticeExerciseMode.mixed,
       topic: '旅行',
       difficulty: SentencePracticeDifficulty.b1,
-      questionCount: 7,
     );
     expect(SentencePracticeSettings.fromJson(settings.toJson()), settings);
     expect(settings.toJson().containsKey('languageCode'), isFalse);
@@ -216,22 +214,12 @@ void main() {
     expect(SentencePracticeSessionSummary.fromJson(summary.toJson()), summary);
   });
 
-  test('settings decoding rejects invalid persisted bounds', () {
-    expect(
-      () => SentencePracticeSettings.fromJson(<String, Object?>{
-        'exerciseMode': 'sentence',
-        'topic': '',
-        'difficulty': 'A1',
-        'questionCount': 999,
-      }),
-      throwsFormatException,
-    );
+  test('settings decoding rejects topics beyond the length limit', () {
     expect(
       () => SentencePracticeSettings.fromJson(<String, Object?>{
         'exerciseMode': 'sentence',
         'topic': List.filled(61, '旅').join(),
         'difficulty': 'A1',
-        'questionCount': 5,
       }),
       throwsFormatException,
     );

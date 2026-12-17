@@ -11,7 +11,6 @@ class SentencePracticeSettings {
     this.exerciseMode = SentencePracticeExerciseMode.sentence,
     this.topic = '',
     this.difficulty = SentencePracticeDifficulty.a1,
-    this.questionCount = 5,
   });
 
   static const defaults = SentencePracticeSettings();
@@ -19,19 +18,16 @@ class SentencePracticeSettings {
   final SentencePracticeExerciseMode exerciseMode;
   final String topic;
   final SentencePracticeDifficulty difficulty;
-  final int questionCount;
 
   SentencePracticeSettings copyWith({
     SentencePracticeExerciseMode? exerciseMode,
     String? topic,
     SentencePracticeDifficulty? difficulty,
-    int? questionCount,
   }) {
     return SentencePracticeSettings(
       exerciseMode: exerciseMode ?? this.exerciseMode,
       topic: topic ?? this.topic,
       difficulty: difficulty ?? this.difficulty,
-      questionCount: questionCount ?? this.questionCount,
     );
   }
 
@@ -39,15 +35,11 @@ class SentencePracticeSettings {
     'exerciseMode': exerciseMode.wireValue,
     'topic': topic,
     'difficulty': difficulty.wireValue,
-    'questionCount': questionCount,
   };
 
   factory SentencePracticeSettings.fromJson(Map<String, Object?> json) {
     final topic = _requiredString(json, 'topic');
-    final questionCount = _requiredInt(json, 'questionCount');
-    if (topic.runes.length > sentencePracticeMaxTopicRunes ||
-        questionCount < sentencePracticeMinQuestionCount ||
-        questionCount > sentencePracticeMaxQuestionCount) {
+    if (topic.runes.length > sentencePracticeMaxTopicRunes) {
       throw const FormatException('Invalid sentence-practice settings.');
     }
     return SentencePracticeSettings(
@@ -56,7 +48,6 @@ class SentencePracticeSettings {
       ),
       topic: topic,
       difficulty: SentencePracticeDifficulty.fromWireValue(json['difficulty']),
-      questionCount: questionCount,
     );
   }
 
@@ -66,12 +57,10 @@ class SentencePracticeSettings {
       other is SentencePracticeSettings &&
           other.exerciseMode == exerciseMode &&
           other.topic == topic &&
-          other.difficulty == difficulty &&
-          other.questionCount == questionCount;
+          other.difficulty == difficulty;
 
   @override
-  int get hashCode =>
-      Object.hash(exerciseMode, topic, difficulty, questionCount);
+  int get hashCode => Object.hash(exerciseMode, topic, difficulty);
 }
 
 /// Fully resolved, session-start configuration.
@@ -82,7 +71,7 @@ class SentencePracticeConfig {
     required this.exerciseMode,
     required this.topic,
     required this.difficulty,
-    required this.questionCount,
+    this.questionCount = 1,
   });
 
   final String languageCode;
@@ -114,7 +103,6 @@ class SentencePracticeConfig {
     exerciseMode: exerciseMode,
     topic: topic,
     difficulty: difficulty,
-    questionCount: questionCount,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{

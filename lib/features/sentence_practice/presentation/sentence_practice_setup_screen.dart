@@ -177,11 +177,6 @@ class _SentencePracticeSetupBodyState
                         .read(sentencePracticeConfigControllerProvider.notifier)
                         .setDifficulty(difficulty);
                   },
-                  onQuestionCount: (count) {
-                    ref
-                        .read(sentencePracticeConfigControllerProvider.notifier)
-                        .setQuestionCount(count);
-                  },
                   onConfigureModel: _openLlmSettings,
                 ),
               if (state.errorMessage != null) ...[
@@ -237,7 +232,6 @@ class _PracticeSettingsCard extends StatelessWidget {
     required this.onTopic,
     required this.onSuggestion,
     required this.onDifficulty,
-    required this.onQuestionCount,
     required this.onConfigureModel,
   });
 
@@ -250,7 +244,6 @@ class _PracticeSettingsCard extends StatelessWidget {
   final ValueChanged<String> onTopic;
   final ValueChanged<String> onSuggestion;
   final ValueChanged<SentencePracticeDifficulty> onDifficulty;
-  final ValueChanged<int> onQuestionCount;
   final VoidCallback onConfigureModel;
 
   @override
@@ -274,11 +267,7 @@ class _PracticeSettingsCard extends StatelessWidget {
             onSuggestion: onSuggestion,
           ),
           const Divider(height: AppSpacing.xxl),
-          _DifficultyAndCountCard(
-            state: state,
-            onDifficulty: onDifficulty,
-            onQuestionCount: onQuestionCount,
-          ),
+          _DifficultyCard(state: state, onDifficulty: onDifficulty),
           const Divider(height: AppSpacing.xxl),
           _ModelReadinessCard(
             readiness: readiness,
@@ -370,7 +359,7 @@ class _PrivacyNoticeCard extends StatelessWidget {
           Text('隐私提示', style: AppType.headline.copyWith(color: tokens.ink)),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            '题目生成会把题材、难度、语言和必要的计划词样本发送给当前文本模型；'
+            '题目生成会把题材、难度、语言、必要的计划词样本和同场景的近期题目发送给当前文本模型。'
             '评价会把题目和答案发送给该文本模型。'
             '语音会发送给当前选择的语音识别服务，上传前会显示实际接收地址；原录音不会被保存。'
             '确认后此提示不再显示。',
@@ -528,16 +517,11 @@ class _TopicCard extends StatelessWidget {
   }
 }
 
-class _DifficultyAndCountCard extends StatelessWidget {
-  const _DifficultyAndCountCard({
-    required this.state,
-    required this.onDifficulty,
-    required this.onQuestionCount,
-  });
+class _DifficultyCard extends StatelessWidget {
+  const _DifficultyCard({required this.state, required this.onDifficulty});
 
   final SentencePracticeConfigState state;
   final ValueChanged<SentencePracticeDifficulty> onDifficulty;
-  final ValueChanged<int> onQuestionCount;
 
   @override
   Widget build(BuildContext context) {
@@ -556,25 +540,6 @@ class _DifficultyAndCountCard extends StatelessWidget {
                 label: Text(difficulty.label),
                 selected: state.config.difficulty == difficulty,
                 onSelected: (_) => onDifficulty(difficulty),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.lg),
-        Text('题目数', style: AppType.label.copyWith(color: tokens.ink)),
-        const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            for (
-              var count = sentencePracticeMinQuestionCount;
-              count <= sentencePracticeMaxQuestionCount;
-              count++
-            )
-              ChoiceChip(
-                label: Text('$count'),
-                selected: state.config.questionCount == count,
-                onSelected: (_) => onQuestionCount(count),
               ),
           ],
         ),

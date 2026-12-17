@@ -29,11 +29,15 @@ class CardReviewOutcome {
 /// the [LearningCard] projection and the `learning_cards` table. Fuzzing is
 /// disabled so that replaying the same events always yields the same cards.
 class LocalCardStateStore {
-  LocalCardStateStore(this._database, {Scheduler? scheduler})
-    : _scheduler = scheduler ?? Scheduler(enableFuzzing: false);
+  LocalCardStateStore(this._database);
 
   final AppDatabase _database;
-  final Scheduler _scheduler;
+  static final _legacyScheduler = Scheduler(enableFuzzing: false);
+  static final _dailyScheduler = Scheduler(
+    enableFuzzing: false,
+    learningSteps: const [],
+    relearningSteps: const [Duration(days: 1)],
+  );
 
   /// Card projection for one plan/canonical-word pair, or null when absent.
   Future<LearningCard?> find(String planId, String wordKey) async {
@@ -74,26 +78,7 @@ class LocalCardStateStore {
     required String planId,
     required String wordKey,
     required DateTime now,
-  }) {
-    final instant = now.toUtc();
-    return LearningCard(
-      cardId: stableCardId(planId, wordKey),
-      cardKey: cardKeyFor(planId, wordKey),
-      planId: planId,
-      wordId: wordKey,
-      stability: 0,
-      difficulty: 0,
-      due: instant,
-      lastReview: null,
-      elapsedDays: 0,
-      scheduledDays: 0,
-      reps: 0,
-      lapses: 0,
-      state: LearningCardState.newCard,
-      createdAt: instant,
-      updatedAt: instant,
-    );
-  }
+  }) => newCardFor(planId: planId, wordKey: wordKey, now: now);
 
   /// Creates a projection for every canonical word that does not have one yet.
   Future<void> ensureCards({
@@ -125,13 +110,19 @@ class LocalCardStateStore {
   /// Applies one rating to [card] and returns the new projection.
   ///
   /// [reviewedAt] must be UTC; it is the only clock the scheduler reads.
-  CardReviewOutcome review({
+  static CardReviewOutcome review({
     required LearningCard card,
     required LearningRating rating,
     required DateTime reviewedAt,
+    required String algorithmVersion,
   }) {
     final instant = reviewedAt.toUtc();
-    final reviewed = _scheduler.reviewCard(
+    final scheduler = switch (algorithmVersion) {
+      fsrsAlgorithmVersion => _legacyScheduler,
+      dailyFsrsAlgorithmVersion => _dailyScheduler,
+      _ => throw ArgumentError.value(algorithmVersion, 'algorithmVersion'),
+    };
+    final reviewed = scheduler.reviewCard(
       _toFsrsCard(card),
       _toFsrsRating(rating),
       reviewDateTime: instant,
@@ -219,48 +210,22 @@ class LocalCardStateStore {
   /// Pure compute (no database access): safe to run inside an isolate. Uses a
   /// non-fuzzing scheduler so the same events always yield the same cards.
   static List<LearningCard> replayEvents(List<ReviewEvent> events) {
-    final scheduler = Scheduler(enableFuzzing: false);
     final replayed = <String, LearningCard>{};
     for (final event in events) {
       final key = cardKeyFor(event.planId, event.wordId);
-      var card = replayed[key];
-      card ??= newCardFor(
-        planId: event.planId,
-        wordKey: event.wordId,
-        now: event.reviewedAt,
-      );
-      final instant = event.reviewedAt.toUtc();
-      final reviewed = scheduler.reviewCard(
-        _toFsrsCard(card),
-        _toFsrsRating(event.rating),
-        reviewDateTime: instant,
-      );
-      final updated = reviewed.card;
-      replayed[key] = LearningCard(
-        cardId: card.cardId,
-        cardKey: card.cardKey,
-        planId: card.planId,
-        wordId: card.wordId,
-        stability: updated.stability ?? 0,
-        difficulty: updated.difficulty ?? 0,
-        due: updated.due,
-        lastReview: updated.lastReview ?? instant,
-        elapsedDays: card.lastReview == null
-            ? 0
-            : instant.difference(card.lastReview!).inDays,
-        scheduledDays: updated.due.difference(instant).inDays,
-        reps: card.reps + 1,
-        lapses:
-            card.lapses +
-            (card.state == LearningCardState.review &&
-                    event.rating == LearningRating.again
-                ? 1
-                : 0),
-        state: _toCardState(updated.state),
-        learningStepIndex: updated.step,
-        createdAt: card.createdAt,
-        updatedAt: instant,
-      );
+      final card =
+          replayed[key] ??
+          newCardFor(
+            planId: event.planId,
+            wordKey: event.wordId,
+            now: event.reviewedAt,
+          );
+      replayed[key] = review(
+        card: card,
+        rating: event.rating,
+        reviewedAt: event.reviewedAt,
+        algorithmVersion: event.algorithmVersion,
+      ).card;
     }
     return replayed.values.toList(growable: false);
   }

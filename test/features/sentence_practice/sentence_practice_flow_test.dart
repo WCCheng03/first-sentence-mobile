@@ -111,7 +111,7 @@ void main() {
       await _openSentencePractice(tester);
       await _chooseTopic(tester, '旅行');
       await _chooseDifficulty(tester, 'B1');
-      await _setQuestionCount(tester, 2);
+      expect(find.widgetWithText(ChoiceChip, '2'), findsNothing);
       await _start(tester);
 
       final submittedVoiceResult = await _answerByVoice(
@@ -134,11 +134,8 @@ void main() {
         'I would rather stay somewhere near the station.',
       );
 
-      await tester.ensureVisible(find.text('下一题'));
-      await tester.tap(find.text('下一题'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('跳过'));
-      await tester.tap(find.text('跳过'));
+      await tester.ensureVisible(find.text('继续出题'));
+      await tester.tap(find.text('继续出题'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.text('结束练习'));
       await tester.tap(find.text('结束练习'));
@@ -160,9 +157,9 @@ void main() {
 
       expect(find.text('练习汇总'), findsOneWidget);
       expect(find.text('已作答'), findsWidgets);
-      expect(find.text('已跳过'), findsWidgets);
+      expect(find.text('未作答'), findsOneWidget);
       expect(find.textContaining('100 分'), findsNothing);
-      expect(llm.questionCalls, 1);
+      expect(llm.questionCalls, 2);
       expect(llm.feedbackCalls, 2);
       expect(transcriber.calls, 1);
       expect(apiClient.requestCount, 0);
@@ -273,19 +270,12 @@ Future<void> _chooseDifficulty(WidgetTester tester, String difficulty) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _setQuestionCount(WidgetTester tester, int count) async {
-  final chip = find.widgetWithText(ChoiceChip, '$count');
-  await tester.ensureVisible(chip);
-  await tester.tap(chip);
-  await tester.pumpAndSettle();
-}
-
 Future<void> _start(WidgetTester tester) async {
   final start = find.byKey(const Key('sentence-practice-start'));
   await tester.ensureVisible(start);
   await tester.tap(start);
   await tester.pumpAndSettle();
-  expect(find.text('第 1 / 2 题'), findsOneWidget);
+  expect(find.text('第 1 / 1 题'), findsOneWidget);
 }
 
 Future<VoiceInputResult> _answerByVoice(
@@ -534,24 +524,18 @@ final class _PracticeLlm implements StructuredLlmClient {
     onCall?.call(StructuredLlmCallKind.primary);
     if (schema.name == 'sentence_practice_questions') {
       questionCalls++;
+      final firstQuestion = questionCalls == 1;
       final value = <String, Object?>{
         'questions': <Map<String, Object?>>[
           <String, Object?>{
             'type': 'sentence',
-            'targetExpression': 'would rather',
-            'targetExpressionGloss': '宁愿',
-            'situation': '在车站附近选择住宿。',
+            'targetExpression': firstQuestion
+                ? 'would rather'
+                : 'near the station',
+            'targetExpressionGloss': firstQuestion ? '宁愿' : '在车站附近',
+            'situation': firstQuestion ? '在车站附近选择住宿。' : '说明住宿位置。',
             'sourceText': null,
-            'instruction': '请用 would rather 写一句英语。',
-            'suggestedSentenceCount': 2,
-          },
-          <String, Object?>{
-            'type': 'sentence',
-            'targetExpression': 'near the station',
-            'targetExpressionGloss': '在车站附近',
-            'situation': '说明住宿位置。',
-            'sourceText': null,
-            'instruction': '请用 near the station 写一句英语。',
+            'instruction': '请用目标表达写一句英语。',
             'suggestedSentenceCount': 2,
           },
         ],

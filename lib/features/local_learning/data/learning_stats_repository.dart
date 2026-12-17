@@ -115,7 +115,7 @@ SELECT
   ), 0) AS mastered_count,
   COALESCE(SUM(
     CASE
-      WHEN lc.card_id IS NOT NULL
+      WHEN lc.last_review IS NOT NULL
         AND mw.canonical_word_key IS NULL
         AND lc.due_date <= ?
       THEN 1

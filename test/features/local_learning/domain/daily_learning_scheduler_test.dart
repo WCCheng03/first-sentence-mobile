@@ -126,6 +126,17 @@ void main() {
       expect(picked.id, 'choice');
     });
 
+    test('practice picks an unpassed fill-in before repeating a choice', () {
+      final picked = DailyLearningScheduler(random: Random(1))
+          .pickLearningPractice(
+            _wordWithAllTypes(),
+            includeDictation: false,
+            passedQuestionKeys: const {'choice'},
+          );
+
+      expect(picked.id, 'fill_blank');
+    });
+
     test('review pair has one dictation and one other type', () {
       final pair = DailyLearningScheduler(random: Random(3))
           .pickReviewQuestions(_wordWithAllTypes());

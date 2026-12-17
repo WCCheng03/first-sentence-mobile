@@ -36,6 +36,7 @@ class SentencePracticeScreen extends ConsumerStatefulWidget {
 class _SentencePracticeScreenState
     extends ConsumerState<SentencePracticeScreen> {
   late final TextEditingController _answerController;
+  final _sessionScroll = ScrollController();
   bool _allowPop = false;
   bool _leaveDialogOpen = false;
   bool _discardDialogOpen = false;
@@ -59,6 +60,7 @@ class _SentencePracticeScreenState
   @override
   void dispose() {
     _answerController.dispose();
+    _sessionScroll.dispose();
     super.dispose();
   }
 
@@ -128,6 +130,17 @@ class _SentencePracticeScreenState
             .discardRetry();
       }
     });
+    ref.listen<int>(
+      provider.select((value) => value.snapshot?.items.length ?? 0),
+      (previous, next) {
+        if (previous == null || previous == 0 || next <= previous) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _sessionScroll.hasClients) {
+            _sessionScroll.jumpTo(0);
+          }
+        });
+      },
+    );
 
     return PopScope<Object?>(
       canPop: _allowPop,
@@ -191,11 +204,6 @@ class _SentencePracticeScreenState
     final hasAttemptForCurrentItem = snapshot.attempts.any(
       (candidate) => candidate.itemId == item.id,
     );
-    final hasPendingAttemptForCurrentItem = snapshot.attempts.any(
-      (candidate) =>
-          candidate.itemId == item.id &&
-          candidate.status == SentencePracticeAttemptStatus.pending,
-    );
     final pendingAttempt =
         attempt?.status == SentencePracticeAttemptStatus.pending;
     final currentAttempts = snapshot.attempts
@@ -204,6 +212,7 @@ class _SentencePracticeScreenState
     final navigatorBusy = state.busy || voiceLocked;
 
     return ListView(
+      controller: _sessionScroll,
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
         AppSpacing.md,
@@ -339,13 +348,11 @@ class _SentencePracticeScreenState
             canRetryEvaluation:
                 attempt != null &&
                 attempt.status != SentencePracticeAttemptStatus.graded,
-            canSkip:
-                item.status == SentencePracticeItemStatus.pending &&
-                !hasPendingAttemptForCurrentItem,
             canReplace:
                 !hasAttemptForCurrentItem &&
                 item.status != SentencePracticeItemStatus.completed,
-            canGoNext: state.canGoNext && !isLast,
+            canGoNext: state.canGoNext,
+            nextLabel: isLast ? '继续出题' : '下一题',
             canComplete: state.canComplete,
             onSubmit: () => unawaited(_submit()),
             onRetryEvaluation: () => unawaited(
@@ -368,17 +375,6 @@ class _SentencePracticeScreenState
                       ).notifier,
                     )
                     .retryAnswer,
-              ),
-            ),
-            onSkip: () => unawaited(
-              _runDiscardingDraft(
-                ref
-                    .read(
-                      sentencePracticeSessionControllerProvider(
-                        widget.sessionId,
-                      ).notifier,
-                    )
-                    .skip,
               ),
             ),
             onReplace: () => unawaited(
@@ -404,7 +400,7 @@ class _SentencePracticeScreenState
               ),
             ),
             onComplete: () => unawaited(
-              _run(
+              _runDiscardingDraft(
                 ref
                     .read(
                       sentencePracticeSessionControllerProvider(
@@ -776,7 +772,7 @@ class _QuestionCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.md),
           Text(
             prompt.type == SentencePracticeQuestionType.sentence
-                ? '目标表达'
+                ? '英文短语提示'
                 : '请翻译',
             style: AppType.label.copyWith(color: tokens.inkSoft),
           ),
@@ -908,14 +904,13 @@ class _PracticeActions extends StatelessWidget {
     required this.canSubmit,
     required this.hasGradedAttempt,
     required this.canRetryEvaluation,
-    required this.canSkip,
     required this.canReplace,
     required this.canGoNext,
+    required this.nextLabel,
     required this.canComplete,
     required this.onSubmit,
     required this.onRetryEvaluation,
     required this.onRetryAnswer,
-    required this.onSkip,
     required this.onReplace,
     required this.onNext,
     required this.onComplete,
@@ -925,14 +920,13 @@ class _PracticeActions extends StatelessWidget {
   final bool canSubmit;
   final bool hasGradedAttempt;
   final bool canRetryEvaluation;
-  final bool canSkip;
   final bool canReplace;
   final bool canGoNext;
+  final String nextLabel;
   final bool canComplete;
   final VoidCallback onSubmit;
   final VoidCallback onRetryEvaluation;
   final VoidCallback onRetryAnswer;
-  final VoidCallback onSkip;
   final VoidCallback onReplace;
   final VoidCallback onNext;
   final VoidCallback onComplete;
@@ -959,16 +953,12 @@ class _PracticeActions extends StatelessWidget {
               child: const Text('重试评价'),
             ),
           OutlinedButton(
-            onPressed: busy || !canSkip ? null : onSkip,
-            child: const Text('跳过'),
-          ),
-          OutlinedButton(
             onPressed: busy || !canReplace ? null : onReplace,
             child: const Text('换题'),
           ),
           FilledButton(
             onPressed: busy || !canGoNext ? null : onNext,
-            child: const Text('下一题'),
+            child: Text(nextLabel),
           ),
           OutlinedButton(
             onPressed: busy || !canComplete ? null : onComplete,

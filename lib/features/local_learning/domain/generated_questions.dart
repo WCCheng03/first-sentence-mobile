@@ -88,7 +88,10 @@ LearningWord generateQuestionsForWord({
 ///
 /// All pack metadata, including [LearningPack.contentHash], is preserved so the
 /// generated questions never change the pack's source identity.
-LearningPack generateQuestionsForPack(LearningPack pack) {
+LearningPack generateQuestionsForPack(
+  LearningPack pack, {
+  List<List<int>>? distractorIndexes,
+}) {
   final needsGeneration = pack.words.any((word) => word.questions.isEmpty);
   if (!needsGeneration) {
     return pack;
@@ -96,9 +99,21 @@ LearningPack generateQuestionsForPack(LearningPack pack) {
   final languageCode = pack.language.code;
   final pool = questionGenerationPoolFromWords(pack.words);
   final candidates = _prepareCandidates(pool, languageCode);
+  final candidatesByIndex = {
+    for (final candidate in candidates) candidate.sortIndex: candidate,
+  };
+  final indexes =
+      distractorIndexes != null &&
+          distractorIndexes.length == pack.words.length &&
+          distractorIndexes.every(
+            (row) =>
+                row.length <= 3 && row.every(candidatesByIndex.containsKey),
+          )
+      ? distractorIndexes
+      : null;
   final canonicalKeysByHeadword = _canonicalKeysByHeadword(pool, languageCode);
   final words = <LearningWord>[
-    for (final word in pack.words)
+    for (final (index, word) in pack.words.indexed)
       word.questions.isNotEmpty
           ? word
           : _generateWord(
@@ -110,6 +125,12 @@ LearningPack generateQuestionsForPack(LearningPack pack) {
                 languageCode: languageCode,
                 canonicalKeysByHeadword: canonicalKeysByHeadword,
               ),
+              rankedDistractors: indexes == null
+                  ? null
+                  : [
+                      for (final selected in indexes[index])
+                        candidatesByIndex[selected]!,
+                    ],
             ),
   ];
   return LearningPack(
@@ -122,6 +143,23 @@ LearningPack generateQuestionsForPack(LearningPack pack) {
     contentHash: pack.contentHash,
     source: pack.source,
   );
+}
+
+/// Builds the per-word indexes shipped with bundled packs.
+List<List<int>> buildQuestionDistractorIndexes(LearningPack pack) {
+  final languageCode = pack.language.code;
+  final candidates = _prepareCandidates(
+    questionGenerationPoolFromWords(pack.words),
+    languageCode,
+  );
+  return [
+    for (final word in pack.words)
+      _rankDistractors(
+        word,
+        languageCode,
+        candidates,
+      ).map((candidate) => candidate.sortIndex).toList(growable: false),
+  ];
 }
 
 class _Candidate {
@@ -228,15 +266,12 @@ List<_Candidate> _prepareCandidates(
   return prepared;
 }
 
-LearningWord _generateWord(
+List<_Candidate> _rankDistractors(
   LearningWord word,
   String languageCode,
   List<_Candidate> candidates,
-  String questionIdSuffix,
 ) {
-  final headword = normalizeDisplayText(word.headword);
-  final definitionText = normalizeDisplayText(word.definitions.join(''));
-  final correctIdentity = normalizeIdentityText(definitionText);
+  final correctIdentity = normalizeIdentityText(word.definitions.join(''));
   final currentKey = canonicalWordKey(
     languageCode: languageCode,
     headword: word.headword,
@@ -269,10 +304,21 @@ LearningWord _generateWord(
         }
         return left.candidate.sortIndex.compareTo(right.candidate.sortIndex);
       });
-  final distractors = ranked
-      .take(3)
-      .map((entry) => entry.candidate)
-      .toList(growable: false);
+  return ranked.take(3).map((entry) => entry.candidate).toList(growable: false);
+}
+
+LearningWord _generateWord(
+  LearningWord word,
+  String languageCode,
+  List<_Candidate> candidates,
+  String questionIdSuffix, {
+  List<_Candidate>? rankedDistractors,
+}) {
+  final headword = normalizeDisplayText(word.headword);
+  final definitionText = normalizeDisplayText(word.definitions.join(''));
+  final correctIdentity = normalizeIdentityText(definitionText);
+  final distractors =
+      rankedDistractors ?? _rankDistractors(word, languageCode, candidates);
 
   final List<String> options;
   final List<String> optionWords;

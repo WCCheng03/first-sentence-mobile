@@ -665,10 +665,11 @@ Future<void> _replayCards(AppDatabase db) async {
           wordKey: row.canonicalWordKey,
           now: row.reviewedAt.toUtc(),
         );
-    final outcome = cards.review(
+    final outcome = LocalCardStateStore.review(
       card: card,
       rating: LearningRating.fromWire(row.rating),
       reviewedAt: row.reviewedAt.toUtc(),
+      algorithmVersion: row.algorithmVersion,
     );
     replayed[key] = outcome.card;
     await cards.save(outcome.card);

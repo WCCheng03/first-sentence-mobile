@@ -119,32 +119,38 @@ void main() {
     ]);
   });
 
-  test('createAttempt promotes a skipped item back to pending', () async {
-    final created = await _singleItemSession(repo);
-    final item = created.items.single;
+  test(
+    'createAttempt promotes a legacy skipped item back to pending',
+    () async {
+      final created = await _singleItemSession(repo);
+      final item = created.items.single;
 
-    await repo.skipItem(item.id);
-    expect(
-      (await repo.loadSession(created.session.id))!.items.single.status,
-      SentencePracticeItemStatus.skipped,
-    );
+      await (db.update(
+        db.sentencePracticeItems,
+      )..where((row) => row.id.equals(item.id))).write(
+        const SentencePracticeItemsCompanion(status: drift.Value('skipped')),
+      );
+      expect(
+        (await repo.loadSession(created.session.id))!.items.single.status,
+        SentencePracticeItemStatus.skipped,
+      );
 
-    await repo.createAttempt(
-      itemId: item.id,
-      answerText: 'I was late.',
-      inputMode: SentencePracticeInputMode.text,
-    );
+      await repo.createAttempt(
+        itemId: item.id,
+        answerText: 'I was late.',
+        inputMode: SentencePracticeInputMode.text,
+      );
 
-    expect(
-      (await repo.loadSession(created.session.id))!.items.single.status,
-      SentencePracticeItemStatus.pending,
-    );
-  });
+      expect(
+        (await repo.loadSession(created.session.id))!.items.single.status,
+        SentencePracticeItemStatus.pending,
+      );
+    },
+  );
 
   test('replacePendingItem persists the new prompt as pending', () async {
     final created = await _singleItemSession(repo);
     final item = created.items.single;
-    await repo.skipItem(item.id);
     final replacementPrompt = _replacementPrompt();
 
     final replaced = await repo.replacePendingItem(
@@ -197,22 +203,18 @@ void main() {
     expect(loaded.items.single.status, SentencePracticeItemStatus.pending);
   });
 
-  test('completeSession requires every item completed or skipped', () async {
+  test('completeSession preserves unanswered items', () async {
     final created = await _singleItemSession(repo);
-    final item = created.items.single;
-
-    await expectLater(
-      repo.completeSession(created.session.id),
-      throwsA(isA<SentencePracticeStateException>()),
-    );
-    await repo.skipItem(item.id);
     final completed = await repo.completeSession(created.session.id);
 
     expect(completed.status, SentencePracticeSessionStatus.completed);
     expect(completed.completedAt, _now);
+    final loaded = (await repo.loadSession(created.session.id))!;
+    expect(loaded.items.single.status, SentencePracticeItemStatus.pending);
+    expect(loaded.attempts, isEmpty);
   });
 
-  test('skipItem rejects an item with a pending attempt', () async {
+  test('completeSession rejects a pending first attempt', () async {
     final created = await _singleItemSession(repo);
     final item = created.items.single;
     await repo.createAttempt(
@@ -222,7 +224,7 @@ void main() {
     );
 
     await expectLater(
-      repo.skipItem(item.id),
+      repo.completeSession(created.session.id),
       throwsA(isA<SentencePracticeStateException>()),
     );
 
@@ -291,23 +293,23 @@ void main() {
 
   test('watchSession emits the updated snapshot', () async {
     final created = await _singleItemSession(repo);
-    final skippedSnapshot = Completer<SentencePracticeSessionSnapshot>();
+    final completedSnapshot = Completer<SentencePracticeSessionSnapshot>();
     final subscription = repo.watchSession(created.session.id).listen((
       snapshot,
     ) {
-      if (snapshot?.items.single.status == SentencePracticeItemStatus.skipped &&
-          !skippedSnapshot.isCompleted) {
-        skippedSnapshot.complete(snapshot!);
+      if (snapshot?.session.isCompleted == true &&
+          !completedSnapshot.isCompleted) {
+        completedSnapshot.complete(snapshot!);
       }
     });
 
     await Future<void>.delayed(Duration.zero);
-    await repo.skipItem(created.items.single.id);
+    await repo.completeSession(created.session.id);
 
-    final updated = await skippedSnapshot.future.timeout(
+    final updated = await completedSnapshot.future.timeout(
       const Duration(seconds: 2),
     );
-    expect(updated.items.single.status, SentencePracticeItemStatus.skipped);
+    expect(updated.session.isCompleted, isTrue);
     await subscription.cancel();
   });
 

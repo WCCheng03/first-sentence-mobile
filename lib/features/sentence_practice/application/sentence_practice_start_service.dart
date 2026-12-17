@@ -51,6 +51,10 @@ class SentencePracticeStartService {
     _throwIfCancelled(cancelToken);
     final llmSnapshot = await _captureLlmSnapshot();
     final source = await resolver.resolve(config);
+    final recentPrompts = await repository.recentScenarioPrompts(
+      config: config,
+      source: source,
+    );
     _throwIfCancelled(cancelToken);
 
     final activeGenerator = llmSnapshot != null && engines != null
@@ -60,6 +64,7 @@ class SentencePracticeStartService {
       space: space,
       config: config,
       source: source,
+      recentPrompts: recentPrompts,
       cancelToken: cancelToken,
     );
     _throwIfCancelled(cancelToken);

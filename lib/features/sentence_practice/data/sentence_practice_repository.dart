@@ -7,6 +7,7 @@ import '../../../core/ai/cloud_engine_config.dart';
 import '../../../core/async/watch_latest_snapshot.dart';
 import '../../../core/db/app_database.dart';
 import '../../local_ai/domain/space_id.dart';
+import '../domain/sentence_practice_content_resolver.dart';
 import '../domain/sentence_practice_errors.dart';
 import '../domain/sentence_practice_models.dart';
 
@@ -82,22 +83,12 @@ class SentencePracticeRepository {
             ),
           );
 
-      for (final (index, prompt) in prompts.indexed) {
-        await _database
-            .into(_database.sentencePracticeItems)
-            .insert(
-              SentencePracticeItemsCompanion.insert(
-                id: _uuid.v4(),
-                sessionId: sessionId,
-                sortIndex: index,
-                exerciseType: prompt.type.wireValue,
-                promptJson: jsonEncode(prompt.toJson()),
-                status: Value(SentencePracticeItemStatus.pending.wireValue),
-                createdAt: now,
-                completedAt: const Value(null),
-              ),
-            );
-      }
+      await _database.batch((batch) {
+        batch.insertAll(_database.sentencePracticeItems, [
+          for (final (index, prompt) in prompts.indexed)
+            _newItem(sessionId, index, prompt, now),
+        ]);
+      });
     });
 
     final snapshot = await loadSession(sessionId);
@@ -106,6 +97,65 @@ class SentencePracticeRepository {
     }
     return snapshot;
   }
+
+  /// Appends to the same open session and updates its count in one transaction.
+  Future<String> appendQuestion({
+    required String sessionId,
+    required String afterItemId,
+    required SentencePracticeQuestionPrompt prompt,
+  }) {
+    _validatePrompt(prompt);
+    return _database.transaction(() async {
+      final session = await _findSession(sessionId);
+      _requireInProgress(session);
+      final last = await _findItem(afterItemId);
+      if (last.sessionId != sessionId ||
+          last.sortIndex != session.questionCount - 1 ||
+          last.status == SentencePracticeItemStatus.pending.wireValue) {
+        throw const SentencePracticeStateException('题目已更新，请重新进入后继续');
+      }
+      final pending =
+          await (_database.select(_database.sentencePracticeAttempts)
+                ..where(
+                  (row) =>
+                      row.itemId.equals(last.id) &
+                      row.status.equals(
+                        SentencePracticeAttemptStatus.pending.wireValue,
+                      ),
+                )
+                ..limit(1))
+              .getSingleOrNull();
+      if (pending != null) {
+        throw const SentencePracticeStateException('当前题仍有待评价作答');
+      }
+      final now = _clock().toUtc();
+      final item = _newItem(sessionId, session.questionCount, prompt, now);
+      await _database.into(_database.sentencePracticeItems).insert(item);
+      await (_database.update(
+        _database.sentencePracticeSessions,
+      )..where((row) => row.id.equals(sessionId))).write(
+        SentencePracticeSessionsCompanion(
+          questionCount: Value(session.questionCount + 1),
+          updatedAt: Value(now),
+        ),
+      );
+      return item.id.value;
+    });
+  }
+
+  SentencePracticeItemsCompanion _newItem(
+    String sessionId,
+    int index,
+    SentencePracticeQuestionPrompt prompt,
+    DateTime now,
+  ) => SentencePracticeItemsCompanion.insert(
+    id: _uuid.v4(),
+    sessionId: sessionId,
+    sortIndex: index,
+    exerciseType: prompt.type.wireValue,
+    promptJson: jsonEncode(prompt.toJson()),
+    createdAt: now,
+  );
 
   Future<CloudEngineSnapshot> bindLlmIfAbsent(
     SpaceId space,
@@ -161,6 +211,44 @@ class SentencePracticeRepository {
     return _database.transaction(() => _readSessionSnapshot(sessionId));
   }
 
+  /// Reads recent prompts from the same scenario, including open sessions.
+  Future<List<SentencePracticeQuestionPrompt>> recentScenarioPrompts({
+    required SentencePracticeConfig config,
+    required SentencePracticeSourceSelection source,
+  }) async {
+    final sessions = _database.sentencePracticeSessions;
+    final items = _database.sentencePracticeItems;
+    final topic = config.topic.trim().toLowerCase();
+    final scenario = topic.isNotEmpty
+        ? sessions.topic.lower().equals(topic)
+        : sessions.topic.isNull() &
+              sessions.contentSource.equals(source.contentSource.wireValue) &
+              (source.sourcePlanId == null
+                  ? sessions.sourcePlanId.isNull()
+                  : sessions.sourcePlanId.equals(source.sourcePlanId!));
+    final query =
+        _database.select(items).join([
+            innerJoin(sessions, items.sessionId.equalsExp(sessions.id)),
+          ])
+          ..where(
+            sessions.languageCode.lower().equals(
+                  config.languageCode.trim().toLowerCase(),
+                ) &
+                scenario,
+          )
+          ..orderBy([
+            OrderingTerm.desc(items.createdAt),
+            OrderingTerm.desc(sessions.createdAt),
+            OrderingTerm.desc(items.sortIndex),
+            OrderingTerm.desc(items.id),
+          ])
+          ..limit(30);
+    return [
+      for (final row in await query.get())
+        _decodePrompt(row.readTable(items).promptJson),
+    ];
+  }
+
   Future<SentencePracticeSessionSnapshot?> _readSessionSnapshot(
     String sessionId,
   ) async {
@@ -186,11 +274,9 @@ class SentencePracticeRepository {
       final itemOrder = <String, int>{
         for (final row in itemRows) row.id: row.sortIndex,
       };
-      final attemptRows =
-          await (_database.select(_database.sentencePracticeAttempts)..where(
-                (row) => row.itemId.isIn(itemRows.map((item) => item.id)),
-              ))
-              .get();
+      final attemptRows = await (_database.select(
+        _database.sentencePracticeAttempts,
+      )..where((row) => row.itemId.isInQuery(_itemIds(sessionId)))).get();
       attemptRows.sort((left, right) {
         final byItem = (itemOrder[left.itemId] ?? 0).compareTo(
           itemOrder[right.itemId] ?? 0,
@@ -445,58 +531,6 @@ class SentencePracticeRepository {
     });
   }
 
-  Future<SentencePracticeItem> skipItem(String itemId) {
-    return _database.transaction(() async {
-      final item = await _findItem(itemId);
-      final session = await _findSession(item.sessionId);
-      _requireInProgress(session);
-
-      final pendingAttempt =
-          await (_database.select(_database.sentencePracticeAttempts)
-                ..where(
-                  (row) =>
-                      row.itemId.equals(itemId) &
-                      row.status.equals(
-                        SentencePracticeAttemptStatus.pending.wireValue,
-                      ),
-                )
-                ..limit(1))
-              .getSingleOrNull();
-      if (pendingAttempt != null) {
-        throw const SentencePracticeStateException('存在待评价作答，不能跳过');
-      }
-
-      if (item.status == SentencePracticeItemStatus.skipped.wireValue) {
-        return _mapItem(item);
-      }
-      if (item.status == SentencePracticeItemStatus.completed.wireValue) {
-        throw const SentencePracticeStateException('已作答的题目不能跳过');
-      }
-
-      final now = _clock().toUtc();
-      await (_database.update(
-        _database.sentencePracticeItems,
-      )..where((row) => row.id.equals(itemId))).write(
-        SentencePracticeItemsCompanion(
-          status: Value(SentencePracticeItemStatus.skipped.wireValue),
-          completedAt: Value(now),
-        ),
-      );
-      await _touchSession(session.id, now);
-
-      return SentencePracticeItem(
-        id: item.id,
-        sessionId: item.sessionId,
-        sortIndex: item.sortIndex,
-        type: SentencePracticeQuestionType.fromWireValue(item.exerciseType),
-        prompt: _decodePrompt(item.promptJson),
-        status: SentencePracticeItemStatus.skipped,
-        createdAt: item.createdAt.toUtc(),
-        completedAt: now,
-      );
-    });
-  }
-
   Future<SentencePracticeSession> completeSession(String sessionId) {
     return _database.transaction(() async {
       final session = await _findSession(sessionId);
@@ -504,30 +538,28 @@ class SentencePracticeRepository {
         return _mapSession(session);
       }
 
-      final items = await (_database.select(
-        _database.sentencePracticeItems,
-      )..where((row) => row.sessionId.equals(sessionId))).get();
-      if (items.length != session.questionCount ||
-          items.any(
-            (item) =>
-                item.status == SentencePracticeItemStatus.pending.wireValue,
-          )) {
-        throw const SentencePracticeStateException('仍有未完成题目');
+      final items = _database.sentencePracticeItems;
+      final itemCount = items.id.count();
+      final countRow =
+          await (_database.selectOnly(items)
+                ..addColumns([itemCount])
+                ..where(items.sessionId.equals(sessionId)))
+              .getSingle();
+      if (countRow.read(itemCount) != session.questionCount) {
+        throw const SentencePracticeStateException('练习题目数量不一致');
       }
 
-      final itemIds = items.map((item) => item.id).toList(growable: false);
-      final pendingAttempt = itemIds.isEmpty
-          ? null
-          : await (_database.select(_database.sentencePracticeAttempts)
-                  ..where(
-                    (row) =>
-                        row.itemId.isIn(itemIds) &
-                        row.status.equals(
-                          SentencePracticeAttemptStatus.pending.wireValue,
-                        ),
-                  )
-                  ..limit(1))
-                .getSingleOrNull();
+      final pendingAttempt =
+          await (_database.select(_database.sentencePracticeAttempts)
+                ..where(
+                  (row) =>
+                      row.itemId.isInQuery(_itemIds(sessionId)) &
+                      row.status.equals(
+                        SentencePracticeAttemptStatus.pending.wireValue,
+                      ),
+                )
+                ..limit(1))
+              .getSingleOrNull();
       if (pendingAttempt != null) {
         throw const SentencePracticeStateException('仍有待评价作答');
       }
@@ -585,12 +617,11 @@ class SentencePracticeRepository {
       final items = await (_database.select(
         _database.sentencePracticeItems,
       )..where((row) => row.sessionId.equals(session.id))).get();
-      final itemIds = items.map((item) => item.id).toList(growable: false);
-      final attempts = itemIds.isEmpty
+      final attempts = items.isEmpty
           ? const <SentencePracticeAttemptRow>[]
-          : await (_database.select(
-              _database.sentencePracticeAttempts,
-            )..where((row) => row.itemId.isIn(itemIds))).get();
+          : await (_database.select(_database.sentencePracticeAttempts)
+                  ..where((row) => row.itemId.isInQuery(_itemIds(session.id))))
+                .get();
       final attemptsPerItem = <String, int>{};
       for (final attempt in attempts) {
         attemptsPerItem.update(
@@ -639,6 +670,13 @@ class SentencePracticeRepository {
       );
     }
     return List<SentencePracticeSessionSummary>.unmodifiable(summaries);
+  }
+
+  BaseSelectStatement<dynamic> _itemIds(String sessionId) {
+    final items = _database.sentencePracticeItems;
+    return _database.selectOnly(items)
+      ..addColumns([items.id])
+      ..where(items.sessionId.equals(sessionId));
   }
 
   Future<SentencePracticeSessionRow> _findSession(String sessionId) async {

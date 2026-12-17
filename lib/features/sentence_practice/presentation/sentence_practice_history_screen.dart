@@ -248,9 +248,12 @@ class _HistoryRow extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Text(
-                      '已作答 ${summary.answeredItemCount} · '
-                      '已跳过 ${summary.skippedItemCount} · '
-                      '尝试 ${summary.attemptCount}',
+                      [
+                        '已作答 ${summary.answeredItemCount}',
+                        if (summary.skippedItemCount > 0)
+                          '已跳过 ${summary.skippedItemCount}',
+                        '尝试 ${summary.attemptCount}',
+                      ].join(' · '),
                       style: AppType.body.copyWith(color: tokens.inkSoft),
                     ),
                   ],

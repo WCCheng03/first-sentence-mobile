@@ -161,7 +161,6 @@ void main() {
     await _pumpPractice(tester, harness);
 
     expect(find.text('be supposed to'), findsOneWidget);
-    expect(find.text('本应该'), findsOneWidget);
     expect(find.text('切题'), findsOneWidget);
     expect(find.text('语法'), findsOneWidget);
     expect(find.text('自然度'), findsOneWidget);
@@ -305,7 +304,9 @@ void main() {
     },
   );
 
-  testWidgets('next stays gated until graded or skipped', (tester) async {
+  testWidgets('next stays gated until graded without a skip action', (
+    tester,
+  ) async {
     useTallSurface(tester);
     final harness = await _PracticeHarness.create(questionCount: 2);
 
@@ -314,8 +315,9 @@ void main() {
       find.widgetWithText(FilledButton, '下一题'),
     );
     expect(next.onPressed, isNull);
+    expect(find.text('跳过'), findsNothing);
 
-    await tester.tap(find.text('跳过'));
+    await harness.gradeCurrentAnswer();
     await tester.pumpAndSettle();
 
     next = tester.widget<FilledButton>(
@@ -324,7 +326,7 @@ void main() {
     expect(next.onPressed, isNotNull);
     expect(
       harness.controller.state.currentItem!.status,
-      SentencePracticeItemStatus.skipped,
+      SentencePracticeItemStatus.completed,
     );
 
     await tester.tap(find.text('下一题'));
@@ -367,12 +369,10 @@ void main() {
     },
   );
 
-  testWidgets('question navigator revisits a skipped and earlier item', (
-    tester,
-  ) async {
+  testWidgets('question navigator revisits a graded item', (tester) async {
     useTallSurface(tester);
     final harness = await _PracticeHarness.create(questionCount: 3);
-    await harness.controller.skip();
+    await harness.gradeCurrentAnswer();
     await harness.controller.next();
 
     await _pumpPractice(tester, harness);
@@ -400,7 +400,7 @@ void main() {
     );
     expect(
       harness.controller.state.currentItem!.status,
-      SentencePracticeItemStatus.skipped,
+      SentencePracticeItemStatus.completed,
     );
     expect(find.text('be supposed to'), findsOneWidget);
   });
@@ -434,7 +434,7 @@ void main() {
     expect(find.text('would rather'), findsOneWidget);
   });
 
-  testWidgets('skip confirms before discarding a non-empty draft', (
+  testWidgets('ending confirms before discarding a non-empty draft', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -443,9 +443,9 @@ void main() {
     await _pumpPractice(tester, harness);
     await tester.enterText(
       find.byKey(const Key('sentence-practice-answer')),
-      'unsubmitted skip draft',
+      'unsubmitted draft',
     );
-    await tester.tap(find.text('跳过'));
+    await tester.tap(find.text('结束练习'));
     await tester.pumpAndSettle();
 
     expect(find.text('草稿不会保留'), findsOneWidget);
@@ -456,7 +456,14 @@ void main() {
       harness.controller.state.currentItem!.status,
       SentencePracticeItemStatus.pending,
     );
-    expect(harness.controller.state.draftText, 'unsubmitted skip draft');
+    expect(harness.controller.state.draftText, 'unsubmitted draft');
+    expect(harness.controller.state.isCompleted, isFalse);
+    await tester.tap(find.text('结束练习'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('放弃草稿'));
+    await tester.pumpAndSettle();
+    expect(harness.controller.state.isCompleted, isTrue);
+    expect(harness.controller.state.snapshot!.attempts, isEmpty);
   });
 
   testWidgets('replace confirms before discarding a non-empty draft', (
@@ -590,7 +597,7 @@ void main() {
     );
     expect(
       tester
-          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '跳过'))
+          .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '结束练习'))
           .onPressed,
       isNotNull,
     );
@@ -625,7 +632,7 @@ void main() {
       questionCount: 2,
       transcriber: gated,
     );
-    await harness.controller.skip();
+    await harness.gradeCurrentAnswer();
 
     await _pumpPractice(tester, harness);
     expect(
@@ -753,7 +760,7 @@ void main() {
         questionCount: 2,
         transcript: 'voice owned by question one',
       );
-      await harness.controller.skip();
+      await harness.gradeCurrentAnswer();
       final originalItemId = harness.controller.state.currentItemId;
 
       await _pumpPractice(tester, harness);
@@ -776,9 +783,7 @@ void main() {
     },
   );
 
-  testWidgets('failed attempt can be skipped and the session completed', (
-    tester,
-  ) async {
+  testWidgets('the session can end after a failed evaluation', (tester) async {
     useTallSurface(tester);
     final harness = await _PracticeHarness.create();
 
@@ -790,18 +795,6 @@ void main() {
       SentencePracticeAttemptStatus.failed,
     );
 
-    final skip = tester.widget<OutlinedButton>(
-      find.widgetWithText(OutlinedButton, '跳过'),
-    );
-    expect(skip.onPressed, isNotNull);
-
-    await tester.tap(find.text('跳过'));
-    await tester.pumpAndSettle();
-    expect(
-      harness.controller.state.currentItem!.status,
-      SentencePracticeItemStatus.skipped,
-    );
-
     final complete = tester.widget<OutlinedButton>(
       find.widgetWithText(OutlinedButton, '结束练习'),
     );
@@ -809,15 +802,25 @@ void main() {
     await tester.tap(find.text('结束练习'));
     await tester.pumpAndSettle();
     expect(harness.controller.state.isCompleted, isTrue);
+    expect(
+      harness.controller.state.latestAttempt!.status,
+      SentencePracticeAttemptStatus.failed,
+    );
     expect(find.text('练习已结束'), findsOneWidget);
   });
 
-  testWidgets('complete ends a fully graded session', (tester) async {
+  testWidgets('last question offers more questions or an end to the session', (
+    tester,
+  ) async {
     useTallSurface(tester);
     final harness = await _PracticeHarness.create();
     await harness.gradeCurrentAnswer();
 
     await _pumpPractice(tester, harness);
+    await tester.tap(find.text('继续出题'));
+    await tester.pumpAndSettle();
+    expect(find.text('replacement expression 11'), findsOneWidget);
+    expect(find.text('第 2 / 2 题'), findsOneWidget);
     await tester.tap(find.text('结束练习'));
     await tester.pumpAndSettle();
 
@@ -851,7 +854,7 @@ void _expectPendingActionsDisabled(WidgetTester tester) {
   );
   expect(
     tester
-        .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '跳过'))
+        .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '结束练习'))
         .onPressed,
     isNull,
   );

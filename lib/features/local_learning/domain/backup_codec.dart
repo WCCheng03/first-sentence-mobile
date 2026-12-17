@@ -1227,7 +1227,7 @@ class _BackupValidator {
         '$path.algorithmVersion',
       );
       if (algorithmVersion != null &&
-          algorithmVersion != fsrsAlgorithmVersion) {
+          !supportedFsrsAlgorithmVersions.contains(algorithmVersion)) {
         _error('$path.algorithmVersion', 'Unsupported scheduler version.');
       }
       final elapsedDays = _requiredInteger(

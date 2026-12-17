@@ -15,6 +15,7 @@ import 'package:first_sentence_mobile/features/local_learning/data/learning_libr
 import 'package:first_sentence_mobile/features/local_learning/data/mastered_word_store.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/study_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/english_meaning_choice.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/study_schedule.dart';
@@ -168,6 +169,7 @@ AnswerWriteResult _wrongAnswer({
   String attemptId = 'attempt.wrong',
   DailyItemType itemType = DailyItemType.newItem,
   int? selectedOptionIndex,
+  String? wrongOptionDefinition,
 }) {
   return AnswerWriteResult(
     attemptId: attemptId,
@@ -176,6 +178,7 @@ AnswerWriteResult _wrongAnswer({
     referenceAnswer: '学习',
     questionPassed: false,
     selectedOptionIndex: selectedOptionIndex,
+    wrongOptionDefinition: wrongOptionDefinition,
     item: DailyItem(
       planId: _planId,
       localDate: '2026-10-22',
@@ -449,7 +452,7 @@ void main() {
 
     expect(find.byKey(const Key('study-word-card')), findsOneWidget);
     expect(find.byKey(const Key('remember-word')), findsOneWidget);
-    expect(find.text('记住了'), findsOneWidget);
+    expect(find.text('开始自测'), findsOneWidget);
     expect(find.byKey(const Key('learning-rating-bar')), findsNothing);
     expect(find.text('再试一次'), findsNothing);
     await tester.tap(find.byKey(const Key('remember-word')));
@@ -535,7 +538,7 @@ void main() {
     expect(find.byKey(const Key('submit-answer')), findsOneWidget);
   });
 
-  testWidgets('wrong choice feedback marks the submitted option from state', (
+  testWidgets('wrong choice feedback keeps the submitted option in place', (
     tester,
   ) async {
     useTallSurface(tester);
@@ -548,16 +551,97 @@ void main() {
       answers: ['学习'],
       optionWords: ['study', 'travel', 'sing', 'eat'],
     );
-    final state = _sessionState(
+    final initial = _sessionState(
       phase: LearningSessionPhase.answering,
       question: question,
-      lastAnswer: _wrongAnswer(selectedOptionIndex: 1),
       learningStage: LearningWordStage.practice,
     );
-    await tester.pumpWidget(_screenWithSession(state));
+    final submitting = initial.copyWith(phase: LearningSessionPhase.loading);
+    late _HarnessSessionController controller;
+    await tester.pumpWidget(
+      _screenWithSession(
+        initial,
+        afterAnswer: submitting,
+        onController: (value) => controller = value,
+      ),
+    );
     await tester.pumpAndSettle();
-    expect(find.text('travel'), findsOneWidget);
+
+    Finder optionAt(int index) => find.byKey(Key('choice-option-$index'));
+    List<String> displayedOptions() => [
+      for (var index = 0; index < question.options.length; index++)
+        tester
+            .widget<Text>(
+              find
+                  .descendant(of: optionAt(index), matching: find.byType(Text))
+                  .first,
+            )
+            .data!,
+    ];
+
+    final originalOrder = displayedOptions();
+    final wrongIndex = originalOrder.indexOf('旅行');
+    final submit = find.byKey(const Key('submit-answer'));
+    await tester.tap(optionAt(wrongIndex));
+    await tester.tap(submit);
+    await tester.pump();
+    expect(controller.answeredOption, 1);
+    expect(displayedOptions(), originalOrder);
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+
+    controller.show(
+      initial.copyWith(
+        lastAnswer: _wrongAnswer(
+          selectedOptionIndex: controller.answeredOption,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(displayedOptions(), originalOrder);
+    expect(
+      find.descendant(of: optionAt(wrongIndex), matching: find.text('travel')),
+      findsOneWidget,
+    );
     expect(find.text('study'), findsNothing);
+  });
+
+  testWidgets('Chinese-to-English feedback shows only the missed meaning', (
+    tester,
+  ) async {
+    useTallSurface(tester);
+    const pairedChoice = LearningQuestion(
+      id: 'paired-choice',
+      type: LearningQuestionType.choice,
+      stem: '选择 study 的意思。',
+      options: ['学习', '旅行', '唱歌'],
+      optionWords: ['study', 'travel', 'sing'],
+      answers: ['学习'],
+    );
+    final question = EnglishMeaningChoice.forWord(
+      _canonicalWord(questions: [pairedChoice]),
+      const [],
+    )!;
+    final wrong = _sessionState(
+      phase: LearningSessionPhase.answering,
+      question: question,
+      lastAnswer: _wrongAnswer(
+        selectedOptionIndex: 1,
+        wrongOptionDefinition: '旅行',
+      ),
+      learningStage: LearningWordStage.practice,
+    );
+    await tester.pumpWidget(_screenWithSession(wrong));
+    await tester.pumpAndSettle();
+    expect(find.text('看中文选英文'), findsOneWidget);
+    final optionWithMeaning = find.ancestor(
+      of: find.text('释义 · 旅行'),
+      matching: find.byType(InkWell),
+    );
+    expect(
+      find.descendant(of: optionWithMeaning, matching: find.text('travel')),
+      findsOneWidget,
+    );
+    expect(find.text('释义 · 唱歌'), findsNothing);
   });
 
   testWidgets('learning progress shows remembered and correct counts', (
@@ -575,7 +659,7 @@ void main() {
     await tester.pumpWidget(_screenWithSession(state));
     await tester.pumpAndSettle();
 
-    expect(find.text('学习阶段 · 已记住 1/3'), findsOneWidget);
+    expect(find.text('新词自测 · 已通过 1/3'), findsOneWidget);
     expect(find.text('答对 2/3'), findsOneWidget);
     expect(find.text('默写待完成'), findsOneWidget);
   });
@@ -616,7 +700,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('复习'), findsOneWidget);
-    expect(find.text('强化阶段 · 已完成 1/2'), findsOneWidget);
+    expect(find.text('到期复习 · 已完成 1/2'), findsOneWidget);
     expect(find.textContaining('答对'), findsNothing);
   });
 
@@ -639,7 +723,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('今日新词已记住，开始强化复习'), findsOneWidget);
+    expect(find.text('今日新词自测已完成'), findsOneWidget);
     expect(find.byKey(const Key('start-reinforcement')), findsOneWidget);
     await tester.tap(find.byKey(const Key('start-reinforcement')));
     await tester.tap(find.byKey(const Key('start-reinforcement')));

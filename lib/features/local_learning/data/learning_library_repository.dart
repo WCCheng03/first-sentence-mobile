@@ -328,6 +328,7 @@ class LearningLibraryRepository {
   Future<void> ensureBuiltinSamples({
     required List<LearningPack> samplePacks,
     bool forceReplace = false,
+    Map<String, List<List<int>>> distractorIndexesByPack = const {},
   }) async {
     if (samplePacks.isEmpty) return;
     for (final pack in samplePacks) {
@@ -342,7 +343,10 @@ class LearningLibraryRepository {
     final validated = validateLearningContentFile(
       LearningContentFile(packs: samplePacks),
     ).packs;
-    final generatedWordsByPack = await _generatedWordsForPacks(validated);
+    final generatedWordsByPack = await _generatedWordsForPacks(
+      validated,
+      distractorIndexesByPack: distractorIndexesByPack,
+    );
     return _database.transaction(
       () => _samples.ensureManyWithinTransaction(
         samplePacks: validated,
@@ -359,27 +363,33 @@ class LearningLibraryRepository {
   /// opens. Packs without empty-question words are skipped, and the closure
   /// captures only plain pack data so it can cross the isolate boundary.
   Future<Map<String, List<LearningWord>>> _generatedWordsForPacks(
-    List<LearningPack> packs,
-  ) async {
+    List<LearningPack> packs, {
+    Map<String, List<List<int>>> distractorIndexesByPack = const {},
+  }) async {
     final needingGeneration = <LearningPack>[
       for (final pack in packs)
         if (pack.words.any((word) => word.questions.isEmpty)) pack,
     ];
     if (needingGeneration.isEmpty) return const {};
-    // One isolate per pack so a multi-pack bootstrap (for example the seven
-    // bundled resources) runs on several cores instead of one. Each closure
-    // captures only one plain pack, and the per-pack result maps merge back
-    // into the same `pack.id` keyed shape.
+    // One isolate per pack keeps generation off the UI isolate.
     final generated = await Future.wait([
       for (final pack in needingGeneration)
-        Isolate.run(() => {
-          pack.id: generateQuestionsForPack(pack).words,
-        }),
+        _generatePackWords(pack, distractorIndexesByPack[pack.id]),
     ]);
-    return <String, List<LearningWord>>{
-      for (final map in generated) ...map,
-    };
+    return <String, List<LearningWord>>{for (final map in generated) ...map};
   }
+
+  static Future<Map<String, List<LearningWord>>> _generatePackWords(
+    LearningPack pack,
+    List<List<int>>? distractorIndexes,
+  ) => Isolate.run(
+    () => {
+      pack.id: generateQuestionsForPack(
+        pack,
+        distractorIndexes: distractorIndexes,
+      ).words,
+    },
+  );
 
   /// Removes a source and rebuilds the canonical catalog.
   ///

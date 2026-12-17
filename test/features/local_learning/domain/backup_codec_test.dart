@@ -894,6 +894,16 @@ void main() {
       );
       expect(schema.validate(_validLabeledBackupJson()).isValid, isTrue);
 
+      final mixedSchedules = _validBackupJson();
+      final events = mixedSchedules['reviewEvents']! as List<Object?>;
+      (events.last! as Map)['algorithmVersion'] = dailyFsrsAlgorithmVersion;
+      expect(schema.validate(mixedSchedules).isValid, isTrue);
+      expect(
+        decodeLearningBackup(jsonEncode(mixedSchedules)).reviewEvents
+            .map((event) => event.algorithmVersion),
+        [fsrsAlgorithmVersion, fsrsAlgorithmVersion, dailyFsrsAlgorithmVersion],
+      );
+
       final missingHash = _validLabeledBackupJson();
       ((missingHash['sources']! as List<Object?>).single! as Map).remove(
         'contentHash',

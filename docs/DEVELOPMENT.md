@@ -90,7 +90,7 @@ first-sentence-mobile/
 | `lib/features/home/`                | 首页壳、`/features` 功能引导、`我的` 等入口页面。                 |
 | `lib/features/local_learning/`      | 学习计划、每日冻结队列、三题型判题、FSRS 复习、统计、单词发音、资料管理、学习提醒、数据库快照配置迁移。 |
 | `lib/features/local_ai/`            | 文本模型配置、流式会话、结构化场景、消息翻译、MiMo/Fish 共用文本角色、独立 MiMo 声音、可切换 MiMo/Fish ASR、Fish TTS、Fish 参考音频配置。 |
-| `lib/features/sentence_practice/`   | 独立造句、中译和混合短练习的配置、题目生成、文本评价、重答、跳过、结束、历史与只读汇总。 |
+| `lib/features/sentence_practice/`   | 独立造句、中译和混合短练习的配置、题目生成、文本评价、重答、结束、历史与只读汇总。 |
 | `lib/features/learning_generation/` | 从 PDF/TXT/Markdown 生成 v4 资料、前台服务、分块任务、加密恢复、确认导入。 |
 | `lib/app_router.dart`               | 注册所有页面路由；服务端学习与旧 AI 路由已移除。                       |
 | `android/`                          | 打包、权限、签名、备份规则、网络安全配置、R8。                         |
@@ -163,9 +163,11 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 
 ### 本地学习
 
-- 每天分「学习」和「强化」两个阶段：先学当天新词并穿插听写，再复习到期旧词。
+- 每天先学当天新词并自测，再复习到期旧词。自测优先使用尚未答对的题目。
 - 新词完成条件是累计 3 道非默写题答对，并另外成功完成 1 次 base 形式默写；默写不计入这 3 次普通题进度。
 - 连续答错 2 次会同时清空普通题计数和默写通过状态。资料没有 base 默写题时，会话按词头生成临时默写题，避免无法完成。
+- 新词自测全对记为「记得」，当天有错题或重学则记为「模糊」。到期复习按错误次数评分，零次为「记得」，一次为「模糊」，两次及以上为「忘记」。
+- 当次评分交给按天排程的 FSRS。新词自测全对时默认三天后复习，之后的间隔由复习表现决定。旧评分按其记录的算法版本恢复。
 - 当天队列按本地日期首次加载时冻结，离开再回来可继续，完成后才结算。
 - 词条按「语言 + 归一化词头 + `senseKey`」合并；不同 `senseKey` 视为不同义项。
 - 每个词至少声明一个 form 且包含 `key: "base"`；题目可带 `formKey` 指向某个词形。
@@ -176,7 +178,7 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 - 生成规则：题干和答案使用归一化显示文本，答案取 headword；干扰项只取同一资料包内的其他词，按规范化释义去重后以 `sha256('$currentCanonicalWordKey\u0000$candidateCanonicalWordKey')` 升序取前 3；没有干扰项时生成 `[正确释义, "以上都不是"]` 的两项选择题。生成题 ID 取 `canonicalQuestionKey`（同形异义词追加词条 key 的 16 位哈希后缀）。
 - 生成只发生在最终校验之后、写入事务之前；大批量生成在 isolate 中按 pack 并行，不阻塞 UI isolate。`learning_packs.content_hash` 始终保存生成前的原始包哈希，重复导入空题目原文件仍为 no-op。
 - `optionWords` 保存选择题每个选项对应的英文词（正确项为 headword），写入本地 `source_words.questions_json`（非空才输出）、`canonical_questions.option_words_json` 与备份 v10，不进 content JSON schema v4。content codec 只允许仅含 `base` 形式的词条使用空题目，多形式空题目报错。
-- 选择题答错时，正确选项显示绿色底/边框，用户选错的选项显示红色底/边框并在下方标注其 `optionWords` 对应英文词；选中下标通过 `AnswerWriteResult.selectedOptionIndex` → `LearningSessionState.lastAnswer` → `AnswerCard.selectedOptionIndex` 传入（答题 loading 阶段会卸载组件）。旧题没有 `optionWords` 时只上色、不显示英文词。
+- 选择题在提交和显示反馈时保留原来的选项顺序。答错时，正确选项显示绿色底和边框，用户选错的选项显示红色底和边框，并在下方显示 `optionWords` 中对应的英文词（如有）。
 
 ### 学习提醒
 
@@ -193,7 +195,7 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 - 造句专项使用独立会话、题目和尝试表；不写入 `daily_items`，不进入每日队列、现有统计或学习提醒。
 - 配置可复用上次语言、题材、难度和题量，但每道题和每次评价仍在本地数据库中留下明确会话记录。
 - 支持造句、中译和混合题型；文字与语音共用可编辑答案框，语音只把 ASR 转写送入评价，不保存录音文件。
-- 反馈固定为切题、语法和自然度三段，不生成百分制总分或发音分数；每次作答可无限重答，题目也可跳过或替换。
+- 反馈固定为切题、语法和自然度三段。每次作答可重答，未提交过答案的题目可替换。结束练习时，未作答的题目会记录在汇总中。
 - 结束后会话和题目变为只读，可从历史重新打开汇总；删除单条或清空历史会删除对应练习数据。
 
 ### 学习数据响应式读模型

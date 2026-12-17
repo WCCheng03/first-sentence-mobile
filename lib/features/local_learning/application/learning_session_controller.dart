@@ -7,6 +7,7 @@ import '../data/mastered_word_store.dart';
 import '../data/study_repository.dart';
 import '../domain/canonical_words.dart';
 import '../domain/daily_learning_scheduler.dart';
+import '../domain/english_meaning_choice.dart';
 import '../domain/learning_clock.dart';
 import '../domain/learning_errors.dart';
 import '../domain/learning_models.dart';
@@ -231,6 +232,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
   bool _busy = false;
   bool _checkingContext = false;
   int _appearanceSerial = 0;
+  final _englishMeaningChoices = <String, EnglishMeaningChoice?>{};
 
   /// Starts when idle/finished, and restarts an active queue when the plan
   /// filter or local study date changed while this persistent controller was
@@ -585,6 +587,9 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
           canonicalWordKey: currentItem.wordKey,
           slot: slot,
           canonicalQuestionKey: currentQuestion.id,
+          meaningChoice: currentQuestion is EnglishMeaningChoice
+              ? currentQuestion
+              : null,
           localDate: today.localDate,
           answerText: text,
           optionIndex: optionIndex,
@@ -593,9 +598,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
       }
       _replaceTodayItem(result.item);
       if (result.correct) {
-        // Keep the successful attempt visible in state. Besides being truthful,
-        // its attempt id changes the legacy answer widget key until Task 7
-        // replaces the old question surface.
+        // Keep the successful attempt visible in state as the session advances.
         state = state.copyWith(lastAnswer: result);
       }
       if (!result.correct) {
@@ -761,10 +764,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
       final source = _scheduler.shuffled(candidates).first;
       _lastPracticeWordKey = source.wordKey;
       _postInitialWordKey = afterInitialCheck.wordKey;
-      _showLearningQuestion(
-        source,
-        _scheduler.pickLearningPractice(source.word),
-      );
+      await _showLearningPractice(source);
       return;
     }
 
@@ -811,7 +811,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
         .where((view) => view.item.learningStage == LearningWordStage.practice)
         .toList();
     if (practice.isNotEmpty) {
-      _showPracticeQuestion(practice);
+      await _showPracticeQuestion(practice);
       return;
     }
 
@@ -842,7 +842,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
 
   /// Shows the next practice-round question, avoiding consecutive same words
   /// whenever more than one candidate exists.
-  void _showPracticeQuestion(List<DailyStudyItemView> practice) {
+  Future<void> _showPracticeQuestion(List<DailyStudyItemView> practice) async {
     _practiceRound = _practiceRound
         .where((key) => practice.any((view) => view.wordKey == key))
         .toList();
@@ -872,13 +872,44 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
     final key = _practiceRound.removeAt(nextIndex);
     final view = practice.firstWhere((candidate) => candidate.wordKey == key);
     _lastPracticeWordKey = key;
+    await _showLearningPractice(view);
+  }
+
+  Future<void> _showLearningPractice(DailyStudyItemView view) async {
+    final item = view.item;
+    final passed = await _study.passedQuestionKeys(
+      planId: item.planId,
+      localDate: item.localDate,
+      canonicalWordKey: view.wordKey,
+    );
+    final meaningChoice = item.learningCorrectCount > 0
+        ? _englishMeaningChoiceFor(view.word)
+        : null;
     _showLearningQuestion(
       view,
-      _scheduler.pickLearningPractice(
-        view.word,
-        includeDictation: view.item.learningDictationPassedAt == null,
-      ),
+      meaningChoice != null && !passed.contains(meaningChoice.id)
+          ? meaningChoice
+          : _scheduler.pickLearningPractice(
+              view.word,
+              includeDictation: item.learningDictationPassedAt == null,
+              passedQuestionKeys: passed,
+            ),
     );
+  }
+
+  EnglishMeaningChoice? _englishMeaningChoiceFor(CanonicalWord word) =>
+      _englishMeaningChoices.putIfAbsent(
+        word.key,
+        () => EnglishMeaningChoice.forWord(
+          word,
+          state.today!.items.map((view) => view.word),
+        ),
+      );
+
+  Iterable<LearningQuestion> _reviewQuestionsFor(CanonicalWord word) sync* {
+    yield* filterStudyQuestions(word).questions;
+    final meaningChoice = _englishMeaningChoiceFor(word);
+    if (meaningChoice != null) yield meaningChoice;
   }
 
   /// Fixes missing/invalid review slots, then opens the reinforcement queue.
@@ -889,7 +920,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
     final now = _clock.nowUtc();
     for (final view in _pending(_reinforcementItems(today))) {
       var item = view.item;
-      final availableKeys = filterStudyQuestions(view.word).questions
+      final availableKeys = _reviewQuestionsFor(view.word)
           .map((question) => question.id)
           .toSet();
       for (final slot in ReviewQuestionSlot.values) {
@@ -903,10 +934,10 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
           continue;
         }
         final pair = _scheduler.pickReviewQuestions(view.word);
-        final newKey = slot == ReviewQuestionSlot.dictation
-            ? pair.dictation.id
-            : pair.other.id;
-        if (newKey == key) {
+        final question = slot == ReviewQuestionSlot.dictation
+            ? pair.dictation
+            : (_englishMeaningChoiceFor(view.word) ?? pair.other);
+        if (question.id == key) {
           continue;
         }
         item = await _study.saveReviewQuestion(
@@ -914,7 +945,8 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
           localDate: today.localDate,
           canonicalWordKey: view.wordKey,
           slot: slot,
-          canonicalQuestionKey: newKey,
+          canonicalQuestionKey: question.id,
+          meaningChoice: question is EnglishMeaningChoice ? question : null,
           replace: true,
           selectedAt: now,
         );
@@ -944,7 +976,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
       if (item.status != DailyItemStatus.pending) {
         continue;
       }
-      final questionKeys = filterStudyQuestions(view.word).questions
+      final questionKeys = _reviewQuestionsFor(view.word)
           .map((question) => question.id)
           .toSet();
       for (final slot in ReviewQuestionSlot.values) {
@@ -1015,7 +1047,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
     final entry = _reviewQueue.removeAt(0);
     final view = _reinforcementItems(state.today!)
         .firstWhere((candidate) => candidate.wordKey == entry.wordKey);
-    final question = filterStudyQuestions(view.word).questions
+    final question = _reviewQuestionsFor(view.word)
         .firstWhere((candidate) => candidate.id == entry.questionKey);
     final keepAttempt =
         state.currentItem?.wordKey == view.wordKey &&
@@ -1053,7 +1085,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
     if (view.item.reviewPassedAt(entry.slot) != null) {
       return false;
     }
-    return filterStudyQuestions(view.word).questions
+    return _reviewQuestionsFor(view.word)
         .any((question) => question.id == entry.questionKey);
   }
 
@@ -1403,6 +1435,7 @@ class LearningSessionController extends StateNotifier<LearningSessionState> {
   }
 
   void _resetQueues() {
+    _englishMeaningChoices.clear();
     _reviewQueue = const [];
     _practiceRound = const [];
     // _lastPracticeWordKey intentionally survives a same-context start() so

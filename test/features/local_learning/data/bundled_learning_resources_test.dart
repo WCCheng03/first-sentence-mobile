@@ -1,14 +1,61 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/bundled_learning_resources.dart';
+import 'package:first_sentence_mobile/features/local_learning/data/learning_content_sqlite_decoder.dart';
 import 'package:first_sentence_mobile/features/local_learning/data/learning_library_repository.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/generated_questions.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'bundled indexes match the assets and preserve generated choices',
+    () async {
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+      final indexes = jsonDecode(
+        await rootBundle.loadString(bundledDistractorIndexAsset),
+      ) as Map<String, dynamic>;
+      for (final resource in bundledLearningResources) {
+        final asset = await rootBundle.load(resource.assetPath);
+        final bytes = asset.buffer.asUint8List(
+          asset.offsetInBytes,
+          asset.lengthInBytes,
+        );
+        final index = indexes[resource.assetPath] as Map<String, dynamic>;
+        expect(index['sha256'], sha256.convert(bytes).toString());
+      }
+
+      final resource = bundledLearningResources.first;
+      final asset = await rootBundle.load(resource.assetPath);
+      final decoded = await decodeLearningContentSqlite(
+        asset.buffer.asUint8List(asset.offsetInBytes, asset.lengthInBytes),
+        currentDatabaseSchemaVersion: db.schemaVersion,
+      );
+      final pack = validateLearningContentFile(decoded).packs.single;
+      final index = indexes[resource.assetPath] as Map<String, dynamic>;
+      final rows = (index['rows'] as List)
+          .map((row) => List<int>.from(row as List))
+          .toList();
+      expect(rows, buildQuestionDistractorIndexes(pack));
+      final cached = generateQuestionsForPack(pack, distractorIndexes: rows);
+      final ranked = generateQuestionsForPack(pack);
+      for (final (index, word) in cached.words.indexed) {
+        expect(word.questions.first.id, ranked.words[index].questions.first.id);
+        expect(
+          word.questions.first.optionWords,
+          ranked.words[index].questions.first.optionWords,
+        );
+      }
+    },
+  );
 
   test('bundled resources install once and remain builtin', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
@@ -37,14 +84,11 @@ void main() {
     final storedWords = await db.select(db.sourceWords).get();
     expect(storedWords, isNotEmpty);
     expect(storedWords.every((row) => row.questionsJson != '[]'), isTrue);
-    final choiceQuestions = await (db.select(db.canonicalQuestions)
-          ..where((row) => row.type.equals('choice')))
-        .get();
+    final choiceQuestions = await (db.select(
+      db.canonicalQuestions,
+    )..where((row) => row.type.equals('choice'))).get();
     expect(choiceQuestions, isNotEmpty);
-    expect(
-      choiceQuestions.every((row) => row.optionWordsJson != '[]'),
-      isTrue,
-    );
+    expect(choiceQuestions.every((row) => row.optionWordsJson != '[]'), isTrue);
 
     await service.ensureInstalled();
     expect(

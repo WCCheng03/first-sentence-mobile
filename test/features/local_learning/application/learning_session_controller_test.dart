@@ -15,6 +15,7 @@ import 'package:first_sentence_mobile/features/local_learning/data/mastered_word
 import 'package:first_sentence_mobile/features/local_learning/data/study_repository.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/canonical_words.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/daily_learning_scheduler.dart';
+import 'package:first_sentence_mobile/features/local_learning/domain/english_meaning_choice.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_clock.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/learning_models.dart';
 import 'package:first_sentence_mobile/features/local_learning/domain/study_schedule.dart';
@@ -218,7 +219,10 @@ String _entryLabel(LearningSessionState state) {
 
 /// Drives the whole learning phase with only correct answers until the
 /// session transitions, finishes, or fails.
-Future<void> _completeLearningPhase(ProviderContainer container) async {
+Future<void> _completeLearningPhase(
+  ProviderContainer container, {
+  void Function(LearningQuestion)? onQuestion,
+}) async {
   final controller = container.read(learningSessionProvider.notifier);
   for (var step = 0; step < 60; step++) {
     final state = container.read(learningSessionProvider);
@@ -228,6 +232,7 @@ Future<void> _completeLearningPhase(ProviderContainer container) async {
       case LearningSessionPhase.answering when state.wrongAnswer:
         await controller.continueAfterWrong();
       case LearningSessionPhase.answering:
+        onQuestion?.call(state.currentQuestion!);
         await _answerCorrect(container);
       case LearningSessionPhase.transitioning:
       case LearningSessionPhase.finished:
@@ -1986,7 +1991,7 @@ void main() {
   );
 
   test(
-    'generated questions run the learning phase and both review slots',
+    'Chinese-to-English questions run in learning and resume in review',
     () async {
       final clock = _MutableLearningClock(_now);
       final pack = _pack(
@@ -2025,7 +2030,16 @@ void main() {
       expect(choice.optionWords, hasLength(2));
       expect(choice.optionWords.first, first.word!.headword);
 
-      await _completeLearningPhase(container);
+      final learnedByMeaning = <String>{};
+      await _completeLearningPhase(
+        container,
+        onQuestion: (question) {
+          if (question is EnglishMeaningChoice) {
+            learnedByMeaning.add(question.answers.single);
+          }
+        },
+      );
+      expect(learnedByMeaning, {'alpha', 'beta'});
       expect(
         container.read(learningSessionProvider).phase,
         LearningSessionPhase.finished,
@@ -2042,6 +2056,8 @@ void main() {
       expect(state.stage, LearningSessionStage.reinforcement);
       expect(state.phase, LearningSessionPhase.answering);
       var reviewed = 0;
+      final reviewedByMeaning = <String>{};
+      var resumedReview = false;
       while (state.phase != LearningSessionPhase.finished) {
         expect(state.phase, LearningSessionPhase.answering);
         if (state.wrongAnswer) {
@@ -2050,14 +2066,40 @@ void main() {
           continue;
         }
         final question = state.currentQuestion!;
-        if (question.type == LearningQuestionType.choice) {
-          expect(question.optionWords, isNotEmpty);
+        if (question is EnglishMeaningChoice) {
+          expect(question.options, unorderedEquals(['alpha', 'beta']));
+          expect(question.stem, question.answers.single == 'alpha' ? '甲' : '乙');
+          reviewedByMeaning.add(question.answers.single);
+          if (!resumedReview) {
+            final wrongIndex = question.options.indexWhere(
+              (option) => option != question.answers.single,
+            );
+            await controller.answer(optionIndex: wrongIndex);
+            final feedback = container
+                .read(learningSessionProvider)
+                .lastAnswer!;
+            expect(feedback.correct, isFalse);
+            expect(
+              feedback.wrongOptionDefinition,
+              question.options[wrongIndex] == 'alpha' ? '甲' : '乙',
+            );
+            await controller.start();
+            final resumed = container.read(learningSessionProvider).today!;
+            final savedItem = resumed.reviewItems.singleWhere(
+              (view) => view.wordKey == question.wordId,
+            );
+            expect(savedItem.item.reviewOtherQuestionKey, question.id);
+            resumedReview = true;
+            state = container.read(learningSessionProvider);
+            continue;
+          }
         }
         await _answerCorrect(container);
         reviewed++;
         state = container.read(learningSessionProvider);
       }
-      expect(reviewed, greaterThanOrEqualTo(4));
+      expect(reviewed, 4);
+      expect(reviewedByMeaning, {'alpha', 'beta'});
     },
   );
 }

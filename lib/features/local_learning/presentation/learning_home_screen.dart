@@ -78,9 +78,9 @@ class LearningHomeScreen extends ConsumerWidget {
             data: (data) => data == null
                 ? const [LearningSetupCard()]
                 : [
-                    _TodayCard(data: data),
-                    const SizedBox(height: AppSpacing.lg),
                     _PlanOverviewCard(data: data),
+                    const SizedBox(height: AppSpacing.lg),
+                    _TodayCard(data: data),
                   ],
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -219,7 +219,7 @@ class _TodayCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.tokens;
     final newCount = data.today.newItems.length;
-    final reviewCount = data.today.reviewItems.length;
+    final reviewCount = data.today.pendingReviewCount;
     final total = data.today.items.length;
     final taskLabel = data.isComplete
         ? '今日任务已完成'

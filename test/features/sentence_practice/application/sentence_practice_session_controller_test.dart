@@ -162,19 +162,13 @@ void main() {
     );
   });
 
-  test('skip can be promoted and retry answer starts blank', () async {
+  test('retry answer starts blank', () async {
     final controller = _controller(
       repository: repository,
       generator: generator,
       evaluator: evaluator,
     );
     await controller.load(session.session.id);
-
-    await controller.skip();
-    expect(
-      controller.state.snapshot!.items.single.status,
-      SentencePracticeItemStatus.skipped,
-    );
 
     await controller.submit('I was late.');
     expect(
@@ -191,42 +185,38 @@ void main() {
     expect(persisted.items.single.status, SentencePracticeItemStatus.completed);
   });
 
-  test(
-    'complete rejects pending items and completed sessions are read-only',
-    () async {
-      final controller = _controller(
-        repository: repository,
-        generator: generator,
-        evaluator: evaluator,
-      );
-      await controller.load(session.session.id);
+  test('complete retains unanswered items in a read-only session', () async {
+    final controller = _controller(
+      repository: repository,
+      generator: generator,
+      evaluator: evaluator,
+    );
+    await controller.load(session.session.id);
 
-      await expectLater(
-        controller.complete(),
-        throwsA(isA<SentencePracticeStateException>()),
-      );
+    expect(controller.state.canComplete, isTrue);
+    await controller.complete();
 
-      await controller.skip();
-      await controller.complete();
-
-      expect(
-        controller.state.snapshot!.session.status,
-        SentencePracticeSessionStatus.completed,
-      );
-      await expectLater(
-        controller.submit('new answer'),
-        throwsA(isA<SentencePracticeStateException>()),
-      );
-      await expectLater(
-        controller.submit(''),
-        throwsA(isA<SentencePracticeStateException>()),
-      );
-      await expectLater(
-        controller.complete(),
-        throwsA(isA<SentencePracticeStateException>()),
-      );
-    },
-  );
+    expect(
+      controller.state.snapshot!.session.status,
+      SentencePracticeSessionStatus.completed,
+    );
+    expect(
+      controller.state.currentItem!.status,
+      SentencePracticeItemStatus.pending,
+    );
+    await expectLater(
+      controller.submit('new answer'),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+    await expectLater(
+      controller.submit(''),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+    await expectLater(
+      controller.complete(),
+      throwsA(isA<SentencePracticeStateException>()),
+    );
+  });
 
   test(
     'completed item rejects completion while a later attempt is pending',
@@ -307,7 +297,7 @@ void main() {
     },
   );
 
-  test('next is gated until graded or skipped and advances one item', () async {
+  test('next advances after grading and appends after the last item', () async {
     final twoItemSession = await _createSession(repository, count: 2);
     final controller = _controller(
       repository: repository,
@@ -330,14 +320,35 @@ void main() {
       controller.next(),
       throwsA(isA<SentencePracticeStateException>()),
     );
-    await controller.skip();
-    await expectLater(
-      controller.next(),
-      throwsA(isA<SentencePracticeStateException>()),
+    await controller.submit('second answer');
+    await controller.next();
+    final persisted = (await repository.loadSession(
+      twoItemSession.session.id,
+    ))!;
+    expect(persisted.session.questionCount, 3);
+    expect(persisted.items.map((item) => item.sortIndex), [0, 1, 2]);
+    expect(
+      persisted.items.last.prompt.targetExpression,
+      'replacement expression 11',
     );
+    expect(persisted.attempts.map((attempt) => attempt.answerText), [
+      'first answer',
+      'second answer',
+    ]);
+    expect(controller.state.currentItemId, persisted.items.last.id);
+    expect(
+      llm.questionMessages.single.last.content,
+      contains('recentQuestions'),
+    );
+    expect(llm.questionMessages.single.last.content, contains('would rather'));
+    await controller.load(twoItemSession.session.id);
+    expect(controller.state.currentItemId, persisted.items.last.id);
+    await controller.submit('third answer');
+    await controller.next();
+    expect(controller.state.snapshot!.session.questionCount, 4);
   });
 
-  test('selects arbitrary, skipped and earlier items by index or ID without duplicating state', () async {
+  test('selects arbitrary and earlier items by index or ID without duplicating state', () async {
     final threeItemSession = await _createSession(repository, count: 3);
     final controller = _controller(
       repository: repository,
@@ -346,10 +357,10 @@ void main() {
     );
     await controller.load(threeItemSession.session.id);
 
-    await controller.skip();
+    await controller.submit('first answer');
     expect(
       controller.state.currentItem!.status,
-      SentencePracticeItemStatus.skipped,
+      SentencePracticeItemStatus.completed,
     );
 
     await controller.selectQuestionAt(2);
@@ -362,7 +373,7 @@ void main() {
     expect(controller.state.currentItemId, threeItemSession.items.first.id);
     expect(
       controller.state.currentItem!.status,
-      SentencePracticeItemStatus.skipped,
+      SentencePracticeItemStatus.completed,
     );
     expect(controller.state.draftText, isEmpty);
     expect(controller.state.snapshot!.items, hasLength(3));

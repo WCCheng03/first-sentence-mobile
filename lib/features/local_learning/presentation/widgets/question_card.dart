@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme.dart';
 import '../../../../core/ui/app_card.dart';
 import '../../../../core/ui/pills.dart';
+import '../../domain/english_meaning_choice.dart';
 import '../../domain/learning_models.dart';
 
 /// The prompt side of the local study flow.
@@ -53,10 +54,13 @@ class QuestionCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Pill(
-              label: switch (question.type) {
-                LearningQuestionType.choice => '选择题',
-                LearningQuestionType.dictation => '默写',
-                LearningQuestionType.fillBlank => '文本题',
+              label: switch (question) {
+                EnglishMeaningChoice() => '看中文选英文',
+                _ => switch (question.type) {
+                  LearningQuestionType.choice => '选择题',
+                  LearningQuestionType.dictation => '默写',
+                  LearningQuestionType.fillBlank => '文本题',
+                },
               },
               color: tokens.primary,
               dense: true,

@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../domain/content_codec.dart';
@@ -61,6 +65,9 @@ const List<BundledLearningResource> bundledLearningResources = [
   ),
 ];
 
+const bundledDistractorIndexAsset =
+    'assets/bundled_learning/distractors-v1.json';
+
 /// Installs bundled learning resources once without blocking advanced imports.
 class BundledLearningResourcesService {
   BundledLearningResourcesService({
@@ -90,13 +97,28 @@ class BundledLearningResourcesService {
       return;
     }
 
+    final indexes = await _loadDistractorIndexes();
     final packs = <LearningPack>[];
+    final distractorIndexesByPack = <String, List<List<int>>>{};
     for (final resource in missing) {
       final data = await bundle.load(resource.assetPath);
       final bytes = data.buffer.asUint8List(
         data.offsetInBytes,
         data.lengthInBytes,
       );
+      final index = indexes[resource.assetPath];
+      if (index != null &&
+          index['sha256'] == sha256.convert(bytes).toString()) {
+        final rows = index['rows'];
+        if (rows is List &&
+            rows.every(
+              (row) => row is List && row.every((item) => item is int),
+            )) {
+          distractorIndexesByPack[resource.packId] = [
+            for (final row in rows) List<int>.from(row as List),
+          ];
+        }
+      }
       final file = await decodeLearningContentSqlite(
         bytes,
         currentDatabaseSchemaVersion: currentDatabaseSchemaVersion,
@@ -109,8 +131,31 @@ class BundledLearningResourcesService {
       packs.add(_withStableId(file.packs.single, resource.packId));
     }
 
-    await library.ensureBuiltinSamples(samplePacks: packs);
+    await library.ensureBuiltinSamples(
+      samplePacks: packs,
+      distractorIndexesByPack: distractorIndexesByPack,
+    );
     await library.markBundledResourcesSeeded();
+  }
+
+  Future<Map<String, Map<String, dynamic>>> _loadDistractorIndexes() async {
+    try {
+      final decoded = jsonDecode(
+        await bundle.loadString(bundledDistractorIndexAsset),
+      );
+      if (decoded is Map<String, dynamic>) {
+        return {
+          for (final entry in decoded.entries)
+            if (entry.value is Map<String, dynamic>)
+              entry.key: entry.value as Map<String, dynamic>,
+        };
+      }
+    } on FlutterError {
+      // Older bundles can still generate their questions locally.
+    } on FormatException {
+      // A corrupt index falls back to regular question generation.
+    }
+    return const {};
   }
 
   /// Clears explicit deletions and reinstalls every missing bundled resource.
