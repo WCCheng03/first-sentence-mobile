@@ -1,10 +1,12 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart' as app_db;
 import 'package:first_sentence_mobile/features/local_ai/application/llm_settings_controller.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_key_store.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
+import 'package:first_sentence_mobile/features/local_ai/data/mimo_service_config.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/space_id.dart';
 
@@ -56,9 +58,27 @@ void main() {
   test('loads profiles and active id per space', () async {
     final profile = await repo.createProfile(SpaceId.guest(), input());
     await controller.load();
-    expect(controller.state.profiles.single.id, profile.id);
+    expect(
+      controller.state.profiles.map((item) => item.id),
+      contains(profile.id),
+    );
     expect(controller.state.activeProfileId, profile.id);
     expect(controller.state.loading, isFalse);
+  });
+
+  test('load creates the MiMo card once and does not recreate it', () async {
+    await controller.load();
+    final created = controller.state.profiles.single;
+    expect(created.id, CloudBuiltInConfigs.mimoLlmId);
+    expect(created.displayName, 'MiMo');
+    expect(created.modelId, mimoDefaultTextModel);
+    expect(controller.state.activeProfileId, CloudBuiltInConfigs.mimoLlmId);
+
+    await controller.deleteProfile(CloudBuiltInConfigs.mimoLlmId);
+    await controller.load();
+
+    expect(controller.state.profiles, isEmpty);
+    expect(controller.state.activeProfileId, isNull);
   });
 
   test(

@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/core/db/app_database_provider.dart';
 import 'package:first_sentence_mobile/core/theme.dart';
@@ -130,11 +131,14 @@ void main() {
 
     final profiles = await LlmProviderRepository(db)
         .listProfiles(SpaceId.guest());
-    expect(profiles.single.isReady, isFalse);
+    final draft = profiles.singleWhere(
+      (profile) => profile.displayName == 'Draft only',
+    );
+    expect(draft.isReady, isFalse);
     expect(secure.values.keys.where((key) => key.contains('llm')), isEmpty);
     expect(
-      await LlmProviderRepository(db).activeProfile(SpaceId.guest()),
-      isNull,
+      (await LlmProviderRepository(db).activeProfile(SpaceId.guest()))?.id,
+      CloudBuiltInConfigs.mimoLlmId,
     );
   });
 
@@ -187,7 +191,7 @@ void main() {
 
     expect(find.text('默认'), findsOneWidget);
     expect(find.text('可用'), findsNothing);
-    expect(find.text('设为默认'), findsOneWidget);
+    expect(find.text('设为默认'), findsNWidgets(2));
     expect(find.text('设为当前'), findsNothing);
     expect(find.text('清除 Key'), findsNothing);
     expect(

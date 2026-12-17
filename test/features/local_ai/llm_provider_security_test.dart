@@ -855,7 +855,9 @@ void main() {
       expect(visibleText(tester), isNot(contains(_textSecret)));
 
       // The editor opens with a fixed password-style mask, not the key.
-      await tester.tap(find.text('编辑'));
+      final seeded = (await repo.listProfiles(space))
+          .singleWhere((profile) => profile.displayName == 'OpenAI endpoint');
+      await tester.tap(find.byKey(Key('llm-edit-${seeded.id}')));
       await tester.pumpAndSettle();
 
       final keyField = tester.widget<TextField>(

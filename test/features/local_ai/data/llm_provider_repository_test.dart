@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:first_sentence_mobile/core/ai/cloud_engine_config.dart';
 import 'package:first_sentence_mobile/core/db/app_database.dart';
 import 'package:first_sentence_mobile/features/local_ai/data/llm_provider_repository.dart';
 import 'package:first_sentence_mobile/features/local_ai/domain/llm_provider_models.dart';
@@ -622,6 +623,98 @@ void main() {
         expect(await repo.activeProfile(SpaceId.guest()), isNull);
       },
     );
+  });
+
+  group('ensureBuiltInMimo', () {
+    test('creates a prefilled MiMo profile once and activates it', () async {
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+
+      final profiles = await repo.listProfiles(SpaceId.guest());
+      expect(profiles, hasLength(1));
+      final mimo = profiles.single;
+      expect(mimo.id, CloudBuiltInConfigs.mimoLlmId);
+      expect(mimo.displayName, 'MiMo');
+      expect(mimo.protocol, LlmProtocol.openAiChatCompletions);
+      expect(mimo.baseUrl, 'https://api.xiaomimimo.com/v1');
+      expect(mimo.endpointPath, 'chat/completions');
+      expect(mimo.modelId, 'mimo-v2.6-flash');
+      expect(mimo.authHeaderName, 'Authorization');
+      expect(mimo.authValueTemplate, 'Bearer {{apiKey}}');
+      expect(mimo.isReady, isTrue);
+      expect((await repo.activeProfile(SpaceId.guest()))?.id, mimo.id);
+    });
+
+    test('keeps existing profiles and the active selection', () async {
+      final existing = await repo.createProfile(
+        SpaceId.guest(),
+        _input(name: 'OpenAI'),
+      );
+
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+
+      final profiles = await repo.listProfiles(SpaceId.guest());
+      expect(
+        profiles.map((profile) => profile.id),
+        containsAll([existing.id, CloudBuiltInConfigs.mimoLlmId]),
+      );
+      expect((await repo.activeProfile(SpaceId.guest()))?.id, existing.id);
+    });
+
+    test('uses a free name when MiMo is already taken', () async {
+      await repo.createProfile(SpaceId.guest(), _input(name: 'MiMo'));
+
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+
+      final builtIn = await repo.findProfile(
+        SpaceId.guest(),
+        CloudBuiltInConfigs.mimoLlmId,
+      );
+      expect(builtIn?.displayName, 'MiMo 2');
+    });
+
+    test('does not recreate a deleted MiMo profile', () async {
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+      await repo.deleteProfile(SpaceId.guest(), CloudBuiltInConfigs.mimoLlmId);
+
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+
+      expect(await repo.listProfiles(SpaceId.guest()), isEmpty);
+    });
+
+    test('does not recreate an archived MiMo profile', () async {
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+      await repo.archiveProfile(SpaceId.guest(), CloudBuiltInConfigs.mimoLlmId);
+
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+
+      expect(await repo.listProfiles(SpaceId.guest()), isEmpty);
+      expect(
+        await repo.findProfile(SpaceId.guest(), CloudBuiltInConfigs.mimoLlmId),
+        isNotNull,
+      );
+    });
+
+    test('skips creation when the profile limit is reached', () async {
+      for (
+        var index = 0;
+        index < LlmProviderRepository.maxProfilesPerSpace;
+        index++
+      ) {
+        await repo.createProfile(SpaceId.guest(), _input(name: 'Model $index'));
+      }
+
+      await repo.ensureBuiltInMimo(SpaceId.guest());
+
+      final profiles = await repo.listProfiles(SpaceId.guest());
+      expect(profiles, hasLength(LlmProviderRepository.maxProfilesPerSpace));
+      expect(
+        profiles.where(
+          (profile) => profile.id == CloudBuiltInConfigs.mimoLlmId,
+        ),
+        isEmpty,
+      );
+    });
   });
 }
 

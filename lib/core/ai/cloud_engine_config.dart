@@ -387,6 +387,7 @@ abstract final class CloudBuiltInConfigs {
   static const String fishAsrId = 'builtin-fish-asr';
   static const String mimoTtsId = 'builtin-mimo-tts';
   static const String fishTtsId = 'builtin-fish-tts';
+  static const String mimoLlmId = 'builtin-mimo-llm';
   static const List<CloudAdapterType> userSelectableAsrAdapters =
       <CloudAdapterType>[CloudAdapterType.mimoAsr, CloudAdapterType.fishAsr];
   static const List<CloudAdapterType> userSelectableTtsAdapters =

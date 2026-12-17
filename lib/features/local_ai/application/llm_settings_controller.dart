@@ -109,6 +109,7 @@ class LlmSettingsController extends StateNotifier<LlmSettingsState> {
     _operationInFlight = true;
     state = state.copyWith(loading: true, notice: null);
     try {
+      await _repository.ensureBuiltInMimo(_space);
       final snapshot = await _readSnapshot();
       if (!mounted) {
         return;

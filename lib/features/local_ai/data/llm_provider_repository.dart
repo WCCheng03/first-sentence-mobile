@@ -9,6 +9,7 @@ import '../../local_learning/domain/config_transfer.dart';
 import '../domain/llm_credential_policy.dart';
 import '../domain/llm_provider_models.dart';
 import '../domain/space_id.dart';
+import 'mimo_service_config.dart';
 
 class LlmProviderRepository {
   LlmProviderRepository(this._database, {Uuid? uuid, DateTime Function()? now})
@@ -17,7 +18,12 @@ class LlmProviderRepository {
 
   static const int maxProfilesPerSpace = 20;
   static const int maxExtraParameters = 30;
+  static const String builtInMimoMarkerPrefix =
+      'llm_provider.builtin_mimo_created.v1';
   static const int _maxOutputTokens = 1000000;
+
+  static String builtInMimoMarkerKey(SpaceId space) =>
+      '$builtInMimoMarkerPrefix:${space.value}';
   static const Set<String> _commonAuthHeaderNames = {
     'authorization',
     'x-api-key',
@@ -60,6 +66,58 @@ class LlmProviderRepository {
     return profile == null || profile.isArchived || !profile.isReady
         ? null
         : profile;
+  }
+
+  /// Creates the prefilled MiMo text profile once per space.
+  ///
+  /// The row is an ordinary editable profile. A `sync_state` marker records
+  /// the one-time creation, so deleting or archiving the card never brings it
+  /// back.
+  Future<void> ensureBuiltInMimo(SpaceId space) {
+    return _database.transaction(() async {
+      final markerKey = builtInMimoMarkerKey(space);
+      final marker = await (_database.select(
+        _database.syncState,
+      )..where((table) => table.key.equals(markerKey))).getSingleOrNull();
+      if (marker != null) {
+        return;
+      }
+
+      final existing = await _findProfileRow(
+        space,
+        CloudBuiltInConfigs.mimoLlmId,
+      );
+      if (existing == null) {
+        final rows = await (_database.select(
+          _database.llmProfiles,
+        )..where((table) => table.spaceId.equals(space.value))).get();
+        if (rows.length < maxProfilesPerSpace) {
+          await createProfile(
+            space,
+            LlmProfileInput(
+              displayName: _availableBuiltInMimoName(rows),
+              protocol: LlmProtocol.openAiChatCompletions,
+              baseUrl: CloudBuiltInConfigs.mimoEndpoint.baseUrl,
+              endpointPath: CloudBuiltInConfigs.mimoEndpoint.path,
+              modelId: mimoDefaultTextModel,
+              authHeaderName: CloudBuiltInConfigs.mimoAuth.headerName,
+              authValueTemplate: CloudBuiltInConfigs.mimoAuth.valueTemplate,
+            ),
+            id: CloudBuiltInConfigs.mimoLlmId,
+          );
+        }
+      }
+
+      await _database
+          .into(_database.syncState)
+          .insert(
+            app_db.SyncStateCompanion.insert(
+              key: markerKey,
+              value: const drift.Value('done'),
+            ),
+            mode: drift.InsertMode.insertOrIgnore,
+          );
+    });
   }
 
   Future<LlmProfile> createProfile(
@@ -603,6 +661,23 @@ class LlmProviderRepository {
         'already exists in this space',
       );
     }
+  }
+
+  String _availableBuiltInMimoName(List<app_db.LlmProfile> rows) {
+    final taken = <String>{
+      for (final row in rows) _displayNameKey(row.displayName),
+    };
+    const base = 'MiMo';
+    if (!taken.contains(_displayNameKey(base))) {
+      return base;
+    }
+    for (var suffix = 2; suffix <= rows.length + 2; suffix++) {
+      final candidate = '$base $suffix';
+      if (!taken.contains(_displayNameKey(candidate))) {
+        return candidate;
+      }
+    }
+    throw StateError('no free built-in MiMo display name');
   }
 
   String _credentialTargetIdentity(LlmProfileInput input) {
