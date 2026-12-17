@@ -66,6 +66,11 @@ void main() {
     expect(find.textContaining('重新生成发音'), findsOneWidget);
     expect(find.textContaining('失败时保留原有音频'), findsOneWidget);
     expect(find.textContaining('本机加密临时文件'), findsOneWidget);
+    expect(find.textContaining('资料库不内置题目'), findsOneWidget);
+    expect(find.textContaining('选择题、默写和填空题'), findsWidgets);
+    expect(find.textContaining('已有题目的旧资料沿用原题'), findsOneWidget);
+    expect(find.textContaining('正确选项显示绿色'), findsOneWidget);
+    expect(find.textContaining('选错选项显示红色'), findsOneWidget);
   });
 
   testWidgets('guide keeps app information one tap away on a narrow screen', (

@@ -172,6 +172,11 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
 - 判题题型只有三种：`choice`、`fill_blank`、`dictation`；`translation` 题型已移除，旧资料中的翻译题在导入 / 合并时被丢弃。
 - 单词发音读取独立的“单词发音”默认 TTS，可使用 MiMo 或 Fish Audio：音频按内容哈希缓存到本地，支持重听、失败重试和主动重新生成；重新生成会绕过缓存并在成功后覆盖，失败时保留原有音频。Android 系统 TTS 桥接已移除。
 - 新导入或新生成的资料不会自动加入当前计划，需要用户显式选择。
+- 学习资料数据库可以不存题目（`source_words.questions_json = '[]'`）。应用在导入 JSON/SQLite 资料、安装内置资源和外部词库准入时，为没有题目的词条确定性生成 3 题（`choice`、`dictation`、`fill_blank`），生成结果写回本地 `source_words`；已有题目的旧资料原样沿用。
+- 生成规则：题干和答案使用归一化显示文本，答案取 headword；干扰项只取同一资料包内的其他词，按规范化释义去重后以 `sha256('$currentCanonicalWordKey\u0000$candidateCanonicalWordKey')` 升序取前 3；没有干扰项时生成 `[正确释义, "以上都不是"]` 的两项选择题。生成题 ID 取 `canonicalQuestionKey`（同形异义词追加词条 key 的 16 位哈希后缀）。
+- 生成只发生在最终校验之后、写入事务之前；大批量生成在 isolate 中按 pack 并行，不阻塞 UI isolate。`learning_packs.content_hash` 始终保存生成前的原始包哈希，重复导入空题目原文件仍为 no-op。
+- `optionWords` 保存选择题每个选项对应的英文词（正确项为 headword），写入本地 `source_words.questions_json`（非空才输出）、`canonical_questions.option_words_json` 与备份 v10，不进 content JSON schema v4。content codec 只允许仅含 `base` 形式的词条使用空题目，多形式空题目报错。
+- 选择题答错时，正确选项显示绿色底/边框，用户选错的选项显示红色底/边框并在下方标注其 `optionWords` 对应英文词；选中下标通过 `AnswerWriteResult.selectedOptionIndex` → `LearningSessionState.lastAnswer` → `AnswerCard.selectedOptionIndex` 传入（答题 loading 阶段会卸载组件）。旧题没有 `optionWords` 时只上色、不显示英文词。
 
 ### 学习提醒
 
@@ -280,7 +285,8 @@ ASR 和 TTS 没有统一协议，因此用户端只展示 `CloudBuiltInConfigs.u
   4. 同步更新 `test/` 里的 schemaVersion 断言和迁移用例。
 - 学习数据历史上经历过 v7 / v10 的不兼容重建（旧表整表重建为空规范 schema），本地 AI、语音、聊天表始终保留行。
 - 配置迁移接受带类别清单的 v23-v29 SQLite 配置快照并迁移到 v30；更旧版本、新版本和没有当前清单的旧快照都会在修改配置前被拒绝。旧版 `langrage.all-config`、`learning-backup`、`role-config`、`voice-config` JSON 的解析代码和角色/语音 codec 已移除。
-- 学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件，但它们不属于配置备份路径。
+- 学习资料页继续接受 `langrage.learning-content` v3/v4 与 SQLite 资料文件，但它们不属于配置备份路径。content JSON schema 保持 v4；仅含单个 `base` 形式的词条允许空 `questions`（由应用生成），多形式空题目会被拒绝。
+- 学习备份当前 schema 为 **v10**（`backup_codec.dart` 的 `LearningBackup.currentSchemaVersion`），读取兼容 v3–v9。v10 在 source pack 增加 `contentHash`（恢复时写回），在题目增加 `optionWords`；v3–v9 旧备份按内容重算哈希且 `optionWords` 为空。
 - 完整配置恢复在单个事务中覆盖五项非聊天配置；部分配置恢复只替换清单声明的便携配置，并在本机克隆声音与音频文件之上修复默认指针。
 - 导入前会校验角色 JSON、结构化枚举、声音来源、克隆资产引用和配置清单；当前 schema 的损坏数据会让整段导入失败，现有配置保持不变。
 - 配置快照密钥信封在最终确认前解密验证，配置恢复后才写回安全存储；错误口令或密文损坏会取消整次恢复，密钥写入失败只报告部分成功。
@@ -305,7 +311,7 @@ CI 在 push 到 `main` 和所有 PR 上运行：
 - Android debug APK 构建；
 - R8 release 构建守卫：临时生成一次性签名密钥，验证 `flutter build apk --release` 和 `apksigner verify`。
 
-测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、文本模型列表获取与表单顺序、模型切换与 Key 隔离、同一角色在 MiMo/Fish 会话中的快照与提示词语义、MiMo `audioDirection`、Fish 提供商边界、克隆声音备份排除、造句专项流程与发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、造句、结算、统计、导入、导出等路径的业务服务器请求数为 0；造句验收还断言不写 `daily_items`、不访问提醒网关且不遗留录音文件。
+测试覆盖规范词合并、词形题目去重、语言与资料匹配、冻结日对账、统计、备份恢复模式、v3/v4 资料兼容、空题目资料导入与内置/外部准入生成、生成题 `optionWords`、备份 v10、答错反馈 UI、文本模型列表获取与表单顺序、模型切换与 Key 隔离、同一角色在 MiMo/Fish 会话中的快照与提示词语义、MiMo `audioDirection`、Fish 提供商边界、克隆声音备份排除、造句专项流程与发音缓存等。端到端测试用会失败的 `ApiClient` 作为「飞行模式」探针，确保学习、造句、结算、统计、导入、导出等路径的业务服务器请求数为 0；造句验收还断言不写 `daily_items`、不访问提醒网关且不遗留录音文件。
 
 MiMo 和 Fish Audio 不需要真实账号才能完成自动化验收。测试通过 fake HTTP adapter、fake gateway 和参数断言验证请求体、模型、`reference_id`、角色上下文与音频方向边界；真实提供商手工会话不属于必需验收项。
 
